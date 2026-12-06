@@ -9,7 +9,7 @@
      v       format version (FMT)
      color   validated hex
      fields  [{ id, name, type, options? }]   type is one of U.fields.TYPES; options: [{ id, label, color }]
-     views   [{ id, type: 'list'|'calendar', name, groupBy: fieldId|null, filters: [{ field, op, value }] }]
+     views   [{ id, type: 'list'|'calendar'|'cards'|'tiles', range: 'agenda'|'week'|'month' (calendar), name, groupBy: fieldId|null, filters: [{ field, op, value }] }]
      deleted soft delete: the file stays so every device learns the tag is gone
 
    Item tag data file, /tagdata/<nodeId>.json:
@@ -27,6 +27,7 @@
     for (var i = 0; i < a.length; i++) s += String.fromCharCode(a[i]);
     return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
+  var VNAME = { list: 'List', calendar: 'Calendar', cards: 'Cards', tiles: 'Tiles' };
   function hex(c) { return /^#[0-9a-f]{6}$/i.test(c || '') ? c.toLowerCase() : '#34a46c'; }
   function path(id) { return DIR + id + '.json'; }
   function tpath(nodeId) { return TDIR + nodeId + '.json'; }
@@ -52,20 +53,22 @@
       views: Array.isArray(n.views) ? n.views.map(function (w) {
         return {
           id: String(w.id || rid()),
-          type: w.type === 'calendar' ? 'calendar' : 'list',
-          name: String(w.name || (w.type === 'calendar' ? 'Calendar' : 'List')),
+          type: ['calendar', 'cards', 'tiles'].indexOf(w.type) >= 0 ? w.type : 'list',
+          name: String(w.name || VNAME[w.type] || 'List'),
+          range: ['agenda', 'week', 'month'].indexOf(w.range) >= 0 ? w.range : 'agenda',
           groupBy: w.groupBy != null ? String(w.groupBy) : null,
           filters: Array.isArray(w.filters) ? w.filters : []
         };
       }) : [],
       order: isFinite(+n.order) ? +n.order : 0,
+      task: !!n.task,
       deleted: !!n.deleted
     };
   }
 
   function saveDef(d) {
     return U.data.save(path(d.id), JSON.stringify({
-      v: FMT, id: d.id, name: d.name, color: d.color, fields: d.fields, views: d.views, order: d.order, deleted: !!d.deleted
+      v: FMT, id: d.id, name: d.name, color: d.color, fields: d.fields, views: d.views, order: d.order, task: !!d.task, deleted: !!d.deleted
     }));
   }
 
@@ -149,6 +152,7 @@
 
   U.tags = {
     FMT: FMT, DIR: DIR, TDIR: TDIR,
+    saveDef: saveDef, saveData: saveData, parseData: parseData, parseDef: parseDef, tpath: tpath,
     list: list, get: get, items: items, dataOf: dataOf, tag: tag, untag: untag, setValue: setValue,
 
     /* New tag with one default List view, placed after its siblings. */
@@ -162,9 +166,22 @@
         fields: [],
         views: [{ id: rid(), type: 'list', name: 'List', groupBy: null, filters: [] }],
         order: all.length ? all[all.length - 1].order + 1 : 0,
+        task: !!opts.task,
         deleted: false
       };
       await saveDef(d);
+      return d;
+    },
+
+    /* Same as create() but the definition is returned at once (not after the save), so a screen can use it
+       in the same click and keep the keyboard open. The save goes on in the background; the promise is d.saved. */
+    build: function (opts, existing) {
+      opts = opts || {};
+      var d = {
+        id: rid(), name: opts.name || 'New tag', color: hex(opts.color), fields: [],
+        views: [{ id: rid(), type: 'list', name: 'List', groupBy: null, filters: [] }],
+        order: existing.length ? existing[existing.length - 1].order + 1 : 0, task: !!opts.task, deleted: false
+      };
       return d;
     },
 
@@ -172,7 +189,7 @@
     update: async function (id, patch) {
       var d = await get(id);
       if (!d) throw new Error('unknown tag ' + id);
-      ['name', 'color', 'fields', 'views', 'order'].forEach(function (k) {
+      ['name', 'color', 'fields', 'views', 'order', 'task'].forEach(function (k) {
         if (patch[k] !== undefined) d[k] = k === 'color' ? hex(patch[k]) : patch[k];
       });
       await saveDef(d);
