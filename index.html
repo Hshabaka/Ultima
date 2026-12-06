@@ -7,18 +7,117 @@
 <style>
 html,body{height:100%;margin:0}
 body{background:#fff;color:#1a1d21;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-header{display:flex;justify-content:flex-end;align-items:center;padding:16px 20px}
-#signin{width:44px;height:44px;border-radius:50%;border:1px solid #e3e6ea;background:#fff;color:#4b5563;display:grid;place-items:center;cursor:pointer;padding:0;transition:background .15s,border-color .15s,box-shadow .15s}
+header{display:flex;justify-content:flex-end;align-items:center;padding:16px 20px;position:relative}
+#signin{width:44px;height:44px;border-radius:50%;border:1px solid #e3e6ea;background:#fff;color:#4b5563;display:grid;place-items:center;cursor:pointer;padding:0;font:600 17px/1 system-ui,sans-serif;transition:background .15s,border-color .15s}
 #signin:hover{background:#f5f7f9;border-color:#cfd4da}
 #signin:focus-visible{outline:2px solid #2563eb;outline-offset:2px}
 #signin svg{width:22px;height:22px}
+#signin.on{background:#1a1d21;border-color:#1a1d21;color:#fff}
+#signin.on:hover{background:#2b3036}
+#pop{position:absolute;top:68px;right:20px;min-width:220px;max-width:calc(100vw - 40px);box-sizing:border-box;background:#fff;border:1px solid #e3e6ea;border-radius:12px;box-shadow:0 8px 24px rgba(16,24,40,.12);padding:14px;font-size:14px}
+#pop[hidden]{display:none}
+#pop b{display:block;font-weight:600;word-break:break-word}
+#pop span{display:block;color:#6b7280;margin-top:2px;word-break:break-word}
+#pop button{margin-top:12px;width:100%;height:36px;border:1px solid #e3e6ea;border-radius:8px;background:#fff;color:#1a1d21;font:inherit;cursor:pointer}
+#pop button:first-child{margin-top:0}
+#pop button:hover{background:#f5f7f9}
+#pop #msg{color:#b42318;margin:0 0 4px}
 </style>
 </head>
 <body>
 <header>
-<button id="signin" type="button" aria-label="Sign in" title="Sign in">
+<button id="signin" type="button" aria-label="Sign in" title="Sign in" aria-haspopup="true">
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>
 </button>
+<div id="pop" hidden role="dialog"></div>
 </header>
+<script>
+(function(){
+'use strict';
+var KEY='60sznlksqen9nlm';
+var TK='ultima.dbx.token',AC='ultima.dbx.account',PV='ultima.dbx.pkce';
+var btn=document.getElementById('signin'),pop=document.getElementById('pop');
+var redirect=location.origin+location.pathname;
+function jget(k){try{return JSON.parse(localStorage.getItem(k));}catch(e){return null;}}
+function b64u(buf){var s='',a=new Uint8Array(buf);for(var i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+function rnd(n){var a=new Uint8Array(n);crypto.getRandomValues(a);return b64u(a);}
+function el(t,txt){var e=document.createElement(t);if(txt!=null)e.textContent=txt;return e;}
+async function login(){
+var verifier=rnd(48),state=rnd(16);
+var hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier));
+sessionStorage.setItem(PV,JSON.stringify({v:verifier,s:state}));
+var q=new URLSearchParams({client_id:KEY,response_type:'code',redirect_uri:redirect,code_challenge:b64u(hash),code_challenge_method:'S256',token_access_type:'offline',state:state});
+location.href='https://www.dropbox.com/oauth2/authorize?'+q;
+}
+async function token(body){
+var r=await fetch('https://api.dropboxapi.com/oauth2/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(body)});
+if(!r.ok)throw new Error('token '+r.status);
+return r.json();
+}
+function save(t,old){
+var o={access:t.access_token,refresh:t.refresh_token||(old&&old.refresh),exp:Date.now()+(t.expires_in||14400)*1000-60000};
+localStorage.setItem(TK,JSON.stringify(o));return o;
+}
+async function access(){
+var t=jget(TK);if(!t)return null;
+if(Date.now()<t.exp)return t.access;
+if(!t.refresh)return null;
+return save(await token({grant_type:'refresh_token',refresh_token:t.refresh,client_id:KEY}),t).access;
+}
+async function account(){
+var a=await access();if(!a)return null;
+var r=await fetch('https://api.dropboxapi.com/2/users/get_current_account',{method:'POST',headers:{Authorization:'Bearer '+a}});
+if(!r.ok)throw new Error('account '+r.status);
+var j=await r.json();
+var o={name:(j.name&&j.name.display_name)||'',email:j.email||''};
+localStorage.setItem(AC,JSON.stringify(o));return o;
+}
+function paint(){
+var a=jget(AC),on=!!jget(TK);
+btn.classList.toggle('on',on&&!!a);
+if(on&&a){btn.textContent=(a.name||a.email||'?').trim().charAt(0).toUpperCase();btn.setAttribute('aria-label','Account');btn.title='Account';}
+}
+function openPop(err){
+pop.textContent='';
+var a=jget(AC);
+if(jget(TK)&&a){
+pop.appendChild(el('b',a.name));pop.appendChild(el('span',a.email));
+var b=el('button','Sign out');b.type='button';b.onclick=logout;pop.appendChild(b);
+}else{
+if(err){var m=el('span',err);m.id='msg';pop.appendChild(m);}
+var c=el('button','Continue with Dropbox');c.type='button';c.onclick=function(){c.disabled=true;login();};pop.appendChild(c);
+}
+pop.hidden=false;
+}
+async function logout(){
+var t=jget(TK);
+localStorage.removeItem(TK);localStorage.removeItem(AC);sessionStorage.removeItem(PV);
+pop.hidden=true;
+btn.classList.remove('on');btn.textContent='';btn.innerHTML=ICON;btn.setAttribute('aria-label','Sign in');btn.title='Sign in';
+try{if(t&&t.access)await fetch('https://api.dropboxapi.com/2/auth/token/revoke',{method:'POST',headers:{Authorization:'Bearer '+t.access}});}catch(e){}
+}
+var ICON=btn.innerHTML;
+btn.addEventListener('click',function(e){e.stopPropagation();if(pop.hidden)openPop();else pop.hidden=true;});
+document.addEventListener('click',function(e){if(!pop.contains(e.target))pop.hidden=true;});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')pop.hidden=true;});
+async function init(){
+var p=new URLSearchParams(location.search);
+if(p.has('code')||p.has('error')){
+var saved=null;try{saved=JSON.parse(sessionStorage.getItem(PV));}catch(e){}
+sessionStorage.removeItem(PV);
+history.replaceState(null,'',location.pathname);
+if(p.has('error')||!saved||p.get('state')!==saved.s){openPop('Sign-in did not finish. Try again.');return;}
+try{
+save(await token({grant_type:'authorization_code',code:p.get('code'),client_id:KEY,redirect_uri:redirect,code_verifier:saved.v}));
+await account();paint();
+}catch(e){localStorage.removeItem(TK);localStorage.removeItem(AC);openPop('Sign-in did not finish. Try again.');}
+return;
+}
+paint();
+if(jget(TK)){try{await account();paint();}catch(e){}}
+}
+init();
+})();
+</script>
 </body>
 </html>
