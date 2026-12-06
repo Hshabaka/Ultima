@@ -1,5 +1,5 @@
 {
- "v": "1a59e0e801",
+ "v": "6eea3de6a2",
  "files": [
   "./",
   "index.html",
@@ -9,11 +9,16 @@
   "js/app.js",
   "js/auth.js",
   "js/dropbox.js",
+  "js/fields.js",
+  "js/home.js",
+  "js/itempage.js",
   "js/modal.js",
   "js/pwa.js",
   "js/registry.js",
   "js/store.js",
   "js/sync.js",
+  "js/tagpage.js",
+  "js/tags.js",
   "js/theme.js",
   "js/tree.js"
  ]
