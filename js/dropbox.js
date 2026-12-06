@@ -1,0 +1,139 @@
+/* Ultima Dropbox file layer (part 2).
+   Small functions over the Dropbox HTTP API. No library. Used only by sync.js.
+   Paths are relative to the app folder ("/lists/groceries.json"). The Dropbox key is app-folder only,
+   so the app folder is Dropbox's root for us.
+   Only ".json" files are synced. Text only.
+
+   Every call goes through call(), which:
+   - refreshes the token once on a 401,
+   - waits and retries when Dropbox says "too many requests" (429),
+   - turns failures into an Error with a .kind: network, auth, scope, limit, conflict, notfound, reset, api, server. */
+(function () {
+  'use strict';
+  var U = window.Ultima;
+  var ROOT = '';
+
+  function fail(kind, msg) { var e = new Error(msg || kind); e.kind = kind; return e; }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function isSynced(path) { return /\.json$/i.test(path); }
+
+  /* The Dropbox-API-Arg header must be plain ASCII: escape everything else. */
+  function argHeader(o) {
+    return JSON.stringify(o).replace(/[\u007f-\uffff]/g, function (c) {
+      return '\\u' + ('0000' + c.charCodeAt(0).toString(16)).slice(-4);
+    });
+  }
+
+  /* make(token) returns a fetch promise. Resolves with the Response when it is ok. */
+  async function call(make) {
+    for (var attempt = 0; attempt < 4; attempt++) {
+      var tok = await U.session.token(attempt > 0);
+      if (!tok) throw fail('auth', 'Not signed in');
+      var r;
+      try { r = await make(tok); } catch (e) { throw fail('network', 'No connection'); }
+      if (r.ok) return r;
+      var body = '';
+      try { body = await r.text(); } catch (e) { /* ignore */ }
+      if (r.status === 401) {
+        if (/missing_scope/.test(body)) throw fail('scope', 'The Dropbox app has no permission for files');
+        if (attempt === 0) continue;                       /* try once more with a fresh token */
+        throw fail('auth', 'Dropbox sign-in expired');
+      }
+      if (r.status === 429) {
+        var wait = +r.headers.get('Retry-After') || 5;
+        if (wait > 60) throw fail('limit', 'Dropbox asked to slow down');
+        await sleep(wait * 1000);
+        continue;
+      }
+      if (r.status === 409) {
+        var kind = /reset/.test(body) ? 'reset' : /conflict/.test(body) ? 'conflict' : /not_found/.test(body) ? 'notfound' : 'api';
+        throw fail(kind, body.slice(0, 200));
+      }
+      throw fail('server', 'Dropbox error ' + r.status);
+    }
+    throw fail('limit', 'Dropbox asked to slow down');
+  }
+
+  function rpc(endpoint, arg) {
+    return call(function (t) {
+      return fetch('https://api.dropboxapi.com/2/' + endpoint, {
+        method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify(arg)
+      });
+    }).then(function (r) { return r.json(); });
+  }
+
+  U.dbx = {
+    root: ROOT,
+    isSynced: isSynced,
+
+    /* Changes since cursor (everything when cursor is empty).
+       -> { entries: [{ path, tag: 'file'|'deleted', folder, rev, modified }], cursor, full }
+       A deleted entry that is not a .json file is reported with folder = true (it may be a whole folder). */
+    list: async function (cursor) {
+      var j;
+      try {
+        j = cursor ? await rpc('files/list_folder/continue', { cursor: cursor })
+                   : await rpc('files/list_folder', { path: ROOT, recursive: true, include_deleted: true });
+      } catch (e) {
+        if (e.kind === 'notfound' && !cursor) return { entries: [], cursor: null, full: true };
+        throw e;
+      }
+      var all = j.entries;
+      while (j.has_more) {
+        j = await rpc('files/list_folder/continue', { cursor: j.cursor });
+        all = all.concat(j.entries);
+      }
+      var entries = [];
+      all.forEach(function (e) {
+        var path = e.path_display || e.path_lower;
+        if (e['.tag'] === 'file' && isSynced(path)) entries.push({ path: path, tag: 'file', rev: e.rev, modified: e.server_modified });
+        else if (e['.tag'] === 'deleted') entries.push({ path: path, tag: 'deleted', folder: !isSynced(path) });
+      });
+      return { entries: entries, cursor: j.cursor, full: !cursor };
+    },
+
+    /* -> { text, rev, modified } */
+    download: async function (path) {
+      var r = await call(function (t) {
+        return fetch('https://content.dropboxapi.com/2/files/download', {
+          method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Dropbox-API-Arg': argHeader({ path: ROOT + path }) }
+        });
+      });
+      var m = JSON.parse(r.headers.get('Dropbox-API-Result') || '{}');
+      return { text: await r.text(), rev: m.rev, modified: m.server_modified };
+    },
+
+    /* Write only if the file is still at rev (rev empty = only if it does not exist yet).
+       Dropbox refuses with kind 'conflict' instead of overwriting. -> { rev, modified } */
+    upload: async function (path, text, rev) {
+      var arg = { path: ROOT + path, mode: rev ? { '.tag': 'update', update: rev } : { '.tag': 'add' }, autorename: false, mute: true };
+      var r = await call(function (t) {
+        return fetch('https://content.dropboxapi.com/2/files/upload', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + t, 'Dropbox-API-Arg': argHeader(arg), 'Content-Type': 'application/octet-stream' },
+          body: text
+        });
+      });
+      var m = await r.json();
+      return { rev: m.rev, modified: m.server_modified };
+    },
+
+    /* Delete only if the file is still at rev. */
+    remove: function (path, rev) {
+      var a = { path: ROOT + path };
+      if (rev) a.parent_rev = rev;
+      return rpc('files/delete_v2', a);
+    },
+
+    /* -> { rev, modified }, or null when the file does not exist. */
+    meta: async function (path) {
+      try {
+        var m = await rpc('files/get_metadata', { path: ROOT + path });
+        return m['.tag'] === 'file' ? { rev: m.rev, modified: m.server_modified } : null;
+      } catch (e) {
+        if (e.kind === 'notfound') return null;
+        throw e;
+      }
+    }
+  };
+})();
