@@ -38,9 +38,28 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 #pop button:first-child{margin-top:0}
 #pop button:hover{background:var(--hov)}
 #pop #msg{color:var(--err);margin:0 0 4px}
-#pop label{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;cursor:pointer}
-#pop label input{width:18px;height:18px;margin:0;accent-color:#22c55e}
-#pop #st{font-size:12px}
+#pop .mh{display:flex;align-items:center;gap:12px;padding:2px 2px 12px;border-bottom:1px solid var(--line);margin-bottom:6px}
+#pop .av{flex:none;width:40px;height:40px;border-radius:50%;border:2px solid var(--green);display:grid;place-items:center;color:var(--ico)}
+#pop .av svg{width:20px;height:20px}
+#pop .mh b{margin:0}
+#pop .mi{display:flex;align-items:center;gap:12px;width:100%;height:40px;margin:0;padding:0 8px;border:0;border-radius:8px;background:transparent;text-align:left}
+#pop .mi svg{width:20px;height:20px;flex:none;color:var(--ico)}
+#pop .mi:hover{background:var(--hov)}
+#pop hr{border:0;border-top:1px solid var(--line);margin:6px 0}
+#sets{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;padding:16px;z-index:10}
+#sets[hidden]{display:none}
+#sets .card{width:100%;max-width:420px;max-height:calc(100vh - 32px);overflow:auto;box-sizing:border-box;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px var(--shadow);padding:18px}
+#sets .top{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+#sets h2{margin:0;font-size:18px;font-weight:600}
+#sets .x{width:36px;height:36px;border-radius:50%;border:0;background:transparent;color:var(--ico);font-size:22px;line-height:1;cursor:pointer}
+#sets .x:hover{background:var(--hov)}
+#sets .sec{padding:12px 0;border-top:1px solid var(--line)}
+#sets .sec h3{margin:0 0 8px;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+#sets .row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:36px;font-size:15px}
+#sets .row input[type=checkbox]{width:20px;height:20px;margin:0;accent-color:#22c55e}
+#sets select{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;height:34px;padding:0 8px}
+#sets select:disabled{opacity:.5}
+#sets .note{font-size:12px;color:var(--muted);margin-top:4px;min-height:16px}
 </style>
 </head>
 <body>
@@ -54,11 +73,14 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 <svg id="spin" viewBox="0 0 44 44" aria-hidden="true"><circle class="tr" cx="22" cy="22" r="21"/><path id="wv" d=""/></svg>
 </button>
 <div id="pop" hidden role="dialog"></div>
+<div id="sets" hidden role="dialog" aria-modal="true" aria-label="Settings"></div>
 </header>
 <script>
 (function(){
 'use strict';
 var KEY='60sznlksqen9nlm';
+var SY='ultima.sync',SS='ultima.sync.s';
+function secs(){var n=+localStorage.getItem(SS);return [10,20,30,40,50,60].indexOf(n)<0?10:n;}
 var TK='ultima.dbx.token',AC='ultima.dbx.account',PV='ultima.dbx.pkce';
 var btn=document.getElementById('signin'),pop=document.getElementById('pop');
 var redirect=location.origin+location.pathname;
@@ -102,14 +124,33 @@ btn.classList.toggle('on',on);
 btn.setAttribute('aria-label',on?'Account, connected':'Sign in, not connected');
 btn.title=on?'Connected':'Not connected';
 }
+var ICO={gear:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',out:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>'};
+function mitem(ico,txt){var b=el('button');b.type='button';b.className='mi';b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+ico+'</svg>';b.appendChild(el('span',txt));b.lastChild.style.margin='0';b.lastChild.style.color='inherit';return b;}
+// Settings: add a new setting by adding one entry here. build(box) fills its section.
+var SETTINGS=[{id:'sync',title:'Sync',build:function(box){
+var r1=el('label');r1.className='row';r1.appendChild(el('span','Sync with Dropbox'));var cb=el('input');cb.type='checkbox';cb.checked=localStorage.getItem(SY)!=='0';r1.appendChild(cb);box.appendChild(r1);
+var r2=el('label');r2.className='row';r2.appendChild(el('span','Every'));var sel=el('select');sel.setAttribute('aria-label','Sync interval');[10,20,30,40,50,60].forEach(function(n){var o=el('option',n+' seconds');o.value=n;sel.appendChild(o);});sel.value=secs();sel.disabled=!cb.checked;r2.appendChild(sel);box.appendChild(r2);
+stEl=el('div',busy?'Syncing':'');stEl.className='note';box.appendChild(stEl);
+cb.onchange=function(){localStorage.setItem(SY,cb.checked?'1':'0');sel.disabled=!cb.checked;if(!cb.checked)localStorage.removeItem(CUR);status(cb.checked?'Starting':'Sync off');schedule();};
+sel.onchange=function(){localStorage.setItem(SS,sel.value);schedule();};
+}}];
+var sets=document.getElementById('sets');
+function closeSettings(){sets.hidden=true;stEl=null;}
+function openSettings(){
+sets.textContent='';var card=el('div');card.className='card';
+var top=el('div');top.className='top';top.appendChild(el('h2','Settings'));var x=el('button','\u00d7');x.type='button';x.className='x';x.setAttribute('aria-label','Close settings');x.onclick=closeSettings;top.appendChild(x);card.appendChild(top);
+SETTINGS.forEach(function(st){var sec=el('div');sec.className='sec';sec.appendChild(el('h3',st.title));st.build(sec);card.appendChild(sec);});
+sets.appendChild(card);sets.hidden=false;x.focus();
+}
+sets.addEventListener('click',function(e){if(e.target===sets)closeSettings();});
 function openPop(err){
 pop.textContent='';
 var a=jget(AC);
 if(jget(TK)&&a){
-pop.appendChild(el('b',a.name));pop.appendChild(el('span',a.email));
-var lb=el('label');var tx=el('span','Sync every 10 seconds');tx.style.margin='0';var cb=el('input');cb.type='checkbox';cb.checked=localStorage.getItem(SY)==='1';cb.onchange=function(){localStorage.setItem(SY,cb.checked?'1':'0');if(!cb.checked)localStorage.removeItem(CUR);status(cb.checked?'Starting':'Sync off');schedule();};lb.appendChild(tx);lb.appendChild(cb);pop.appendChild(lb);
-stEl=el('span',busy?'Syncing':'');stEl.id='st';pop.appendChild(stEl);
-var b=el('button','Sign out');b.type='button';b.onclick=logout;pop.appendChild(b);
+var h=el('div');h.className='mh';var av=el('div');av.className='av';av.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>';h.appendChild(av);var ht=el('div');ht.appendChild(el('b',a.name||'Dropbox account'));ht.appendChild(el('span',a.email));h.appendChild(ht);pop.appendChild(h);
+var m1=mitem(ICO.gear,'Settings');m1.onclick=function(){pop.hidden=true;openSettings();};pop.appendChild(m1);
+pop.appendChild(document.createElement('hr'));
+var m2=mitem(ICO.out,'Log out');m2.onclick=logout;pop.appendChild(m2);
 }else{
 if(err){var m=el('span',err);m.id='msg';pop.appendChild(m);}
 var c=el('button','Continue with Dropbox');c.type='button';c.onclick=function(){c.disabled=true;login();};pop.appendChild(c);
@@ -135,8 +176,8 @@ wv.setAttribute('d',d);
 }
 function wstart(){if(raf)return;w0=performance.now();var f=function(n){wdraw(n-w0);raf=requestAnimationFrame(f);};raf=requestAnimationFrame(f);}
 function wstop(){if(raf)cancelAnimationFrame(raf);raf=0;}
-var SY='ultima.sync',CUR='ultima.dbx.cursor',timer=null,busy=false,stEl=null;
-function syncOn(){return localStorage.getItem(SY)==='1'&&!!jget(TK);}
+var CUR='ultima.dbx.cursor',timer=null,busy=false,stEl=null;
+function syncOn(){return localStorage.getItem(SY)!=='0'&&!!jget(TK);}
 function status(t){if(stEl)stEl.textContent=t;}
 async function tick(){
 if(busy||!syncOn()||document.hidden||!navigator.onLine)return;
@@ -154,12 +195,12 @@ localStorage.setItem(CUR,j.cursor);msg='Synced '+new Date().toLocaleTimeString()
 var w=1400-(Date.now()-t0);if(w>0)await new Promise(function(f){setTimeout(f,w);});
 btn.classList.remove('sync');wstop();busy=false;status(msg);
 }
-function schedule(){if(timer){clearInterval(timer);timer=null;}if(syncOn()){timer=setInterval(tick,10000);tick();}}
+function schedule(){if(timer){clearInterval(timer);timer=null;}if(syncOn()){timer=setInterval(tick,secs()*1000);tick();}}
 document.addEventListener('visibilitychange',function(){if(!document.hidden)tick();});
 addEventListener('online',tick);
 btn.addEventListener('click',function(e){e.stopPropagation();if(pop.hidden)openPop();else pop.hidden=true;});
 document.addEventListener('click',function(e){if(!pop.contains(e.target))pop.hidden=true;});
-document.addEventListener('keydown',function(e){if(e.key==='Escape')pop.hidden=true;});
+document.addEventListener('keydown',function(e){if(e.key==='Escape'){pop.hidden=true;closeSettings();}});
 async function init(){
 var p=new URLSearchParams(location.search);
 if(p.has('code')||p.has('error')){
