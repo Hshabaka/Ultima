@@ -11,6 +11,7 @@
   var U = window.Ultima, el = U.el;
   U.views = {};
   U.current = 'home';
+  U._renderSeq = 0;
 
   /* Add a view: U.register({ id, title, parent, render(container, ctx) }) */
   U.register = function (v) {
@@ -46,16 +47,17 @@
   U.go = function (id) { location.hash = id === 'home' ? '' : '#/' + id; };
 
   /* Draw the view named by the address. Called on address change and when the sign-in state changes.
-     Two address forms:
+     Three address forms:
        #/<view-id>   a registered view
-       #/p/<id>      a page the user created (a node in the tree). No page screen exists yet:
-                     the form is accepted and handed to U.page when it arrives. */
+       #/p/<id>      a page the user created (a node in the tree), drawn by U.page
+       #/t/<id>      a tag page (a supertag definition), drawn by U.tagpage */
   U.refresh = function () {
     var box = document.getElementById('view');
     if (!box) return;
     var page = (location.hash.match(/^#\/p\/([\w-]+)$/) || [])[1];
-    var id = page ? 'p/' + page : (location.hash.match(/^#\/([\w-]+)$/) || [])[1] || 'home';
-    if (!page && (!U.views[id] || U.check().length)) id = 'home';
+    var tag = (location.hash.match(/^#\/t\/([\w-]+)$/) || [])[1];
+    var id = page ? 'p/' + page : tag ? 't/' + tag : (location.hash.match(/^#\/([\w-]+)$/) || [])[1] || 'home';
+    if (!page && !tag && (!U.views[id] || U.check().length)) id = 'home';
     var v = U.views[id];
     U.current = id;
     box.textContent = '';
@@ -74,8 +76,25 @@
       return;
     }
     try {
-      if (page) { if (U.page && U.page.render) U.page.render(box, { id: page }); }
-      else v.render(box, { id: id });
+      /* Views render asynchronously. Render into a detached box and swap in only if this is still
+         the latest render, so two quick renders (address change + refresh) never double the page. */
+      var seq = ++U._renderSeq;
+      var host = document.createElement('div');
+      var swap = function () {
+        if (seq !== U._renderSeq) return;
+        box.textContent = '';
+        while (host.firstChild) box.appendChild(host.firstChild);
+      };
+      var fail = function () {
+        if (seq !== U._renderSeq) return;
+        box.textContent = '';
+        box.appendChild(el('p', 'This page could not load.', 'gate'));
+      };
+      var r;
+      if (page) { if (U.page && U.page.render) r = U.page.render(host, { id: page }); }
+      else if (tag) { if (U.tagpage && U.tagpage.render) r = U.tagpage.render(host, { id: tag }); }
+      else r = v.render(host, { id: id });
+      if (r && typeof r.then === 'function') r.then(swap, fail); else swap();
     } catch (e) {
       box.textContent = '';
       box.appendChild(el('p', 'This page could not load.', 'gate'));
@@ -83,6 +102,6 @@
   };
   addEventListener('hashchange', function () { U.refresh(); });
 
-  /* The landing. Nothing on it yet. */
-  U.register({ id: 'home', title: 'Home', parent: null, render: function () {} });
+  /* The landing. Its content (the tag list) comes from U.home when signed in; blank when signed out. */
+  U.register({ id: 'home', title: 'Home', parent: null, render: function (box) { if (U.home && U.home.render) return U.home.render(box); } });
 })();
