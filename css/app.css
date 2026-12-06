@@ -1,0 +1,78 @@
+/* Ultima styles.
+   Colors come from the variables at the top (light and dark). Change a color there, it changes everywhere.
+   Sections: variables, page, round buttons, header ring, menu, modal, update notice, sign-in gate. */
+:root{--bg:#fff;--fg:#1a1d21;--muted:#6b7280;--line:#e3e6ea;--hov:#f5f7f9;--act:#eceff2;--ico:#4b5563;--shadow:rgba(16,24,40,.12);--err:#b42318;--focus:#2563eb;--red:#ef4444;--green:#86efac;color-scheme:light}
+:root[data-theme=dark]{--bg:#111418;--fg:#e8eaed;--muted:#9aa0a6;--line:#2c3138;--hov:#1b1f25;--act:#252a31;--ico:#c4c9d0;--shadow:rgba(0,0,0,.5);--err:#f97066;--focus:#60a5fa;color-scheme:dark}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{display:flex;justify-content:flex-end;align-items:center;gap:10px;padding:16px 20px;position:relative}
+button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.rbtn{position:relative;width:44px;height:44px;border-radius:50%;border:2px solid var(--line);background:var(--bg);color:var(--ico);display:grid;place-items:center;cursor:pointer;padding:0;transition:background .15s}
+.rbtn:hover{background:var(--hov)}
+.rbtn:active{background:var(--act)}
+.rbtn:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.rbtn svg{width:22px;height:22px}
+#signin{border-color:var(--red)}
+#signin.on{border-color:var(--green)}
+#signin.sync{border-color:transparent}
+#spin{position:absolute;inset:-2px;width:44px;height:44px;display:none;pointer-events:none;overflow:visible}
+#spin circle{fill:none;stroke-width:2}
+#spin .tr{stroke:var(--green);opacity:.28}
+#spin path{fill:none;stroke:var(--green);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#signin.sync #spin{display:block}
+#theme .moon{display:none}
+:root[data-theme=dark] #theme .sun{display:none}
+:root[data-theme=dark] #theme .moon{display:block}
+#pop{position:absolute;top:68px;right:20px;min-width:220px;max-width:calc(100vw - 40px);box-sizing:border-box;background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px var(--shadow);padding:14px;font-size:14px;z-index:5}
+#pop[hidden]{display:none}
+#pop b{display:block;font-weight:600;word-break:break-word}
+#pop span{display:block;color:var(--muted);margin-top:2px;word-break:break-word}
+#pop button{margin-top:12px;width:100%;height:36px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;cursor:pointer}
+#pop button:first-child{margin-top:0}
+#pop button:hover{background:var(--hov)}
+#pop #msg{color:var(--err);margin:0 0 4px}
+#pop .mh{display:flex;align-items:center;gap:12px;padding:2px 2px 12px;border-bottom:1px solid var(--line);margin-bottom:6px}
+#pop .av{flex:none;width:40px;height:40px;border-radius:50%;border:2px solid var(--green);display:grid;place-items:center;color:var(--ico)}
+#pop .av svg{width:20px;height:20px}
+#pop .mh b{margin:0}
+#pop .mi{display:flex;align-items:center;gap:12px;width:100%;height:40px;margin:0;padding:0 8px;border:0;border-radius:8px;background:transparent;text-align:left}
+#pop .mi svg{width:20px;height:20px;flex:none;color:var(--ico)}
+#pop .mi:hover{background:var(--hov)}
+#pop hr{border:0;border-top:1px solid var(--line);margin:6px 0}
+#sets{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;padding:16px;z-index:10}
+#sets[hidden]{display:none}
+#sets .card{width:100%;max-width:420px;max-height:calc(100vh - 32px);overflow:auto;box-sizing:border-box;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px var(--shadow);padding:18px}
+#sets .top{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+#sets h2{margin:0;font-size:18px;font-weight:600}
+#sets .x{width:36px;height:36px;border-radius:50%;border:0;background:transparent;color:var(--ico);font-size:22px;line-height:1;cursor:pointer}
+#sets .x:hover{background:var(--hov)}
+#sets .sec{padding:12px 0;border-top:1px solid var(--line)}
+#sets .sec h3{margin:0 0 8px;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+#sets .row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:36px;font-size:15px}
+#sets .row input[type=checkbox]{width:20px;height:20px;margin:0;accent-color:#22c55e}
+#sets select{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;height:34px;padding:0 8px}
+#sets select:disabled{opacity:.5}
+#sets .note{font-size:12px;color:var(--muted);margin-top:4px;min-height:16px}
+#sets .row[hidden]{display:none}
+
+/* Menu items: icon + text (the text must not use the muted style of other menu spans). */
+#pop .mi span{margin:0;color:inherit}
+
+/* Modal text and buttons (used by the log out warning and the sync choice dialog). */
+#sets .ptext{margin:0 0 8px;line-height:1.45;white-space:pre-line}
+#sets .bar{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+#sets .ubtn{height:40px;padding:0 16px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);font:inherit;cursor:pointer}
+#sets .ubtn:hover{background:var(--hov)}
+#sets .ubtn.pri{border-color:var(--green)}
+
+/* Update-ready notice (only shown when a new version has been downloaded while the app is open). */
+.upd{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;max-width:calc(100vw - 32px);box-sizing:border-box;background:var(--fg);color:var(--bg);padding:8px 8px 8px 16px;border-radius:12px;font-size:14px;z-index:20;box-shadow:0 8px 24px var(--shadow)}
+.upd span{white-space:nowrap}
+.upd button{height:32px;padding:0 12px;border:0;border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;cursor:pointer}
+.upd .x{width:32px;padding:0;background:transparent;color:var(--bg);font-size:20px;line-height:1}
+
+/* Sign-in gate: shown instead of a page when signed out (the landing itself stays blank). */
+.gate{max-width:360px;margin:12vh auto 0;padding:20px;border:1px solid var(--line);border-radius:14px;text-align:center}
+.gate p{margin:0 0 14px;line-height:1.45}
+.gate button{height:40px;padding:0 16px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);font:inherit;cursor:pointer}
+.gate button:hover{background:var(--hov)}
