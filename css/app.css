@@ -38,7 +38,7 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 #pop .mi svg{width:20px;height:20px;flex:none;color:var(--ico)}
 #pop .mi:hover{background:var(--hov)}
 #pop hr{border:0;border-top:1px solid var(--line);margin:6px 0}
-#sets{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;padding:16px;z-index:10}
+#sets{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;padding:16px;z-index:60}
 #sets[hidden]{display:none}
 #sets .card{width:100%;max-width:420px;max-height:calc(100vh - 32px);overflow:auto;box-sizing:border-box;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px var(--shadow);padding:18px}
 #sets .top{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
@@ -83,10 +83,11 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 
 /* Tag page layout: list left, panel right on wide screens; stacked on narrow ones. */
 .tsplit{display:flex;align-items:flex-start;gap:24px;padding:8px 20px 40px;max-width:1100px;margin:0 auto}
-.tleft{flex:1;min-width:0}
+.tleft{flex:1;min-width:0;width:100%}
 .tright{flex:none;width:320px;border:1px solid var(--line);border-radius:14px;padding:14px;background:var(--bg)}
 @media (max-width:899px){
-  .tsplit{flex-direction:column;padding:4px 14px 40px}
+  .tsplit{flex-direction:column;align-items:stretch;padding:4px 14px 40px}
+  .tleft{width:100%}
   .tright{width:100%;box-sizing:border-box}
 }
 
@@ -152,13 +153,20 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 
 /* Tag settings: name, colors. */
 .nameinput{font-size:18px;font-weight:650;width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--bg);color:var(--fg);font-family:inherit}
-.colors{display:flex;gap:8px;margin:14px 2px 4px;align-items:center;flex-wrap:nowrap}
-.cdot{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;border:2px solid transparent;box-sizing:border-box}
-.cdot .dotsvg{width:22px;height:22px}
-.cdot.sel{border-color:var(--fg)}
-.cdotb{padding:0;border:0;background:transparent;cursor:pointer;border-radius:50%}
-.cpick{background:conic-gradient(#d6455b,#e5603b,#e0a526,#f2d13d,#3fbf9a,#3fa7bf,#5b8def,#a35bdc,#d65bb0,#d6455b);border:2px dashed var(--line);cursor:pointer;position:relative;overflow:hidden}
-.swatchin{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.colorrow{display:flex;align-items:center;justify-content:space-between;margin:14px 2px 4px;font-size:14px}
+.cpbtn{width:30px;height:30px;border-radius:50%;border:2px solid var(--line);background:var(--sw,#9aa0a6);background-clip:padding-box;cursor:pointer;padding:0}
+.cpbtn.small{width:22px;height:22px;flex:none}
+.cpbtn:hover{border-color:var(--muted)}
+.cpmod{display:flex;flex-direction:column;gap:14px;min-width:min(300px,76vw)}
+.cphead{display:flex;align-items:center;gap:10px}
+.cpprev{flex:none;width:36px;height:36px;border-radius:10px;background:var(--sw,#9aa0a6);border:1px solid var(--line)}
+.cphex{flex:1;min-width:0;height:36px;box-sizing:border-box;border:1px solid var(--line);border-radius:9px;padding:0 10px;background:var(--bg);color:var(--fg);font:inherit;font-size:14px;font-family:ui-monospace,Menlo,monospace}
+.cpnat{position:relative;flex:none;display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 10px;border:1px solid var(--line);border-radius:9px;font-size:13px;color:var(--muted);cursor:pointer}
+.cpnat input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
+.cpgrid{display:grid;grid-template-columns:repeat(8,1fr);gap:8px}
+.cpsw{aspect-ratio:1;border-radius:50%;border:3px solid transparent;background:var(--sw);background-clip:padding-box;cursor:pointer;padding:0}
+.cpsw:hover{transform:scale(1.1)}
+.cpsw.sel{border-color:var(--fg)}
 
 /* Content template fields. */
 .tpl2{border:1px solid var(--line);border-radius:12px;padding:4px 6px;margin-top:4px}
@@ -170,20 +178,16 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .fname:hover{background:var(--hov)}
 .flname{flex:1;min-width:0;font-size:13.5px}
 .flval{font-size:12.5px;color:var(--muted)}
-.typepill{flex:none;font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:3px 10px}
+.typesel{flex:none;max-width:44%;height:30px;font:inherit;font-size:12.5px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:0 6px;cursor:pointer}
 .delb:hover{color:var(--err)}
 .opted{padding:0 8px 6px 30px}
 .orow{display:flex;align-items:center;gap:8px;padding:5px 0}
-.orow .cdot{width:18px;height:18px;flex:none}
 .oname{flex:1;min-width:0;border:0;background:transparent;color:var(--fg);font:inherit;font-size:13px;padding:3px 2px;border-radius:6px}
 .oname:hover{background:var(--hov)}
 .addline{display:block;margin:10px 4px 4px;border:0;background:transparent;color:var(--muted);font-size:12.5px;font-family:inherit;cursor:pointer;padding:0}
 .addline:hover{color:var(--fg)}
 .addline2{display:block;margin:6px 0 2px;border:0;background:transparent;color:var(--muted);font-size:12.5px;font-family:inherit;cursor:pointer;padding:0}
 .addline2:hover{color:var(--fg)}
-.typepick{display:flex;flex-wrap:wrap;gap:6px;margin:6px 4px 0}
-.tp2{height:26px;padding:0 10px;border-radius:999px;border:1px dashed var(--line);background:transparent;font-size:12.5px;color:var(--muted);font-family:inherit;cursor:pointer}
-.tp2:hover{color:var(--fg);border-color:var(--muted)}
 .usedline{font-size:12.5px;color:var(--muted);margin:18px 6px 0}
 .dangerbtn{margin:12px 2px 0;display:flex;align-items:center;gap:10px;width:100%;height:44px;justify-content:center;border:1px solid var(--err);border-radius:12px;background:transparent;color:var(--err);font:inherit;cursor:pointer;box-sizing:border-box}
 .dangerbtn:hover{background:var(--hov)}
@@ -226,6 +230,7 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .pvname{width:110px;flex:none;font-size:13px;color:var(--muted)}
 .vctl{flex:1;min-width:0;font:inherit;font-size:13.5px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;height:32px;padding:0 8px}
 .vctl[type=checkbox]{flex:none;width:18px;height:18px;accent-color:#22c55e}
+.nlwrap{display:inline-flex;align-items:center;gap:4px}
 .nodelink{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
 .nodelink svg.ic{width:14px;height:14px;color:var(--muted)}
 .pindent{margin-left:2px}
@@ -241,7 +246,6 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .hrow:hover{background:var(--hov)}
 .hname{flex:1;min-width:0}
 .hcount{font-size:12.5px;color:var(--muted)}
-.orow .cdot{position:relative;overflow:hidden;cursor:pointer}
 
 /* ============ Round 1-4: shell (bottom bar), outline, item page, tag views ============ */
 :root{--tint:12%;--okc:#22c55e}
@@ -252,13 +256,13 @@ main#view{display:block;padding:0 0 96px;min-height:100vh;box-sizing:border-box}
 #bbar #signin{border-color:var(--red)}
 #bbar #signin.on{border-color:var(--green)}
 #bbar #signin.sync{border-color:transparent}
-#spin{inset:-2px;width:42px;height:42px}
+#bbar #spin{inset:-2px;width:42px;height:42px}
 #pop{position:fixed;top:auto;right:auto;left:50%;bottom:82px;transform:translateX(-50%);width:max-content;z-index:35}
 .dim{color:var(--muted)}
 
 /* glowing bullet (permanent, in the tag color; gray when untagged) */
 .bul{position:relative;flex:none;width:22px;height:24px;border:0;background:transparent;padding:0;cursor:pointer;display:block}
-.bul::before{content:"";position:absolute;left:50%;top:50%;width:8px;height:8px;margin:-4px 0 0 -4px;border-radius:50%;background:var(--c,#9aa0a6);box-shadow:0 0 0 4px var(--cs,#9aa0a62e),0 0 12px 3px var(--cs,#9aa0a62e);transition:transform .12s}
+.bul::before{content:"";position:absolute;left:50%;top:50%;width:8.8px;height:8.8px;margin:-4.4px 0 0 -4.4px;border-radius:50%;background:var(--c,#9aa0a6);box-shadow:0 0 0 4.4px var(--cs,#9aa0a62e),0 0 13px 3.3px var(--cs,#9aa0a62e);transition:transform .12s}
 .bul.big::before{transform:scale(1.8)}
 .cbx{flex:none;width:20px;height:20px;margin:3px 2px 0;border:1.6px solid var(--muted);border-radius:6px;background:transparent;display:grid;place-items:center;padding:0;color:#fff;cursor:pointer}
 .cbx svg{width:13px;height:13px;opacity:0}
@@ -403,7 +407,7 @@ a.ulink,.pfval a,.cline a,.ofval a{color:var(--focus)}
 .cl2{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .taskrow{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:14px 2px 0;font-size:14px}
 .taskrow input{width:20px;height:20px;accent-color:var(--okc)}
-.panelfab,.rsz{display:none}
+.rsz{display:none}
 @media (min-width:900px){
   .tright{width:var(--pw,320px);position:relative}
   .rsz{display:block;position:absolute;left:-10px;top:0;bottom:0;width:10px;cursor:col-resize;touch-action:none}
@@ -413,9 +417,6 @@ a.ulink,.pfval a,.cline a,.ofval a{color:var(--focus)}
 
 /* phone */
 @media (max-width:899px){
-  .panelfab{display:grid;position:fixed;right:10px;top:46%;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--bg);color:var(--ico);box-shadow:0 4px 14px var(--shadow);place-items:center;padding:0;z-index:20;cursor:pointer}
-  .panelfab svg{width:20px;height:20px}
-  .panelfab.open{display:none}
   .tright{position:fixed;top:0;right:0;bottom:0;width:min(92vw,360px);z-index:25;overflow:auto;border-radius:14px 0 0 14px;box-shadow:-8px 0 24px var(--shadow)}
   .irow .arrow{order:9;margin-left:auto}
   .oline .arrowbtn{order:9}
@@ -433,3 +434,11 @@ a.ulink,.pfval a,.cline a,.ofval a{color:var(--focus)}
 @media (max-width:899px){.vtab .lbl.keep{display:none}.vtab{white-space:nowrap}}
 html,body{overscroll-behavior-x:none}
 .bul{touch-action:none;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+
+/* Line alignment: the bullet centre sits on the centre of the first text line. */
+.oline>.bul{height:29px}
+.oline:has(.ltxt.head)>.bul{height:34px}
+/* Tags sit right after the text, in the same line. The X stays while the line is edited. */
+.lmain:has(.chip) .agrow{flex:0 1 auto}
+.oline.sel .cx{display:inline-grid}
+.lmain:has(.chip) .agrow>textarea{width:0;min-width:100%}
