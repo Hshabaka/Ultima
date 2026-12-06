@@ -94,8 +94,15 @@
   }
 
   /* item = { node, vals } */
+  function glow(node, color) {
+    var c = /^#[0-9a-f]{6}$/i.test(color || '') ? color : '#9aa0a6';
+    node.style.setProperty('--c', c);
+    node.style.setProperty('--cs', c + '2e');
+  }
+
   function itemRow(def0, view, item, expandedIds) {
     var row = el('div', null, 'irow');
+    glow(row, def0.color);
     var open = !!expandedIds[item.node.id];
     var arrow = btn(open ? 'chevd' : 'chevr', 'gbtn arrow', open ? 'Collapse' : 'Expand');
     arrow.addEventListener('click', function () {
@@ -106,12 +113,14 @@
     var go = el('button', null, 'gbtn dotgo');
     go.type = 'button';
     go.setAttribute('aria-label', 'Open page');
-    go.appendChild(U.fields.dot(def0.color, 'dotsvg'));
+    go.className = 'bul';
+    glow(go, def0.color);
     go.addEventListener('click', function () { U.go('p/' + item.node.id); });
     row.appendChild(go);
     row.appendChild(el('span', item.node.title || 'Untitled', 'ititle' + (item.node.title ? '' : ' dim')));
     var due = firstDateValue(def0, item.vals);
     if (due) row.appendChild(el('span', U.fields.dateText(due), 'idue'));
+
     var wrap = el('div', null, 'iwrap');
     wrap.appendChild(row);
     var sub = el('div', null, 'isub');
@@ -221,7 +230,22 @@
     if (navigate) U.go('p/' + node.id); else U.refresh();
   }
 
-  /* ============ Calendar ============ */
+  /* ============ Calendar (Agenda default, Week, Month) ============ */
+  function pad2(n) { return ('0' + n).slice(-2); }
+  function isoOf(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+  function parseIso(s) { return new Date(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)); }
+  function monday(d) { var x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
+
+  function calItem(def0, it) {
+    var chip = el('button', null, 'calchip');
+    chip.type = 'button';
+    glow(chip, def0.color);
+    chip.appendChild(el('span', null, 'cdotg'));
+    chip.appendChild(el('span', it.node.title || 'Untitled'));
+    chip.addEventListener('click', function () { U.go('p/' + it.node.id); });
+    return chip;
+  }
+
   function renderCalendar(host, def0, view, items) {
     var df = null;
     for (var i = 0; i < def0.fields.length; i++) if (def0.fields[i].type === 'date') { df = def0.fields[i]; break; }
@@ -229,53 +253,116 @@
       host.appendChild(el('p', 'Add a Date field to see items here.', 'calnone'));
       return;
     }
-    var month = st.cal[view.id];
-    if (!month) month = st.cal[view.id] = U.fields.today().slice(0, 7);
-    var y = +month.slice(0, 4), m = +month.slice(5, 7);
+    var range = view.range || 'agenda';
+    var anchor = st.cal[view.id] || (st.cal[view.id] = U.fields.today());
+    var ad = parseIso(anchor), today = U.fields.today();
     var head = el('div', null, 'calhead');
-    var prev = btn('chevl', 'gbtn', 'Previous month');
-    prev.addEventListener('click', function () {
-      var d = new Date(y, m - 2, 1);
-      st.cal[view.id] = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2);
-      U.refresh();
+    var seg = el('div', null, 'seg');
+    [['agenda', 'Agenda'], ['week', 'Week'], ['month', 'Month']].forEach(function (r) {
+      var b = el('button', r[1], 'segb' + (r[0] === range ? ' sel' : ''));
+      b.type = 'button';
+      b.addEventListener('click', function () { view.range = r[0]; saveView(def0); });
+      seg.appendChild(b);
     });
-    var next = btn('chevr', 'gbtn', 'Next month');
-    next.addEventListener('click', function () {
-      var d = new Date(y, m, 1);
-      st.cal[view.id] = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2);
+    var label = '';
+    function shift(dir) {
+      var d = new Date(ad.getFullYear(), ad.getMonth(), ad.getDate());
+      if (range === 'month') d.setMonth(d.getMonth() + dir, 1); else d.setDate(d.getDate() + 7 * dir);
+      st.cal[view.id] = isoOf(d);
       U.refresh();
-    });
-    head.appendChild(prev);
-    head.appendChild(el('span', U.fields.MONTHS[m - 1] + ' ' + y, 'calmonth'));
-    head.appendChild(next);
+    }
+    if (range === 'month') label = U.fields.MONTHS[ad.getMonth()] + ' ' + ad.getFullYear();
+    else if (range === 'week') {
+      var w0 = monday(ad), w1 = new Date(w0.getFullYear(), w0.getMonth(), w0.getDate() + 6);
+      label = U.fields.dateText(isoOf(w0)) + ' - ' + U.fields.dateText(isoOf(w1));
+    } else label = 'Upcoming';
+    if (range !== 'agenda') {
+      var prev = btn('chevl', 'gbtn', 'Previous');
+      prev.addEventListener('click', function () { shift(-1); });
+      head.appendChild(prev);
+      head.appendChild(el('span', label, 'calmonth'));
+      var next = btn('chevr', 'gbtn', 'Next');
+      next.addEventListener('click', function () { shift(1); });
+      head.appendChild(next);
+    } else head.appendChild(el('span', label, 'calmonth left'));
+    head.appendChild(seg);
     host.appendChild(head);
 
-    var byDay = {};
-    items.forEach(function (it) {
-      var v = it.vals[df.id];
-      if (v && v.slice(0, 7) === month) (byDay[+v.slice(8, 10)] = byDay[+v.slice(8, 10)] || []).push(it);
-    });
-    var grid = el('div', null, 'calgrid');
-    ['M', 'T', 'W', 'T', 'F', 'S', 'S'].forEach(function (d) { grid.appendChild(el('span', d, 'caldow')); });
-    var first = new Date(y, m - 1, 1);
-    var lead = (first.getDay() + 6) % 7;
-    for (var b = 0; b < lead; b++) grid.appendChild(el('span', null, 'calcell off'));
-    var days = new Date(y, m, 0).getDate(), today = U.fields.today();
-    for (var dnum = 1; dnum <= days; dnum++) {
-      var iso = month + '-' + ('0' + dnum).slice(-2);
-      var cell = el('div', null, 'calcell' + (iso === today ? ' today' : ''));
-      cell.appendChild(el('span', String(dnum), 'calnum'));
-      (byDay[dnum] || []).forEach(function (it) {
-        var chip = el('button', null, 'calchip');
-        chip.type = 'button';
-        chip.appendChild(U.fields.dot(def0.color, 'dotsvg'));
-        chip.appendChild(el('span', it.node.title || 'Untitled'));
-        chip.addEventListener('click', function () { U.go('p/' + it.node.id); });
-        cell.appendChild(chip);
+    var dated = items.filter(function (it) { return /^\d{4}-\d{2}-\d{2}$/.test(it.vals[df.id] || ''); });
+    var byDate = {};
+    dated.forEach(function (it) { (byDate[it.vals[df.id]] = byDate[it.vals[df.id]] || []).push(it); });
+
+    if (range === 'agenda') {
+      var keys = Object.keys(byDate).sort();
+      if (!keys.length) host.appendChild(el('p', 'No dated items.', 'calnone'));
+      var up = keys.filter(function (k) { return k >= today; }), old = keys.filter(function (k) { return k < today; });
+      up.concat(old).forEach(function (k, idx) {
+        if (idx === up.length && old.length) host.appendChild(el('div', 'Earlier', 'agsep'));
+        var g = el('div', null, 'agday' + (k === today ? ' today' : ''));
+        g.appendChild(el('div', U.fields.dayName(k) + ', ' + U.fields.dateText(k), 'aghead'));
+        byDate[k].forEach(function (it) { g.appendChild(calItem(def0, it)); });
+        host.appendChild(g);
       });
+      return;
+    }
+    var grid = el('div', null, 'calgrid' + (range === 'week' ? ' weekgrid' : ''));
+    ['M', 'T', 'W', 'T', 'F', 'S', 'S'].forEach(function (d) { grid.appendChild(el('span', d, 'caldow')); });
+    var start, count;
+    if (range === 'week') { start = monday(ad); count = 7; }
+    else {
+      var first = new Date(ad.getFullYear(), ad.getMonth(), 1);
+      var lead = (first.getDay() + 6) % 7;
+      start = new Date(first.getFullYear(), first.getMonth(), 1 - lead);
+      count = Math.ceil((lead + new Date(ad.getFullYear(), ad.getMonth() + 1, 0).getDate()) / 7) * 7;
+    }
+    for (var c = 0; c < count; c++) {
+      var d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + c), iso = isoOf(d);
+      var cell = el('div', null, 'calcell' + (iso === today ? ' today' : '') + (range === 'month' && d.getMonth() !== ad.getMonth() ? ' off' : ''));
+      cell.appendChild(el('span', String(d.getDate()), 'calnum'));
+      (byDate[iso] || []).forEach(function (it) { cell.appendChild(calItem(def0, it)); });
       grid.appendChild(cell);
     }
     host.appendChild(grid);
+  }
+
+  /* ============ Cards and Tiles ============ */
+  function filledLines(def0, it) {
+    var out = [];
+    def0.fields.forEach(function (f) {
+      var t = U.fields.text(f, it.vals[f.id]);
+      if (t) out.push({ f: f, t: t });
+    });
+    return out;
+  }
+
+  function renderCards(host, def0, view, items, tiles) {
+    var grid = el('div', null, tiles ? 'tilegrid' : 'cardgrid');
+    items.forEach(function (it) {
+      var c = el('div', null, tiles ? 'tile' : 'card2');
+      glow(c, def0.color);
+      c.tabIndex = 0;
+      c.setAttribute('role', 'link');
+      var top = el('div', null, 'ctop');
+      top.appendChild(el('span', null, 'bul'));
+      top.appendChild(el('span', it.node.title || 'Untitled', 'ctitle' + (it.node.title ? '' : ' dim')));
+      c.appendChild(top);
+      if (tiles) {
+        var due = firstDateValue(def0, it.vals);
+        if (due) c.appendChild(el('div', U.fields.dateText(due), 'cline'));
+      } else {
+        filledLines(def0, it).forEach(function (l) {
+          var r = el('div', null, 'cline');
+          r.appendChild(el('span', l.f.name, 'cl1'));
+          if (l.f.type === 'url') r.appendChild(U.fields.link(it.vals[l.f.id])); else r.appendChild(el('span', l.t, 'cl2'));
+          c.appendChild(r);
+        });
+      }
+      c.addEventListener('click', function (e) { if (!e.target.closest('a')) U.go('p/' + it.node.id); });
+      c.addEventListener('keydown', function (e) { if (e.key === 'Enter') U.go('p/' + it.node.id); });
+      grid.appendChild(c);
+    });
+    host.appendChild(grid);
+    host.appendChild(newItemRow(function (title) { createItem(def0, view, undefined, title); }));
   }
 
   /* ============ Panels ============ */
@@ -283,6 +370,11 @@
     var h = el('div', null, 'ph');
     h.appendChild(icon(iconName));
     h.appendChild(el('span', title));
+    [['filter', 'filter', 'Filter and group'], ['settings', 'gear', 'Tag settings']].forEach(function (o) {
+      var s = btn(o[1], 'gbtn tgico' + (st.panel === o[0] ? ' on' : ''), o[2]);
+      s.addEventListener('click', function () { st.panel = o[0]; U.refresh(); });
+      h.appendChild(s);
+    });
     var x = el('button', '\u00d7', 'x');
     x.type = 'button';
     x.setAttribute('aria-label', 'Close panel');
@@ -313,6 +405,16 @@
       U.tags.update(def0.id, { color: c }).then(function () { U.refresh(); });
     }));
     host.appendChild(cols);
+
+    var tk = el('label', null, 'taskrow');
+    tk.appendChild(el('span', 'Task (items get a checkbox)'));
+    var tkc = el('input');
+    tkc.type = 'checkbox';
+    tkc.checked = !!def0.task;
+    tkc.setAttribute('aria-label', 'Task tag');
+    tkc.addEventListener('change', function () { U.tags.update(def0.id, { task: tkc.checked }).then(function () { U.refresh(); }); });
+    tk.appendChild(tkc);
+    host.appendChild(tk);
 
     var sec = el('div', null, 'sec2');
     sec.appendChild(el('h3', 'Content template'));
@@ -562,12 +664,13 @@
     U.tags.update(def0.id, { views: def0.views }).then(function () { U.refresh(); });
   }
 
+  var VN = { list: 'List', calendar: 'Calendar', cards: 'Cards', tiles: 'Tiles' };
   /* ============ Add view ============ */
   async function addView(def0) {
     var answer = await U.modal.ask('Add view', 'What kind of view?',
-      [{ label: 'List', value: 'list', primary: true }, { label: 'Calendar', value: 'calendar' }], null);
+      [{ label: 'List', value: 'list', primary: true }, { label: 'Calendar', value: 'calendar' }, { label: 'Cards', value: 'cards' }, { label: 'Tiles', value: 'tiles' }], null);
     if (!answer) return;
-    var w = { id: U.tags.rid(), type: answer, name: answer === 'calendar' ? 'Calendar' : 'List', groupBy: null, filters: [] };
+    var w = { id: U.tags.rid(), type: answer, name: VN[answer], range: 'agenda', groupBy: null, filters: [] };
     def0.views.push(w);
     st.viewId = w.id;
     saveView(def0);
@@ -620,9 +723,24 @@
     def0.views.forEach(function (w) {
       var t = el('button', null, 'vtab' + (w.id === view.id ? ' sel' : ''));
       t.type = 'button';
-      t.appendChild(icon(w.type === 'calendar' ? 'date' : 'options'));
+      t.appendChild(icon({ calendar: 'date', cards: 'cards', tiles: 'tiles' }[w.type] || 'list'));
       t.appendChild(el('span', w.name, 'lbl'));
       t.addEventListener('click', function () { st.viewId = w.id; U.refresh(); });
+      if (w.id === view.id && def0.views.length > 1) {
+        var xv = el('span', '\u00d7', 'vx');
+        xv.setAttribute('role', 'button');
+        xv.setAttribute('aria-label', 'Delete view');
+        xv.addEventListener('click', async function (e) {
+          e.stopPropagation();
+          var ans = await U.modal.ask('Delete view', 'Delete the view "' + w.name + '"? Items are not deleted.',
+            [{ label: 'Cancel', value: 'cancel', primary: true }, { label: 'Delete view', value: 'del' }], 'cancel');
+          if (ans !== 'del') return;
+          def0.views = def0.views.filter(function (x) { return x.id !== w.id; });
+          st.viewId = null;
+          saveView(def0);
+        });
+        t.appendChild(xv);
+      }
       tabs.appendChild(t);
     });
     var av = el('button', null, 'vtab add');
@@ -663,12 +781,39 @@
 
     var body = el('div', null, 'tbody');
     if (view.type === 'calendar') renderCalendar(body, def0, view, filtered);
+    else if (view.type === 'cards' || view.type === 'tiles') renderCards(body, def0, view, filtered, view.type === 'tiles');
     else renderList(body, def0, view, filtered);
     left.appendChild(body);
     split.appendChild(left);
 
+    var fab = btn('dots', 'panelfab', 'Tag panel');
+    if (st.panel) fab.classList.add('open');
+    fab.addEventListener('click', function () { st.panel = st.panel ? null : 'settings'; U.refresh(); });
+    box.appendChild(fab);
     if (st.panel) {
       var right = el('div', null, 'tright');
+      var pw = +localStorage.getItem('ultima.panelw') || 320;
+      split.style.setProperty('--pw', Math.max(260, Math.min(640, pw)) + 'px');
+      var rz = el('div', null, 'rsz');
+      rz.setAttribute('role', 'separator');
+      rz.setAttribute('aria-label', 'Resize panel');
+      rz.addEventListener('pointerdown', function (e) {
+        e.preventDefault();
+        rz.setPointerCapture(e.pointerId);
+        var x0 = e.clientX, w0 = right.getBoundingClientRect().width;
+        function mv(ev) {
+          var w = Math.max(260, Math.min(640, w0 + (x0 - ev.clientX)));
+          split.style.setProperty('--pw', w + 'px');
+        }
+        function up() {
+          rz.removeEventListener('pointermove', mv);
+          rz.removeEventListener('pointerup', up);
+          try { localStorage.setItem('ultima.panelw', String(Math.round(right.getBoundingClientRect().width))); } catch (er) { /* storage blocked */ }
+        }
+        rz.addEventListener('pointermove', mv);
+        rz.addEventListener('pointerup', up);
+      });
+      right.appendChild(rz);
       if (st.panel === 'settings') renderSettings(right, def0);
       else renderFilter(right, def0, view);
       split.appendChild(right);
