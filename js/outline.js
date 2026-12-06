@@ -9,7 +9,7 @@
    - "/" opens the block menu: Field (Plain, Date, Number, Url), Reference, Image / file, Heading,
      Checkbox, Bullet list, Callout, Link;
    - Tab puts the line under the line above (the parent gets the expand toggle), Shift+Tab moves it back;
-   - on a phone, a swipe from right to left shows the actions bar: above the keyboard when the keyboard is
+   - on a phone, the actions bar shows while a line is edited: above the keyboard when the keyboard is
      open, above the bottom icon bar when it is closed.
    How it works: the screen keeps the nodes in memory and draws from them at once (so the keyboard never
    closes), then saves the changed fields in the background through U.tree.patch / U.tags.saveData.
@@ -397,6 +397,9 @@
       main.appendChild(grow);
     }
     tags.forEach(function (d) { main.appendChild(me.chip(n, d)); });
+    main.addEventListener('click', function (e) {
+      if (e.target === main) { var t = main.querySelector('.ltxt'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }
+    });
     line.appendChild(main);
     line.addEventListener('click', function (e) {
       if (e.target.closest('button, a, textarea, input')) return;
@@ -1124,24 +1127,22 @@
     }
   };
 
-  /* Swipe right to left shows the bar, left to right hides it (phones and touch screens only). */
+  /* The bar shows while a line is being edited (touch screens and narrow screens) and hides on leaving the lines. */
   (function () {
-    var sx = 0, sy = 0, st = 0, ok = false;
-    document.addEventListener('touchstart', function (e) {
-      ok = e.touches.length === 1;
-      if (ok) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = Date.now(); }
-    }, { passive: true });
-    document.addEventListener('touchend', function (e) {
-      if (!ok || !e.changedTouches.length) return;
-      ok = false;
+    function touchy() { return isNarrow() || matchMedia('(pointer: coarse)').matches; }
+    document.addEventListener('focusin', function (e) {
       var o = U.outline.current;
-      if (!o || !o.host.isConnected) return;
-      if (!(isNarrow() || matchMedia('(pointer: coarse)').matches)) return;
-      var dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy;
-      if (Date.now() - st > 900 || Math.abs(dy) > 50 || Math.abs(dx) < 70) return;
-      if (e.target.closest && e.target.closest('.bul, .omenu, .otool, textarea')) { if (!(e.target.closest('textarea') && (dx < 0 || Date.now() - st < 500))) return; }
-      if (dx < 0) tool.show(); else tool.hide();
-    }, { passive: true });
+      if (!o || !o.host.isConnected || !touchy()) return;
+      if (e.target.classList && e.target.classList.contains('ltxt') && o.host.contains(e.target) && !e.target.classList.contains('ghost')) tool.show();
+    });
+    document.addEventListener('focusout', function () {
+      setTimeout(function () {
+        var a = document.activeElement;
+        var o = U.outline.current;
+        if (a && a.classList && a.classList.contains('ltxt') && o && o.host.contains(a)) return;
+        tool.hide();
+      }, 60);
+    });
   })();
 
   U.outline = {
