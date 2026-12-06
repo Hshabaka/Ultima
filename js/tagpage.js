@@ -1,0 +1,680 @@
+/* Ultima tag page (supertags, part C): the approved builder screen.
+   One screen per tag: title row, view tabs (List / Calendar), the item list in groups,
+   and one side panel with two modes (tag settings via "...", filter and group via the filter icon).
+   All state is data: the tag definition (name, color, fields, views with their filters) lives in
+   /tags/ through U.tags, so it syncs by the approved rules. Only which panel is open and which
+   groups are collapsed stay on this device.
+   Route: #/t/<tagId> (wired in registry.js). */
+(function () {
+  'use strict';
+  var U = window.Ultima, el = U.el;
+
+  var COLORS = ['#34a46c', '#d6455b', '#e5603b', '#e0a526', '#3fbf9a', '#5b8def', '#a35bdc', '#d65bb0'];
+
+  /* Screen state kept on this device only. */
+  var st = { tagId: null, viewId: null, panel: null, collapsed: {}, cal: {} };
+
+  function icon(n, cls) { return U.fields.svg(n, cls); }
+  function btn(iconName, cls, label) {
+    var b = el('button', null, cls);
+    b.type = 'button';
+    b.appendChild(icon(iconName));
+    if (label) b.setAttribute('aria-label', label);
+    return b;
+  }
+
+  /* A color dot that opens the native color picker (any color, Pantone-like palette of the OS). */
+  function pickerDot(current, onPick) {
+    var lab = el('label', null, 'cdot cpick');
+    lab.title = 'Pick any color';
+    var inp = el('input');
+    inp.type = 'color';
+    inp.value = /^#[0-9a-f]{6}$/i.test(current || '') ? current : '#34a46c';
+    inp.className = 'swatchin';
+    inp.addEventListener('change', function () { onPick(inp.value); });
+    lab.appendChild(inp);
+    return lab;
+  }
+
+  function coloredDot(color, sel, onClick) {
+    var b = el('button', null, 'cdotb');
+    b.type = 'button';
+    var wrap = el('span', null, 'cdot' + (sel ? ' sel' : ''));
+    wrap.appendChild(U.fields.dot(color, 'dotsvg'));
+    b.appendChild(wrap);
+    if (onClick) b.addEventListener('click', onClick);
+    return b;
+  }
+
+  /* ============ Value helpers ============ */
+  function fieldById(def0, fid) {
+    for (var i = 0; i < def0.fields.length; i++) if (def0.fields[i].id === fid) return def0.fields[i];
+    return null;
+  }
+
+  /* tagdata for every item, read once per render. */
+  async function allData() {
+    var recs = await U.data.list(U.tags.TDIR), map = {};
+    recs.forEach(function (r) {
+      if (r.deleted) return;
+      try {
+        var n = JSON.parse(r.content);
+        if (n && n.id) map[String(n.id)] = { tags: Array.isArray(n.tags) ? n.tags.map(String) : [], values: n.values || {} };
+      } catch (e) { /* unreadable file never breaks the page */ }
+    });
+    return map;
+  }
+
+  function firstDateValue(def0, vals) {
+    for (var i = 0; i < def0.fields.length; i++) {
+      var f = def0.fields[i];
+      if (f.type === 'date' && vals[f.id]) return vals[f.id];
+    }
+    return '';
+  }
+
+  /* ============ The list ============ */
+  function groupName(def0, f, val) {
+    if (val == null || val === '') return 'No ' + (f ? f.name.toLowerCase() : 'value');
+    if (f.type === 'options') {
+      var os = f.options || [];
+      for (var i = 0; i < os.length; i++) if (os[i].id === val) return os[i].label;
+      return 'No ' + f.name.toLowerCase();
+    }
+    if (f.type === 'checkbox') return val ? 'Checked' : 'Not checked';
+    if (f.type === 'date') return U.fields.dateText(val);
+    return String(val);
+  }
+  function groupColor(f, val) {
+    if (f && f.type === 'options') {
+      var os = f.options || [];
+      for (var i = 0; i < os.length; i++) if (os[i].id === val) return os[i].color;
+    }
+    return '#9aa0a6';
+  }
+
+  /* item = { node, vals } */
+  function itemRow(def0, view, item, expandedIds) {
+    var row = el('div', null, 'irow');
+    var open = !!expandedIds[item.node.id];
+    var arrow = btn(open ? 'chevd' : 'chevr', 'gbtn arrow', open ? 'Collapse' : 'Expand');
+    arrow.addEventListener('click', function () {
+      expandedIds[item.node.id] = !open;
+      drawRow();
+    });
+    row.appendChild(arrow);
+    var go = el('button', null, 'gbtn dotgo');
+    go.type = 'button';
+    go.setAttribute('aria-label', 'Open page');
+    go.appendChild(U.fields.dot(def0.color, 'dotsvg'));
+    go.addEventListener('click', function () { U.go('p/' + item.node.id); });
+    row.appendChild(go);
+    row.appendChild(el('span', item.node.title || 'Untitled', 'ititle' + (item.node.title ? '' : ' dim')));
+    var due = firstDateValue(def0, item.vals);
+    if (due) row.appendChild(el('span', U.fields.dateText(due), 'idue'));
+    var wrap = el('div', null, 'iwrap');
+    wrap.appendChild(row);
+    var sub = el('div', null, 'isub');
+    function drawRow() {
+      sub.textContent = '';
+      if (!expandedIds[item.node.id]) { sub.remove(); return; }
+      def0.fields.forEach(function (f) {
+        var t = U.fields.text(f, item.vals[f.id]);
+        if (!t) return;
+        sub.appendChild(el('div', f.name + ' \u00b7 ' + t, 'iline'));
+      });
+      if (!sub.firstChild) sub.appendChild(el('div', 'No details yet', 'iline dim'));
+      if (!sub.parentNode) wrap.appendChild(sub);
+    }
+    drawRow();
+    return wrap;
+  }
+
+  /* "+ New item" inline creator. */
+  function newItemRow(onCreate) {
+    var b = el('button', '+ New item', 'newitem');
+    b.type = 'button';
+    b.addEventListener('click', function () {
+      var inp = el('input');
+      inp.type = 'text';
+      inp.className = 'newitemin';
+      inp.placeholder = 'Item name';
+      b.replaceWith(inp);
+      inp.focus();
+      var done = false;
+      function commit() {
+        if (done) return;
+        done = true;
+        var t = inp.value.trim();
+        if (t) onCreate(t); else U.refresh();
+      }
+      inp.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') commit();
+        if (e.key === 'Escape') { done = true; U.refresh(); }
+      });
+      inp.addEventListener('blur', commit);
+    });
+    return b;
+  }
+
+  function renderList(host, def0, view, items) {
+    var gf = view.groupBy ? fieldById(def0, view.groupBy) : null;
+    var groups = [];
+    if (gf && gf.type === 'options') {
+      (gf.options || []).forEach(function (o) { groups.push({ key: o.id, name: o.label, color: o.color, items: [] }); });
+      groups.push({ key: '', name: 'No ' + gf.name.toLowerCase(), color: '#9aa0a6', items: [] });
+    } else if (gf) {
+      var seen = {};
+      items.forEach(function (it) {
+        var v = it.vals[gf.id], k = v == null || v === '' ? '' : String(v);
+        if (!(k in seen)) { seen[k] = groups.length; groups.push({ key: k, name: groupName(def0, gf, v), color: groupColor(gf, v), items: [] }); }
+        groups[seen[k]].items.push(it);
+      });
+      groups.sort(function (a, b) { return a.key === '' ? -1 : b.key === '' ? 1 : a.name < b.name ? -1 : 1; });
+    } else {
+      groups.push({ key: '', name: null, color: null, items: items });
+    }
+    if (gf && gf.type === 'options') {
+      var byKey = {};
+      groups.forEach(function (g) { byKey[g.key] = g; });
+      items.forEach(function (it) {
+        var v = it.vals[gf.id], k = v == null ? '' : String(v);
+        if (byKey[k]) byKey[k].items.push(it); else byKey[''].items.push(it);
+      });
+    }
+    var expandedIds = st.expanded || (st.expanded = {});
+    groups.forEach(function (g) {
+      var box = el('div', null, 'grp');
+      if (g.name != null) {
+        var ckey = view.id + ':' + g.key;
+        var collapsed = !!st.collapsed[ckey];
+        var gh = el('button', null, 'ghead2');
+        gh.type = 'button';
+        gh.appendChild(icon(collapsed ? 'chevr' : 'chevd', 'garrow'));
+        var gd = el('span', null, 'gdotw');
+        gd.appendChild(U.fields.dot(g.color, 'dotsvg'));
+        gh.appendChild(gd);
+        gh.appendChild(el('span', g.name, 'gname'));
+        gh.appendChild(el('span', '(' + g.items.length + ')', 'gcount'));
+        gh.addEventListener('click', function () { st.collapsed[ckey] = !collapsed; U.refresh(); });
+        box.appendChild(gh);
+        if (!collapsed) {
+          g.items.forEach(function (it) { box.appendChild(itemRow(def0, view, it, expandedIds)); });
+          box.appendChild(newItemRow(function (title) { createItem(def0, view, gf ? g.key : undefined, title); }));
+        }
+      } else {
+        g.items.forEach(function (it) { box.appendChild(itemRow(def0, view, it, expandedIds)); });
+        box.appendChild(newItemRow(function (title) { createItem(def0, view, undefined, title); }));
+      }
+      host.appendChild(box);
+    });
+    if (!groups.length) host.appendChild(newItemRow(function (title) { createItem(def0, view, undefined, title); }));
+  }
+
+  async function createItem(def0, view, groupKey, title, navigate) {
+    var preset = null;
+    if (groupKey !== undefined && view.groupBy) {
+      var gf = fieldById(def0, view.groupBy);
+      if (gf && groupKey) { preset = {}; preset[gf.id] = gf.type === 'checkbox' ? groupKey === 'true' : groupKey; }
+    }
+    var node = await U.tags.createItem({ tagId: def0.id, title: title, preset: preset });
+    if (navigate) U.go('p/' + node.id); else U.refresh();
+  }
+
+  /* ============ Calendar ============ */
+  function renderCalendar(host, def0, view, items) {
+    var df = null;
+    for (var i = 0; i < def0.fields.length; i++) if (def0.fields[i].type === 'date') { df = def0.fields[i]; break; }
+    if (!df) {
+      host.appendChild(el('p', 'Add a Date field to see items here.', 'calnone'));
+      return;
+    }
+    var month = st.cal[view.id];
+    if (!month) month = st.cal[view.id] = U.fields.today().slice(0, 7);
+    var y = +month.slice(0, 4), m = +month.slice(5, 7);
+    var head = el('div', null, 'calhead');
+    var prev = btn('chevl', 'gbtn', 'Previous month');
+    prev.addEventListener('click', function () {
+      var d = new Date(y, m - 2, 1);
+      st.cal[view.id] = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2);
+      U.refresh();
+    });
+    var next = btn('chevr', 'gbtn', 'Next month');
+    next.addEventListener('click', function () {
+      var d = new Date(y, m, 1);
+      st.cal[view.id] = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2);
+      U.refresh();
+    });
+    head.appendChild(prev);
+    head.appendChild(el('span', U.fields.MONTHS[m - 1] + ' ' + y, 'calmonth'));
+    head.appendChild(next);
+    host.appendChild(head);
+
+    var byDay = {};
+    items.forEach(function (it) {
+      var v = it.vals[df.id];
+      if (v && v.slice(0, 7) === month) (byDay[+v.slice(8, 10)] = byDay[+v.slice(8, 10)] || []).push(it);
+    });
+    var grid = el('div', null, 'calgrid');
+    ['M', 'T', 'W', 'T', 'F', 'S', 'S'].forEach(function (d) { grid.appendChild(el('span', d, 'caldow')); });
+    var first = new Date(y, m - 1, 1);
+    var lead = (first.getDay() + 6) % 7;
+    for (var b = 0; b < lead; b++) grid.appendChild(el('span', null, 'calcell off'));
+    var days = new Date(y, m, 0).getDate(), today = U.fields.today();
+    for (var dnum = 1; dnum <= days; dnum++) {
+      var iso = month + '-' + ('0' + dnum).slice(-2);
+      var cell = el('div', null, 'calcell' + (iso === today ? ' today' : ''));
+      cell.appendChild(el('span', String(dnum), 'calnum'));
+      (byDay[dnum] || []).forEach(function (it) {
+        var chip = el('button', null, 'calchip');
+        chip.type = 'button';
+        chip.appendChild(U.fields.dot(def0.color, 'dotsvg'));
+        chip.appendChild(el('span', it.node.title || 'Untitled'));
+        chip.addEventListener('click', function () { U.go('p/' + it.node.id); });
+        cell.appendChild(chip);
+      });
+      grid.appendChild(cell);
+    }
+    host.appendChild(grid);
+  }
+
+  /* ============ Panels ============ */
+  function panelHead(title, iconName) {
+    var h = el('div', null, 'ph');
+    h.appendChild(icon(iconName));
+    h.appendChild(el('span', title));
+    var x = el('button', '\u00d7', 'x');
+    x.type = 'button';
+    x.setAttribute('aria-label', 'Close panel');
+    x.addEventListener('click', function () { st.panel = null; U.refresh(); });
+    h.appendChild(x);
+    return h;
+  }
+
+  function renderSettings(host, def0) {
+    host.appendChild(panelHead('Tag settings', 'gear'));
+    var name = el('input');
+    name.className = 'nameinput';
+    name.value = def0.name;
+    name.setAttribute('aria-label', 'Tag name');
+    name.addEventListener('change', function () {
+      var v = name.value.trim();
+      if (v && v !== def0.name) U.tags.update(def0.id, { name: v }).then(function () { U.refresh(); });
+    });
+    host.appendChild(name);
+
+    var cols = el('div', null, 'colors');
+    COLORS.forEach(function (c) {
+      cols.appendChild(coloredDot(c, c === def0.color, function () {
+        U.tags.update(def0.id, { color: c }).then(function () { U.refresh(); });
+      }));
+    });
+    cols.appendChild(pickerDot(def0.color, function (c) {
+      U.tags.update(def0.id, { color: c }).then(function () { U.refresh(); });
+    }));
+    host.appendChild(cols);
+
+    var sec = el('div', null, 'sec2');
+    sec.appendChild(el('h3', 'Content template'));
+    host.appendChild(sec);
+    if (def0.fields.length) {
+      var tpl = el('div', null, 'tpl2');
+      def0.fields.forEach(function (f) { tpl.appendChild(fieldRow(def0, f)); });
+      host.appendChild(tpl);
+    }
+
+    host.appendChild(el('div', '+ Add field', 'addline'));
+    var chips = el('div', null, 'typepick');
+    U.fields.TYPES.forEach(function (t) {
+      var c = el('button', t.label, 'tp2');
+      c.type = 'button';
+      c.addEventListener('click', function () {
+        var fld = { id: U.tags.rid(), name: t.label, type: t.id };
+        if (t.id === 'options') fld.options = [];
+        def0.fields.push(fld);
+        U.tags.update(def0.id, { fields: def0.fields }).then(function () { U.refresh(); });
+      });
+      chips.appendChild(c);
+    });
+    host.appendChild(chips);
+
+    U.tags.used(def0.id).then(function (n) {
+      var u = el('div', 'Used ' + n + (n === 1 ? ' time' : ' times'), 'usedline');
+      host.insertBefore(u, del);
+    });
+    var del = el('button', null, 'dangerbtn');
+    del.type = 'button';
+    del.appendChild(icon('trash'));
+    del.appendChild(el('span', 'Delete tag'));
+    del.addEventListener('click', async function () {
+      var n = await U.tags.used(def0.id);
+      var answer = await U.modal.ask('Delete tag',
+        '"' + def0.name + '" is used by ' + n + (n === 1 ? ' item' : ' items') + '. The pages stay; only the tag comes off.',
+        [{ label: 'Cancel', value: 'cancel', primary: true }, { label: 'Delete tag', value: 'del' }], 'cancel');
+      if (answer !== 'del') return;
+      await U.tags.remove(def0.id);
+      U.go('home');
+    });
+    host.appendChild(del);
+  }
+
+  function fieldRow(def0, f) {
+    var row = el('div', null, 'frow2');
+    row.appendChild(icon(f.type, 'ic'));
+    var nm = el('input');
+    nm.className = 'fname';
+    nm.value = f.name;
+    nm.setAttribute('aria-label', 'Field name');
+    nm.addEventListener('change', function () {
+      var v = nm.value.trim();
+      if (v && v !== f.name) { f.name = v; U.tags.update(def0.id, { fields: def0.fields }).then(function () { U.refresh(); }); }
+    });
+    row.appendChild(nm);
+    row.appendChild(el('span', U.fields.def(f.type).label, 'typepill'));
+    var del = btn('trash', 'gbtn delb', 'Delete field');
+    del.addEventListener('click', function () {
+      def0.fields = def0.fields.filter(function (x) { return x.id !== f.id; });
+      U.tags.update(def0.id, { fields: def0.fields }).then(function () { U.refresh(); });
+    });
+    row.appendChild(del);
+    var wrap = el('div', null, 'fwrap');
+    wrap.appendChild(row);
+    if (f.type === 'options') {
+      var oe = el('div', null, 'opted');
+      (f.options || []).forEach(function (o) {
+        var orow = el('div', null, 'orow');
+        var olab = el('label', null, 'cdot');
+        olab.title = 'Option color';
+        olab.appendChild(U.fields.dot(o.color, 'dotsvg'));
+        var oinp = el('input');
+        oinp.type = 'color';
+        oinp.value = /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : '#9aa0a6';
+        oinp.className = 'swatchin';
+        oinp.addEventListener('change', function () {
+          o.color = oinp.value;
+          U.tags.update(def0.id, { fields: def0.fields }).then(function () { U.refresh(); });
+        });
+        olab.appendChild(oinp);
+        orow.appendChild(olab);
+        var ol = el('input');
+        ol.className = 'oname';
+        ol.value = o.label;
+        ol.setAttribute('aria-label', 'Option name');
+        ol.addEventListener('change', function () {
+          var v = ol.value.trim();
+          if (v && v !== o.label) { o.label = v; U.tags.update(def0.id, { fields: def0.fields }).then(function () { U.refresh(); }); }
+        });
+        orow.appendChild(ol);
+        var od = btn('trash', 'gbtn delb', 'Delete option');
+        od.addEventListener('click', function () {
+          f.options = f.options.filter(function (x) { return x.id !== o.id; });
+          U.tags.update(def0.id, { fields: def0.fields }).then(function () { U.refresh(); });
+        });
+        orow.appendChild(od);
+        oe.appendChild(orow);
+      });
+      var ao = el('button', '+ Add option', 'addline2');
+      ao.type = 'button';
+      ao.addEventListener('click', function () {
+        var palette = ['#9aa0a6', '#5b8def', '#34a46c', '#d6455b', '#e0a526', '#a35bdc'];
+        f.options = f.options || [];
+        f.options.push({ id: U.tags.rid(), label: 'Option ' + (f.options.length + 1), color: palette[f.options.length % palette.length] });
+        U.tags.update(def0.id, { fields: def0.fields }).then(function () { U.refresh(); });
+      });
+      oe.appendChild(ao);
+      wrap.appendChild(oe);
+    }
+    return wrap;
+  }
+
+  /* ============ Filter panel ============ */
+  function filterValueText(def0, f, flt) {
+    if (f.type === 'options') {
+      var os = f.options || [];
+      for (var i = 0; i < os.length; i++) if (os[i].id === flt.value) return os[i].label;
+      return '?';
+    }
+    if (f.type === 'date' && flt.op === 'within') return 'next ' + flt.value + ' days';
+    if (f.type === 'checkbox') return flt.value === 'checked' ? 'checked' : 'not checked';
+    return String(flt.value);
+  }
+
+  function renderFilter(host, def0, view) {
+    host.appendChild(panelHead('Filter and group', 'filter'));
+    host.appendChild(el('h3', 'Filter', 'ph2'));
+    if (view.filters.length) {
+      var listBox = el('div', null, 'tpl2');
+      view.filters.forEach(function (flt, idx) {
+        var f = fieldById(def0, flt.field);
+        if (!f) return;
+        var row = el('div', null, 'frow2');
+        row.appendChild(icon(f.type, 'ic'));
+        row.appendChild(el('span', f.name, 'flname'));
+        var ops = U.fields.OPS[f.type] || [], opLabel = flt.op;
+        ops.forEach(function (o) { if (o.id === flt.op) opLabel = o.label; });
+        row.appendChild(el('span', opLabel + ' \u00b7 ' + filterValueText(def0, f, flt), 'flval'));
+        var x = btn('x', 'gbtn delb', 'Remove filter');
+        x.addEventListener('click', function () {
+          view.filters.splice(idx, 1);
+          saveView(def0);
+        });
+        row.appendChild(x);
+        listBox.appendChild(row);
+      });
+      host.appendChild(listBox);
+    }
+
+    var add = el('button', '+ Add filter', 'addline');
+    add.type = 'button';
+    add.addEventListener('click', function () { host.appendChild(filterEditor(def0, view)); add.remove(); });
+    host.appendChild(add);
+
+    host.appendChild(el('h3', 'Group by', 'ph2'));
+    var gb = el('div', null, 'tpl2');
+    var groupables = def0.fields.filter(function (f) { return f.type !== 'file' && f.type !== 'node'; });
+    groupables.forEach(function (f) {
+      gb.appendChild(groupRow(def0, view, f.id, f.name, f.type));
+    });
+    gb.appendChild(groupRow(def0, view, null, 'None', null));
+    host.appendChild(gb);
+  }
+
+  function groupRow(def0, view, fid, label, type) {
+    var row = el('button', null, 'growb');
+    row.type = 'button';
+    if (type) row.appendChild(icon(type, 'ic'));
+    row.appendChild(el('span', label, 'flname'));
+    var cur = (view.groupBy || null) === fid;
+    if (cur) row.appendChild(icon('check', 'gcheck'));
+    row.addEventListener('click', function () {
+      view.groupBy = fid;
+      saveView(def0);
+    });
+    return row;
+  }
+
+  /* The editor that appears under "+ Add filter": field, then operator, then value.
+     Choosing the value saves the filter. */
+  function filterEditor(def0, view) {
+    var box = el('div', null, 'feditor');
+    var fsel = el('select');
+    fsel.setAttribute('aria-label', 'Filter field');
+    var ph=el('option', 'Choose field'); ph.value=''; fsel.appendChild(ph);
+    var usable = def0.fields.filter(function (f) { return (U.fields.OPS[f.type] || []).length; });
+    usable.forEach(function (f) { var o = el('option', f.name); o.value = f.id; fsel.appendChild(o); });
+    box.appendChild(fsel);
+    fsel.addEventListener('change', function () {
+      var f = fieldById(def0, fsel.value);
+      if (!f) return;
+      box.textContent = '';
+      box.appendChild(el('span', f.name, 'flname'));
+      var osel = el('select');
+      osel.setAttribute('aria-label', 'Filter operator');
+      (U.fields.OPS[f.type] || []).forEach(function (op) { var o = el('option', op.label); o.value = op.id; osel.appendChild(o); });
+      box.appendChild(osel);
+      var ctl;
+      function commit(value) {
+        view.filters.push({ field: f.id, op: osel.value, value: value });
+        saveView(def0);
+      }
+      if (f.type === 'options') {
+        ctl = el('select');
+        var ph=el('option', 'Choose option'); ph.value=''; ctl.appendChild(ph);
+        (f.options || []).forEach(function (o) { var op = el('option', o.label); op.value = o.id; ctl.appendChild(op); });
+        ctl.addEventListener('change', function () { if (ctl.value) commit(ctl.value); });
+      } else if (f.type === 'date') {
+        function dateCtl() {
+          var i = el('input');
+          i.type = 'date';
+          i.addEventListener('change', function () { if (i.value) commit(i.value); });
+          return i;
+        }
+        function withinCtl() {
+          var s = el('select');
+          var ph=el('option', 'Choose range'); ph.value=''; s.appendChild(ph);
+          [['7', 'next 7 days'], ['30', 'next 30 days']].forEach(function (p) { var o = el('option', p[1]); o.value = p[0]; s.appendChild(o); });
+          s.addEventListener('change', function () { if (s.value) commit(s.value); });
+          return s;
+        }
+        ctl = osel.value === 'within' ? withinCtl() : dateCtl();
+        osel.addEventListener('change', function () {
+          var n = osel.value === 'within' ? withinCtl() : dateCtl();
+          ctl.replaceWith(n);
+          ctl = n;
+        });
+      } else if (f.type === 'checkbox') {
+        ctl = el('select');
+        var ph=el('option', 'Choose value'); ph.value=''; ctl.appendChild(ph);
+        [['checked', 'checked'], ['unchecked', 'not checked']].forEach(function (p) { var o = el('option', p[1]); o.value = p[0]; ctl.appendChild(o); });
+        ctl.addEventListener('change', function () { if (ctl.value) commit(ctl.value); });
+      } else {
+        ctl = el('input');
+        ctl.type = f.type === 'number' ? 'number' : 'text';
+        ctl.addEventListener('change', function () { if (ctl.value !== '') commit(ctl.value); });
+      }
+      ctl.setAttribute('aria-label', 'Filter value');
+      box.appendChild(ctl);
+    });
+    return box;
+  }
+
+  function saveView(def0) {
+    U.tags.update(def0.id, { views: def0.views }).then(function () { U.refresh(); });
+  }
+
+  /* ============ Add view ============ */
+  async function addView(def0) {
+    var answer = await U.modal.ask('Add view', 'What kind of view?',
+      [{ label: 'List', value: 'list', primary: true }, { label: 'Calendar', value: 'calendar' }], null);
+    if (!answer) return;
+    var w = { id: U.tags.rid(), type: answer, name: answer === 'calendar' ? 'Calendar' : 'List', groupBy: null, filters: [] };
+    def0.views.push(w);
+    st.viewId = w.id;
+    saveView(def0);
+  }
+
+  /* ============ The screen ============ */
+  async function render(box, ctx) {
+    var def0 = await U.tags.get(ctx.id);
+    if (!def0) {
+      box.appendChild(el('p', 'This tag does not exist.', 'gate'));
+      return;
+    }
+    if (st.tagId !== def0.id) { st = { tagId: def0.id, viewId: null, panel: st.panel, collapsed: {}, cal: {}, expanded: {} }; }
+    var view = null;
+    def0.views.forEach(function (w) { if (w.id === st.viewId) view = w; });
+    if (!view) view = def0.views[0];
+    if (!view) {
+      def0.views.push({ id: U.tags.rid(), type: 'list', name: 'List', groupBy: null, filters: [] });
+      await U.tags.update(def0.id, { views: def0.views });
+      view = def0.views[0];
+    }
+    st.viewId = view.id;
+
+    var split = el('div', null, 'tsplit');
+    var left = el('div', null, 'tleft');
+
+    /* Title row */
+    var tr = el('div', null, 'ttitle');
+    var hash = el('span', null, 'thash');
+    var hs = document.createElement('span');
+    hs.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="6" fill="' + (/^#[0-9a-f]{6}$/i.test(def0.color) ? def0.color : '#34a46c') + '"/></svg>';
+    hs.firstChild.setAttribute('class', 'thashdot');
+    hash.appendChild(hs.firstChild);
+    hash.appendChild(icon('hash', 'thashico'));
+    tr.appendChild(hash);
+    var tt = el('div', null, 'ttext');
+    tt.appendChild(el('div', def0.name, 'tname'));
+    tt.appendChild(el('div', 'Tag definition', 'tsub'));
+    tr.appendChild(tt);
+    var cr = el('button', null, 'crnew');
+    cr.type = 'button';
+    cr.appendChild(icon('plus'));
+    cr.appendChild(el('span', 'Create new'));
+    cr.addEventListener('click', function () { createItem(def0, view, undefined, '', true); });
+    tr.appendChild(cr);
+    left.appendChild(tr);
+
+    /* Tabs row */
+    var tabs = el('div', null, 'vtabs');
+    def0.views.forEach(function (w) {
+      var t = el('button', null, 'vtab' + (w.id === view.id ? ' sel' : ''));
+      t.type = 'button';
+      t.appendChild(icon(w.type === 'calendar' ? 'date' : 'options'));
+      t.appendChild(el('span', w.name, 'lbl'));
+      t.addEventListener('click', function () { st.viewId = w.id; U.refresh(); });
+      tabs.appendChild(t);
+    });
+    var av = el('button', null, 'vtab add');
+    av.type = 'button';
+    av.appendChild(icon('plus'));
+    av.appendChild(el('span', 'Add view', 'lbl keep'));
+    av.addEventListener('click', function () { addView(def0); });
+    tabs.appendChild(av);
+    var sp = el('span', null, 'tabspace');
+    tabs.appendChild(sp);
+    var fb = btn('filter', 'gbtn tgico' + (st.panel === 'filter' ? ' on' : ''), 'Filter and group');
+    fb.addEventListener('click', function () { st.panel = st.panel === 'filter' ? null : 'filter'; U.refresh(); });
+    tabs.appendChild(fb);
+    var db = btn('dots', 'gbtn tgico' + (st.panel === 'settings' ? ' on' : ''), 'Tag settings');
+    db.addEventListener('click', function () { st.panel = st.panel === 'settings' ? null : 'settings'; U.refresh(); });
+    tabs.appendChild(db);
+    left.appendChild(tabs);
+
+    /* Items */
+    var dmap = await allData();
+    var tree = await U.tree.load();
+    var items = [];
+    (await U.tags.items(def0.id)).forEach(function (nid) {
+      var node = tree.get(nid);
+      if (!node || node.deleted) return;
+      items.push({ node: node, vals: (dmap[nid] && dmap[nid].values[def0.id]) || {} });
+    });
+    items.sort(function (a, b) {
+      var x = (a.node.title || '').toLowerCase(), y = (b.node.title || '').toLowerCase();
+      return x < y ? -1 : x > y ? 1 : a.node.id < b.node.id ? -1 : 1;
+    });
+    var filtered = items.filter(function (it) {
+      return view.filters.every(function (flt) {
+        var f = fieldById(def0, flt.field);
+        return f ? U.fields.match(f, flt, it.vals[flt.field]) : true;
+      });
+    });
+
+    var body = el('div', null, 'tbody');
+    if (view.type === 'calendar') renderCalendar(body, def0, view, filtered);
+    else renderList(body, def0, view, filtered);
+    left.appendChild(body);
+    split.appendChild(left);
+
+    if (st.panel) {
+      var right = el('div', null, 'tright');
+      if (st.panel === 'settings') renderSettings(right, def0);
+      else renderFilter(right, def0, view);
+      split.appendChild(right);
+    }
+    box.appendChild(split);
+  }
+
+  U.tagpage = { render: render };
+})();
