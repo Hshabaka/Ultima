@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ultima</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#ffffff">
 <style>
 html,body{height:100%;margin:0}
 body{background:#fff;color:#1a1d21;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -117,6 +119,12 @@ paint();
 if(jget(TK)){try{await account();paint();}catch(e){}}
 }
 init();
+if('serviceWorker' in navigator){
+var ask=function(){navigator.serviceWorker.ready.then(function(r){if(r.active)r.active.postMessage('check');});};
+addEventListener('load',function(){navigator.serviceWorker.register('sw.js').then(ask).catch(function(){});});
+addEventListener('online',ask);
+document.addEventListener('visibilitychange',function(){if(!document.hidden)ask();});
+}
 })();
 </script>
 </body>
