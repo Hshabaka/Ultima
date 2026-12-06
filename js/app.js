@@ -241,6 +241,8 @@
     if (pop.hidden) openPop(); else pop.hidden = true;
   });
   document.addEventListener('click', function (e) { if (!pop.contains(e.target)) pop.hidden = true; });
+  document.getElementById('tagsbtn').addEventListener('click', function () { U.go('tags'); });
+  document.getElementById('homebtn').addEventListener('click', function () { U.go('home'); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') pop.hidden = true; });
 
   /* ============ Start ============ */
