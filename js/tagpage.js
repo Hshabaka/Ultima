@@ -9,8 +9,6 @@
   'use strict';
   var U = window.Ultima, el = U.el;
 
-  var COLORS = ['#34a46c', '#d6455b', '#e5603b', '#e0a526', '#3fbf9a', '#5b8def', '#a35bdc', '#d65bb0'];
-
   /* Screen state kept on this device only. */
   var st = { tagId: null, viewId: null, panel: null, collapsed: {}, cal: {} };
 
@@ -23,26 +21,71 @@
     return b;
   }
 
-  /* A color dot that opens the native color picker (any color, Pantone-like palette of the OS). */
-  function pickerDot(current, onPick) {
-    var lab = el('label', null, 'cdot cpick');
-    lab.title = 'Pick any color';
-    var inp = el('input');
-    inp.type = 'color';
-    inp.value = /^#[0-9a-f]{6}$/i.test(current || '') ? current : '#34a46c';
-    inp.className = 'swatchin';
-    inp.addEventListener('change', function () { onPick(inp.value); });
-    lab.appendChild(inp);
-    return lab;
+  /* Color picker: a round swatch that opens a window with a palette (5 rows of 8) and a custom color (box + hex). */
+  var PALETTE = [
+    '#ef4444', '#f97316', '#f59e0b', '#eab308', '#84cc16', '#22c55e', '#10b981', '#14b8a6',
+    '#06b6d4', '#0ea5e9', '#3b82f6', '#6366f1', '#8b5cf6', '#a855f7', '#d946ef', '#ec4899',
+    '#b91c1c', '#c2410c', '#b45309', '#a16207', '#4d7c0f', '#15803d', '#047857', '#0f766e',
+    '#0e7490', '#0369a1', '#1d4ed8', '#4338ca', '#6d28d9', '#7e22ce', '#a21caf', '#be185d',
+    '#64748b', '#475569', '#334155', '#1e293b', '#9aa0a6', '#78716c', '#57534e', '#292524'
+  ];
+  function paint(node, color) {
+    var c = /^#[0-9a-f]{6}$/i.test(color || '') ? color : '#9aa0a6';
+    node.style.setProperty('--sw', c);
   }
-
-  function coloredDot(color, sel, onClick) {
-    var b = el('button', null, 'cdotb');
+  function colorModal(current, onPick) {
+    var body = el('div', null, 'cpmod');
+    var head = el('div', null, 'cphead');
+    var prev = el('span', null, 'cpprev');
+    paint(prev, current);
+    var hex = el('input', null, 'cphex');
+    hex.type = 'text';
+    hex.value = current;
+    hex.maxLength = 7;
+    hex.setAttribute('aria-label', 'Color code');
+    head.appendChild(prev);
+    head.appendChild(hex);
+    var nat = el('label', null, 'cpnat');
+    nat.appendChild(el('span', 'Custom'));
+    var ni = el('input');
+    ni.type = 'color';
+    ni.value = /^#[0-9a-f]{6}$/i.test(current || '') ? current : '#34a46c';
+    nat.appendChild(ni);
+    head.appendChild(nat);
+    body.appendChild(head);
+    var grid = el('div', null, 'cpgrid');
+    function apply(c) { U.modal.close(); onPick(c.toLowerCase()); }
+    PALETTE.forEach(function (c) {
+      var s = el('button', null, 'cpsw' + (c.toLowerCase() === String(current).toLowerCase() ? ' sel' : ''));
+      s.type = 'button';
+      s.setAttribute('aria-label', c);
+      paint(s, c);
+      s.addEventListener('click', function () { apply(c); });
+      grid.appendChild(s);
+    });
+    body.appendChild(grid);
+    hex.addEventListener('input', function () {
+      var v = hex.value.trim();
+      if (v && v[0] !== '#') v = '#' + v;
+      if (/^#[0-9a-f]{6}$/i.test(v)) paint(prev, v);
+    });
+    hex.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter') return;
+      var v = hex.value.trim();
+      if (v && v[0] !== '#') v = '#' + v;
+      if (/^#[0-9a-f]{6}$/i.test(v)) apply(v);
+    });
+    ni.addEventListener('input', function () { paint(prev, ni.value); hex.value = ni.value; });
+    ni.addEventListener('change', function () { apply(ni.value); });
+    U.modal.open('Color', body);
+  }
+  function colorBtn(current, onPick, small) {
+    var b = el('button', null, 'cpbtn' + (small ? ' small' : ''));
     b.type = 'button';
-    var wrap = el('span', null, 'cdot' + (sel ? ' sel' : ''));
-    wrap.appendChild(U.fields.dot(color, 'dotsvg'));
-    b.appendChild(wrap);
-    if (onClick) b.addEventListener('click', onClick);
+    b.setAttribute('aria-label', 'Choose color');
+    b.title = 'Choose color';
+    paint(b, current);
+    b.addEventListener('click', function () { colorModal(current, onPick); });
     return b;
   }
 
@@ -103,10 +146,13 @@
   function itemRow(def0, view, item, expandedIds) {
     var row = el('div', null, 'irow');
     glow(row, def0.color);
-    var open = !!expandedIds[item.node.id];
-    var arrow = btn(open ? 'chevd' : 'chevr', 'gbtn arrow', open ? 'Collapse' : 'Expand');
+    var arrow = btn(expandedIds[item.node.id] ? 'chevd' : 'chevr', 'gbtn arrow', 'Expand');
+    arrow.setAttribute('aria-expanded', expandedIds[item.node.id] ? 'true' : 'false');
     arrow.addEventListener('click', function () {
-      expandedIds[item.node.id] = !open;
+      expandedIds[item.node.id] = !expandedIds[item.node.id];
+      var on = !!expandedIds[item.node.id];
+      arrow.setAttribute('aria-expanded', on ? 'true' : 'false');
+      arrow.replaceChildren(icon(on ? 'chevd' : 'chevr'));
       drawRow();
     });
     row.appendChild(arrow);
@@ -395,13 +441,9 @@
     });
     host.appendChild(name);
 
-    var cols = el('div', null, 'colors');
-    COLORS.forEach(function (c) {
-      cols.appendChild(coloredDot(c, c === def0.color, function () {
-        U.tags.update(def0.id, { color: c }).then(function () { U.refresh(); });
-      }));
-    });
-    cols.appendChild(pickerDot(def0.color, function (c) {
+    var cols = el('div', null, 'colorrow');
+    cols.appendChild(el('span', 'Color'));
+    cols.appendChild(colorBtn(def0.color, function (c) {
       U.tags.update(def0.id, { color: c }).then(function () { U.refresh(); });
     }));
     host.appendChild(cols);
@@ -425,20 +467,13 @@
       host.appendChild(tpl);
     }
 
-    host.appendChild(el('div', '+ Add field', 'addline'));
-    var chips = el('div', null, 'typepick');
-    U.fields.TYPES.forEach(function (t) {
-      var c = el('button', t.label, 'tp2');
-      c.type = 'button';
-      c.addEventListener('click', function () {
-        var fld = { id: U.tags.rid(), name: t.label, type: t.id };
-        if (t.id === 'options') fld.options = [];
-        def0.fields.push(fld);
-        U.tags.update(def0.id, { fields: def0.fields }).then(function () { U.refresh(); });
-      });
-      chips.appendChild(c);
+    var addf = el('button', '+ Add field', 'addline');
+    addf.type = 'button';
+    addf.addEventListener('click', function () {
+      def0.fields.push({ id: U.tags.rid(), name: 'Field ' + (def0.fields.length + 1), type: 'text' });
+      U.tags.update(def0.id, { fields: def0.fields }).then(function () { U.refresh(); });
     });
-    host.appendChild(chips);
+    host.appendChild(addf);
 
     U.tags.used(def0.id).then(function (n) {
       var u = el('div', 'Used ' + n + (n === 1 ? ' time' : ' times'), 'usedline');
@@ -472,7 +507,16 @@
       if (v && v !== f.name) { f.name = v; U.tags.update(def0.id, { fields: def0.fields }).then(function () { U.refresh(); }); }
     });
     row.appendChild(nm);
-    row.appendChild(el('span', U.fields.def(f.type).label, 'typepill'));
+    var ts = el('select', null, 'typesel');
+    ts.setAttribute('aria-label', 'Field type');
+    U.fields.TYPES.forEach(function (t) { var o = el('option', t.label); o.value = t.id; ts.appendChild(o); });
+    ts.value = f.type;
+    ts.addEventListener('change', function () {
+      f.type = ts.value;
+      if (f.type === 'options') f.options = f.options || []; else delete f.options;
+      U.tags.update(def0.id, { fields: def0.fields }).then(function () { U.refresh(); });
+    });
+    row.appendChild(ts);
     var del = btn('trash', 'gbtn delb', 'Delete field');
     del.addEventListener('click', function () {
       def0.fields = def0.fields.filter(function (x) { return x.id !== f.id; });
@@ -485,18 +529,10 @@
       var oe = el('div', null, 'opted');
       (f.options || []).forEach(function (o) {
         var orow = el('div', null, 'orow');
-        var olab = el('label', null, 'cdot');
-        olab.title = 'Option color';
-        olab.appendChild(U.fields.dot(o.color, 'dotsvg'));
-        var oinp = el('input');
-        oinp.type = 'color';
-        oinp.value = /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : '#9aa0a6';
-        oinp.className = 'swatchin';
-        oinp.addEventListener('change', function () {
-          o.color = oinp.value;
+        var olab = colorBtn(o.color, function (c) {
+          o.color = c;
           U.tags.update(def0.id, { fields: def0.fields }).then(function () { U.refresh(); });
-        });
-        olab.appendChild(oinp);
+        }, true);
         orow.appendChild(olab);
         var ol = el('input');
         ol.className = 'oname';
@@ -786,10 +822,6 @@
     left.appendChild(body);
     split.appendChild(left);
 
-    var fab = btn('dots', 'panelfab', 'Tag panel');
-    if (st.panel) fab.classList.add('open');
-    fab.addEventListener('click', function () { st.panel = st.panel ? null : 'settings'; U.refresh(); });
-    box.appendChild(fab);
     if (st.panel) {
       var right = el('div', null, 'tright');
       var pw = +localStorage.getItem('ultima.panelw') || 320;
