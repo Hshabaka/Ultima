@@ -1,0 +1,9 @@
+{
+ "v": "57737533b2",
+ "files": [
+  "./",
+  "index.html",
+  "manifest.webmanifest",
+  "sw.js"
+ ]
+}
