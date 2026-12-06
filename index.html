@@ -4,63 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Ultima</title>
+<!-- Lock-down: only this site's own scripts and styles, and network only to this site and the Dropbox API. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://api.dropboxapi.com https://content.dropboxapi.com; base-uri 'self'; object-src 'none'; form-action 'self'">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#ffffff">
-<script>try{var t=localStorage.getItem("ultima.theme");if(t==="dark")document.documentElement.setAttribute("data-theme","dark")}catch(e){}</script>
-<style>
-:root{--bg:#fff;--fg:#1a1d21;--muted:#6b7280;--line:#e3e6ea;--hov:#f5f7f9;--act:#eceff2;--ico:#4b5563;--shadow:rgba(16,24,40,.12);--err:#b42318;--focus:#2563eb;--red:#ef4444;--green:#86efac;color-scheme:light}
-:root[data-theme=dark]{--bg:#111418;--fg:#e8eaed;--muted:#9aa0a6;--line:#2c3138;--hov:#1b1f25;--act:#252a31;--ico:#c4c9d0;--shadow:rgba(0,0,0,.5);--err:#f97066;--focus:#60a5fa;color-scheme:dark}
-html,body{height:100%;margin:0}
-body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-header{display:flex;justify-content:flex-end;align-items:center;gap:10px;padding:16px 20px;position:relative}
-button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
-.rbtn{position:relative;width:44px;height:44px;border-radius:50%;border:2px solid var(--line);background:var(--bg);color:var(--ico);display:grid;place-items:center;cursor:pointer;padding:0;transition:background .15s}
-.rbtn:hover{background:var(--hov)}
-.rbtn:active{background:var(--act)}
-.rbtn:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-.rbtn svg{width:22px;height:22px}
-#signin{border-color:var(--red)}
-#signin.on{border-color:var(--green)}
-#signin.sync{border-color:transparent}
-#spin{position:absolute;inset:-2px;width:44px;height:44px;display:none;pointer-events:none;overflow:visible}
-#spin circle{fill:none;stroke-width:2}
-#spin .tr{stroke:var(--green);opacity:.28}
-#spin path{fill:none;stroke:var(--green);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-#signin.sync #spin{display:block}
-#theme .moon{display:none}
-:root[data-theme=dark] #theme .sun{display:none}
-:root[data-theme=dark] #theme .moon{display:block}
-#pop{position:absolute;top:68px;right:20px;min-width:220px;max-width:calc(100vw - 40px);box-sizing:border-box;background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px var(--shadow);padding:14px;font-size:14px;z-index:5}
-#pop[hidden]{display:none}
-#pop b{display:block;font-weight:600;word-break:break-word}
-#pop span{display:block;color:var(--muted);margin-top:2px;word-break:break-word}
-#pop button{margin-top:12px;width:100%;height:36px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;cursor:pointer}
-#pop button:first-child{margin-top:0}
-#pop button:hover{background:var(--hov)}
-#pop #msg{color:var(--err);margin:0 0 4px}
-#pop .mh{display:flex;align-items:center;gap:12px;padding:2px 2px 12px;border-bottom:1px solid var(--line);margin-bottom:6px}
-#pop .av{flex:none;width:40px;height:40px;border-radius:50%;border:2px solid var(--green);display:grid;place-items:center;color:var(--ico)}
-#pop .av svg{width:20px;height:20px}
-#pop .mh b{margin:0}
-#pop .mi{display:flex;align-items:center;gap:12px;width:100%;height:40px;margin:0;padding:0 8px;border:0;border-radius:8px;background:transparent;text-align:left}
-#pop .mi svg{width:20px;height:20px;flex:none;color:var(--ico)}
-#pop .mi:hover{background:var(--hov)}
-#pop hr{border:0;border-top:1px solid var(--line);margin:6px 0}
-#sets{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;padding:16px;z-index:10}
-#sets[hidden]{display:none}
-#sets .card{width:100%;max-width:420px;max-height:calc(100vh - 32px);overflow:auto;box-sizing:border-box;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px var(--shadow);padding:18px}
-#sets .top{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
-#sets h2{margin:0;font-size:18px;font-weight:600}
-#sets .x{width:36px;height:36px;border-radius:50%;border:0;background:transparent;color:var(--ico);font-size:22px;line-height:1;cursor:pointer}
-#sets .x:hover{background:var(--hov)}
-#sets .sec{padding:12px 0;border-top:1px solid var(--line)}
-#sets .sec h3{margin:0 0 8px;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
-#sets .row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:36px;font-size:15px}
-#sets .row input[type=checkbox]{width:20px;height:20px;margin:0;accent-color:#22c55e}
-#sets select{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;height:34px;padding:0 8px}
-#sets select:disabled{opacity:.5}
-#sets .note{font-size:12px;color:var(--muted);margin-top:4px;min-height:16px}
-</style>
+<script src="js/theme.js"></script>
+<link rel="stylesheet" href="css/app.css">
 </head>
 <body>
 <header>
@@ -75,156 +24,15 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 <div id="pop" hidden role="dialog"></div>
 <div id="sets" hidden role="dialog" aria-modal="true" aria-label="Settings"></div>
 </header>
-<script>
-(function(){
-'use strict';
-var KEY='60sznlksqen9nlm';
-var SY='ultima.sync',SS='ultima.sync.s';
-function secs(){var n=+localStorage.getItem(SS);return [10,20,30,40,50,60].indexOf(n)<0?10:n;}
-var TK='ultima.dbx.token',AC='ultima.dbx.account',PV='ultima.dbx.pkce';
-var btn=document.getElementById('signin'),pop=document.getElementById('pop');
-var redirect=location.origin+location.pathname;
-function jget(k){try{return JSON.parse(localStorage.getItem(k));}catch(e){return null;}}
-function b64u(buf){var s='',a=new Uint8Array(buf);for(var i=0;i<a.length;i++)s+=String.fromCharCode(a[i]);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
-function rnd(n){var a=new Uint8Array(n);crypto.getRandomValues(a);return b64u(a);}
-function el(t,txt){var e=document.createElement(t);if(txt!=null)e.textContent=txt;return e;}
-async function login(){
-var verifier=rnd(48),state=rnd(16);
-var hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier));
-sessionStorage.setItem(PV,JSON.stringify({v:verifier,s:state}));
-var q=new URLSearchParams({client_id:KEY,response_type:'code',redirect_uri:redirect,code_challenge:b64u(hash),code_challenge_method:'S256',token_access_type:'offline',state:state});
-location.href='https://www.dropbox.com/oauth2/authorize?'+q;
-}
-async function token(body){
-var r=await fetch('https://api.dropboxapi.com/oauth2/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(body)});
-if(!r.ok)throw new Error('token '+r.status);
-return r.json();
-}
-function save(t,old){
-var o={access:t.access_token,refresh:t.refresh_token||(old&&old.refresh),exp:Date.now()+(t.expires_in||14400)*1000-60000};
-localStorage.setItem(TK,JSON.stringify(o));return o;
-}
-async function access(){
-var t=jget(TK);if(!t)return null;
-if(Date.now()<t.exp)return t.access;
-if(!t.refresh)return null;
-return save(await token({grant_type:'refresh_token',refresh_token:t.refresh,client_id:KEY}),t).access;
-}
-async function account(){
-var a=await access();if(!a)return null;
-var r=await fetch('https://api.dropboxapi.com/2/users/get_current_account',{method:'POST',headers:{Authorization:'Bearer '+a}});
-if(!r.ok)throw new Error('account '+r.status);
-var j=await r.json();
-var o={name:(j.name&&j.name.display_name)||'',email:j.email||''};
-localStorage.setItem(AC,JSON.stringify(o));return o;
-}
-function paint(){
-var on=!!jget(TK);
-btn.classList.toggle('on',on);
-btn.setAttribute('aria-label',on?'Account, connected':'Sign in, not connected');
-btn.title=on?'Connected':'Not connected';
-}
-var ICO={gear:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',out:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>'};
-function mitem(ico,txt){var b=el('button');b.type='button';b.className='mi';b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+ico+'</svg>';b.appendChild(el('span',txt));b.lastChild.style.margin='0';b.lastChild.style.color='inherit';return b;}
-// Settings: add a new setting by adding one entry here. build(box) fills its section.
-var SETTINGS=[{id:'sync',title:'Sync',build:function(box){
-var r1=el('label');r1.className='row';r1.appendChild(el('span','Sync with Dropbox'));var cb=el('input');cb.type='checkbox';cb.checked=localStorage.getItem(SY)!=='0';r1.appendChild(cb);box.appendChild(r1);
-var r2=el('label');r2.className='row';r2.appendChild(el('span','Every'));var sel=el('select');sel.setAttribute('aria-label','Sync interval');[10,20,30,40,50,60].forEach(function(n){var o=el('option',n+' seconds');o.value=n;sel.appendChild(o);});sel.value=secs();sel.disabled=!cb.checked;r2.appendChild(sel);box.appendChild(r2);
-stEl=el('div',busy?'Syncing':'');stEl.className='note';box.appendChild(stEl);
-cb.onchange=function(){localStorage.setItem(SY,cb.checked?'1':'0');sel.disabled=!cb.checked;if(!cb.checked)localStorage.removeItem(CUR);status(cb.checked?'Starting':'Sync off');schedule();};
-sel.onchange=function(){localStorage.setItem(SS,sel.value);schedule();};
-}}];
-var sets=document.getElementById('sets');
-function closeSettings(){sets.hidden=true;stEl=null;}
-function openSettings(){
-sets.textContent='';var card=el('div');card.className='card';
-var top=el('div');top.className='top';top.appendChild(el('h2','Settings'));var x=el('button','\u00d7');x.type='button';x.className='x';x.setAttribute('aria-label','Close settings');x.onclick=closeSettings;top.appendChild(x);card.appendChild(top);
-SETTINGS.forEach(function(st){var sec=el('div');sec.className='sec';sec.appendChild(el('h3',st.title));st.build(sec);card.appendChild(sec);});
-sets.appendChild(card);sets.hidden=false;x.focus();
-}
-sets.addEventListener('click',function(e){if(e.target===sets)closeSettings();});
-function openPop(err){
-pop.textContent='';
-var a=jget(AC);
-if(jget(TK)&&a){
-var h=el('div');h.className='mh';var av=el('div');av.className='av';av.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>';h.appendChild(av);var ht=el('div');ht.appendChild(el('b',a.name||'Dropbox account'));ht.appendChild(el('span',a.email));h.appendChild(ht);pop.appendChild(h);
-var m1=mitem(ICO.gear,'Settings');m1.onclick=function(){pop.hidden=true;openSettings();};pop.appendChild(m1);
-pop.appendChild(document.createElement('hr'));
-var m2=mitem(ICO.out,'Log out');m2.onclick=logout;pop.appendChild(m2);
-}else{
-if(err){var m=el('span',err);m.id='msg';pop.appendChild(m);}
-var c=el('button','Continue with Dropbox');c.type='button';c.onclick=function(){c.disabled=true;login();};pop.appendChild(c);
-}
-pop.hidden=false;
-}
-async function logout(){
-var t=jget(TK);
-localStorage.removeItem(TK);localStorage.removeItem(AC);localStorage.removeItem(CUR);sessionStorage.removeItem(PV);
-schedule();pop.hidden=true;
-paint();
-try{if(t&&t.access)await fetch('https://api.dropboxapi.com/2/auth/token/revoke',{method:'POST',headers:{Authorization:'Bearer '+t.access}});}catch(e){}
-}
-var root=document.documentElement,tb=document.getElementById('theme'),tm=document.querySelector('meta[name=theme-color]');
-function theme(t,keep){if(t==='dark')root.setAttribute('data-theme','dark');else root.removeAttribute('data-theme');if(tm)tm.setAttribute('content',t==='dark'?'#111418':'#ffffff');if(!keep)try{localStorage.setItem('ultima.theme',t);}catch(e){}tb.title=t==='dark'?'Switch to light theme':'Switch to dark theme';tb.setAttribute('aria-label',tb.title);}
-tb.addEventListener('click',function(){theme(root.getAttribute('data-theme')==='dark'?'light':'dark');});
-theme(root.getAttribute('data-theme')==='dark'?'dark':'light',true);
-var wv=document.getElementById('wv'),raf=0,w0=0;
-function wdraw(t){
-var cyc=(t%1333)/1333,len=70+130*(0.5-0.5*Math.cos(cyc*2*Math.PI)),st=t*360/1568,ph=t*0.011,d='',n=Math.max(2,Math.round(len/2));
-for(var i=0;i<=n;i++){var a=(st+len*i/n)*Math.PI/180,r=21+1.6*Math.sin(10*a-ph);d+=(i?'L':'M')+(22+r*Math.cos(a)).toFixed(2)+' '+(22+r*Math.sin(a)).toFixed(2);}
-wv.setAttribute('d',d);
-}
-function wstart(){if(raf)return;w0=performance.now();var f=function(n){wdraw(n-w0);raf=requestAnimationFrame(f);};raf=requestAnimationFrame(f);}
-function wstop(){if(raf)cancelAnimationFrame(raf);raf=0;}
-var CUR='ultima.dbx.cursor',timer=null,busy=false,stEl=null;
-function syncOn(){return localStorage.getItem(SY)!=='0'&&!!jget(TK);}
-function status(t){if(stEl)stEl.textContent=t;}
-async function tick(){
-if(busy||!syncOn()||document.hidden||!navigator.onLine)return;
-busy=true;btn.classList.add('sync');wstart();var t0=Date.now(),msg;
-try{
-var a=await access();if(!a)throw new Error('no token');
-var c=localStorage.getItem(CUR),r;
-if(c)r=await fetch('https://api.dropboxapi.com/2/files/list_folder/continue',{method:'POST',headers:{Authorization:'Bearer '+a,'Content-Type':'application/json'},body:JSON.stringify({cursor:c})});
-else r=await fetch('https://api.dropboxapi.com/2/files/list_folder',{method:'POST',headers:{Authorization:'Bearer '+a,'Content-Type':'application/json'},body:JSON.stringify({path:'',recursive:true})});
-if(!r.ok)throw new Error('sync '+r.status);
-var j=await r.json();
-while(j.has_more){r=await fetch('https://api.dropboxapi.com/2/files/list_folder/continue',{method:'POST',headers:{Authorization:'Bearer '+a,'Content-Type':'application/json'},body:JSON.stringify({cursor:j.cursor})});if(!r.ok)throw new Error('sync '+r.status);j=await r.json();}
-localStorage.setItem(CUR,j.cursor);msg='Synced '+new Date().toLocaleTimeString();
-}catch(e){msg='Sync failed ('+e.message+')';if(/sync 409/.test(e.message))localStorage.removeItem(CUR);}
-var w=1400-(Date.now()-t0);if(w>0)await new Promise(function(f){setTimeout(f,w);});
-btn.classList.remove('sync');wstop();busy=false;status(msg);
-}
-function schedule(){if(timer){clearInterval(timer);timer=null;}if(syncOn()){timer=setInterval(tick,secs()*1000);tick();}}
-document.addEventListener('visibilitychange',function(){if(!document.hidden)tick();});
-addEventListener('online',tick);
-btn.addEventListener('click',function(e){e.stopPropagation();if(pop.hidden)openPop();else pop.hidden=true;});
-document.addEventListener('click',function(e){if(!pop.contains(e.target))pop.hidden=true;});
-document.addEventListener('keydown',function(e){if(e.key==='Escape'){pop.hidden=true;closeSettings();}});
-async function init(){
-var p=new URLSearchParams(location.search);
-if(p.has('code')||p.has('error')){
-var saved=null;try{saved=JSON.parse(sessionStorage.getItem(PV));}catch(e){}
-sessionStorage.removeItem(PV);
-history.replaceState(null,'',location.pathname);
-if(p.has('error')||!saved||p.get('state')!==saved.s){openPop('Sign-in did not finish. Try again.');return;}
-try{
-save(await token({grant_type:'authorization_code',code:p.get('code'),client_id:KEY,redirect_uri:redirect,code_verifier:saved.v}));
-await account();paint();schedule();
-}catch(e){localStorage.removeItem(TK);localStorage.removeItem(AC);openPop('Sign-in did not finish. Try again.');}
-return;
-}
-paint();schedule();
-if(jget(TK)){try{await account();paint();}catch(e){}}
-}
-init();
-if('serviceWorker' in navigator){
-var ask=function(){navigator.serviceWorker.ready.then(function(r){if(r.active)r.active.postMessage('check');});};
-addEventListener('load',function(){navigator.serviceWorker.register('sw.js').then(ask).catch(function(){});});
-addEventListener('online',ask);
-document.addEventListener('visibilitychange',function(){if(!document.hidden)ask();});
-}
-})();
-</script>
+<main id="view"></main>
+<script src="js/store.js"></script>
+<script src="js/registry.js"></script>
+<script src="js/modal.js"></script>
+<script src="js/auth.js"></script>
+<script src="js/dropbox.js"></script>
+<script src="js/sync.js"></script>
+<script src="js/tree.js"></script>
+<script src="js/app.js"></script>
+<script src="js/pwa.js"></script>
 </body>
 </html>
