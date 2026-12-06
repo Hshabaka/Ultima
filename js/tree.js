@@ -39,6 +39,8 @@
     try { n = JSON.parse(rec.content); } catch (e) { return { problem: 'unreadable ' + rec.path }; }
     if (!n || typeof n !== 'object' || Array.isArray(n)) return { problem: 'not a node ' + rec.path };
     if (!n.id) n.id = rec.path.slice(DIR.length, -'.json'.length);
+    var known = { v: 1, id: 1, parent: 1, title: 1, order: 1, deleted: 1, cb: 1, t: 1, ref: 1, url: 1, img: 1, fl: 1 }, x = {};
+    for (var k in n) if (!known[k]) x[k] = n[k];            // keys from a newer version are kept and written back
     return {
       node: {
         id: String(n.id),
@@ -46,7 +48,16 @@
         title: n.title != null ? String(n.title) : '',
         order: isFinite(+n.order) ? +n.order : 0,
         deleted: !!n.deleted,
-        fmt: isFinite(+n.v) ? +n.v : 0      // 0 = written before format versions existed
+        cb: n.cb === 2 ? 2 : n.cb === 1 ? 1 : 0,          // line checkbox: 0 none, 1 open, 2 done
+        t: typeof n.t === 'string' ? n.t : '',            // line kind: '' text, h heading, c callout, ref, link, img
+        ref: n.ref ? String(n.ref) : '',                  // ref lines: the page they point to
+        url: n.url ? String(n.url) : '',                  // link lines: the address
+        img: n.img ? String(n.img) : '',                  // img lines: id of the file in /media/
+        fl: Array.isArray(n.fl) ? n.fl.map(function (f) {  // fields typed on the line itself: { id, name, type, value }
+          return { id: String(f.id || rid()), name: String(f.name || ''), type: ['text', 'date', 'number', 'url'].indexOf(f.type) >= 0 ? f.type : 'text', value: f.value == null ? '' : f.value };
+        }) : [],
+        fmt: isFinite(+n.v) ? +n.v : 0,      // 0 = written before format versions existed
+        _x: x
       }
     };
   }
@@ -121,12 +132,22 @@
 
   /* Serialize and save through the data API (sync does the rest). */
   function saveNode(n) {
-    return U.data.save(nodePath(n.id), JSON.stringify({ v: FMT, id: n.id, parent: n.parent, title: n.title, order: n.order, deleted: !!n.deleted }));
+    var o = {};
+    for (var k in (n._x || {})) o[k] = n._x[k];
+    o.v = FMT; o.id = n.id; o.parent = n.parent; o.title = n.title; o.order = n.order; o.deleted = !!n.deleted;
+    if (n.cb) o.cb = n.cb;
+    if (n.t) o.t = n.t;
+    if (n.ref) o.ref = n.ref;
+    if (n.url) o.url = n.url;
+    if (n.img) o.img = n.img;
+    if (n.fl && n.fl.length) o.fl = n.fl;
+    return U.data.save(nodePath(n.id), JSON.stringify(o));
   }
 
   U.tree = {
     FMT: FMT,
     DIR: DIR,
+    rid: rid,
     path: nodePath,
     load: load,
 
@@ -136,11 +157,11 @@
       var t = await load();
       var sibs = t.children(opts.parent || null);
       var n = {
-        id: rid(),
+        id: opts.id || rid(),
         parent: opts.parent || null,
         title: opts.title || '',
-        order: sibs.length ? sibs[sibs.length - 1].order + 1 : 0,
-        deleted: false
+        order: opts.order != null ? opts.order : sibs.length ? sibs[sibs.length - 1].order + 1 : 0,
+        deleted: false, cb: opts.cb || 0, t: opts.t || '', ref: opts.ref || '', url: opts.url || '', img: opts.img || '', fl: opts.fl || [], _x: {}
       };
       await saveNode(n);
       return n;
@@ -161,6 +182,21 @@
       }
       if (patch.title !== undefined) n.title = String(patch.title);
       if (patch.order !== undefined) n.order = +patch.order || 0;
+      await saveNode(n);
+      return n;
+    },
+
+    /* Change some fields of ONE node file, starting from what is in the device store right now
+       (not from a tree loaded earlier), so an edit to one field never undoes a change pulled in the meantime.
+       patch: any of title, parent, order, cb, t, ref, url, img, fl, deleted. A node not in the store is created from the patch. */
+    patch: async function (id, patch) {
+      var rec = await U.store.get(nodePath(id)), n;
+      var p = rec && !rec.deleted ? parse(rec) : null;
+      if (p && p.node) n = p.node;
+      else n = { id: id, parent: null, title: '', order: 0, deleted: false, cb: 0, t: '', ref: '', url: '', img: '', fl: [], _x: {} };
+      ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'deleted'].forEach(function (k) {
+        if (patch[k] !== undefined) n[k] = patch[k];
+      });
       await saveNode(n);
       return n;
     },
