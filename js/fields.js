@@ -1,0 +1,148 @@
+/* Ultima field types (supertags, part A).
+   The 8 approved types, their icons, their empty value, the filter operators each one supports,
+   and how a value is shown as short text. Shared by the tag page, the item page and the filters.
+   Everything visual is a class in css/app.css; values are set as text, never as HTML. */
+(function () {
+  'use strict';
+  var U = window.Ultima;
+
+  /* Lucide-style 24x24 stroke icons, one per type plus the chrome icons the views use. */
+  var I = {
+    text: '<polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/>',
+    number: '<line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/>',
+    date: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
+    options: '<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>',
+    checkbox: '<polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
+    node: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+    url: '<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>',
+    file: '<path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
+    filter: '<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>',
+    dots: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+    plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+    chevr: '<polyline points="9 18 15 12 9 6"/>',
+    chevd: '<polyline points="6 9 12 15 18 9"/>',
+    chevl: '<polyline points="15 18 9 12 15 6"/>',
+    trash: '<polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+    x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+    check: '<polyline points="20 6 9 17 4 12"/>',
+    hash: '<line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/>'
+  };
+
+  /* svg('date') -> an <svg> element. svg('date','ic') adds a class. Icons only; never user text. */
+  function svg(name, cls) {
+    var s = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (I[name] || '') + '</svg>';
+    var d = document.createElement('span');
+    d.innerHTML = s;
+    var e = d.firstChild;
+    if (cls) e.setAttribute('class', cls);
+    return e;
+  }
+
+  /* A small filled dot in a color. Color is validated hex, set as an SVG fill attribute
+     (inline style attributes are blocked by the site's CSP, fill attributes are fine). */
+  function dot(color, cls) {
+    var c = /^#[0-9a-f]{3,8}$/i.test(color || '') ? color : '#9aa0a6';
+    var d = document.createElement('span');
+    d.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="' + c + '"/></svg>';
+    var e = d.firstChild;
+    e.setAttribute('class', cls || 'dot');
+    return e;
+  }
+
+  var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  /* '2026-12-06' -> 'Dec 6'. Anything else comes back as-is. */
+  function dateText(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+    if (!m) return iso || '';
+    return MONTHS[+m[2] - 1] + ' ' + (+m[3]);
+  }
+
+  function today() {
+    var d = new Date();
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+  function addDays(iso, n) {
+    var d = new Date(iso + 'T12:00:00');
+    d.setDate(d.getDate() + n);
+    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+  }
+
+  /* The 8 types in the approved order. */
+  var TYPES = [
+    { id: 'text', label: 'Text' },
+    { id: 'number', label: 'Number' },
+    { id: 'date', label: 'Date' },
+    { id: 'options', label: 'Options' },
+    { id: 'checkbox', label: 'Checkbox' },
+    { id: 'node', label: 'Link to node' },
+    { id: 'url', label: 'URL' },
+    { id: 'file', label: 'Attach file' }
+  ];
+
+  function def(type) {
+    for (var i = 0; i < TYPES.length; i++) if (TYPES[i].id === type) return TYPES[i];
+    return TYPES[0];
+  }
+
+  /* The empty value a field starts with (the template default applied when a tag is added). */
+  function empty(type) {
+    return type === 'checkbox' ? false : type === 'number' ? null : type === 'options' || type === 'node' || type === 'file' ? null : '';
+  }
+
+  /* Filter operators per type. node and file fields cannot be filtered yet. */
+  var OPS = {
+    text: [{ id: 'contains', label: 'contains' }],
+    url: [{ id: 'contains', label: 'contains' }],
+    number: [{ id: 'is', label: 'is' }, { id: 'over', label: 'over' }, { id: 'under', label: 'under' }],
+    date: [{ id: 'within', label: 'within' }, { id: 'before', label: 'before' }, { id: 'after', label: 'after' }, { id: 'is', label: 'is' }],
+    options: [{ id: 'is', label: 'is' }],
+    checkbox: [{ id: 'is', label: 'is' }],
+    node: [],
+    file: []
+  };
+
+  /* Does a stored value pass one filter? filter = { field, op, value }. fieldDef = the tag's field. */
+  function match(fieldDef, filter, value) {
+    var t = fieldDef.type, op = filter.op, want = filter.value;
+    if (t === 'text' || t === 'url') return String(value || '').toLowerCase().indexOf(String(want || '').toLowerCase()) >= 0;
+    if (t === 'number') {
+      var n = value == null || value === '' ? null : +value, w = +want;
+      if (n == null || !isFinite(n) || !isFinite(w)) return false;
+      return op === 'over' ? n > w : op === 'under' ? n < w : n === w;
+    }
+    if (t === 'date') {
+      if (!value) return false;
+      if (op === 'within') { var days = +want || 7, t0 = today(); return value >= t0 && value <= addDays(t0, days); }
+      if (op === 'before') return value < want;
+      if (op === 'after') return value > want;
+      return value === want;
+    }
+    if (t === 'options') return value === want;
+    if (t === 'checkbox') return !!value === (want === 'checked');
+    return true;
+  }
+
+  /* Short display text for one value ('Dec 12', an option label, 'Yes'). */
+  function text(fieldDef, value, nodeTitle) {
+    if (value == null || value === '') return '';
+    var t = fieldDef.type;
+    if (t === 'date') return dateText(value);
+    if (t === 'checkbox') return value ? 'Yes' : '';
+    if (t === 'options') {
+      var os = fieldDef.options || [];
+      for (var i = 0; i < os.length; i++) if (os[i].id === value) return os[i].label;
+      return '';
+    }
+    if (t === 'node') return nodeTitle || '';
+    return String(value);
+  }
+
+  U.fields = {
+    TYPES: TYPES, OPS: OPS,
+    svg: svg, dot: dot,
+    def: def, empty: empty, match: match, text: text,
+    dateText: dateText, today: today, addDays: addDays, MONTHS: MONTHS
+  };
+})();
