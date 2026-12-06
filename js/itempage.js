@@ -26,7 +26,7 @@
       ctl.appendChild(ph);
       (f.options || []).forEach(function (o) { var op = el('option', o.label); op.value = o.id; ctl.appendChild(op); });
       ctl.value = v || '';
-      ctl.addEventListener('change', function () { onSet(ctl.value || null); redraw(); });
+      ctl.addEventListener('change', function () { Promise.resolve(onSet(ctl.value || null)).then(redraw); });
       return ctl;
     }
     if (f.type === 'checkbox') {
@@ -44,7 +44,7 @@
       di.value = v || '';
       di.setAttribute('aria-label', f.name || 'Date');
       di.addEventListener('click', function () { if (di.showPicker) { try { di.showPicker(); } catch (e) { /* needs a gesture */ } } });
-      di.addEventListener('change', function () { onSet(di.value || null); redraw(); });
+      di.addEventListener('change', function () { Promise.resolve(onSet(di.value || null)).then(redraw); });
       lab.appendChild(di);
       return lab;
     }
@@ -101,9 +101,19 @@
         if (v) { U.go('p/' + v); return; }
         var t = await U.tree.load();
         var pick = await U.outline.pickPage(t, nodeId);
-        if (pick) { onSet(pick); redraw(); }
+        if (pick) { Promise.resolve(onSet(pick)).then(redraw); }
       });
-      return ctl;
+      var nw = el('span', null, 'nlwrap');
+      nw.appendChild(ctl);
+      if (v) {
+        var nx = el('button', null, 'gbtn delb nlx');
+        nx.type = 'button';
+        nx.setAttribute('aria-label', 'Remove link');
+        nx.appendChild(icon('x'));
+        nx.addEventListener('click', function () { Promise.resolve(onSet('')).then(redraw); });
+        nw.appendChild(nx);
+      }
+      return nw;
     }
     if (f.type === 'file') return null;
     ctl = el('input', null, 'vctl');
@@ -246,7 +256,7 @@
     defs.forEach(function (d) {
       var vals = data.values[d.id] || {};
       d.fields.forEach(function (f) {
-        var ctl = editor(f, vals[f.id], node.id, function (val) { U.tags.setValue(node.id, d.id, f.id, val); }, redraw);
+        var ctl = editor(f, vals[f.id], node.id, function (val) { return U.tags.setValue(node.id, d.id, f.id, val); }, redraw);
         if (ctl) fields.appendChild(frow(f, ctl));
       });
     });
@@ -254,7 +264,7 @@
     (node.fl || []).forEach(function (f) {
       var ctl = editor({ type: f.type, name: f.name }, f.value, node.id, function (val) {
         f.value = val == null ? '' : val;
-        U.tree.patch(node.id, { fl: node.fl });
+        return U.tree.patch(node.id, { fl: node.fl });
       }, redraw);
       var rm = el('button', null, 'gbtn delb');
       rm.type = 'button';
@@ -268,7 +278,7 @@
     });
     if (fields.firstChild) wrap.appendChild(fields);
 
-    wrap.appendChild(el('div', 'Items', 'plabel'));
+    wrap.appendChild(el('div', 'Sub Pages', 'plabel'));
     var olbox = el('div', null, 'pitems');
     wrap.appendChild(olbox);
     box.appendChild(wrap);
