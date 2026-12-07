@@ -1,4 +1,4 @@
-/* Ultima Recycle Bin: the list in Settings. A deleted page stays stored, hidden, with everything that belongs to it
+/* Ultima Recycle Bin: a trash icon in Settings that opens the list. A deleted page stays stored, hidden, with everything that belongs to it
    (tags, fields, image, the pages under it). Restore brings it back whole. Delete here is the only permanent delete. */
 (function () {
   'use strict';
@@ -32,12 +32,27 @@
 
   U.bin = { restore: restore, purge: purge };
 
-  /* The Settings section. */
+  /* The Settings section: one trash icon row (with how many are in the bin). Tapping it opens the bin. */
   U.bin.build = function (box) {
     var h = box.querySelector('h3');
-    if (h) { var ic = U.fields.svg('trash'); ic.classList.add('binico'); h.insertBefore(ic, h.firstChild); }
+    if (h) h.remove();
+    var b = el('button', null, 'binopen');
+    b.type = 'button';
+    b.setAttribute('aria-label', 'Recycle Bin');
+    b.title = 'Recycle Bin';
+    b.appendChild(U.fields.svg('trash'));
+    b.appendChild(el('span', 'Recycle Bin'));
+    var cnt = el('span', '', 'bcount');
+    b.appendChild(cnt);
+    b.addEventListener('click', openBin);
+    box.appendChild(b);
+    U.tree.load().then(function (t) { var n = t.bin().length; cnt.textContent = n ? String(n) : ''; });
+  };
+
+  /* The bin: every deleted page with Restore and the permanent delete. */
+  function openBin() {
     var list = el('div', null, 'binlist');
-    box.appendChild(list);
+    U.modal.open('Recycle Bin', list);
     async function draw() {
       var t = await U.tree.load(), items = t.bin();
       list.textContent = '';
@@ -77,5 +92,5 @@
       });
     }
     draw();
-  };
+  }
 })();

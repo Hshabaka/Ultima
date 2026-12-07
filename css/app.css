@@ -496,7 +496,10 @@ html,body{overscroll-behavior-x:none}
 .ofrow .vctl:hover,.pfrow .vctl:hover,.ofrow .vin:hover,.pfrow .vin:hover,.ofrow .vctl:focus,.pfrow .vctl:focus,.ofrow .vin:focus,.pfrow .vin:focus{background:var(--bg);border-color:var(--fbox2)}
 .pfrow{background:var(--fbox);border-bottom:0;padding:3px 10px;margin:2px 0;border-radius:8px}
 #savemsg{top:12px;bottom:auto;z-index:30}
-#sets .sec h3 .binico{width:14px;height:14px;vertical-align:-2px;margin-right:6px}
+#sets .binopen{display:flex;align-items:center;gap:10px;width:100%;min-height:40px;padding:0;border:0;background:transparent;color:var(--fg);font:inherit;font-size:15px;cursor:pointer;text-align:left}
+#sets .binopen svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:var(--ico)}
+#sets .binopen .bcount{margin-left:auto;min-width:22px;height:22px;padding:0 6px;box-sizing:border-box;border-radius:11px;background:var(--act);color:var(--muted);font-size:12px;line-height:22px;text-align:center}
+#sets .binopen .bcount:empty{display:none}
 #sets .brow{display:flex;align-items:center;gap:8px;min-height:44px;border-bottom:1px solid var(--line)}
 #sets .brow:last-child{border-bottom:0}
 #sets .btxt{flex:1;min-width:0;display:flex;flex-direction:column}
