@@ -1,0 +1,28 @@
+name: check
+on:
+  pull_request:
+  push:
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: files.json is current
+        run: python3 build/files.py --check
+      - name: every served file exists, is not empty and JS parses
+        run: |
+          set -e
+          python3 - <<'PY'
+          import json, os, sys
+          bad = []
+          for f in json.load(open('files.json'))['files']:
+              if f == './':
+                  continue
+              if not os.path.exists(f) or os.path.getsize(f) < 20:
+                  bad.append(f)
+          if bad:
+              print('missing or empty:', bad)
+              sys.exit(1)
+          PY
+          for f in js/*.js sw.js; do node --check "$f"; done
+          python3 -c "import json; json.load(open('manifest.webmanifest'))"
