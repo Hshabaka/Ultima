@@ -61,7 +61,7 @@
     timers.forEach(clearTimeout); timers = [];
     var now = Date.now(), sod = new Date(); sod.setHours(0, 0, 0, 0);
     list.forEach(function (r) {
-      if (!r.p.rem) return;
+      if (!r.p.rem && !r.p.rep) return;
       var at = fireTime(r);
       if (at < sod.getTime()) return;
       if (at <= now) { notify(r); return; }
@@ -71,7 +71,7 @@
   }
 
   function draw() {
-    var n = rows.length;
+    var n = rows.filter(function (r) { return r.state; }).length;
     badge.textContent = n > 99 ? '99+' : String(n);
     badge.hidden = !n;
     btn.setAttribute('aria-label', n ? 'Alerts, ' + n : 'Alerts');
@@ -117,7 +117,7 @@
       panel.appendChild(bx);
       panel.appendChild(el('div', 'Tap an alert to open the page. Done items are not shown.', 'alf'));
     }
-    if ('Notification' in window && Notification.permission === 'default' && rows.some(function (r) { return r.p.rem; })) {
+    if ('Notification' in window && Notification.permission === 'default' && rows.some(function (r) { return r.p.rem || r.p.rep; })) {
       var al = el('button', 'Allow notifications', 'alallow'); al.type = 'button';
       al.addEventListener('click', function () { try { Notification.requestPermission().then(function () { refresh(); }); } catch (e) { /* old browser */ } });
       panel.appendChild(al);
@@ -144,7 +144,7 @@
     if (busy) { again = true; return; }
     busy = true;
     try {
-      rows = (await collect()).filter(function (r) { return r.state || r.p.rem; });
+      rows = (await collect()).filter(function (r) { return r.state || r.p.rem || r.p.rep; });
       schedule(rows);
       draw();
     } catch (e) { /* storage not ready; try again on the next refresh */ }

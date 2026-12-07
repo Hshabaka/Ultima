@@ -49,7 +49,7 @@
       function paint() {
         btn.textContent = '';
         var nxt = stt.rep && stt.d ? F.nextDay(stt.d, stt.rep) : stt.d;
-        var sh = ctx ? F.dateState(nxt, ctx.done) : '';
+        var sh = ctx && stt.rem && !stt.rep ? F.dateState(nxt, ctx.done) : '';
         btn.className = 'vctl vdate' + (sh ? ' d-' + sh : '');
         btn.appendChild(el('span', stt.d ? F.dateTimeText(stt.d + (stt.t ? 'T' + stt.t : '')) : 'Empty', stt.d ? 'vtxt' : 'vtxt dim'));
         var ic = el('span', null, 'vicons');

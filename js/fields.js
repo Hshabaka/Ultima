@@ -197,6 +197,12 @@
   function tpart(v) { return typeof v === 'string' && /T\d{2}:\d{2}$/.test(v) ? v.slice(11, 16) : ''; }
   function remKey(f) { return f.id + '~r'; }
   function repKey(f) { return f.id + '~p'; }
+  /* Repeat text: 'Every week', 'Every 3 weeks'. */
+  function repText(rep) {
+    var m = /^(\d{1,3}):(day|week|month|year)$/.exec(rep || '');
+    if (m) return m[1] === '1' ? 'Every ' + m[2] : 'Every ' + m[1] + ' ' + m[2] + 's';
+    return rep ? 'Every ' + rep : 'Does not repeat';
+  }
   function dateTimeText(v) { var t = tpart(v); return dateText(dpart(v)) + (t ? ', ' + t : ''); }
 
   /* A page counts as done when any Checkbox of the same tag is checked. */
@@ -208,8 +214,11 @@
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
     if (!m || !rep) return iso;
     var t0 = today(), y = +m[1], mo = +m[2] - 1, d = +m[3], n = 0;
+    var cm = /^(\d{1,3}):(day|week|month|year)$/.exec(rep), step = cm ? Math.max(1, +cm[1]) : 1, unit = cm ? cm[2] : rep;
+    if (!/^(day|week|month|year)$/.test(unit)) return iso;
     function mk() {
-      var x = rep === 'day' ? new Date(y, mo, d + n) : rep === 'week' ? new Date(y, mo, d + 7 * n) : rep === 'month' ? new Date(y, mo + n, d) : new Date(y + n, mo, d);
+      var k = n * step;
+      var x = unit === 'day' ? new Date(y, mo, d + k) : unit === 'week' ? new Date(y, mo, d + 7 * k) : unit === 'month' ? new Date(y, mo + k, d) : new Date(y + k, mo, d);
       return x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2) + '-' + ('0' + x.getDate()).slice(-2);
     }
     var cur = mk();
@@ -234,15 +243,16 @@
     var fs = def0.fields || [], f = null, i;
     for (i = 0; i < fs.length; i++) if (fs[i].type === 'date' && dpart(vals[fs[i].id])) { f = fs[i]; break; }
     if (!f) return null;
-    var v = vals[f.id], rep = vals[repKey(f)] || '', eff = nextDay(dpart(v), rep);
-    return { f: f, v: v, day: dpart(v), eff: eff, time: tpart(v), rem: vals[remKey(f)] === 'at', rep: rep, state: dateState(eff, isDone(def0, vals)) };
+    for (i = 0; i < fs.length; i++) if (fs[i].type === 'date' && dpart(vals[fs[i].id]) && (vals[remKey(fs[i])] === 'at' || vals[repKey(fs[i])])) { f = fs[i]; break; }
+    var v = vals[f.id], rep = vals[repKey(f)] || '', rem = vals[remKey(f)] === 'at', eff = nextDay(dpart(v), rep);
+    return { f: f, v: v, day: dpart(v), eff: eff, time: tpart(v), rem: rem, rep: rep, state: rem && !rep ? dateState(eff, isDone(def0, vals)) : '' };
   }
 
   U.fields = {
     TYPES: TYPES, OPS: OPS,
     svg: svg, dot: dot,
     def: def, empty: empty, match: match, text: text,
-    dpart: dpart, tpart: tpart, remKey: remKey, repKey: repKey, dateTimeText: dateTimeText, isDone: isDone, nextDay: nextDay, dateState: dateState, dateField: dateField, pickDate: pickDate,
+    dpart: dpart, tpart: tpart, remKey: remKey, repKey: repKey, dateTimeText: dateTimeText, repText: repText, isDone: isDone, nextDay: nextDay, dateState: dateState, dateField: dateField, pickDate: pickDate,
     dateText: dateText, dayName: dayName, link: link, DAYS: DAYS, today: today, addDays: addDays, MONTHS: MONTHS
   };
 })();
