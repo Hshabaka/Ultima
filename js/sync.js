@@ -31,11 +31,7 @@
   }
 
   async function recount() {
-    var all = await store.list('');
-    setStatus({
-      waiting: all.filter(function (r) { return r.dirty; }).length,
-      conflicts: all.filter(function (r) { return r.conflict; }).length
-    });
+    setStatus(await store.counts());
   }
   S.recount = recount;
 
@@ -215,7 +211,7 @@
   }
 
   async function push() {
-    var recs = await store.list('');
+    var recs = await store.dirty();
     for (var i = 0; i < recs.length; i++) {
       if (recs[i].dirty && !recs[i].conflict) await pushOne(recs[i]);   /* a file in conflict waits; the others go on */
     }
@@ -279,7 +275,7 @@
   /* Ask about files in conflict, one at a time. force = also ask again about files marked "Decide later". */
   S.review = async function (force) {
     if (U.modal.isOpen()) return;                           /* never cover another window; asked next time */
-    var all = (await store.list('')).filter(function (r) { return r.conflict && (force || !S.asked[r.key]); });
+    var all = (await store.dirty()).filter(function (r) { return r.conflict && (force || !S.asked[r.key]); });
     for (var i = 0; i < all.length; i++) {
       var rec = await store.get(all[i].path);
       if (!rec || !rec.conflict) continue;
