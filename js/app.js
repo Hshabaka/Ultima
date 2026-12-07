@@ -181,6 +181,17 @@
       }
     }
   }, {
+    id: 'notif', title: 'Notifications', build: function (box) {
+      var line = el('div', 'Checking', 'note');
+      box.appendChild(line);
+      var standalone = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+      var p = 'Notification' in window ? Notification.permission : 'not supported';
+      var swp = navigator.serviceWorker && navigator.serviceWorker.getRegistration ? navigator.serviceWorker.getRegistration() : Promise.resolve(null);
+      Promise.resolve(swp).then(function (r) {
+        line.textContent = 'Permission: ' + p + ' \u00b7 App: ' + (standalone ? 'installed' : 'browser tab') + ' \u00b7 Service worker: ' + (r ? (r.active ? 'ready' : 'not active') : 'none');
+      });
+    }
+  }, {
     id: 'bin', title: 'Recycle Bin', build: function (box) { U.bin.build(box); }
   }];
 
