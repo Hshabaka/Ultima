@@ -1120,13 +1120,14 @@
     nm.appendChild(el('span', row.name || 'Field'));
     r.appendChild(nm);
     var v = el('span', null, 'ofval');
+    var tv = (me.tdata[n.id] && me.tdata[n.id].values[row.tag]) || {};
     var ctl = U.page.editor(row.def, row.value, n.id, function (val) {
       var d = me.tdata[n.id];
       if (!d) return null;
       (d.values[row.tag] || (d.values[row.tag] = {}))[row.def.id] = val;
       me.saveTags(n.id);
       return null;
-    }, function () { me.draw(); });
+    }, function () { me.draw(); }, { vals: tv, set: function (k, val) { var d = me.tdata[n.id]; if (!d) return null; (d.values[row.tag] || (d.values[row.tag] = {}))[k] = val; me.saveTags(n.id); return null; } });
     if (ctl) v.appendChild(ctl);
     r.appendChild(v);
     return r;
