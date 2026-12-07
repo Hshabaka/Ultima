@@ -61,24 +61,61 @@
 
   function keyOf(path) { return String(path).toLowerCase(); }
 
+  /* Keys of the files with edits Dropbox has not received. It is read from the device once, then kept up to date by
+     put, remove and clear below, so counting or finding the waiting files never reads every file (and image) again. */
+  var dirtySet = null;
+  function dirtyKeys() {
+    if (!dirtySet) {
+      dirtySet = run('files', 'readonly', function (s) { return s.getAll(); }).then(function (all) {
+        var set = {};
+        all.forEach(function (r) { if (r.dirty) set[r.key] = r.conflict ? 2 : 1; });
+        return set;
+      });
+      dirtySet.catch(function () { dirtySet = null; });
+    }
+    return dirtySet;
+  }
+  function track(key, isDirty, inConflict) {
+    if (!dirtySet) return;
+    dirtySet.then(function (set) { if (isDirty) set[key] = inConflict ? 2 : 1; else delete set[key]; });
+  }
+
   U.store = {
     get: function (path) { return run('files', 'readonly', function (s) { return s.get(keyOf(path)); }); },
     put: function (rec) {
       if (!rec || !rec.path) return Promise.reject(new Error('path required'));
       rec.key = keyOf(rec.path);
-      return run('files', 'readwrite', function (s) { return s.put(rec); });
+      var key = rec.key, d = !!rec.dirty, c = !!rec.conflict;
+      return run('files', 'readwrite', function (s) { return s.put(rec); }).then(function (x) { track(key, d, c); return x; });
     },
-    remove: function (path) { return run('files', 'readwrite', function (s) { return s.delete(keyOf(path)); }); },
-    /* All records whose path starts with prefix ('' = all). */
+    remove: function (path) {
+      var key = keyOf(path);
+      return run('files', 'readwrite', function (s) { return s.delete(key); }).then(function (x) { track(key, false); return x; });
+    },
+    /* All records whose path starts with prefix ('' = all). A prefix reads only that part of the store. */
     list: function (prefix) {
       var k = keyOf(prefix || '');
-      return run('files', 'readonly', function (s) { return s.getAll(); })
-        .then(function (all) { return all.filter(function (r) { return r.key.indexOf(k) === 0; }); });
+      if (!k) return run('files', 'readonly', function (s) { return s.getAll(); });
+      return run('files', 'readonly', function (s) { return s.getAll(IDBKeyRange.bound(k, k + '\uffff')); });
+    },
+    /* The records with edits Dropbox has not received (edits and deletes; a file in conflict is one of them). */
+    dirty: function () {
+      return dirtyKeys().then(function (set) {
+        return Promise.all(Object.keys(set).map(function (key) { return run('files', 'readonly', function (s) { return s.get(key); }); }))
+          .then(function (a) { return a.filter(function (r) { return r && r.dirty; }); });
+      });
+    },
+    /* { waiting, conflicts }: how many files have edits Dropbox has not received, and how many of those are in conflict. */
+    counts: function () {
+      return dirtyKeys().then(function (set) {
+        var ks = Object.keys(set), c = 0;
+        ks.forEach(function (k) { if (set[k] === 2) c++; });
+        return { waiting: ks.length, conflicts: c };
+      });
     },
     /* Number of files with edits Dropbox has not received (edits and deletes). */
     dirtyCount: function () {
-      return run('files', 'readonly', function (s) { return s.getAll(); })
-        .then(function (all) { return all.filter(function (r) { return r.dirty; }).length; });
+      return dirtyKeys().then(function (set) { return Object.keys(set).length; });
     },
     getMeta: function (k) {
       return run('meta', 'readonly', function (s) { return s.get(k); }).then(function (r) { return r ? r.v : undefined; });
@@ -93,7 +130,7 @@
         return new Promise(function (resolve, reject) {
           var names = ['files', 'queue', 'meta'], t = db.transaction(names, 'readwrite');
           names.forEach(function (n) { t.objectStore(n).clear(); });
-          t.oncomplete = function () { resolve(); };
+          t.oncomplete = function () { dirtySet = null; resolve(); };
           t.onerror = t.onabort = function () { reject(t.error); };
         });
       });
