@@ -18,7 +18,7 @@
   'use strict';
   var U = window.Ultima, el = U.el;
 
-  var CK = 'ultima.collapsed';
+  var CK = 'ultima.fold';
   var HINT = 'Type, / for blocks, # for tags';
 
   /* ---------- small helpers ---------- */
@@ -26,10 +26,12 @@
   function isNarrow() { return window.innerWidth <= 600; }
 
   function loadCollapsed() { try { return JSON.parse(localStorage.getItem(CK)) || {}; } catch (e) { return {}; } }
-  var collapsed = loadCollapsed();
-  function setCollapsed(id, v) {
-    if (v) collapsed[id] = 1; else delete collapsed[id];
-    try { localStorage.setItem(CK, JSON.stringify(collapsed)); } catch (e) { /* storage blocked */ }
+  /* Fold state of a line: 0 = down (fields with data and sub pages), 1 = right (sub pages only), 2 = up (all hidden). */
+  var folds = loadCollapsed();
+  function fold(id) { return folds[id] || 0; }
+  function setFold(id, v) {
+    if (v) folds[id] = v; else delete folds[id];
+    try { localStorage.setItem(CK, JSON.stringify(folds)); } catch (e) { /* storage blocked */ }
   }
 
   function setColor(node, color) {
@@ -40,8 +42,11 @@
   }
 
   /* ---------- menus (slash, hash) and the page picker ---------- */
+  /* One flat list. Date, Number and Url put a field on the line; the others change the line. */
   var SLASH = [
-    { id: 'field', label: 'Field', icon: 'text', sub: true },
+    { id: 'date', label: 'Date', icon: 'date', field: true },
+    { id: 'number', label: 'Number', icon: 'number', field: true },
+    { id: 'url', label: 'Url', icon: 'url', field: true },
     { id: 'ref', label: 'Reference', icon: 'node' },
     { id: 'img', label: 'Image / file', icon: 'img' },
     { id: 'h', label: 'Heading', icon: 'head' },
@@ -49,12 +54,6 @@
     { id: 'bl', label: 'Bullet list', icon: 'bull' },
     { id: 'c', label: 'Callout', icon: 'call' },
     { id: 'link', label: 'Link', icon: 'node' }
-  ];
-  var FIELD_TYPES = [
-    { id: 'text', label: 'Plain', icon: 'text' },
-    { id: 'date', label: 'Date', icon: 'date' },
-    { id: 'number', label: 'Number', icon: 'number' },
-    { id: 'url', label: 'Url', icon: 'url' }
   ];
 
   /* Choose one page from a list (search box on top). Resolves with the node id, or null. */
@@ -272,7 +271,7 @@
 
   /* ---------- drawing ---------- */
   P.visible = function (n) {
-    return !collapsed[n.id];
+    return fold(n.id) < 2;
   };
 
   P.draw = function (focus) {
@@ -288,8 +287,50 @@
     kids.forEach(function (n) { wrap.appendChild(me.item(n)); });
     wrap.appendChild(this.ghost());
     host.appendChild(wrap);
+    this.connect();
+    if (this.ro) this.ro.disconnect();
+    if (window.ResizeObserver) { this.ro = new ResizeObserver(function () { me.connect(); }); this.ro.observe(wrap); }
     if (spec) this.focusLine(spec.id, spec.pos);
     if (this.sel) { var r = this.rowOf(this.sel); if (r) r.classList.add('sel'); }
+  };
+
+  /* Thin connectors: one line leaves the bottom centre of the parent's bullet, and each child gets a rounded
+     branch with an arrowhead that ends at the left side of the child's bullet. Colour = the parent's bullet colour. */
+  P.connect = function () {
+    var wrap = this.wrap;
+    if (!wrap || !wrap.isConnected) return;
+    var NS = 'http://www.w3.org/2000/svg', old = wrap.querySelector(':scope > svg.conn');
+    if (old) old.remove();
+    var svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('class', 'conn');
+    svg.setAttribute('aria-hidden', 'true');
+    var w0 = wrap.getBoundingClientRect(), any = false;
+    function ctr(b) { var r = b.getBoundingClientRect(); return { x: r.left + r.width / 2 - w0.left, y: r.top + r.height / 2 - w0.top }; }
+    Array.prototype.forEach.call(wrap.querySelectorAll('.oitem:not(.ghostrow)'), function (it) {
+      var box = it.querySelector(':scope > .ochildren');
+      if (!box) return;
+      var pb = it.querySelector(':scope > .oline > .bul');
+      var kids = Array.prototype.filter.call(box.children, function (c) { return c.classList.contains('oitem'); });
+      if (!pb || !kids.length) return;
+      var P0 = ctr(pb), color = pb.style.getPropertyValue('--c') || '#9aa0a6', d = '', last = null;
+      var y0 = P0.y + 6.5;
+      kids.forEach(function (k) {
+        var cb = k.querySelector(':scope > .oline > .bul');
+        if (!cb) return;
+        var c = ctr(cb), tip = c.x - 6.5, R = Math.max(2, Math.min(7, tip - P0.x - 5));
+        d += 'M' + P0.x + ' ' + (c.y - R) + 'Q' + P0.x + ' ' + c.y + ' ' + (P0.x + R) + ' ' + c.y + 'L' + tip + ' ' + c.y;
+        d += 'M' + (tip - 4.5) + ' ' + (c.y - 3.2) + 'L' + tip + ' ' + c.y + 'L' + (tip - 4.5) + ' ' + (c.y + 3.2);
+        last = { y: c.y - R, R: R };
+      });
+      if (!last) return;
+      d = 'M' + P0.x + ' ' + y0 + 'L' + P0.x + ' ' + last.y + d;
+      var path = document.createElementNS(NS, 'path');
+      path.setAttribute('d', d);
+      path.setAttribute('stroke', color.trim());
+      svg.appendChild(path);
+      any = true;
+    });
+    if (any) wrap.insertBefore(svg, wrap.firstChild);
   };
 
   P.rowOf = function (id) { return this.host.querySelector('.oitem[data-id="' + id + '"] > .oline'); };
@@ -348,10 +389,12 @@
     /* expand / collapse toggle: left on desktop, right on phone (CSS). Always there so lines stay aligned. */
     var ar = el('button', null, 'arrowbtn' + (hasBody ? '' : ' none'));
     ar.type = 'button';
-    ar.setAttribute('aria-label', collapsed[n.id] ? 'Expand' : 'Collapse');
-    ar.appendChild(icon(collapsed[n.id] ? 'chevr' : 'chevd'));
+    var fs = fold(n.id);
+    ar.setAttribute('aria-label', fs === 0 ? 'Fields and sub pages shown' : fs === 1 ? 'Only sub pages shown' : 'Everything hidden');
+    ar.dataset.fold = String(fs);
+    ar.appendChild(icon(fs === 0 ? 'chevd' : fs === 1 ? 'chevr' : 'chevu'));
     ar.addEventListener('click', function () {
-      setCollapsed(n.id, !collapsed[n.id]);
+      setFold(n.id, (fold(n.id) + 1) % 3);
       me.draw();
     });
     line.appendChild(ar);
@@ -407,9 +450,9 @@
     });
     item.appendChild(line);
 
-    if (hasBody && !collapsed[n.id]) {
+    if (hasBody && fold(n.id) < 2) {
       var box = el('div', null, 'ochildren');
-      if (rows.length) {
+      if (rows.length && fold(n.id) === 0) {
         var fl = el('div', null, 'ofields');
         rows.forEach(function (r) { fl.appendChild(me.fieldRow(n, r)); });
         box.appendChild(fl);
@@ -574,7 +617,6 @@
     var q = v.slice(i + 1, pos);
     if (this.menu && this.menu.kind === (ch === '/' ? 'slash' : 'hash') && this.menu.id === n.id) {
       this.menu.start = i; this.menu.query = q; this.menu.index = 0;
-      if (this.menu.level === 'field') this.menu.level = 'main';
       this.renderMenu();
     } else this.openMenu(ch === '/' ? 'slash' : 'hash', n.id, ta, i, q);
   };
@@ -587,8 +629,7 @@
   P.menuItems = function () {
     var m = this.menu, q = m.query.toLowerCase();
     if (m.kind === 'slash') {
-      var src = m.level === 'field' ? FIELD_TYPES : SLASH;
-      return src.filter(function (it) { return m.level === 'field' || !q || it.label.toLowerCase().indexOf(q) >= 0; });
+      return SLASH.filter(function (it) { return !q || it.label.toLowerCase().indexOf(q) >= 0; });
     }
     var out = [], me = this;
     this.defList.forEach(function (d) {
@@ -602,7 +643,7 @@
 
   P.openMenu = function (kind, id, ta, start, query) {
     this.closeMenu();
-    this.menu = { kind: kind, id: id, ta: ta, start: start, query: query, index: 0, level: 'main', el: null };
+    this.menu = { kind: kind, id: id, ta: ta, start: start, query: query, index: 0, el: null };
     this.renderMenu();
   };
 
@@ -612,17 +653,9 @@
     var items = this.menuItems();
     if (!items.length) { this.closeMenu(); return; }
     if (m.index >= items.length) m.index = items.length - 1;
-    var box = m.el || (m.el = el('div', null, 'omenu'));
+    var box = m.el || (m.el = el('div', null, 'omenu' + (m.kind === 'slash' ? ' two' : '')));
     box.textContent = '';
     box.setAttribute('role', 'listbox');
-    if (m.level === 'field') {
-      var back = el('button', null, 'mi back');
-      back.type = 'button';
-      back.appendChild(icon('chevl', 'ic'));
-      back.appendChild(el('span', 'Field'));
-      back.addEventListener('click', function () { m.level = 'main'; m.index = 0; me.renderMenu(); });
-      box.appendChild(back);
-    }
     items.forEach(function (it, i) {
       var b = el('button', null, 'mi' + (i === m.index ? ' hot' : ''));
       b.type = 'button';
@@ -631,7 +664,6 @@
       else if (it.create) b.appendChild(icon('plus', 'ic'));
       else b.appendChild(icon(it.icon || 'text', 'ic'));
       b.appendChild(el('span', it.label, 'ml'));
-      if (it.sub) b.appendChild(el('span', '\u203a', 'mk'));
       b.addEventListener('click', function () { m.index = i; me.pickMenu(it); });
       box.appendChild(b);
     });
@@ -650,12 +682,11 @@
     if (e.key === 'ArrowDown') { e.preventDefault(); m.index = (m.index + 1) % items.length; this.renderMenu(); return true; }
     if (e.key === 'ArrowUp') { e.preventDefault(); m.index = (m.index + items.length - 1) % items.length; this.renderMenu(); return true; }
     if (e.key === 'Escape') { e.preventDefault(); this.closeMenu(); return true; }
-    if (e.key === 'Enter' || e.key === 'Tab' || (e.key === 'ArrowRight' && items[m.index] && items[m.index].sub)) {
+    if (e.key === 'Enter' || e.key === 'Tab') {
       e.preventDefault();
       if (items[m.index]) this.pickMenu(items[m.index]);
       return true;
     }
-    if (e.key === 'ArrowLeft' && m.level === 'field') { e.preventDefault(); m.level = 'main'; m.index = 0; this.renderMenu(); return true; }
     return false;
   };
 
@@ -670,8 +701,7 @@
 
   P.pickMenu = function (it) {
     var me = this, m = this.menu;
-    if (m.kind === 'slash' && it.sub) { m.level = 'field'; m.index = 0; this.renderMenu(); return; }
-    var id = m.id, level = m.level, kind = m.kind;
+    var id = m.id, kind = m.kind;
     var n = this.stripTrigger();
     this.closeMenu();
     this.save(id, ['title']);
@@ -688,7 +718,7 @@
       this.draw({ id: id, pos: n.title.length });
       return;
     }
-    if (level === 'field') {
+    if (it.field) {
       n.fl = (n.fl || []).concat([{ id: U.tree.rid(), name: '', type: it.id, value: '' }]);
       this.save(id, ['title', 'fl']);
       this.draw();
@@ -778,7 +808,7 @@
       this.save(id, ['title']);
       var kids = this.kids(id);
       var nn;
-      if (kids.length && !collapsed[id] && after === '' && pos === ta.value.length) nn = this.newNode(id, null, '');
+      if (kids.length && fold(id) < 2 && after === '' && pos === ta.value.length) nn = this.newNode(id, null, '');
       else nn = this.newNode(n.parent, id, after);
       if (n.cb > 0 && !this.isTask(id)) nn.cb = 1;
       if (nn.title !== '') this.save(nn.id, ['title']);
@@ -847,7 +877,7 @@
       var last = this.kids(up.id).pop();
       n.order = this.orderAfter(up.id, last ? last.id : null, id);
       n.parent = up.id;
-      setCollapsed(up.id, false);
+      if (fold(up.id) === 2) setFold(up.id, 0);
     } else if (how === 'out') {
       if (!n.parent || n.parent === this.root) return;
       var par = this.nodes[n.parent];
@@ -880,11 +910,11 @@
     else if (name === 'out') this.move(id, 'out');
     else if (name === 'up') this.move(id, 'up');
     else if (name === 'down') this.move(id, 'down');
-    else if (name === 'hash') {
+    else if (name === 'hash' || name === 'slash') {
       var ta = this.taOf(id);
       if (!ta) return;
       ta.focus();
-      var pos = ta.selectionStart, v = ta.value, add = (pos > 0 && !/\s/.test(v.charAt(pos - 1)) ? ' ' : '') + '#';
+      var pos = ta.selectionStart, v = ta.value, add = (pos > 0 && !/\s/.test(v.charAt(pos - 1)) ? ' ' : '') + (name === 'slash' ? '/' : '#');
       ta.value = v.slice(0, pos) + add + v.slice(pos);
       var np = pos + add.length;
       ta.setSelectionRange(np, np);
@@ -954,7 +984,7 @@
     if (!hit) { d.mark.style.display = 'none'; return; }
     var hid = hit.dataset.id, hn = this.nodes[hid], hr = hit.firstChild.getBoundingClientRect();
     var mode = where === 'before' ? 'before' : 'after';
-    if (mode === 'after' && this.kids(hid).length && !collapsed[hid]) mode = 'first';
+    if (mode === 'after' && this.kids(hid).length && fold(hid) < 2) mode = 'first';
     if (mode === 'after' && x - d.x0 > 32) mode = 'child';
     d.to = { id: hid, mode: mode };
     var top = where === 'before' ? hr.top : hr.bottom, left = hr.left + (mode === 'child' || mode === 'first' ? 34 : 6);
@@ -975,7 +1005,7 @@
     if (apply && to && n) {
       var t = this.nodes[to.id];
       if (!this.inSubtree(to.id, d.id)) {
-        if (to.mode === 'child') { var last = this.kids(t.id).pop(); n.order = this.orderAfter(t.id, last && last.id !== d.id ? last.id : null, d.id); n.parent = t.id; setCollapsed(t.id, false); }
+        if (to.mode === 'child') { var last = this.kids(t.id).pop(); n.order = this.orderAfter(t.id, last && last.id !== d.id ? last.id : null, d.id); n.parent = t.id; if (fold(t.id) === 2) setFold(t.id, 0); }
         else if (to.mode === 'first') { n.order = this.orderAfter(t.id, null, d.id); n.parent = t.id; }
         else if (to.mode === 'after') { n.order = this.orderAfter(t.parent, t.id, d.id); n.parent = t.parent; }
         else {
@@ -1009,19 +1039,41 @@
   var base = P.item;
   P.item = function (n) {
     var item = base.call(this, n), me = this;
-    if (n.fl && n.fl.length && !collapsed[n.id]) {
-      /* editable editors for the fields typed on the line replace the read-only rows */
-      var box = item.querySelector('.ofields');
+    if (fold(n.id) === 0) {
+      /* every field row on the line is editable in place (tag fields with data, and fields typed on the line) */
+      var box = item.querySelector(':scope > .ochildren > .ofields');
       if (box) {
+        var tpl = me.fieldRows(n);
         Array.prototype.slice.call(box.querySelectorAll('.ofrow')).forEach(function (r, idx) {
-          var tpl = me.fieldRows(n), row = tpl[idx];
-          if (!row || !row.inline) return;
-          r.replaceWith(me.inlineEditor(n, row.inline));
+          var row = tpl[idx];
+          if (!row) return;
+          if (row.inline) r.replaceWith(me.inlineEditor(n, row.inline));
+          else if (row.def && row.tag && row.type !== 'file') r.replaceWith(me.tagEditor(n, row));
         });
         box.classList.add('inlinefields');
       }
     }
     return item;
+  };
+
+  /* A tag field with data, edited in place on the line. */
+  P.tagEditor = function (n, row) {
+    var me = this, r = el('div', null, 'ofrow edit');
+    var nm = el('span', null, 'ofname');
+    nm.appendChild(icon(row.type, 'ic'));
+    nm.appendChild(el('span', row.name || 'Field'));
+    r.appendChild(nm);
+    var v = el('span', null, 'ofval');
+    var ctl = U.page.editor(row.def, row.value, n.id, function (val) {
+      var d = me.tdata[n.id];
+      if (!d) return null;
+      (d.values[row.tag] || (d.values[row.tag] = {}))[row.def.id] = val;
+      me.saveTags(n.id);
+      return null;
+    }, function () { me.draw(); });
+    if (ctl) v.appendChild(ctl);
+    r.appendChild(v);
+    return r;
   };
 
   P.inlineEditor = function (n, fid) {
@@ -1070,7 +1122,7 @@
     el: null, pending: null, on: false,
     ACTIONS: [
       ['chk', 'checkbox', 'Checkbox'], ['out', 'outd', 'Outdent'], ['in', 'ind', 'Indent'], ['up', 'up', 'Move up'],
-      ['down', 'down', 'Move down'], ['hash', null, 'Tag'], ['at', null, 'Reference'], ['attach', 'attach', 'Attach']
+      ['down', 'down', 'Move down'], ['hash', null, 'Tag'], ['slash', null, 'Blocks'], ['at', null, 'Reference'], ['attach', 'attach', 'Attach']
     ],
     build: function () {
       var bar = el('div', null, 'otool');
@@ -1082,7 +1134,7 @@
         b.type = 'button';
         b.dataset.act = a[0];
         b.setAttribute('aria-label', a[2]);
-        if (a[1]) b.appendChild(icon(a[1])); else b.appendChild(el('span', a[0] === 'hash' ? '#' : '@'));
+        if (a[1]) b.appendChild(icon(a[1])); else b.appendChild(el('span', a[0] === 'hash' ? '#' : a[0] === 'slash' ? '/' : '@'));
         b.addEventListener('mousedown', function (e) { e.preventDefault(); });
         b.addEventListener('click', function () {
           var o = U.outline.current;
