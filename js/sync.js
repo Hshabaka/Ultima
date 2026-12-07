@@ -90,8 +90,10 @@
     S.running = (async function () {
       setStatus({ phase: 'syncing' });
       try {
+        S.changed = false;
         await pull();
         await push();
+        if (S.changed) redraw();
         setStatus({ phase: 'idle', lastOk: Date.now(), error: null, kind: null });
       } catch (e) {
         setStatus({ phase: e.kind === 'network' ? 'offline' : 'error', error: e.message, kind: e.kind });
@@ -119,6 +121,23 @@
   async function remoteDeleted(rec) {
     if (!rec.dirty || rec.deleted) await store.remove(rec.path);   /* untouched here, or deleted on both sides */
     else { rec.conflict = { deleted: true }; await store.put(rec); }  /* I edited it, Dropbox deleted it */
+  }
+
+  /* Files changed by another device: draw the open screen again. Not while a field is being typed in:
+     then it waits until the cursor leaves the field. */
+  function typing() {
+    var a = document.activeElement;
+    return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable);
+  }
+  function redraw() {
+    if (!U.refresh) return;
+    if (!typing()) { U.refresh(); return; }
+    if (S.waitingRedraw) return;
+    S.waitingRedraw = true;
+    document.addEventListener('focusout', function f() {
+      document.removeEventListener('focusout', f, true);
+      setTimeout(function () { S.waitingRedraw = false; if (typing()) redraw(); else U.refresh(); }, 400);
+    }, true);
   }
 
   /* How many files are downloaded at once during a pull. */
@@ -159,6 +178,7 @@
     for (var i = 0; i < res.entries.length; i++) {
       var e = res.entries[i], rec = await store.get(e.path);
       if (e.tag === 'deleted') {
+        S.changed = true;
         if (e.folder) {                                     /* a folder went away: every file under it did */
           var under = await store.list(e.path + '/');
           for (var k = 0; k < under.length; k++) await remoteDeleted(under[k]);
@@ -167,7 +187,7 @@
       }
       seen[e.path.toLowerCase()] = 1;
       if (rec && rec.rev === e.rev) continue;               /* nothing new */
-      need.push(e);
+      need.push(e); S.changed = true;
     }
     /* Download in batches: a big first pull is parallel requests, not one long line.
        Progress goes through the status, so Settings can show "Syncing 12 of 340". */
