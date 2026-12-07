@@ -23,16 +23,12 @@
 
   /* ============ Theme ============ */
   var root = document.documentElement;
-  var tb = document.getElementById('theme');
   var tm = document.querySelector('meta[name=theme-color]');
   function theme(t, keep) {
     if (t === 'dark') root.setAttribute('data-theme', 'dark'); else root.removeAttribute('data-theme');
     if (tm) tm.setAttribute('content', t === 'dark' ? '#111418' : '#ffffff');
     if (!keep) try { localStorage.setItem('ultima.theme', t); } catch (e) { /* storage blocked */ }
-    tb.title = t === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
-    tb.setAttribute('aria-label', tb.title);
   }
-  tb.addEventListener('click', function () { theme(root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'); });
   theme(root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light', true);
 
   /* ============ Wave ring (shown while a sync runs, at least 1.4 s) ============ */
@@ -214,6 +210,31 @@
     return b;
   }
 
+  /* The Theme row of the Settings menu: Light | Dark. */
+  function themeRow() {
+    var r = el('div', null, 'mi trow');
+    r.appendChild(U.fields.svg(root.getAttribute('data-theme') === 'dark' ? 'moon' : 'sun'));
+    r.appendChild(el('span', 'Theme'));
+    var sw = el('div', null, 'tsw'); sw.setAttribute('role', 'group'); sw.setAttribute('aria-label', 'Theme');
+    [['light', 'Light', 'sun'], ['dark', 'Dark', 'moon']].forEach(function (o) {
+      var b = el('button', null, 'tsb'); b.type = 'button';
+      var on = (root.getAttribute('data-theme') === 'dark') === (o[0] === 'dark');
+      if (on) b.classList.add('on');
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      b.appendChild(U.fields.svg(o[2]));
+      b.appendChild(el('span', o[1]));
+      b.addEventListener('click', function (e) {
+        e.stopPropagation();
+        theme(o[0]);
+        Array.prototype.forEach.call(sw.children, function (c, i) { c.classList.toggle('on', c === b); c.setAttribute('aria-pressed', c === b ? 'true' : 'false'); });
+        r.firstChild.replaceWith(U.fields.svg(o[0] === 'dark' ? 'moon' : 'sun'));
+      });
+      sw.appendChild(b);
+    });
+    r.appendChild(sw);
+    return r;
+  }
+
   function openPop(err) {
     pop.textContent = '';
     var act = U.session.active();
@@ -232,11 +253,13 @@
       var m1 = mitem(ICO.gear, 'Settings');
       m1.onclick = function () { pop.hidden = true; openSettings(); };
       pop.appendChild(m1);
+      pop.appendChild(themeRow());
       pop.appendChild(document.createElement('hr'));
       var m2 = mitem(ICO.out, 'Log out');
       m2.onclick = logout;
       pop.appendChild(m2);
     } else {
+      pop.appendChild(themeRow());
       if (err) {
         var m = el('span', err);
         m.id = 'msg';
