@@ -1,21 +1,24 @@
 /* Ultima device store (part 1).
    Everything the app keeps on this device lives in one IndexedDB database called "ultima".
 
-   files  one record per Dropbox file:
-          { key, path, content, rev, pulled, dirty, deleted, conflict, v }
-          key      lower-case path (Dropbox ignores case, so we do too)
-          path     the path as Dropbox spells it, relative to the app folder, e.g. "/lists/groceries.json"
+   files  one record per file:
+          { key, path, content, revs, sv, pulled, dirty, deleted, conflict, v }
+          key      lower-case path (the stores ignore case, so we do too)
+          path     the path as the store spells it, relative to the app folder, e.g. "/lists/groceries.json"
           content  the file text
-          rev      the Dropbox version this copy is based on (empty if it never reached Dropbox)
-          pulled   Dropbox's modified time at the last pull (for display only, never used to decide)
-          dirty    true while there are edits Dropbox has not received
-          deleted  true while a delete has not reached Dropbox
-          conflict set when Dropbox has a newer version than the one this edit started from
-          v        counts edits, so a sync can tell if the user edited again while it was uploading
+          v        counts content changes here (edits, and files taken from a store)
+          revs     per store, the version this copy is based on: { dbx: "...", od: "..." } (missing = the store never had it)
+          sv       per store, the value of v that store is known to hold: { dbx: 3 }.
+                   A store is behind when sv[store] differs from v, so a change is sent to every store, one by one.
+          pulled   the store's modified time at the last pull (for display only, never used to decide)
+          dirty    true while any connected store has not received the latest change
+          deleted  true while a delete has not reached every store
+          conflict null, or per store: { dbx: { rev, modified } or { deleted: true } } when that store has a newer version
    queue  reserved for later (ordered list of waiting actions)
-   meta   small values: the Dropbox change cursor, kept backups
+   meta   small values: the change cursor and listing signature per store, the connected stores, kept backups
 
-   All functions return promises. Nothing here talks to Dropbox. */
+   Records written by the first version (one "rev", one "conflict") are converted when they are read.
+   All functions return promises. Nothing here talks to a store. */
 (function () {
   'use strict';
   var U = window.Ultima = window.Ultima || {};
@@ -61,7 +64,17 @@
 
   function keyOf(path) { return String(path).toLowerCase(); }
 
-  /* Keys of the files with edits Dropbox has not received. It is read from the device once, then kept up to date by
+  /* A record from the first version has one rev and one conflict, all about Dropbox. */
+  function norm(r) {
+    if (!r || r.revs) return r;
+    r.revs = r.rev ? { dbx: r.rev } : {};
+    r.sv = { dbx: r.dirty ? -1 : (r.v || 0) };
+    if (r.conflict) r.conflict = { dbx: r.conflict };
+    delete r.rev;
+    return r;
+  }
+
+  /* Keys of the files with changes a store has not received. It is read from the device once, then kept up to date by
      put, remove and clear below, so counting or finding the waiting files never reads every file (and image) again. */
   var dirtySet = null;
   function dirtyKeys() {
@@ -81,7 +94,7 @@
   }
 
   U.store = {
-    get: function (path) { return run('files', 'readonly', function (s) { return s.get(keyOf(path)); }); },
+    get: function (path) { return run('files', 'readonly', function (s) { return s.get(keyOf(path)); }).then(norm); },
     put: function (rec) {
       if (!rec || !rec.path) return Promise.reject(new Error('path required'));
       rec.key = keyOf(rec.path);
@@ -95,17 +108,18 @@
     /* All records whose path starts with prefix ('' = all). A prefix reads only that part of the store. */
     list: function (prefix) {
       var k = keyOf(prefix || '');
-      if (!k) return run('files', 'readonly', function (s) { return s.getAll(); });
-      return run('files', 'readonly', function (s) { return s.getAll(IDBKeyRange.bound(k, k + '\uffff')); });
+      var all = !k ? run('files', 'readonly', function (s) { return s.getAll(); })
+        : run('files', 'readonly', function (s) { return s.getAll(IDBKeyRange.bound(k, k + '\uffff')); });
+      return all.then(function (a) { return a.map(norm); });
     },
-    /* The records with edits Dropbox has not received (edits and deletes; a file in conflict is one of them). */
+    /* The records with changes a connected store has not received (edits and deletes; a file in conflict is one of them). */
     dirty: function () {
       return dirtyKeys().then(function (set) {
         return Promise.all(Object.keys(set).map(function (key) { return run('files', 'readonly', function (s) { return s.get(key); }); }))
-          .then(function (a) { return a.filter(function (r) { return r && r.dirty; }); });
+          .then(function (a) { return a.map(norm).filter(function (r) { return r && r.dirty; }); });
       });
     },
-    /* { waiting, conflicts }: how many files have edits Dropbox has not received, and how many of those are in conflict. */
+    /* { waiting, conflicts }: how many files have changes a store has not received, and how many of those are in conflict. */
     counts: function () {
       return dirtyKeys().then(function (set) {
         var ks = Object.keys(set), c = 0;
@@ -113,7 +127,7 @@
         return { waiting: ks.length, conflicts: c };
       });
     },
-    /* Number of files with edits Dropbox has not received (edits and deletes). */
+    /* Number of files with changes a store has not received (edits and deletes). */
     dirtyCount: function () {
       return dirtyKeys().then(function (set) { return Object.keys(set).length; });
     },

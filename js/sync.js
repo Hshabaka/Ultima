@@ -1,25 +1,28 @@
 /* Ultima sync engine (part 3), data API for views, and status (part 6).
 
    Approved strategy:
-   1. Dropbox is the source. Every file remembers the Dropbox "rev" it was last based on.
+   1. The stores (Dropbox, OneDrive) are the source. Every file remembers, per store, the "rev" it was last based on.
       We compare revs, never times and never the device clock.
-   2. A cycle is: pull, then push. It never runs twice at once and never throws.
-   3. Pull never overwrites a file that has unsynced edits.
-   4. Push is conditional on the rev: Dropbox refuses instead of overwriting (see dropbox.js upload).
-   5. If Dropbox has a newer version of a file the user edited, the user chooses:
-        Use Dropbox version  (theirs replaces mine here; mine is kept on this device for 5 days)
-        Use my version       (mine replaces theirs on Dropbox; checked against the version they saw)
+   2. A cycle is: pull from every connected store, then push to every connected store. It never runs twice at once and never throws.
+      A store that fails (offline, signed out) never stops the other one.
+   3. Pull never overwrites a file that has changes the store has not received.
+   4. Push is conditional on the rev: the store refuses instead of overwriting (see dropbox.js, onedrive.js).
+   5. A change that reaches one store is sent on to the other, so the stores act as one.
+   6. If a store has a newer version of a file the user edited, the user chooses:
+        Use <store> version  (theirs replaces mine here; mine is kept on this device for 5 days)
+        Use my version       (mine replaces theirs in that store; checked against the version they saw)
         Decide later         (nothing changes; that file waits; asked again next time the app opens)
-   6. Deletes are never silent: a delete that meets a changed file, or an edit that meets a deleted file, is a choice too.
-   7. Files are independent: a problem with one file never blocks the others.
-   8. Offline is normal: edits stay on the device (dirty) and go when the connection is back. */
+      A store that holds the same text as this device is not a conflict.
+   7. Deletes are never silent: a delete that meets a changed file, or an edit that meets a deleted file, is a choice too.
+   8. Files are independent: a problem with one file never blocks the others.
+   9. Offline is normal: edits stay on the device (dirty) and go when the connection is back. */
 (function () {
   'use strict';
-  var U = window.Ultima, store = U.store, dbx = U.dbx;
+  var U = window.Ultima, store = U.store;
 
   /* ============ Part 6: status, in one place ============ */
   var S = U.sync = {
-    status: { phase: 'idle', lastOk: null, kind: null, error: null, waiting: 0, conflicts: 0, progress: null },
+    status: { phase: 'idle', lastOk: null, kind: null, error: null, store: null, waiting: 0, conflicts: 0, progress: null },
     listeners: [], timer: null, running: null, asked: {}
   };
 
@@ -43,11 +46,12 @@
     if (s.waiting) { n = s.waiting; extra += ' \u00b7 ' + n + (n === 1 ? ' edit' : ' edits') + ' waiting'; }
     if (s.conflicts) { n = s.conflicts; extra += ' \u00b7 ' + n + (n === 1 ? ' file needs' : ' files need') + ' your choice'; }
     if (s.phase === 'error' || s.phase === 'offline') {
+      var nm = s.store || 'Dropbox';
       var m = {
         network: 'No connection. Your edits stay on this device and sync later.',
-        auth: 'Dropbox sign-in expired. Log out and sign in again.',
-        scope: 'The Dropbox app has no permission for files. Check its permissions in the Dropbox console.',
-        limit: 'Dropbox asked to slow down. Trying again soon.'
+        auth: nm + ' sign-in expired. Log out and sign in again.',
+        scope: 'The ' + nm + ' app has no permission for files.' + (nm === 'Dropbox' ? ' Check its permissions in the Dropbox console.' : ''),
+        limit: nm + ' asked to slow down. Trying again soon.'
       }[s.kind] || 'Sync failed. Trying again soon.';
       return m + extra;
     }
@@ -55,17 +59,86 @@
     return extra ? extra.slice(3) : '';
   };
 
+  /* ============ Records: what each store knows ============ */
+  function synced(rec, id) { return !!rec.sv && rec.sv[id] === rec.v; }
+  function setConflict(rec, id, c) { rec.conflict = rec.conflict || {}; rec.conflict[id] = c; }
+  function dropConflict(rec, id) { if (rec.conflict) delete rec.conflict[id]; }
+  function activeIds() { return U.session.active().map(function (r) { return r.id; }); }
+  function nameOf(id) { var r = U.session.get(id); return r ? r.name : id; }
+
+  /* Recompute dirty (some connected store is behind) and conflict (only for connected stores). */
+  function settle(rec) {
+    var act = activeIds();
+    rec.dirty = act.some(function (id) { return !synced(rec, id); });
+    if (rec.conflict) {
+      var any = false;
+      for (var k in rec.conflict) { if (act.indexOf(k) < 0) delete rec.conflict[k]; else any = true; }
+      if (!any) rec.conflict = null;
+    }
+    return rec;
+  }
+
+  /* Write a record. A delete that every connected store has seen is forgotten. */
+  async function save(rec) {
+    settle(rec);
+    if (rec.deleted && !rec.dirty) { await store.remove(rec.path); return null; }
+    await store.put(rec);
+    return rec;
+  }
+
+  /* The connected stores that still hold this file. */
+  function holders(rec) {
+    var act = activeIds();
+    return Object.keys(rec.revs || {}).filter(function (id) { return rec.revs[id] && act.indexOf(id) >= 0; });
+  }
+
+  /* A store no longer has this file and this device has no edits for it: the delete wins, and goes on to the other stores. */
+  async function dropHere(id, rec) {
+    delete rec.revs[id];
+    if (holders(rec).length) { rec.deleted = true; rec.v = (rec.v || 0) + 1; rec.sv[id] = rec.v; await save(rec); }
+    else await store.remove(rec.path);
+  }
+
+  /* A store connected or disconnected: every file is checked again for what each connected store still needs. */
+  S.activeSet = async function () {
+    var now = activeIds().sort().join(','), was = await store.getMeta('active');
+    if (was === now) return;
+    var all = await store.list('');
+    for (var i = 0; i < all.length; i++) {
+      var r = settle(all[i]);
+      if (r.deleted && !r.dirty) await store.remove(r.path);
+      else await store.put(r);                              /* also writes records still in the first version's shape */
+    }
+    await store.setMeta('active', now);
+    await recount();
+  };
+
+  /* One store was disconnected on this device: forget what it knew about every file. */
+  S.forget = async function (id) {
+    var all = await store.list('');
+    for (var i = 0; i < all.length; i++) {
+      var r = all[i];
+      delete r.revs[id]; delete r.sv[id]; dropConflict(r, id);
+      await save(r);
+    }
+    await store.setMeta('cursor.' + id, null);
+    await store.setMeta('sig.' + id, null);
+    S.asked = {};
+  };
+
   /* ============ Data API: what views use to read and write content ============ */
   /* Paths are relative to the app folder, one folder per page, one small JSON file per item:
-     "/lists/groceries.json". Views never talk to Dropbox; they call these and sync does the rest. */
+     "/lists/groceries.json". Views never talk to a store; they call these and sync does the rest. */
+  function isSynced(path) { return /\.json$/i.test(path); }
+
   U.data = {
     read: function (path) { return store.get(path).then(function (r) { return r && !r.deleted ? r.content : null; }); },
     list: function (prefix) { return store.list(prefix).then(function (a) { return a.filter(function (r) { return !r.deleted; }); }); },
     save: async function (path, text) {
-      if (!dbx.isSynced(path)) throw new Error('only .json files are synced');
-      var r = (await store.get(path)) || { path: path, rev: null, pulled: null, v: 0 };
-      r.content = text; r.dirty = true; r.deleted = false; r.v = (r.v || 0) + 1;
-      await store.put(r);
+      if (!isSynced(path)) throw new Error('only .json files are synced');
+      var r = (await store.get(path)) || { path: path, revs: {}, sv: {}, pulled: null, v: 0 };
+      r.content = text; r.deleted = false; r.v = (r.v || 0) + 1;
+      await save(r);
       await recount();
       S.soon();
       return r;
@@ -73,8 +146,8 @@
     remove: async function (path) {
       var r = await store.get(path);
       if (!r) return;
-      if (!r.rev) await store.remove(path);                 /* never reached Dropbox: just forget it */
-      else { r.deleted = true; r.dirty = true; r.v = (r.v || 0) + 1; await store.put(r); }
+      if (!Object.keys(r.revs).some(function (k) { return r.revs[k]; })) await store.remove(path);   /* never reached a store: just forget it */
+      else { r.deleted = true; r.v = (r.v || 0) + 1; await save(r); }
       await recount();
       S.soon();
     }
@@ -85,15 +158,22 @@
     if (S.running) return S.running;
     S.running = (async function () {
       setStatus({ phase: 'syncing' });
+      var err = null, failed = {};
       try {
         S.changed = false;
-        await pull();
-        await push();
-        if (S.changed) redraw();
-        setStatus({ phase: 'idle', lastOk: Date.now(), error: null, kind: null });
+        await S.activeSet();
+        var rs = U.session.active();
+        for (var i = 0; i < rs.length; i++) {
+          try { await pull(rs[i]); }
+          catch (e) { failed[rs[i].id] = 1; err = err || { e: e, store: rs[i].name }; }
+        }
+        err = (await push(rs, failed)) || err;
       } catch (e) {
-        setStatus({ phase: e.kind === 'network' ? 'offline' : 'error', error: e.message, kind: e.kind });
+        err = err || { e: e, store: null };
       }
+      if (S.changed) redraw();
+      if (err) setStatus({ phase: err.e.kind === 'network' ? 'offline' : 'error', error: err.e.message, kind: err.e.kind, store: err.store, progress: null });
+      else setStatus({ phase: 'idle', lastOk: Date.now(), error: null, kind: null, store: null });
       await recount();
       S.running = null;
     })();
@@ -106,17 +186,20 @@
     S.timer = setTimeout(function () { if (U.runSync) U.runSync(); }, 2000);
   };
 
-  /* Forget sync state (log out). */
+  /* Forget sync state (log out of everything). */
   S.stop = function () {
     clearTimeout(S.timer);
     S.asked = {};
-    setStatus({ phase: 'idle', lastOk: null, error: null, kind: null, waiting: 0, conflicts: 0 });
+    setStatus({ phase: 'idle', lastOk: null, error: null, kind: null, store: null, waiting: 0, conflicts: 0 });
   };
 
-  /* A file Dropbox no longer has (or a folder that was deleted). */
-  async function remoteDeleted(rec) {
-    if (!rec.dirty || rec.deleted) await store.remove(rec.path);   /* untouched here, or deleted on both sides */
-    else { rec.conflict = { deleted: true }; await store.put(rec); }  /* I edited it, Dropbox deleted it */
+  /* A store no longer has this file. */
+  async function remoteDeleted(R, rec) {
+    var id = R.id;
+    if (!rec.revs[id]) return;
+    if (rec.deleted) { delete rec.revs[id]; rec.sv[id] = rec.v; dropConflict(rec, id); await save(rec); return; }   /* deleted on both sides */
+    if (!synced(rec, id)) { delete rec.revs[id]; setConflict(rec, id, { deleted: true }); await save(rec); return; }   /* I edited it, the store deleted it */
+    await dropHere(id, rec);                                /* untouched here: the delete wins */
   }
 
   /* Files changed by another device: draw the open screen again. Not while a field is being typed in:
@@ -141,48 +224,58 @@
 
   /* Take one remote file: download it, then decide against the freshest local record
      (re-read after the download: the user may have edited while it was in flight). */
-  async function applyRemote(e) {
-    var d;
-    try { d = await dbx.download(e.path); }
+  async function applyRemote(R, e) {
+    var id = R.id, d;
+    try { d = await R.api.download(e.path); }
     catch (x) { if (x.kind === 'notfound') return; throw x; }
     var rec = await store.get(e.path);
-    if (rec && rec.deleted) {                             /* I deleted it, Dropbox has a newer version */
-      rec.conflict = { rev: e.rev, modified: e.modified };
-      await store.put(rec);
+    if (rec && rec.deleted) {                             /* I deleted it, the store has a newer version */
+      setConflict(rec, id, { rev: e.rev, modified: e.modified });
+      await save(rec);
       return;
     }
-    if (!rec || !rec.dirty) {                             /* no edits here: take Dropbox's */
-      await store.put({ path: e.path, content: d.text, rev: d.rev, pulled: d.modified, dirty: false, v: rec ? rec.v : 0 });
-    } else if (d.text === rec.content) {                  /* both sides made the same edit */
-      rec.rev = d.rev; rec.pulled = d.modified; rec.dirty = false; rec.conflict = null;
-      await store.put(rec);
+    if (!rec) {
+      var sv = {}; sv[id] = 1;
+      var revs = {}; revs[id] = d.rev;
+      await save({ path: e.path, content: d.text, revs: revs, sv: sv, pulled: d.modified, v: 1 });
+    } else if (d.text === rec.content) {                  /* same text on both sides */
+      rec.revs[id] = d.rev; rec.pulled = d.modified; rec.sv[id] = rec.v; dropConflict(rec, id);
+      await save(rec);
+    } else if (synced(rec, id)) {                         /* no changes here that this store lacks: take its version */
+      rec.content = d.text; rec.revs[id] = d.rev; rec.pulled = d.modified; rec.v = (rec.v || 0) + 1; rec.sv[id] = rec.v;
+      dropConflict(rec, id);
+      await save(rec);
     } else {                                              /* both sides changed it: the user chooses */
-      rec.conflict = { rev: d.rev, modified: d.modified };
-      await store.put(rec);
+      setConflict(rec, id, { rev: d.rev, modified: d.modified });
+      await save(rec);
     }
   }
 
-  async function pull() {
-    var cursor = await store.getMeta('cursor'), res;
-    try { res = await dbx.list(cursor); }
+  async function pull(R) {
+    var id = R.id, ck = 'cursor.' + id;
+    var cursor = await store.getMeta(ck);
+    if (cursor === undefined && id === 'dbx') cursor = await store.getMeta('cursor');   /* the first version kept it under one name */
+    var res;
+    try { res = await R.api.list(cursor); }
     catch (e) {
       if (e.kind !== 'reset') throw e;
-      await store.setMeta('cursor', null);                  /* Dropbox lost our place: start from a full listing */
-      res = await dbx.list(null);
+      await store.setMeta(ck, null);                        /* the store lost our place: start from a full listing */
+      res = await R.api.list(null);
     }
+    /* A store that lists everything each time sends a signature: same signature, nothing changed. */
+    if (res.sig && res.sig === await store.getMeta('sig.' + id)) return;
     var seen = {}, need = [];
     for (var i = 0; i < res.entries.length; i++) {
       var e = res.entries[i], rec = await store.get(e.path);
       if (e.tag === 'deleted') {
-        S.changed = true;
         if (e.folder) {                                     /* a folder went away: every file under it did */
           var under = await store.list(e.path + '/');
-          for (var k = 0; k < under.length; k++) await remoteDeleted(under[k]);
-        } else if (rec) await remoteDeleted(rec);
+          for (var k = 0; k < under.length; k++) if (under[k].revs[id]) { S.changed = true; await remoteDeleted(R, under[k]); }
+        } else if (rec && rec.revs[id]) { S.changed = true; await remoteDeleted(R, rec); }
         continue;
       }
       seen[e.path.toLowerCase()] = 1;
-      if (rec && rec.rev === e.rev) continue;               /* nothing new */
+      if (rec && rec.revs[id] === e.rev) continue;          /* nothing new */
       need.push(e); S.changed = true;
     }
     /* Download in batches: a big first pull is parallel requests, not one long line.
@@ -191,59 +284,87 @@
     if (need.length) setStatus({ progress: { done: 0, total: need.length } });
     for (var j = 0; j < need.length; j += BATCH) {
       await Promise.all(need.slice(j, j + BATCH).map(function (e) {
-        return applyRemote(e).then(function () {
+        return applyRemote(R, e).then(function () {
           done++;
           setStatus({ progress: { done: done, total: need.length } });
         });
       }));
     }
     if (need.length) setStatus({ progress: null });
-    if (res.full && res.cursor) {                           /* after a full listing, files Dropbox did not list are gone */
+    if (res.full && res.cursor) {                           /* after a full listing, files the store did not list are gone */
       var local = await store.list('');
       for (var m = 0; m < local.length; m++) {
         var l = local[m];
-        if (seen[l.key] || !l.rev) continue;
-        if (!l.dirty || l.deleted) await store.remove(l.path);
-        else if (!l.conflict) { l.conflict = { deleted: true }; await store.put(l); }
+        if (seen[l.key] || !l.revs[id]) continue;
+        S.changed = true;
+        await remoteDeleted(R, l);
       }
     }
-    if (res.cursor) await store.setMeta('cursor', res.cursor);
+    if (res.cursor) await store.setMeta(ck, res.cursor);
+    if (res.sig) await store.setMeta('sig.' + id, res.sig);
   }
 
-  async function push() {
-    var recs = await store.dirty();
+  /* Send what each connected store is missing. Returns the first error, or null. */
+  async function push(rs, failed) {
+    var recs = await store.dirty(), err = null;
     for (var i = 0; i < recs.length; i++) {
-      if (recs[i].dirty && !recs[i].conflict) await pushOne(recs[i]);   /* a file in conflict waits; the others go on */
+      if (!recs[i].dirty || recs[i].conflict) continue;     /* a file in conflict waits; the others go on */
+      for (var j = 0; j < rs.length; j++) {
+        if (failed[rs[j].id]) continue;
+        try { await pushOne(rs[j], recs[i].path); }
+        catch (e) { failed[rs[j].id] = 1; err = err || { e: e, store: rs[j].name }; }
+      }
     }
+    return err;
   }
 
-  async function pushOne(r) {
-    var v0 = r.v;
+  async function pushOne(R, path) {
+    var id = R.id, r = await store.get(path);
+    if (!r || r.conflict || synced(r, id)) return;
+    var v0 = r.v, rev = r.revs[id] || null;
+    await store.setMeta('sig.' + id, null);                 /* we are about to change that store: its listing must be read in full next time */
     try {
       if (r.deleted) {
-        await dbx.remove(r.path, r.rev);
+        if (rev) await R.api.remove(r.path, rev);
         var c0 = await store.get(r.path);
-        if (c0 && c0.v === v0) await store.remove(r.path);
+        if (c0 && c0.v === v0) { delete c0.revs[id]; c0.sv[id] = v0; await save(c0); }
       } else {
-        var m = await dbx.upload(r.path, r.content, r.rev);
+        var m = await R.api.upload(r.path, r.content, rev);
         var cur = await store.get(r.path);
-        cur.rev = m.rev; cur.pulled = m.modified;
-        if (cur.v === v0) cur.dirty = false;                /* edited again during the upload: stays dirty */
-        await store.put(cur);
+        cur.revs[id] = m.rev; cur.pulled = m.modified;
+        if (cur.v === v0) cur.sv[id] = v0;                  /* edited again during the upload: stays behind */
+        await save(cur);
       }
     } catch (e) {
       if (e.kind !== 'conflict' && e.kind !== 'notfound' && !(r.deleted && e.kind === 'api')) throw e;
-      /* Dropbox refused: look at what is there now. */
-      var remote = await dbx.meta(r.path), cur2 = await store.get(r.path);
+      /* The store refused: look at what is there now. */
+      var remote = await R.api.meta(r.path), cur2 = await store.get(r.path);
+      if (!cur2) return;
       if (!remote) {
-        if (r.deleted) { await store.remove(r.path); return; }   /* already gone: the delete is done */
-        cur2.conflict = { deleted: true };                       /* Dropbox deleted it, I edited it */
-      } else if (r.deleted && remote.rev === r.rev) {
-        throw e;                                                 /* nothing changed there, so this is another problem */
+        if (r.deleted) {                                     /* already gone: the delete is done */
+          delete cur2.revs[id];
+          if (cur2.v === v0) cur2.sv[id] = v0;
+          await save(cur2);
+          return;
+        }
+        delete cur2.revs[id];
+        setConflict(cur2, id, { deleted: true });            /* the store deleted it, I edited it */
+      } else if (r.deleted && remote.rev === rev) {
+        throw e;                                             /* nothing changed there, so this is another problem */
       } else {
-        cur2.conflict = { rev: remote.rev, modified: remote.modified };
+        if (!r.deleted) {                                    /* the other device may have sent the same text */
+          var d = null;
+          try { d = await R.api.download(r.path); } catch (x) { if (x.kind !== 'notfound') throw x; }
+          if (d && d.text === r.content) {
+            cur2.revs[id] = d.rev; cur2.pulled = d.modified;
+            if (cur2.v === v0) cur2.sv[id] = v0;
+            await save(cur2);
+            return;
+          }
+        }
+        setConflict(cur2, id, { rev: remote.rev, modified: remote.modified });
       }
-      await store.put(cur2);
+      await save(cur2);
     }
   }
 
@@ -256,51 +377,69 @@
   }
   S.backups = function () { return store.getMeta('backups').then(function (b) { return b || []; }); };
 
-  async function useDropbox(rec) {
+  async function useStore(R, rec) {
+    var id = R.id;
     await keepBackup(rec);                                  /* my version stays on this device for 5 days */
-    if (rec.conflict.deleted) { await store.remove(rec.path); return; }
-    var d = await dbx.download(rec.path);
-    await store.put({ path: rec.path, content: d.text, rev: d.rev, pulled: d.modified, dirty: false, v: (rec.v || 0) + 1 });
+    var c = rec.conflict[id];
+    dropConflict(rec, id);
+    if (c.deleted) { await dropHere(id, rec); return; }
+    var d = await R.api.download(rec.path);
+    rec.content = d.text; rec.revs[id] = d.rev; rec.pulled = d.modified; rec.deleted = false;
+    rec.v = (rec.v || 0) + 1; rec.sv[id] = rec.v;
+    await save(rec);
   }
 
-  async function useMine(rec) {
-    var c = rec.conflict;
-    if (rec.deleted) { await dbx.remove(rec.path, c.rev); await store.remove(rec.path); return; }
-    var m = await dbx.upload(rec.path, rec.content, c.deleted ? null : c.rev);   /* checked against the version the user saw */
+  async function useMine(R, rec) {
+    var id = R.id, c = rec.conflict[id], v0 = rec.v;
+    await store.setMeta('sig.' + id, null);
+    if (rec.deleted) {
+      await R.api.remove(rec.path, c.rev);
+      delete rec.revs[id]; rec.sv[id] = rec.v; dropConflict(rec, id);
+      await save(rec);
+      return;
+    }
+    var m = await R.api.upload(rec.path, rec.content, c.deleted ? null : c.rev);   /* checked against the version the user saw */
     var cur = await store.get(rec.path);
-    cur.rev = m.rev; cur.pulled = m.modified; cur.dirty = false; cur.conflict = null;
-    await store.put(cur);
+    cur.revs[id] = m.rev; cur.pulled = m.modified; dropConflict(cur, id);
+    if (cur.v === v0) cur.sv[id] = v0;
+    await save(cur);
   }
 
   /* Ask about files in conflict, one at a time. force = also ask again about files marked "Decide later". */
   S.review = async function (force) {
     if (U.modal.isOpen()) return;                           /* never cover another window; asked next time */
-    var all = (await store.dirty()).filter(function (r) { return r.conflict && (force || !S.asked[r.key]); });
-    for (var i = 0; i < all.length; i++) {
-      var rec = await store.get(all[i].path);
-      if (!rec || !rec.conflict) continue;
-      S.asked[rec.key] = 1;
-      var name = rec.path.replace(/^\//, ''), count = all.length > 1 ? ' (' + (i + 1) + ' of ' + all.length + ')' : '';
-      var what = rec.conflict.deleted ? '"' + name + '" was deleted on Dropbox, but you changed it here.'
-        : rec.deleted ? '"' + name + '" changed on Dropbox after you deleted it here.'
-        : 'A newer version of "' + name + '" exists on Dropbox.';
-      var answer = await U.modal.ask('Newer version on Dropbox' + count,
-        what + '\n\nUse Dropbox version: Dropbox\'s replaces yours here. Yours is kept on this device for 5 days.\n' +
-        'Use my version: yours replaces the one on Dropbox.\nDecide later: nothing changes.',
-        [{ label: 'Use Dropbox version', value: 'dbx' }, { label: 'Use my version', value: 'mine' }, { label: 'Decide later', value: 'later', primary: true }],
+    var items = [];
+    (await store.dirty()).forEach(function (r) {
+      if (!r.conflict) return;
+      Object.keys(r.conflict).forEach(function (id) {
+        if (U.session.get(id) && (force || !S.asked[r.key + '|' + id])) items.push({ path: r.path, id: id });
+      });
+    });
+    for (var i = 0; i < items.length; i++) {
+      var R = U.session.get(items[i].id), rec = await store.get(items[i].path);
+      if (!rec || !rec.conflict || !rec.conflict[R.id]) continue;
+      S.asked[rec.key + '|' + R.id] = 1;
+      var nm = R.name, name = rec.path.replace(/^\//, ''), count = items.length > 1 ? ' (' + (i + 1) + ' of ' + items.length + ')' : '';
+      var what = rec.conflict[R.id].deleted ? '"' + name + '" was deleted on ' + nm + ', but you changed it here.'
+        : rec.deleted ? '"' + name + '" changed on ' + nm + ' after you deleted it here.'
+        : 'A newer version of "' + name + '" exists on ' + nm + '.';
+      var answer = await U.modal.ask('Newer version on ' + nm + count,
+        what + '\n\nUse ' + nm + ' version: ' + nm + '\'s replaces yours here. Yours is kept on this device for 5 days.\n' +
+        'Use my version: yours replaces the one on ' + nm + '.\nDecide later: nothing changes.',
+        [{ label: 'Use ' + nm + ' version', value: 'store' }, { label: 'Use my version', value: 'mine' }, { label: 'Decide later', value: 'later', primary: true }],
         'later');
       if (answer === 'later') continue;
       try {
-        if (answer === 'dbx') await useDropbox(rec); else await useMine(rec);
+        if (answer === 'store') await useStore(R, rec); else await useMine(R, rec);
       } catch (e) {
-        if (e.kind === 'conflict') {                        /* Dropbox changed again while the user was choosing: ask again */
-          delete S.asked[rec.key];
-          var now = await dbx.meta(rec.path).catch(function () { return null; }), cur = await store.get(rec.path);
-          if (cur) { cur.conflict = now ? { rev: now.rev, modified: now.modified } : { deleted: true }; await store.put(cur); }
-        } else setStatus({ phase: e.kind === 'network' ? 'offline' : 'error', error: e.message, kind: e.kind });
+        if (e.kind === 'conflict') {                        /* the store changed again while the user was choosing: ask again */
+          delete S.asked[rec.key + '|' + R.id];
+          var now = await R.api.meta(rec.path).catch(function () { return null; }), cur = await store.get(rec.path);
+          if (cur) { setConflict(cur, R.id, now ? { rev: now.rev, modified: now.modified } : { deleted: true }); await save(cur); }
+        } else setStatus({ phase: e.kind === 'network' ? 'offline' : 'error', error: e.message, kind: e.kind, store: R.name });
       }
     }
     await recount();
-    if (all.length && U.runSync) U.runSync();
+    if (items.length && U.runSync) U.runSync();
   };
 })();

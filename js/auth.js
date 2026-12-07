@@ -2,7 +2,7 @@
    - Only the public app key below is used, only for this sign-in.
    - The token stays on this device (localStorage). Nothing secret is in the repository.
    - The return address (https://hshabaka.github.io/Ultima/) is registered in the Dropbox console by the owner.
-   Exposes U.session. */
+   Exposes U.dbxAuth (registered as a store in dropbox.js). */
 (function () {
   'use strict';
   var U = window.Ultima;
@@ -48,7 +48,7 @@
     return save(await tokenCall({ grant_type: 'refresh_token', refresh_token: t.refresh, client_id: KEY }), t).access;
   }
 
-  U.session = {
+  U.dbxAuth = {
     signedIn: function () { return !!jget(TK); },
     token: access,
     account: function () { return jget(AC); },
@@ -80,12 +80,13 @@
       if (!p.has('code') && !p.has('error')) return 'none';
       var saved = null;
       try { saved = JSON.parse(sessionStorage.getItem(PV)); } catch (e) { /* ignore */ }
+      if (!saved || p.get('state') !== saved.s) return 'none';   /* not our return: another store started it */
       sessionStorage.removeItem(PV);
       history.replaceState(null, '', location.pathname);
-      if (p.has('error') || !saved || p.get('state') !== saved.s) return 'failed';
+      if (p.has('error')) return 'failed';
       try {
         save(await tokenCall({ grant_type: 'authorization_code', code: p.get('code'), client_id: KEY, redirect_uri: redirect, code_verifier: saved.v }));
-        await U.session.loadAccount();
+        await U.dbxAuth.loadAccount();
         return 'ok';
       } catch (e) {
         localStorage.removeItem(TK);
