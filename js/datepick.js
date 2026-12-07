@@ -98,7 +98,7 @@
           : 'Allow notifications in the browser prompt to get a notification.', 'dnote'));
       }
       if (st.rep || repOpen) {
-        var cur2 = REPS.filter(function (r) { return r[0] === st.rep; })[0] || REPS[0];
+        var isCustom = /^\d+:/.test(st.rep), cur2 = isCustom ? [st.rep, U.fields.repText(st.rep)] : (REPS.filter(function (r) { return r[0] === st.rep; })[0] || REPS[0]);
         var rb = el('button', null, 'dbx dsel2'); rb.type = 'button';
         rb.appendChild(el('span', cur2[1])); rb.appendChild(el('i', repOpen ? '\u25b4' : '\u25be'));
         rb.addEventListener('click', function () { repOpen = !repOpen; draw(); });
@@ -112,7 +112,26 @@
             it.addEventListener('click', function () { st.rep = r[0]; repOpen = false; changed(); draw(); });
             ls.appendChild(it);
           });
+          var cu = el('button', null, 'dopt' + (isCustom ? ' on' : '')); cu.type = 'button';
+          cu.appendChild(el('span', 'Custom...'));
+          if (isCustom) cu.appendChild(U.fields.svg('check'));
+          cu.addEventListener('click', function () { if (!isCustom) st.rep = '2:week'; repOpen = false; changed(); draw(); });
+          ls.appendChild(cu);
           box.appendChild(ls);
+        }
+        if (isCustom) {
+          var m0 = /^(\d+):(\w+)$/.exec(st.rep);
+          var cr = el('div', null, 'dcus');
+          cr.appendChild(el('span', 'Every'));
+          var ni = el('input', null, 'dnum'); ni.type = 'number'; ni.min = '1'; ni.max = '999'; ni.value = m0[1]; ni.setAttribute('aria-label', 'Number');
+          var us = el('select', null, 'dunit'); us.setAttribute('aria-label', 'Unit');
+          [['day', 'days'], ['week', 'weeks'], ['month', 'months'], ['year', 'years']].forEach(function (u) { var o = el('option', u[1]); o.value = u[0]; us.appendChild(o); });
+          us.value = m0[2];
+          var setCustom = function () { var k = Math.max(1, Math.min(999, parseInt(ni.value, 10) || 1)); st.rep = k + ':' + us.value; changed(); draw(); };
+          ni.addEventListener('change', setCustom);
+          us.addEventListener('change', setCustom);
+          cr.appendChild(ni); cr.appendChild(us);
+          box.appendChild(cr);
         }
       }
       var foot = el('div', null, 'dfoot');
