@@ -189,19 +189,15 @@
         if (!('Notification' in window)) { al.textContent = 'This browser does not support notifications'; return; }
         if (perm() === 'denied') { al.textContent = 'Notifications are blocked. Allow them in the app or browser site settings.'; return; }
         al.textContent = 'Asking\u2026';
-        function note(x) { try { localStorage.setItem('ultima.notifask', x); } catch (e) { /* private mode */ } }
-        var done = false, timer = setTimeout(function () { note('no answer'); finish(false); }, 6000);
+        var done = false, timer = setTimeout(function () { finish(false); }, 6000);
         function finish(granted) {
           if (done) return;
           done = true;
           clearTimeout(timer);
           if (granted || perm() === 'granted') {
-            note('granted');
             /* Prove the whole path with one real notification through the service worker. */
             try { navigator.serviceWorker.ready.then(function (reg) { reg.showNotification('Ultima', { body: 'Notifications are on', tag: 'welcome' }); }); } catch (e) { /* the next reminder shows it */ }
             refresh();
-          } else if (/SamsungBrowser/.test(navigator.userAgent)) {
-            al.textContent = 'Samsung Internet stays silent here. Open Ultima in Chrome and tap again, or allow this site in the browser notification settings.';
           } else al.textContent = 'No answer from the browser. Allow notifications for this app in its site settings.';
         }
         try {
