@@ -180,10 +180,10 @@
     return S.running;
   };
 
-  /* Sync soon after an edit: wait 2 s after the last edit so typing is one push, not many. */
+  /* Sync soon after an edit: wait 1 s after the last edit so typing is one push, not many. */
   S.soon = function () {
     clearTimeout(S.timer);
-    S.timer = setTimeout(function () { if (U.runSync) U.runSync(); }, 2000);
+    S.timer = setTimeout(function () { if (U.runSync) U.runSync(); }, 1000);
   };
 
   /* Forget sync state (log out of everything). */
@@ -226,7 +226,7 @@
      (re-read after the download: the user may have edited while it was in flight). */
   async function applyRemote(R, e) {
     var id = R.id, d;
-    try { d = await R.api.download(e.path); }
+    try { d = await R.api.download(e.path, { rev: e.rev, modified: e.modified }); }
     catch (x) { if (x.kind === 'notfound') return; throw x; }
     var rec = await store.get(e.path);
     if (rec && rec.deleted) {                             /* I deleted it, the store has a newer version */
