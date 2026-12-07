@@ -601,3 +601,6 @@ html,body{overscroll-behavior-x:none}
 .vdate{max-width:100%;min-width:0}
 .vdate .vtxt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .vicons{flex:none}
+.dcus{display:flex;align-items:center;gap:8px;margin:8px 0 0 28px}
+.dnum{width:64px;height:34px;box-sizing:border-box;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit}
+.dunit{flex:1;height:34px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit}
