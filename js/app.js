@@ -188,7 +188,9 @@
       var p = 'Notification' in window ? Notification.permission : 'not supported';
       var swp = navigator.serviceWorker && navigator.serviceWorker.getRegistration ? navigator.serviceWorker.getRegistration() : Promise.resolve(null);
       Promise.resolve(swp).then(function (r) {
-        line.textContent = 'Permission: ' + p + ' \u00b7 App: ' + (standalone ? 'installed' : 'browser tab') + ' \u00b7 Service worker: ' + (r ? (r.active ? 'ready' : 'not active') : 'none');
+        var last = null;
+        try { last = localStorage.getItem('ultima.notifask'); } catch (e) { /* private mode */ }
+        line.textContent = 'Permission: ' + p + ' \u00b7 App: ' + (standalone ? 'installed' : 'browser tab') + ' \u00b7 Service worker: ' + (r ? (r.active ? 'ready' : 'not active') : 'none') + (last ? ' \u00b7 Last ask: ' + last : '');
       });
     }
   }, {
