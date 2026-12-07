@@ -1,5 +1,5 @@
 {
- "v": "cb351609a3",
+ "v": "8e6d8bac73",
  "files": [
   "./",
   "index.html",
@@ -12,6 +12,7 @@
   "js/fields.js",
   "js/home.js",
   "js/itempage.js",
+  "js/lock.js",
   "js/modal.js",
   "js/outline.js",
   "js/pwa.js",
