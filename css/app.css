@@ -495,3 +495,4 @@ html,body{overscroll-behavior-x:none}
 .ofrow .vctl,.ofrow .vin,.pfrow .vctl,.pfrow .vin{background:transparent;border-color:transparent;color:var(--f3)}
 .ofrow .vctl:hover,.pfrow .vctl:hover,.ofrow .vin:hover,.pfrow .vin:hover,.ofrow .vctl:focus,.pfrow .vctl:focus,.ofrow .vin:focus,.pfrow .vin:focus{background:var(--bg);border-color:var(--fbox2)}
 .pfrow{background:var(--fbox);border-bottom:0;padding:3px 10px;margin:2px 0;border-radius:8px}
+#savemsg{top:12px;bottom:auto;z-index:30}
