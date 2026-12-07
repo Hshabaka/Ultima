@@ -70,6 +70,12 @@ self.addEventListener('message', function (e) {
 
 self.addEventListener('notificationclick', function (e) {
   e.notification.close();
+  if (e.action === 'dismiss') {
+    /* Seen: remember it on this device (the page reads this cache), do not open the app. */
+    var dk = e.notification.data && e.notification.data.key;
+    if (dk) e.waitUntil(caches.open('dismiss-v1').then(function (c) { return c.put(new Request(self.registration.scope + '__dismiss/' + encodeURIComponent(dk)), new Response('1')); }));
+    return;
+  }
   var url = new URL('./' + ((e.notification.data && e.notification.data.url) || ''), self.registration.scope).href;
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (cs) {
     for (var i = 0; i < cs.length; i++) {
