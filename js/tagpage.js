@@ -401,7 +401,7 @@
         filledLines(def0, it).forEach(function (l) {
           var r = el('div', null, 'cline');
           r.appendChild(el('span', l.f.name, 'cl1'));
-          if (l.f.type === 'url') r.appendChild(U.fields.link(it.vals[l.f.id])); else { var st2 = l.f.type === 'date' ? U.fields.dateState(U.fields.nextDay(U.fields.dpart(it.vals[l.f.id]), it.vals[U.fields.repKey(l.f)]), U.fields.isDone(def0, it.vals)) : ''; r.appendChild(el('span', l.t, 'cl2' + (st2 ? ' d-' + st2 : ''))); }
+          if (l.f.type === 'url') r.appendChild(U.fields.link(it.vals[l.f.id])); else { var pk2 = l.f.type === 'date' ? U.fields.pickDate(def0, it.vals) : null, st2 = pk2 && pk2.f.id === l.f.id ? pk2.state : ''; r.appendChild(el('span', l.t, 'cl2' + (st2 ? ' d-' + st2 : ''))); }
           c.appendChild(r);
         });
       }
