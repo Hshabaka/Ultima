@@ -167,7 +167,7 @@
         if (!('Notification' in window)) { al.textContent = 'This browser does not support notifications'; return; }
         if (perm() === 'denied') { al.textContent = 'Notifications are blocked. Allow them in the app or browser site settings.'; return; }
         al.textContent = 'Asking\u2026';
-        var done = false, timer = setTimeout(function () { finish(false); }, 4000);
+        var done = false, timer = setTimeout(function () { finish(false); }, 6000);
         function finish(granted) {
           if (done) return;
           done = true;
@@ -176,16 +176,34 @@
             /* Prove the whole path with one real notification through the service worker. */
             try { navigator.serviceWorker.ready.then(function (reg) { reg.showNotification('Ultima', { body: 'Notifications are on', tag: 'welcome' }); }); } catch (e) { /* the next reminder shows it */ }
             refresh();
+          } else if (/SamsungBrowser/.test(navigator.userAgent)) {
+            al.textContent = 'Samsung Internet: tap the lock icon by the address bar and allow Notifications, or menu > Settings > Sites and downloads > Notifications. Then come back.';
           } else al.textContent = 'No answer from the browser. Allow notifications for this app in its site settings.';
         }
         try {
           var p = Notification.requestPermission(function (r) { finish(r === 'granted'); });
           if (p && p.then) p.then(function (r) { finish(r === 'granted'); }, function () { finish(false); });
-        } catch (e) { finish(false); }
+        } catch (e) { /* the push path below still runs */ }
+        /* A second prompt path: subscribing to push asks the same notification permission on Chromium browsers,
+           and can surface the prompt where a suppressed requestPermission stays silent. The subscription is never used. */
+        setTimeout(function () {
+          if (done) return;
+          try {
+            navigator.serviceWorker.ready.then(function (reg) {
+              if (done || !reg.pushManager) return;
+              reg.pushManager.subscribe({ userVisibleOnly: true }).then(function () { finish(true); }, function () { /* the first path or the timer answers */ });
+            });
+          } catch (e) { /* no push support: the timer answers */ }
+        }, 1500);
       });
       panel.appendChild(al);
     }
   }
+  /* Returning from the browser settings should show the new state at once. */
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && panel && !panel.hidden) refresh();
+  });
+
   function open() {
     if (panel) return;
     panel = el('div', null, 'alp');
