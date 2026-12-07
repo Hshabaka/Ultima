@@ -862,6 +862,7 @@
       if (kids.length && fold(id) < 2 && after === '' && pos === ta.value.length) nn = this.newNode(id, null, '');
       else nn = this.newNode(n.parent, id, after);
       if (n.cb > 0 && !this.isTask(id)) nn.cb = 1;
+      if (n.t === 'ul' || n.t === 'ol') nn.t = n.t; /* a list line continues on Enter */
       if (nn.title !== '') this.save(nn.id, ['title']);
       this.draw({ id: nn.id, pos: 0 });
       return;
