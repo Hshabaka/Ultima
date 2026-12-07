@@ -899,15 +899,15 @@
     if (!n) return;
     var ids = [];
     (function walk(x) { ids.push(x); me.kids(x).forEach(function (k) { walk(k.id); }); })(id);
-    var wasNew = !!n._new;
+    var wasNew = !!n._new, dt = Date.now();
     ids.forEach(function (x) {
       var m = me.nodes[x];
       if (!m) return;
       var isNew = !!m._new;
       m.deleted = true;
-      if (m.img) { var im = m.img; me.bg(function () { return U.data.remove('/media/' + im + '.json'); }); }
-      if (me.tdata[x]) { delete me.tdata[x]; me.bg(function () { return U.data.remove(U.tags.tpath(x)); }); }
-      if (!isNew) me.bg(function () { return U.tree.patch(x, { deleted: true }, { by: x === id ? 'parent' : 'cascade' }); });
+      /* Its tags, fields and image stay stored (hidden) until it is deleted for good from the Recycle Bin. */
+      if (me.tdata[x]) delete me.tdata[x];
+      if (!isNew) me.bg(function () { return U.tree.patch(x, { deleted: true, dt: dt }, { by: x === id ? 'parent' : 'cascade' }); });
       delete me.timers[x];
     });
     void wasNew;
