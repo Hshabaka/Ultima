@@ -1,6 +1,6 @@
 /* Ultima app: the header, the menu, the Settings panel, the sync timer and the wave ring.
    This is the visible shell. It uses:
-     U.session  sign-in (auth.js)
+     U.session  the connected stores and their sign-in (remotes.js, auth.js)
      U.sync     sync engine and status (sync.js)
      U.store    device store (store.js)
      U.modal    the one overlay window (modal.js)
