@@ -1,8 +1,8 @@
 /* Ultima styles.
    Colors come from the variables at the top (light and dark). Change a color there, it changes everywhere.
    Sections: variables, page, round buttons, header ring, menu, modal, update notice, sign-in gate. */
-:root{--bg:#fff;--fg:#1a1d21;--muted:#6b7280;--line:#e3e6ea;--hov:#f5f7f9;--act:#eceff2;--ico:#4b5563;--shadow:rgba(16,24,40,.12);--err:#b42318;--focus:#2563eb;--red:#ef4444;--green:#86efac;color-scheme:light}
-:root[data-theme=dark]{--bg:#111418;--fg:#e8eaed;--muted:#9aa0a6;--line:#2c3138;--hov:#1b1f25;--act:#252a31;--ico:#c4c9d0;--shadow:rgba(0,0,0,.5);--err:#f97066;--focus:#60a5fa;color-scheme:dark}
+:root{--fbox:#f6f7f9;--fbox2:#eef0f3;--f2:#59616d;--f3:#8a919b;--bg:#fff;--fg:#1a1d21;--muted:#6b7280;--line:#e3e6ea;--hov:#f5f7f9;--act:#eceff2;--ico:#4b5563;--shadow:rgba(16,24,40,.12);--err:#b42318;--focus:#2563eb;--red:#ef4444;--green:#86efac;color-scheme:light}
+:root[data-theme=dark]{--fbox:#1a1e24;--fbox2:#20252c;--f2:#b3b8bf;--f3:#868c95;--bg:#111418;--fg:#e8eaed;--muted:#9aa0a6;--line:#2c3138;--hov:#1b1f25;--act:#252a31;--ico:#c4c9d0;--shadow:rgba(0,0,0,.5);--err:#f97066;--focus:#60a5fa;color-scheme:dark}
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
@@ -422,7 +422,6 @@ a.ulink,.pfval a,.cline a,.ofval a{color:var(--focus)}
 @media (max-width:899px){
   .tright{position:fixed;top:0;right:0;bottom:0;width:min(92vw,360px);z-index:25;overflow:auto;border-radius:14px 0 0 14px;box-shadow:-8px 0 24px var(--shadow)}
   .irow .arrow{order:9;margin-left:auto}
-  .oline .arrowbtn{order:9}
   .irow{padding-left:8px}
   .irow .arrow{margin-left:auto}
   .oline{padding:0 2px}
@@ -433,7 +432,9 @@ a.ulink,.pfval a,.cline a,.ofval a{color:var(--focus)}
   .tintin{padding:12px 12px 10px}
   .ipbody{padding:0 12px 40px}
 }
-.arrowsp{flex:none;width:22px}
+.arrowsp{flex:none;width:22px;order:9;margin-left:8px}
+/* toggle arrow on the right, desktop and phone */
+.oline .arrowbtn{order:9;margin-left:8px}
 @media (max-width:899px){.vtab .lbl.keep{display:none}.vtab{white-space:nowrap}}
 html,body{overscroll-behavior-x:none}
 .bul{touch-action:none;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
@@ -447,7 +448,7 @@ html,body{overscroll-behavior-x:none}
 .lmain:has(.chip) .agrow>textarea{width:0;min-width:100%}
 .oline:has(.ltxt.head)>.arrowbtn{height:34px}
 .oline>.cbx{margin-top:4.5px}
-@media (max-width:899px){.oline .arrowbtn{margin-left:8px}}
+
 /* two-column slash menu */
 .omenu.two{width:min(340px,calc(100vw - 16px));display:grid;grid-template-columns:1fr 1fr;gap:2px 4px;padding:4px}
 .omenu.two .mi{height:32px;font-size:13.5px;padding:0 8px;gap:8px}
@@ -480,3 +481,19 @@ html,body{overscroll-behavior-x:none}
 .pkt{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.3}
 .pkp{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;line-height:1.3;color:var(--muted)}
 .pickq{height:34px;font-size:14px}
+
+/* desktop: fields as soft gray boxes; tone steps: page name, field name, field value */
+@media (min-width:900px){
+  .ofields{padding-left:24px}
+  .ofrow{background:var(--fbox);padding:3px 10px;margin:2px 0;border-radius:8px}
+  .ofrow:hover{background:var(--fbox2)}
+  .ofname,.pfname{color:var(--f2)}
+  .ofval,.pfval{color:var(--f3)}
+  .ofrow .fn{color:var(--f2)}
+  .ofrow .fn,.ofrow .fv{background:transparent;border-color:transparent}
+  .ofrow .fv{color:var(--f3)}
+  .ofrow .fn:hover,.ofrow .fv:hover,.ofrow .fn:focus,.ofrow .fv:focus{background:var(--bg);border-color:var(--line)}
+  .ofrow .vctl,.ofrow .vin,.pfrow .vctl,.pfrow .vin{background:transparent;border-color:transparent;color:var(--f3)}
+  .ofrow .vctl:hover,.pfrow .vctl:hover,.ofrow .vin:hover,.pfrow .vin:hover,.ofrow .vctl:focus,.pfrow .vctl:focus,.ofrow .vin:focus,.pfrow .vin:focus{background:var(--bg);border-color:var(--line)}
+  .pfrow{background:var(--fbox);border-bottom:0;padding:3px 10px;margin:2px 0;border-radius:8px}
+}
