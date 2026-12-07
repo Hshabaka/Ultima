@@ -208,5 +208,5 @@
   setInterval(refresh, 60000);
   setTimeout(refresh, 800);
 
-  U.alerts = { refresh: refresh, list: function () { return rows.slice(); } };
+  U.alerts = { refresh: refresh };
 })();
