@@ -285,5 +285,5 @@
     await U.outline.mount(olbox, node.id);
   }
 
-  U.page = { render: render };
+  U.page = { render: render, editor: editor };
 })();
