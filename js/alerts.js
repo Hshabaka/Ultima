@@ -8,8 +8,30 @@
   var panel = null, rows = [], timers = [], busy = false, again = false, dirtyT = 0;
   var KEY = 'ultima.notified', DKEY = 'ultima.dismissed';
 
-  /* Dismissed = seen on this device. Kept per device, per page + field + the day shown (a repeat comes back on its next day). */
-  function dkey(r) { return r.id + '|' + r.p.f.id + '|' + r.p.eff; }
+  /* Dismissed = seen on this device. Kept per device, per page + field + the exact date and time shown:
+     moving the date or the time brings the alert back, and a repeat comes back on its next day. */
+  function dkey(r) { return r.id + '|' + r.p.f.id + '|' + r.p.eff + 'T' + (r.p.time || ''); }
+  /* A task that was checked is handled: dismissals against it are spent. Uncheck it later and a still-due alert comes back. */
+  async function spendDone(ds) {
+    var ids = {};
+    Object.keys(ds).forEach(function (k) { ids[k.split('|')[0]] = 1; });
+    ids = Object.keys(ids);
+    if (!ids.length) return;
+    var tree = await U.tree.load(), defs = await U.tags.list(), ch = false;
+    function purge(id) { Object.keys(ds).forEach(function (k) { if (k.split('|')[0] === id) { delete ds[k]; ch = true; } }); }
+    for (var i = 0; i < ids.length; i++) {
+      var node = tree.get(ids[i]);
+      if (!node || node.deleted) continue;
+      if (node.cb === 2) { purge(ids[i]); continue; }
+      var data = await U.tags.dataOf(ids[i]);
+      for (var j = 0; j < defs.length; j++) {
+        if (defs[j].deleted || !U.fields.dateField(defs[j])) continue;
+        var vals = data.values[defs[j].id];
+        if (vals && U.fields.isDone(defs[j], vals, node)) { purge(ids[i]); break; }
+      }
+    }
+    if (ch) dsave(ds);
+  }
   function dset() { try { return JSON.parse(localStorage.getItem(DKEY) || '{}'); } catch (e) { return {}; } }
   function dsave(s) {
     var cut = Date.now() - 60 * 86400000, n = {};
@@ -167,17 +189,19 @@
         if (!('Notification' in window)) { al.textContent = 'This browser does not support notifications'; return; }
         if (perm() === 'denied') { al.textContent = 'Notifications are blocked. Allow them in the app or browser site settings.'; return; }
         al.textContent = 'Asking\u2026';
-        var done = false, timer = setTimeout(function () { finish(false); }, 6000);
+        function note(x) { try { localStorage.setItem('ultima.notifask', x); } catch (e) { /* private mode */ } }
+        var done = false, timer = setTimeout(function () { note('no answer'); finish(false); }, 6000);
         function finish(granted) {
           if (done) return;
           done = true;
           clearTimeout(timer);
           if (granted || perm() === 'granted') {
+            note('granted');
             /* Prove the whole path with one real notification through the service worker. */
             try { navigator.serviceWorker.ready.then(function (reg) { reg.showNotification('Ultima', { body: 'Notifications are on', tag: 'welcome' }); }); } catch (e) { /* the next reminder shows it */ }
             refresh();
           } else if (/SamsungBrowser/.test(navigator.userAgent)) {
-            al.textContent = 'Samsung Internet: tap the lock icon by the address bar and allow Notifications, or menu > Settings > Sites and downloads > Notifications. Then come back.';
+            al.textContent = 'Samsung Internet stays silent here. Open Ultima in Chrome and tap again, or allow this site in the browser notification settings.';
           } else al.textContent = 'No answer from the browser. Allow notifications for this app in its site settings.';
         }
         try {
@@ -227,7 +251,12 @@
     try {
       await pullDismissed();
       var ds = dset(), keep = {};
-      rows = (await collect()).filter(function (r) { return (r.state || r.p.rem || r.p.rep) && !ds[dkey(r)]; });
+      await spendDone(ds);
+      rows = (await collect()).filter(function (r) {
+        /* Keys saved before the exact-time change hold only the day: they still dismiss that day at any time. */
+        var k = dkey(r);
+        return (r.state || r.p.rem || r.p.rep) && !ds[k] && !ds[k.slice(0, k.lastIndexOf('T'))];
+      });
       rows.forEach(function (r) { keep[dkey(r)] = 1; });
       closeSystem(keep);
       schedule(rows);
