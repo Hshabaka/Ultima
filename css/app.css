@@ -513,6 +513,7 @@ html,body{overscroll-behavior-x:none}
 #sets .bdel{padding:0 8px;color:var(--ico)}
 #sets .bdel svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #sets .bdel.sure{color:var(--err);border-color:var(--err);padding:0 10px}
+#sets .ball{width:100%;margin-top:10px;color:var(--err);border-color:var(--err)}
 #sets .sec .row+.row{margin-top:8px}
 /* list lines: a plain dot (bullet list) or a number (numbering) instead of the glowing bullet */
 .bul.lit::before{background:var(--muted);box-shadow:none}

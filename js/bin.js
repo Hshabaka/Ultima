@@ -57,6 +57,8 @@
       var t = await U.tree.load(), items = t.bin();
       list.textContent = '';
       if (!items.length) { list.appendChild(el('div', 'Nothing here.', 'note')); return; }
+      var total = 0;
+      items.forEach(function (it) { total += it.count; });
       items.forEach(function (it) {
         var row = el('div', null, 'brow');
         var txt = el('div', null, 'btxt');
@@ -90,6 +92,22 @@
         row.appendChild(db);
         list.appendChild(row);
       });
+      /* Delete all: asks first, with the real count, and the ask is the only way through. */
+      var all = el('button', 'Delete all', 'ubtn ball');
+      all.type = 'button';
+      all.addEventListener('click', async function () {
+        var yes = await U.modal.ask('Delete all',
+          'Delete all ' + total + (total === 1 ? ' page' : ' pages') + ' forever? This cannot be undone.',
+          [{ label: 'Cancel', value: false }, { label: 'Delete all', value: true, primary: true }], false);
+        if (!yes) { openBin(); return; }            /* back to the bin, nothing touched */
+        var t = await U.tree.load(), roots = t.bin();
+        for (var i = 0; i < roots.length; i++) {
+          try { await purge(roots[i].id); } catch (e) { /* shown again by the list */ }
+        }
+        U.refresh();
+        openBin();
+      });
+      list.appendChild(all);
     }
     draw();
   }
