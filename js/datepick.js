@@ -18,6 +18,7 @@
     document.removeEventListener('mousedown', c.away, true);
     document.removeEventListener('keydown', c.key, true);
     c.box.remove();
+    if (c.back) c.back.remove();
     if (c.onClose) c.onClose();
   }
 
@@ -26,6 +27,8 @@
     var box = el('div', null, 'dpanel');
     box.setAttribute('role', 'dialog');
     box.setAttribute('aria-label', 'Date');
+    var mob = window.innerWidth < 600;
+    if (mob) box.classList.add('dmob');
     var T0 = U.fields.today(), base = /^\d{4}-\d{2}-\d{2}$/.test(st.d) ? st.d : T0;
     var vy = +base.slice(0, 4), vm = +base.slice(5, 7) - 1, repOpen = false;
 
@@ -74,7 +77,7 @@
       box.appendChild(gr);
 
       var strip = el('div', null, 'dstrip');
-      strip.appendChild(toggle('Time', 'clock', !!st.t, function () { st.t = st.t ? '' : '09:00'; if (!st.t) st.rem = st.rem; changed(); draw(); }));
+      strip.appendChild(toggle('Time', 'clock', !!st.t, function () { st.t = st.t ? '' : '09:00'; changed(); draw(); }));
       strip.appendChild(toggle('Reminder', 'bell', st.rem, function () {
         st.rem = !st.rem;
         if (st.rem && 'Notification' in window && Notification.permission === 'default') {
@@ -97,7 +100,26 @@
           : perm === 'denied' ? 'Notifications are blocked in this browser. The alerts list still works.'
           : 'Allow notifications in the browser prompt to get a notification.', 'dnote'));
       }
-      if (st.rep || repOpen) {
+      if (mob) {
+        var mc = /^(\d+):(\w+)$/.exec(st.rep || '');
+        var sel = el('select', null, 'dbx dsel3'); sel.setAttribute('aria-label', 'Repeat');
+        REPS.concat([['custom', 'Custom...']]).forEach(function (r) { var o = el('option', r[1]); o.value = r[0]; sel.appendChild(o); });
+        sel.value = mc ? 'custom' : (st.rep || '');
+        sel.addEventListener('change', function () { st.rep = sel.value === 'custom' ? '2:week' : sel.value; changed(); draw(); });
+        if (st.rep || repOpen) {
+          var rr = row('repeat', sel);
+          if (mc) {
+            var ni2 = el('input', null, 'dnum'); ni2.type = 'number'; ni2.min = '1'; ni2.max = '999'; ni2.value = mc[1]; ni2.setAttribute('aria-label', 'Number');
+            var us2 = el('select', null, 'dunit'); us2.setAttribute('aria-label', 'Unit');
+            [['day', 'days'], ['week', 'weeks'], ['month', 'months'], ['year', 'years']].forEach(function (u) { var o = el('option', u[1]); o.value = u[0]; us2.appendChild(o); });
+            us2.value = mc[2];
+            var set2 = function () { st.rep = Math.max(1, Math.min(999, parseInt(ni2.value, 10) || 1)) + ':' + us2.value; changed(); draw(); };
+            ni2.addEventListener('change', set2); us2.addEventListener('change', set2);
+            rr.appendChild(ni2); rr.appendChild(us2);
+          }
+          box.appendChild(rr);
+        }
+      } else if (st.rep || repOpen) {
         var isCustom = /^\d+:/.test(st.rep), cur2 = isCustom ? [st.rep, U.fields.repText(st.rep)] : (REPS.filter(function (r) { return r[0] === st.rep; })[0] || REPS[0]);
         var rb = el('button', null, 'dbx dsel2'); rb.type = 'button';
         rb.appendChild(el('span', cur2[1])); rb.appendChild(el('i', repOpen ? '\u25b4' : '\u25be'));
@@ -145,6 +167,14 @@
     }
 
     function place() {
+      if (mob) {
+        box.style.width = Math.min(340, window.innerWidth - 24) + 'px';
+        box.style.left = '50%';
+        box.style.top = '50%';
+        box.style.transform = 'translate(-50%,-50%)';
+        box.style.maxHeight = Math.max(240, window.innerHeight - 40) + 'px';
+        return;
+      }
       var r = anchor.getBoundingClientRect(), w = Math.min(360, window.innerWidth - 20);
       box.style.width = w + 'px';
       box.style.left = (window.innerWidth < 600 ? 10 : Math.max(10, Math.min(r.left, window.innerWidth - w - 10))) + 'px';
@@ -153,10 +183,12 @@
       box.style.maxHeight = Math.max(240, window.innerHeight - top - 84) + 'px';
     }
 
+    var back = null;
+    if (mob) { back = el('div', null, 'dback'); document.body.appendChild(back); }
     document.body.appendChild(box);
     cur = {
-      box: box, onClose: onClose,
-      away: function (e) { if (!box.contains(e.target) && !anchor.contains(e.target)) close(); },
+      back: back, box: box, onClose: onClose,
+      away: function (e) { if (!box.contains(e.target) && (mob || !anchor.contains(e.target))) close(); },
       key: function (e) { if (e.key === 'Escape') close(); }
     };
     document.addEventListener('mousedown', cur.away, true);
