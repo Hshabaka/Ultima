@@ -6,7 +6,40 @@
   var U = window.Ultima, el = U.el;
   var btn = document.getElementById('bellbtn'), badge = document.getElementById('bellbadge');
   var panel = null, rows = [], timers = [], busy = false, again = false, dirtyT = 0;
-  var KEY = 'ultima.notified';
+  var KEY = 'ultima.notified', DKEY = 'ultima.dismissed';
+
+  /* Dismissed = seen on this device. Kept per device, per page + field + the day shown (a repeat comes back on its next day). */
+  function dkey(r) { return r.id + '|' + r.p.f.id + '|' + r.p.eff; }
+  function dset() { try { return JSON.parse(localStorage.getItem(DKEY) || '{}'); } catch (e) { return {}; } }
+  function dsave(s) {
+    var cut = Date.now() - 60 * 86400000, n = {};
+    Object.keys(s).forEach(function (k) { if (s[k] > cut) n[k] = s[k]; });
+    try { localStorage.setItem(DKEY, JSON.stringify(n)); } catch (e) { /* storage blocked */ }
+  }
+  /* Dismiss taps made on the system notification are saved by the service worker in its own cache: bring them in. */
+  async function pullDismissed() {
+    try {
+      if (!window.caches) return;
+      var c = await caches.open('dismiss-v1'), ks = await c.keys(), s = dset(), ch = false;
+      for (var i = 0; i < ks.length; i++) {
+        var k = decodeURIComponent(ks[i].url.split('__dismiss/')[1] || '');
+        if (k && !s[k]) { s[k] = Date.now(); ch = true; }
+        await c.delete(ks[i]);
+      }
+      if (ch) dsave(s);
+    } catch (e) { /* no cache access */ }
+  }
+  async function closeSystem(keep) {
+    try {
+      var reg = navigator.serviceWorker && (await navigator.serviceWorker.getRegistration());
+      if (!reg || !reg.getNotifications) return;
+      (await reg.getNotifications()).forEach(function (n) { if (!keep[n.tag]) n.close(); });
+    } catch (e) { /* none open */ }
+  }
+  function dismiss(r) {
+    var s = dset(); s[dkey(r)] = Date.now(); dsave(s);
+    refresh();
+  }
 
   function days(a, b) {
     function t(s) { return Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)); }
@@ -51,7 +84,7 @@
     if (seen()[key]) return;
     mark(key);
     var body = r.tag.name + ' \u00b7 ' + (r.p.time ? 'Due ' + r.p.time : 'Due today');
-    var o = { body: body, tag: key, data: { url: '#/p/' + r.id } };
+    var o = { body: body, tag: dkey(r), data: { url: '#/p/' + r.id, key: dkey(r) }, actions: [{ action: 'dismiss', title: 'Dismiss' }] };
     try {
       var reg = navigator.serviceWorker && (await navigator.serviceWorker.getRegistration());
       if (reg && reg.showNotification) await reg.showNotification(r.title, o); else new Notification(r.title, o);
@@ -82,15 +115,23 @@
     if (!list.length) return;
     box.appendChild(el('div', name + ' (' + list.length + ')', 'alg ' + cls));
     list.forEach(function (r) {
-      var b = el('button', null, 'alr'); b.type = 'button';
+      var b = el('div', null, 'alr');
       var dot = U.fields.dot ? U.fields.dot(r.tag.color) : null;
       if (dot) b.appendChild(dot);
       var tx = el('span', null, 'alt');
       tx.appendChild(el('b', r.title));
       tx.appendChild(el('i', r.tag.name + ' \u00b7 ' + (r.state === 'overdue' ? r.late + (r.late === 1 ? ' day late' : ' days late') : 'Due today' + (r.p.time ? ', ' + r.p.time : ''))));
       b.appendChild(tx);
-      b.appendChild(U.fields.svg('chevr', 'alc'));
-      b.addEventListener('click', function () { close(); U.go('p/' + r.id); });
+      var go = el('button', null, 'alo'); go.type = 'button'; go.setAttribute('aria-label', 'Open ' + r.title);
+      go.appendChild(U.fields.svg('chevr', 'alc'));
+      go.addEventListener('click', function () { close(); U.go('p/' + r.id); });
+      tx.addEventListener('click', function () { close(); U.go('p/' + r.id); });
+      b.appendChild(go);
+      if (r.p.rem) {
+        var dm = el('button', 'Dismiss', 'ald'); dm.type = 'button';
+        dm.addEventListener('click', function () { dismiss(r); });
+        b.appendChild(dm);
+      }
       box.appendChild(b);
     });
   }
@@ -144,7 +185,11 @@
     if (busy) { again = true; return; }
     busy = true;
     try {
-      rows = (await collect()).filter(function (r) { return r.state || r.p.rem || r.p.rep; });
+      await pullDismissed();
+      var ds = dset(), keep = {};
+      rows = (await collect()).filter(function (r) { return (r.state || r.p.rem || r.p.rep) && !ds[dkey(r)]; });
+      rows.forEach(function (r) { keep[dkey(r)] = 1; });
+      closeSystem(keep);
       schedule(rows);
       draw();
     } catch (e) { /* storage not ready; try again on the next refresh */ }
