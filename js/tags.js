@@ -21,12 +21,7 @@
   var FMT = 1;
   var DIR = '/tags/', TDIR = '/tagdata/';
 
-  function rid() {
-    var a = new Uint8Array(9), s = '';
-    crypto.getRandomValues(a);
-    for (var i = 0; i < a.length; i++) s += String.fromCharCode(a[i]);
-    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  }
+  var rid = U.tree.rid;
   var VNAME = { list: 'List', calendar: 'Calendar', cards: 'Cards', tiles: 'Tiles' };
   function hex(c) { return /^#[0-9a-f]{6}$/i.test(c || '') ? c.toLowerCase() : '#34a46c'; }
   function path(id) { return DIR + id + '.json'; }
@@ -152,7 +147,7 @@
 
   U.tags = {
     FMT: FMT, DIR: DIR, TDIR: TDIR,
-    saveDef: saveDef, saveData: saveData, parseData: parseData, parseDef: parseDef, tpath: tpath,
+    saveDef: saveDef, saveData: saveData, parseData: parseData, tpath: tpath,
     list: list, get: get, items: items, dataOf: dataOf, tag: tag, untag: untag, setValue: setValue,
 
     /* New tag with one default List view, placed after its siblings. */

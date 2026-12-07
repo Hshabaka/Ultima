@@ -64,7 +64,6 @@
   function setConflict(rec, id, c) { rec.conflict = rec.conflict || {}; rec.conflict[id] = c; }
   function dropConflict(rec, id) { if (rec.conflict) delete rec.conflict[id]; }
   function activeIds() { return U.session.active().map(function (r) { return r.id; }); }
-  function nameOf(id) { var r = U.session.get(id); return r ? r.name : id; }
 
   /* Recompute dirty (some connected store is behind) and conflict (only for connected stores). */
   function settle(rec) {

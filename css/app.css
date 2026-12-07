@@ -219,27 +219,13 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .calchip .dotsvg{width:8px;height:8px;flex:none}
 
 /* Item page. */
-.ptop{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
-.pback{display:inline-flex;align-items:center;gap:4px;width:auto;padding:0 10px;height:30px;font-size:13px}
-.pdel:hover{color:var(--err)}
 .ptitle{font-size:26px;font-weight:650;width:100%;box-sizing:border-box;border:0;border-radius:10px;padding:6px 10px;background:transparent;color:var(--fg);font-family:inherit}
 .ptitle:hover{background:var(--hov)}
-.ptags{margin:12px 0}
-.ptagsec{border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin-bottom:10px}
-.ptaghead{display:flex;align-items:center;gap:8px;padding:4px 0 8px}
-.ptagname{font-size:13px;font-weight:650;flex:1}
-.pvrow{display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--line)}
-.pvrow svg.ic{width:16px;height:16px;color:var(--muted);flex:none}
-.pvname{width:110px;flex:none;font-size:13px;color:var(--muted)}
 .vctl{flex:1;min-width:0;font:inherit;font-size:13.5px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;height:32px;padding:0 8px}
 .vctl[type=checkbox]{flex:none;width:18px;height:18px;accent-color:#22c55e}
 .nlwrap{display:inline-flex;align-items:center;gap:4px}
 .nodelink{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
 .nodelink svg.ic{width:14px;height:14px;color:var(--muted)}
-.pindent{margin-left:2px}
-.pchildren{margin-top:18px}
-.krow{display:flex;align-items:center;gap:8px;width:100%;padding:8px 6px;border:0;border-radius:8px;background:transparent;color:var(--fg);font:inherit;font-size:14px;cursor:pointer;text-align:left}
-.krow:hover{background:var(--hov)}
 .tagpick{display:flex;align-items:center;gap:10px}
 
 /* Home. */
@@ -347,11 +333,9 @@ main#view{display:block;padding:0 0 96px;min-height:100vh;box-sizing:border-box}
 body.kbopen #bbar{display:none}
 
 /* pickers and ask dialog */
-.pickq,.askin{width:100%;box-sizing:border-box;height:38px;padding:0 10px;font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:10px}
+.pickq{width:100%;box-sizing:border-box;height:38px;padding:0 10px;font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:10px}
 .picklist{display:flex;flex-direction:column;gap:6px;margin-top:10px;max-height:50vh;overflow:auto}
 .picklist .ubtn{text-align:left}
-.asklab{display:block;margin:8px 0;font-size:13px;color:var(--muted)}
-.asklab .askin{display:block;margin-top:4px}
 
 /* item page */
 .tintband{background:linear-gradient(180deg,color-mix(in srgb,var(--tintc,#9aa0a6) 16%,transparent),transparent)}
