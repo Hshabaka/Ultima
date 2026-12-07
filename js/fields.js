@@ -197,12 +197,6 @@
   function tpart(v) { return typeof v === 'string' && /T\d{2}:\d{2}$/.test(v) ? v.slice(11, 16) : ''; }
   function remKey(f) { return f.id + '~r'; }
   function repKey(f) { return f.id + '~p'; }
-  /* Repeat text: 'Every week', 'Every 3 weeks'. */
-  function repText(rep) {
-    var m = /^(\d{1,3}):(day|week|month|year)$/.exec(rep || '');
-    if (m) return m[1] === '1' ? 'Every ' + m[2] : 'Every ' + m[1] + ' ' + m[2] + 's';
-    return rep ? 'Every ' + rep : 'Does not repeat';
-  }
   function dateTimeText(v) { var t = tpart(v); return dateText(dpart(v)) + (t ? ', ' + t : ''); }
 
   /* A page counts as done when any Checkbox of the same tag is checked. */
@@ -252,7 +246,7 @@
     TYPES: TYPES, OPS: OPS,
     svg: svg, dot: dot,
     def: def, empty: empty, match: match, text: text,
-    dpart: dpart, tpart: tpart, remKey: remKey, repKey: repKey, dateTimeText: dateTimeText, repText: repText, isDone: isDone, nextDay: nextDay, dateState: dateState, dateField: dateField, pickDate: pickDate,
+    dpart: dpart, tpart: tpart, remKey: remKey, repKey: repKey, dateTimeText: dateTimeText, isDone: isDone, nextDay: nextDay, dateState: dateState, dateField: dateField, pickDate: pickDate,
     dateText: dateText, dayName: dayName, link: link, DAYS: DAYS, today: today, addDays: addDays, MONTHS: MONTHS
   };
 })();
