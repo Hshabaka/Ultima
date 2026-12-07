@@ -9,11 +9,14 @@
    - waits and retries when Microsoft says "too many requests" (429, 503),
    - turns failures into an Error with a .kind: network, auth, scope, limit, conflict, notfound, reset, api, server.
 
-   A file's version (rev) is its eTag. Writes send it back (If-Match), so Microsoft refuses instead of overwriting. */
+   A file's version (rev) is its eTag. Writes send it back (If-Match), so Microsoft refuses instead of overwriting.
+   Speed: a small file is one PUT (not an upload session); a pull that already knows the version reads only the content;
+   the listing asks Microsoft for changes only (delta), with the full listing as the fallback. */
 (function () {
   'use strict';
   var U = window.Ultima;
   var API = 'https://graph.microsoft.com/v1.0/me/drive/special/approot';
+  var SIMPLE = 4 * 1024 * 1024;                              /* up to this size a file goes in one request */
   var CHUNK = 12 * 327680;                                  /* 3.75 MiB: must be a multiple of 320 KiB */
 
   function fail(kind, msg) { var e = new Error(msg || kind); e.kind = kind; return e; }
@@ -66,31 +69,71 @@
     return call(function (t) { return fetch(url, { headers: { Authorization: 'Bearer ' + t }, cache: 'no-store' }); });
   }
 
+  /* Read a delta answer to its end. -> { entries, link, unnamed } */
+  async function deltaRead(url) {
+    var entries = [], link = null, unnamed = false, guard = 0;
+    while (url && guard++ < 500) {
+      var j = await (await get(url)).json();
+      (j.value || []).forEach(function (it) {
+        if (it.deleted) {
+          var dp = it.name ? dec(it.name) : null;
+          if (dp && isSynced(dp)) entries.push({ path: dp, tag: 'deleted', folder: false });
+          else if (!it.name) unnamed = true;
+          return;
+        }
+        if (!it.file) return;
+        var p = dec(it.name);
+        if (p && isSynced(p)) entries.push({ path: p, tag: 'file', rev: it.eTag, modified: it.lastModifiedDateTime });
+      });
+      link = j['@odata.deltaLink'] || link;
+      url = j['@odata.nextLink'] || null;
+    }
+    return { entries: entries, link: link, unnamed: unnamed };
+  }
+
+  /* The whole folder in one pass; the signature lets sync skip a listing that is the same as the last one. */
+  async function plainList() {
+    var url = API + '/children?$select=name,eTag,lastModifiedDateTime,file&$top=200', entries = [];
+    try {
+      while (url) {
+        var j = await (await get(url)).json();
+        (j.value || []).forEach(function (it) {
+          if (!it.file) return;
+          var p = dec(it.name);
+          if (p && isSynced(p)) entries.push({ path: p, tag: 'file', rev: it.eTag, modified: it.lastModifiedDateTime });
+        });
+        url = j['@odata.nextLink'] || null;
+      }
+    } catch (e) {
+      if (e.kind !== 'notfound') throw e;
+      entries = [];
+    }
+    var sig = entries.map(function (e) { return e.path.toLowerCase() + '@' + e.rev; }).sort().join('|') || 'empty';
+    return { entries: entries, cursor: 'ls', full: true, sig: sig };
+  }
+
   U.od = {
     isSynced: isSynced,
     enc: enc, dec: dec,
 
-    /* Everything in the folder, every time (one request for up to 200 files).
-       -> { entries: [{ path, tag: 'file', rev, modified }], cursor, full: true, sig }
-       sig changes whenever any file is added, changed or removed, so sync can skip a listing that is the same as the last one. */
-    list: async function () {
-      var url = API + '/children?$select=name,eTag,lastModifiedDateTime,file&$top=200', entries = [];
+    /* Changes since cursor (a Microsoft delta link). No cursor: everything, and a first cursor.
+       -> { entries: [{ path, tag: 'file'|'deleted', rev, modified }], cursor, full, sig? }
+       If Microsoft cannot give a change list (a deleted item without a name, a refused delta), the whole folder is read instead. */
+    list: async function (cursor) {
+      if (cursor === 'ls') cursor = null;                    /* an older version saved this marker: start again */
       try {
-        while (url) {
-          var j = await (await get(url)).json();
-          (j.value || []).forEach(function (it) {
-            if (!it.file) return;
-            var p = dec(it.name);
-            if (p && isSynced(p)) entries.push({ path: p, tag: 'file', rev: it.eTag, modified: it.lastModifiedDateTime });
-          });
-          url = j['@odata.nextLink'] || null;
+        if (cursor) {
+          var inc = await deltaRead(cursor);
+          if (!inc.unnamed) return { entries: inc.entries, cursor: inc.link, full: false };
         }
+        var all = await deltaRead(API + '/delta');
+        if (all.link) return { entries: all.entries.filter(function (e) { return e.tag === 'file'; }), cursor: all.link, full: true };
       } catch (e) {
-        if (e.kind !== 'notfound') throw e;
-        entries = [];
+        if (e.kind === 'reset') throw e;                     /* sync starts again from a full listing */
+        if (e.kind === 'network' || e.kind === 'auth' || e.kind === 'limit' || e.kind === 'scope') throw e;
+        /* anything else: the plain listing below still works */
       }
-      var sig = entries.map(function (e) { return e.path.toLowerCase() + '@' + e.rev; }).sort().join('|') || 'empty';
-      return { entries: entries, cursor: 'ls', full: true, sig: sig };
+      return plainList();
     },
 
     /* -> { rev, modified }, or null when the file does not exist. */
@@ -104,25 +147,34 @@
       }
     },
 
-    /* -> { text, rev, modified }. The version is read first: if the file changes in between, the next pull just reads it again. */
-    download: async function (path) {
-      var m = await U.od.meta(path);
+    /* -> { text, rev, modified }. known = { rev, modified } from the listing: then it is one request.
+       If the file changed in between, the text is newer than the rev, and the next pull reads it again. Without known, the version is read first. */
+    download: async function (path, known) {
+      var m = known && known.rev ? known : await U.od.meta(path);
       if (!m) throw fail('notfound', 'not found');
       var r = await get(itemUrl(path) + '/content');
       return { text: await r.text(), rev: m.rev, modified: m.modified };
     },
 
     /* Write only if the file is still at rev (rev empty = only if it does not exist yet).
-       Microsoft refuses with kind 'conflict' instead of overwriting. Always an upload session: it takes any size and honours If-Match.
+       Microsoft refuses with kind 'conflict' instead of overwriting. An update up to 4 MB is one PUT; a new or larger file uses an upload session.
        -> { rev, modified } */
     upload: async function (path, text, rev) {
+      var bytes = new TextEncoder().encode(text), total = bytes.length, last = null;
+      if (rev && total <= SIMPLE) {          /* an update: one request. A new file keeps the upload session, which refuses to overwrite. */
+        var jr = await (await call(function (t) {
+          var h = { Authorization: 'Bearer ' + t, 'Content-Type': 'text/plain' };
+          h['If-Match'] = rev;
+          return fetch(itemUrl(path) + '/content?@microsoft.graph.conflictBehavior=replace', { method: 'PUT', headers: h, body: bytes });
+        })).json();
+        return { rev: jr.eTag, modified: jr.lastModifiedDateTime };
+      }
       var item = { '@microsoft.graph.conflictBehavior': rev ? 'replace' : 'fail' };
       var s = await (await call(function (t) {
         var h = { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' };
         if (rev) h['If-Match'] = rev;
         return fetch(itemUrl(path) + '/createUploadSession', { method: 'POST', headers: h, body: JSON.stringify({ item: item }) });
       })).json();
-      var bytes = new TextEncoder().encode(text), total = bytes.length, last = null;
       for (var from = 0; from < total; from += CHUNK) {
         var to = Math.min(from + CHUNK, total);
         var r;
