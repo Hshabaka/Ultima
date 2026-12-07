@@ -13,8 +13,9 @@
   var SY = 'ultima.sync', SS = 'ultima.sync.s';
   function syncPrefOn() { return localStorage.getItem(SY) !== '0'; }
   function secs() {
-    var n = +localStorage.getItem(SS);
-    return [10, 20, 30, 40, 50, 60].indexOf(n) < 0 ? 10 : n;
+    var n = Math.round(+localStorage.getItem(SS));
+    /* One floor: 10 seconds, so a sync cycle cannot hammer the stores. */
+    return !isFinite(n) || n < 10 ? 10 : n;
   }
 
   var btn = document.getElementById('signin');
@@ -88,16 +89,27 @@
 
       var r2 = el('label', null, 'row');
       r2.appendChild(el('span', 'Every'));
-      var sel = el('select');
-      sel.setAttribute('aria-label', 'Sync interval');
-      [10, 20, 30, 40, 50, 60].forEach(function (n) {
-        var o = el('option', n + ' seconds');
-        o.value = n;
-        sel.appendChild(o);
+      var both = el('span', null, 'ival');
+      var num = el('input');
+      num.type = 'number';
+      num.min = '1';
+      num.setAttribute('inputmode', 'numeric');
+      num.setAttribute('aria-label', 'Sync interval');
+      var unit = el('select');
+      unit.setAttribute('aria-label', 'Seconds or minutes');
+      [['1', 'seconds'], ['60', 'minutes']].forEach(function (u) {
+        var o = el('option', u[1]);
+        o.value = u[0];
+        unit.appendChild(o);
       });
-      sel.value = secs();
-      sel.disabled = !cb.checked;
-      r2.appendChild(sel);
+      /* The saved value is seconds; whole minutes show as minutes. */
+      var cur = secs();
+      if (cur % 60 === 0) { num.value = String(cur / 60); unit.value = '60'; }
+      else { num.value = String(cur); unit.value = '1'; }
+      num.disabled = unit.disabled = !cb.checked;
+      both.appendChild(num);
+      both.appendChild(unit);
+      r2.appendChild(both);
       box.appendChild(r2);
 
       stEl = el('div', U.sync.text(), 'note');
@@ -115,13 +127,19 @@
 
       cb.onchange = function () {
         localStorage.setItem(SY, cb.checked ? '1' : '0');
-        sel.disabled = !cb.checked;
+        num.disabled = unit.disabled = !cb.checked;
         schedule();
       };
-      sel.onchange = function () {
-        localStorage.setItem(SS, sel.value);
+      function apply() {
+        var v = Math.round((+num.value || 0) * (+unit.value));
+        if (!isFinite(v) || v < 10) v = 10;
+        localStorage.setItem(SS, String(v));
+        if (v % 60 === 0) { num.value = String(v / 60); unit.value = '60'; }
+        else { num.value = String(v); unit.value = '1'; }
         schedule();
-      };
+      }
+      num.onchange = apply;
+      unit.onchange = apply;
     }
   }, {
     id: 'stores', title: 'Stores', build: function (box) {
