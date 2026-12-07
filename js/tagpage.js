@@ -109,11 +109,14 @@
   }
 
   function firstDateValue(def0, vals) {
-    for (var i = 0; i < def0.fields.length; i++) {
-      var f = def0.fields[i];
-      if (f.type === 'date' && vals[f.id]) return vals[f.id];
-    }
-    return '';
+    var p = U.fields.pickDate(def0, vals);
+    return p ? p.v : '';
+  }
+  /* The date text for a row or tile, with the overdue / today class for a Due date. */
+  function dateSpan(def0, vals, cls) {
+    var p = U.fields.pickDate(def0, vals);
+    if (!p) return null;
+    return el('span', U.fields.dateText(p.v), cls + (p.state ? ' d-' + p.state : ''));
   }
 
   /* ============ The list ============ */
@@ -125,7 +128,7 @@
       return 'No ' + f.name.toLowerCase();
     }
     if (f.type === 'checkbox') return val ? 'Checked' : 'Not checked';
-    if (f.type === 'date') return U.fields.dateText(val);
+    if (U.fields.isDate(f.type)) return U.fields.dateText(val);
     return String(val);
   }
   function groupColor(f, val) {
@@ -164,8 +167,8 @@
     go.addEventListener('click', function () { U.go('p/' + item.node.id); });
     row.appendChild(go);
     row.appendChild(el('span', item.node.title || 'Untitled', 'ititle' + (item.node.title ? '' : ' dim')));
-    var due = firstDateValue(def0, item.vals);
-    if (due) row.appendChild(el('span', U.fields.dateText(due), 'idue'));
+    var dsp = dateSpan(def0, item.vals, 'idue');
+    if (dsp) row.appendChild(dsp);
 
     var wrap = el('div', null, 'iwrap');
     wrap.appendChild(row);
@@ -282,8 +285,9 @@
   function parseIso(s) { return new Date(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)); }
   function monday(d) { var x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
 
-  function calItem(def0, it) {
-    var chip = el('button', null, 'calchip');
+  function calItem(def0, it, df) {
+    var st = df && df.type === 'due' ? U.fields.dueState(it.vals[df.id], U.fields.isDone(def0, it.vals)) : '';
+    var chip = el('button', null, 'calchip' + (st ? ' d-' + st : ''));
     chip.type = 'button';
     glow(chip, def0.color);
     chip.appendChild(el('span', null, 'cdotg'));
@@ -294,7 +298,7 @@
 
   function renderCalendar(host, def0, view, items) {
     var df = null;
-    for (var i = 0; i < def0.fields.length; i++) if (def0.fields[i].type === 'date') { df = def0.fields[i]; break; }
+    df = U.fields.dateField(def0);
     if (!df) {
       host.appendChild(el('p', 'Add a Date field to see items here.', 'calnone'));
       return;
@@ -346,7 +350,7 @@
         if (idx === up.length && old.length) host.appendChild(el('div', 'Earlier', 'agsep'));
         var g = el('div', null, 'agday' + (k === today ? ' today' : ''));
         g.appendChild(el('div', U.fields.dayName(k) + ', ' + U.fields.dateText(k), 'aghead'));
-        byDate[k].forEach(function (it) { g.appendChild(calItem(def0, it)); });
+        byDate[k].forEach(function (it) { g.appendChild(calItem(def0, it, df)); });
         host.appendChild(g);
       });
       return;
@@ -365,7 +369,7 @@
       var d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + c), iso = isoOf(d);
       var cell = el('div', null, 'calcell' + (iso === today ? ' today' : '') + (range === 'month' && d.getMonth() !== ad.getMonth() ? ' off' : ''));
       cell.appendChild(el('span', String(d.getDate()), 'calnum'));
-      (byDate[iso] || []).forEach(function (it) { cell.appendChild(calItem(def0, it)); });
+      (byDate[iso] || []).forEach(function (it) { cell.appendChild(calItem(def0, it, df)); });
       grid.appendChild(cell);
     }
     host.appendChild(grid);
@@ -393,13 +397,13 @@
       top.appendChild(el('span', it.node.title || 'Untitled', 'ctitle' + (it.node.title ? '' : ' dim')));
       c.appendChild(top);
       if (tiles) {
-        var due = firstDateValue(def0, it.vals);
-        if (due) c.appendChild(el('div', U.fields.dateText(due), 'cline'));
+        var dsp = dateSpan(def0, it.vals, 'cline');
+        if (dsp) { var dd = el('div', dsp.textContent, dsp.className); c.appendChild(dd); }
       } else {
         filledLines(def0, it).forEach(function (l) {
           var r = el('div', null, 'cline');
           r.appendChild(el('span', l.f.name, 'cl1'));
-          if (l.f.type === 'url') r.appendChild(U.fields.link(it.vals[l.f.id])); else r.appendChild(el('span', l.t, 'cl2'));
+          if (l.f.type === 'url') r.appendChild(U.fields.link(it.vals[l.f.id])); else { var st2 = l.f.type === 'due' ? U.fields.dueState(it.vals[l.f.id], U.fields.isDone(def0, it.vals)) : ''; r.appendChild(el('span', l.t, 'cl2' + (st2 ? ' d-' + st2 : ''))); }
           c.appendChild(r);
         });
       }
@@ -572,7 +576,7 @@
       for (var i = 0; i < os.length; i++) if (os[i].id === flt.value) return os[i].label;
       return '?';
     }
-    if (f.type === 'date' && flt.op === 'within') return 'next ' + flt.value + ' days';
+    if (U.fields.isDate(f.type) && flt.op === 'within') return 'next ' + flt.value + ' days';
     if (f.type === 'checkbox') return flt.value === 'checked' ? 'checked' : 'not checked';
     return String(flt.value);
   }
@@ -660,7 +664,7 @@
         var ph=el('option', 'Choose option'); ph.value=''; ctl.appendChild(ph);
         (f.options || []).forEach(function (o) { var op = el('option', o.label); op.value = o.id; ctl.appendChild(op); });
         ctl.addEventListener('change', function () { if (ctl.value) commit(ctl.value); });
-      } else if (f.type === 'date') {
+      } else if (U.fields.isDate(f.type)) {
         function dateCtl() {
           var i = el('input');
           i.type = 'date';
