@@ -1,0 +1,81 @@
+/* Ultima Recycle Bin: the list in Settings. A deleted page stays stored, hidden, with everything that belongs to it
+   (tags, fields, image, the pages under it). Restore brings it back whole. Delete here is the only permanent delete. */
+(function () {
+  'use strict';
+  var U = window.Ultima, el = U.el;
+
+  function norm(id) { return '/nodes/' + id + '.json'; }
+
+  /* Bring a deleted page back with the pages that were deleted with it. */
+  async function restore(id) {
+    var t = await U.tree.load(), ids = t.group(id), root = t.get(id);
+    if (!root) return;
+    var up = root.parent && t.get(root.parent);
+    var parent = up && !up.deleted ? root.parent : null;     /* its old place is gone or deleted too: it returns to Home */
+    for (var i = 0; i < ids.length; i++) {
+      var p = { deleted: false, dt: 0 };
+      if (ids[i] === id) p.parent = parent;
+      await U.tree.patch(ids[i], p, { by: 'cascade' });
+    }
+  }
+
+  /* Delete for good: the pages, their tags and fields data, their images. */
+  async function purge(id) {
+    var t = await U.tree.load(), ids = t.group(id);
+    for (var i = 0; i < ids.length; i++) {
+      var n = t.get(ids[i]);
+      await U.data.remove(U.tags.tpath(ids[i]));
+      if (n && n.img) await U.data.remove('/media/' + n.img + '.json');
+      await U.data.remove(norm(ids[i]));
+    }
+  }
+
+  U.bin = { restore: restore, purge: purge };
+
+  /* The Settings section. */
+  U.bin.build = function (box) {
+    var h = box.querySelector('h3');
+    if (h) { var ic = U.fields.svg('trash'); ic.classList.add('binico'); h.insertBefore(ic, h.firstChild); }
+    var list = el('div', null, 'binlist');
+    box.appendChild(list);
+    async function draw() {
+      var t = await U.tree.load(), items = t.bin();
+      list.textContent = '';
+      if (!items.length) { list.appendChild(el('div', 'Nothing here.', 'note')); return; }
+      items.forEach(function (it) {
+        var row = el('div', null, 'brow');
+        var txt = el('div', null, 'btxt');
+        txt.appendChild(el('span', it.title || 'Untitled', 'bt'));
+        if (it.count > 1) txt.appendChild(el('span', it.count - 1 + ' under it', 'bs'));
+        row.appendChild(txt);
+        var rb = el('button', 'Restore', 'bbtn');
+        rb.type = 'button';
+        rb.addEventListener('click', async function () {
+          rb.disabled = true;
+          try { await restore(it.id); } catch (e) { /* shown again by the list */ }
+          await draw();
+          U.refresh();
+        });
+        row.appendChild(rb);
+        var db = el('button', null, 'bbtn bdel');
+        db.type = 'button';
+        db.title = 'Delete forever';
+        db.setAttribute('aria-label', 'Delete forever');
+        db.appendChild(U.fields.svg('trash'));
+        db.addEventListener('click', async function () {
+          if (!db.classList.contains('sure')) {              /* first tap asks, second tap deletes */
+            db.classList.add('sure');
+            db.textContent = 'Delete forever';
+            return;
+          }
+          db.disabled = true;
+          try { await purge(it.id); } catch (e) { /* shown again by the list */ }
+          await draw();
+        });
+        row.appendChild(db);
+        list.appendChild(row);
+      });
+    }
+    draw();
+  };
+})();
