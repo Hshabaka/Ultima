@@ -1,1 +1,301 @@
+/* Ultima item page: the screen a bullet opens (#/p/<id>).
+   A page is a tree node. Top: the title with a small round back button on its right, then the tags
+   as chips. Then every field of its tags (filled or empty, all editable) and the fields typed on its line.
+   Under ITEMS: the lines inside the page, the same outline as Home (outline.js).
+   Field editors by type: text, number, url (clickable), date, options, checkbox, link to a page.
+   "Attach file" has no editor here: it stays out of the field list on purpose. */
+(function () {
+  'use strict';
+  var U = window.Ultima, el = U.el;
 
+  function icon(n, cls) { return U.fields.svg(n, cls); }
+  function setColor(node, color) {
+    var c = /^#[0-9a-f]{6}$/i.test(color || '') ? color : '#9aa0a6';
+    node.style.setProperty('--c', c);
+    node.style.setProperty('--cb', c + '22');
+    node.style.setProperty('--tintc', c);
+  }
+
+  /* One editor. onSet(value) saves it; redraw = call after a change that changes how the page looks. */
+  function editor(f, value, nodeId, onSet, redraw) {
+    var ctl, v = value;
+    if (f.type === 'options') {
+      ctl = el('select', null, 'vctl');
+      var ph = el('option', 'Not set');
+      ph.value = '';
+      ctl.appendChild(ph);
+      (f.options || []).forEach(function (o) { var op = el('option', o.label); op.value = o.id; ctl.appendChild(op); });
+      ctl.value = v || '';
+      ctl.addEventListener('change', function () { Promise.resolve(onSet(ctl.value || null)).then(redraw); });
+      return ctl;
+    }
+    if (f.type === 'checkbox') {
+      ctl = el('input', null, 'vctl vcheck');
+      ctl.type = 'checkbox';
+      ctl.checked = !!v;
+      ctl.addEventListener('change', function () { onSet(ctl.checked); });
+      return ctl;
+    }
+    if (f.type === 'date') {
+      var lab = el('label', null, 'vctl vdate');
+      lab.appendChild(el('span', v ? U.fields.dateText(v) : 'Empty', v ? '' : 'dim'));
+      var di = el('input', null, 'dnat');
+      di.type = 'date';
+      di.value = v || '';
+      di.setAttribute('aria-label', f.name || 'Date');
+      di.addEventListener('click', function () { if (di.showPicker) { try { di.showPicker(); } catch (e) { /* needs a gesture */ } } });
+      di.addEventListener('change', function () { Promise.resolve(onSet(di.value || null)).then(redraw); });
+      lab.appendChild(di);
+      return lab;
+    }
+    if (f.type === 'number') {
+      ctl = el('input', null, 'vctl');
+      ctl.type = 'number';
+      ctl.placeholder = 'Empty';
+      ctl.value = v == null ? '' : String(v);
+      ctl.addEventListener('change', function () { onSet(ctl.value === '' ? null : +ctl.value); });
+      return ctl;
+    }
+    if (f.type === 'url') {
+      var wrap = el('div', null, 'vctl vurl');
+      var showLink = function () {
+        wrap.textContent = '';
+        if (v) {
+          wrap.appendChild(U.fields.link(v));
+          var pb = el('button', null, 'gbtn pen');
+          pb.type = 'button';
+          pb.setAttribute('aria-label', 'Edit link');
+          pb.appendChild(icon('pencil'));
+          pb.addEventListener('click', showInput);
+          wrap.appendChild(pb);
+        } else showInput(true);
+      };
+      var showInput = function (quiet) {
+        wrap.textContent = '';
+        var i = el('input', null, 'vin');
+        i.type = 'text';
+        i.placeholder = 'Add link';
+        i.value = v || '';
+        i.setAttribute('aria-label', f.name || 'Link');
+        wrap.appendChild(i);
+        if (quiet !== true) i.focus();
+        i.addEventListener('change', function () { v = i.value.trim(); onSet(v); });
+        i.addEventListener('blur', function () { v = i.value.trim(); if (v) showLink(); });
+        i.addEventListener('keydown', function (e) { if (e.key === 'Enter') i.blur(); });
+      };
+      showLink();
+      return wrap;
+    }
+    if (f.type === 'node') {
+      ctl = el('button', null, 'vctl nodelink');
+      ctl.type = 'button';
+      ctl.appendChild(icon('node', 'ic'));
+      ctl.appendChild(el('span', v ? '' : 'Choose page', 'nlt'));
+      if (v) {
+        U.tree.load().then(function (t) {
+          var n = t.get(v);
+          ctl.querySelector('.nlt').textContent = n && !n.deleted ? n.title || 'Untitled' : 'Missing page';
+        });
+      }
+      ctl.addEventListener('click', async function () {
+        if (v) { U.go('p/' + v); return; }
+        var t = await U.tree.load();
+        var pick = await U.outline.pickPage(t, nodeId);
+        if (pick) { Promise.resolve(onSet(pick)).then(redraw); }
+      });
+      var nw = el('span', null, 'nlwrap');
+      nw.appendChild(ctl);
+      if (v) {
+        var nx = el('button', null, 'gbtn delb nlx');
+        nx.type = 'button';
+        nx.setAttribute('aria-label', 'Remove link');
+        nx.appendChild(icon('x'));
+        nx.addEventListener('click', function () { Promise.resolve(onSet('')).then(redraw); });
+        nw.appendChild(nx);
+      }
+      return nw;
+    }
+    if (f.type === 'file') return null;
+    ctl = el('input', null, 'vctl');
+    ctl.type = 'text';
+    ctl.placeholder = 'Add text';
+    ctl.value = v || '';
+    ctl.addEventListener('change', function () { onSet(ctl.value); });
+    return ctl;
+  }
+
+  function frow(f, ctl, extra) {
+    var row = el('div', null, 'pfrow');
+    var nm = el('span', null, 'pfname');
+    nm.appendChild(icon(f.type, 'ic'));
+    nm.appendChild(el('span', f.name || 'Field'));
+    row.appendChild(nm);
+    var val = el('span', null, 'pfval');
+    val.appendChild(ctl);
+    row.appendChild(val);
+    if (extra) row.appendChild(extra);
+    return row;
+  }
+
+  async function render(box, ctx) {
+    var tree = await U.tree.load();
+    var node = tree.get(ctx.id);
+    if (!node || node.deleted) {
+      box.appendChild(el('p', 'This page does not exist.', 'gate'));
+      return;
+    }
+    var data = await U.tags.dataOf(node.id);
+    var defs = [];
+    for (var i = 0; i < data.tags.length; i++) {
+      var d0 = await U.tags.get(data.tags[i]);
+      if (d0) defs.push(d0);
+    }
+    var redraw = function () { U.refresh(); };
+    var lk = !!node.lk;
+    function lockCtl(ctl) {
+      if (!lk || !ctl) return ctl;
+      var hasLink = !!ctl.querySelector('.nlx');
+      Array.prototype.forEach.call(ctl.querySelectorAll('.pen, .nlx'), function (b) { b.remove(); });
+      Array.prototype.forEach.call(ctl.querySelectorAll('input, select, textarea, button'), function (b) {
+        if (b.classList.contains('nodelink') && hasLink) return;
+        b.disabled = true;
+      });
+      if (ctl.matches && ctl.matches('input, select, textarea, button')) ctl.disabled = true;
+      return ctl;
+    }
+
+    /* Title band with the soft tint of the first tag (gray with no tag) */
+    var band = el('div', null, 'tintband');
+    setColor(band, defs.length ? defs[0].color : '#9aa0a6');
+    var tin = el('div', null, 'tintin');
+    var trow = el('div', null, 'ititlerow');
+    var title = el('textarea', null, 'ptitle');
+    title.rows = 1;
+    title.value = node.title;
+    if (lk) title.readOnly = true;
+    title.placeholder = 'Untitled';
+    title.setAttribute('aria-label', 'Page title');
+    var grow = el('div', null, 'agrow titlegrow');
+    grow.setAttribute('data-v', node.title + ' ');
+    title.addEventListener('input', function () { grow.setAttribute('data-v', title.value + ' '); });
+    title.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); title.blur(); } });
+    title.addEventListener('change', function () {
+      var v = title.value.replace(/\n/g, ' ').trim();
+      if (v !== node.title) U.tree.patch(node.id, { title: v });
+    });
+    grow.appendChild(title);
+    trow.appendChild(grow);
+    var back = el('button', null, 'backbtn');
+    back.type = 'button';
+    back.title = 'Back';
+    back.setAttribute('aria-label', 'Back');
+    back.appendChild(icon('chevl'));
+    back.addEventListener('click', function () {
+      if (history.length > 1) history.back(); else U.go(node.parent ? 'p/' + node.parent : 'home');
+    });
+    trow.appendChild(back);
+    var del = el('button', null, 'backbtn delpage');
+    del.type = 'button';
+    del.title = 'Delete page';
+    del.setAttribute('aria-label', 'Delete page');
+    del.appendChild(icon('trash'));
+    del.addEventListener('click', async function () {
+      var n = await U.tree.count(node.id);
+      var answer = await U.modal.ask('Delete page',
+        n > 1 ? 'This page and ' + (n - 1) + ' under it will be deleted.' : 'This page will be deleted.',
+        [{ label: 'Cancel', value: 'cancel', primary: true }, { label: 'Delete', value: 'del' }], 'cancel');
+      if (answer !== 'del') return;
+      var t = await U.tree.load(), ids = [];
+      (function walk(id) { ids.push(id); t.children(id).forEach(function (k) { walk(k.id); }); })(node.id);
+      await U.tree.remove(node.id);
+      for (var k = 0; k < ids.length; k++) {
+        await U.data.remove(U.tags.tpath(ids[k]));
+        var nn = t.get(ids[k]);
+        if (nn && nn.img) await U.data.remove('/media/' + nn.img + '.json');
+      }
+      U.go(node.parent ? 'p/' + node.parent : 'home');
+    });
+    if (!lk) trow.appendChild(del);
+    tin.appendChild(trow);
+
+    /* Tag chips */
+    var chips = el('div', null, 'pchiprow');
+    defs.forEach(function (d) {
+      var c = el('span', null, 'chip');
+      setColor(c, d.color);
+      var x = el('button', '\u00d7', 'cx');
+      x.type = 'button';
+      x.setAttribute('aria-label', 'Remove tag from item');
+      x.addEventListener('click', function (e) { e.stopPropagation(); U.tags.untag(node.id, d.id).then(redraw); });
+      if (!lk) { c.appendChild(el('span', 'Remove tag from item', 'tip')); c.appendChild(x); }
+      var nm = el('button', '# ' + d.name, 'cname');
+      nm.type = 'button';
+      nm.addEventListener('click', function (e) { e.stopPropagation(); U.go('t/' + d.id); });
+      c.appendChild(nm);
+      c.addEventListener('click', function () { c.classList.toggle('open'); });
+      chips.appendChild(c);
+    });
+    var allTags = await U.tags.list();
+    var missing = allTags.filter(function (d) { return data.tags.indexOf(d.id) < 0; });
+    if (missing.length && !lk) {
+      var at = el('button', null, 'addtag');
+      at.type = 'button';
+      at.setAttribute('aria-label', 'Add tag');
+      at.appendChild(icon('plus'));
+      at.appendChild(el('span', 'Tag'));
+      at.addEventListener('click', function () {
+        var body = el('div');
+        missing.forEach(function (d) {
+          var b = el('button', null, 'ubtn tagpick');
+          b.type = 'button';
+          b.appendChild(U.fields.dot(d.color, 'dotsvg'));
+          b.appendChild(el('span', d.name));
+          b.addEventListener('click', function () { U.modal.close(); U.tags.tag(node.id, d.id).then(redraw); });
+          body.appendChild(b);
+        });
+        U.modal.open('Add tag', body);
+      });
+      chips.appendChild(at);
+    }
+    tin.appendChild(chips);
+    band.appendChild(tin);
+    box.appendChild(band);
+
+    var wrap = el('div', null, 'ipbody');
+    var fields = el('div', null, 'fields');
+
+    /* Every field of every tag: filled or empty */
+    defs.forEach(function (d) {
+      var vals = data.values[d.id] || {};
+      d.fields.forEach(function (f) {
+        var ctl = editor(f, vals[f.id], node.id, function (val) { return U.tags.setValue(node.id, d.id, f.id, val); }, redraw);
+        if (ctl) fields.appendChild(frow(f, lockCtl(ctl)));
+      });
+    });
+    /* Fields typed on the line itself */
+    (node.fl || []).forEach(function (f) {
+      var ctl = editor({ type: f.type, name: f.name }, f.value, node.id, function (val) {
+        f.value = val == null ? '' : val;
+        return U.tree.patch(node.id, { fl: node.fl });
+      }, redraw);
+      var rm = el('button', null, 'gbtn delb');
+      rm.type = 'button';
+      rm.setAttribute('aria-label', 'Remove field');
+      rm.appendChild(icon('x'));
+      rm.addEventListener('click', function () {
+        node.fl = node.fl.filter(function (y) { return y.id !== f.id; });
+        U.tree.patch(node.id, { fl: node.fl }).then(redraw);
+      });
+      fields.appendChild(frow(f, lockCtl(ctl), lk ? null : rm));
+    });
+    if (fields.firstChild) wrap.appendChild(fields);
+
+    wrap.appendChild(el('div', 'Sub Pages', 'plabel'));
+    var olbox = el('div', null, 'pitems');
+    wrap.appendChild(olbox);
+    box.appendChild(wrap);
+    await U.outline.mount(olbox, node.id);
+  }
+
+  U.page = { render: render, editor: editor };
+})();
