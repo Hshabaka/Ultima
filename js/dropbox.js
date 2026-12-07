@@ -1,4 +1,4 @@
-/* Ultima Dropbox file layer (part 2).
+/* Ultima Dropbox file layer (part 2). One of the stores (see remotes.js).
    Small functions over the Dropbox HTTP API. No library. Used only by sync.js.
    Paths are relative to the app folder ("/lists/groceries.json"). The Dropbox key is app-folder only,
    so the app folder is Dropbox's root for us.
@@ -27,7 +27,7 @@
   /* make(token) returns a fetch promise. Resolves with the Response when it is ok. */
   async function call(make) {
     for (var attempt = 0; attempt < 4; attempt++) {
-      var tok = await U.session.token(attempt > 0);
+      var tok = await U.dbxAuth.token(attempt > 0);
       if (!tok) throw fail('auth', 'Not signed in');
       var r;
       try { r = await make(tok); } catch (e) { throw fail('network', 'No connection'); }
@@ -136,4 +136,6 @@
       }
     }
   };
+
+  U.session.add({ id: 'dbx', name: 'Dropbox', auth: U.dbxAuth, api: U.dbx });
 })();
