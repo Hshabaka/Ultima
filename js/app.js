@@ -123,6 +123,8 @@
         schedule();
       };
     }
+  }, {
+    id: 'bin', title: 'Recycle Bin', build: function (box) { U.bin.build(box); }
   }];
 
   function openSettings() {
