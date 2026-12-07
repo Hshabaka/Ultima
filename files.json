@@ -1,14 +1,16 @@
 {
- "v": "c401c06a3e",
+ "v": "56a6b69202",
  "files": [
   "./",
   "index.html",
   "manifest.webmanifest",
   "sw.js",
   "css/app.css",
+  "js/alerts.js",
   "js/app.js",
   "js/auth.js",
   "js/bin.js",
+  "js/datepick.js",
   "js/dropbox.js",
   "js/fields.js",
   "js/home.js",

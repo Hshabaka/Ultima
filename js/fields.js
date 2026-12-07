@@ -11,7 +11,11 @@
     text: '<polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/>',
     number: '<line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/>',
     date: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
-    due: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><polyline points="12 13 12 16 14 17"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>',
+    bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+    repeat: '<path d="M17 2l4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+    moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
     options: '<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>',
     checkbox: '<polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
     node: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
@@ -121,7 +125,6 @@
     { id: 'text', label: 'Text' },
     { id: 'number', label: 'Number' },
     { id: 'date', label: 'Date' },
-    { id: 'due', label: 'Due date' },
     { id: 'options', label: 'Options' },
     { id: 'checkbox', label: 'Checkbox' },
     { id: 'node', label: 'Link to node' },
@@ -144,7 +147,6 @@
     text: [{ id: 'contains', label: 'contains' }],
     url: [{ id: 'contains', label: 'contains' }],
     number: [{ id: 'is', label: 'is' }, { id: 'over', label: 'over' }, { id: 'under', label: 'under' }],
-    due: [{ id: 'within', label: 'within' }, { id: 'before', label: 'before' }, { id: 'after', label: 'after' }, { id: 'is', label: 'is' }],
     date: [{ id: 'within', label: 'within' }, { id: 'before', label: 'before' }, { id: 'after', label: 'after' }, { id: 'is', label: 'is' }],
     options: [{ id: 'is', label: 'is' }],
     checkbox: [{ id: 'is', label: 'is' }],
@@ -161,8 +163,9 @@
       if (n == null || !isFinite(n) || !isFinite(w)) return false;
       return op === 'over' ? n > w : op === 'under' ? n < w : n === w;
     }
-    if (t === 'date' || t === 'due') {
+    if (t === 'date') {
       if (!value) return false;
+      value = dpart(value);
       if (op === 'within') { var days = +want || 7, t0 = today(); return value >= t0 && value <= addDays(t0, days); }
       if (op === 'before') return value < want;
       if (op === 'after') return value > want;
@@ -177,7 +180,7 @@
   function text(fieldDef, value, nodeTitle) {
     if (value == null || value === '') return '';
     var t = fieldDef.type;
-    if (t === 'date' || t === 'due') return dateText(value);
+    if (t === 'date') return dateTimeText(value);
     if (t === 'checkbox') return value ? 'Yes' : '';
     if (t === 'options') {
       var os = fieldDef.options || [];
@@ -188,40 +191,58 @@
     return String(value);
   }
 
-  /* Date and Due date store the same thing (YYYY-MM-DD). Due date adds color and is preferred on rows and the calendar. */
-  function isDate(t) { return t === 'date' || t === 'due'; }
+  /* A Date field stores 'YYYY-MM-DD', or 'YYYY-MM-DDTHH:MM' when a time is set. Two extra keys sit next to it in the page's
+     values: <field id>~r = 'at' (Reminder on) and <field id>~p = 'day' | 'week' | 'month' | 'year' (Repeat). */
+  function dpart(v) { return typeof v === 'string' ? v.slice(0, 10) : ''; }
+  function tpart(v) { return typeof v === 'string' && /T\d{2}:\d{2}$/.test(v) ? v.slice(11, 16) : ''; }
+  function remKey(f) { return f.id + '~r'; }
+  function repKey(f) { return f.id + '~p'; }
+  function dateTimeText(v) { var t = tpart(v); return dateText(dpart(v)) + (t ? ', ' + t : ''); }
+
   /* A page counts as done when any Checkbox of the same tag is checked. */
   function isDone(def0, vals) {
     return (def0.fields || []).some(function (f) { return f.type === 'checkbox' && vals && vals[f.id]; });
   }
+  /* The date a repeating Date shows now: the stored day, moved forward by its repeat until it is today or later. */
+  function nextDay(iso, rep) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+    if (!m || !rep) return iso;
+    var t0 = today(), y = +m[1], mo = +m[2] - 1, d = +m[3], n = 0;
+    function mk() {
+      var x = rep === 'day' ? new Date(y, mo, d + n) : rep === 'week' ? new Date(y, mo, d + 7 * n) : rep === 'month' ? new Date(y, mo + n, d) : new Date(y + n, mo, d);
+      return x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2) + '-' + ('0' + x.getDate()).slice(-2);
+    }
+    var cur = mk();
+    while (cur < t0 && n < 20000) { n++; cur = mk(); }
+    return cur;
+  }
   /* 'overdue' before today, 'today' on today, '' otherwise or when done. */
-  function dueState(iso, done) {
+  function dateState(iso, done) {
     if (done || !/^\d{4}-\d{2}-\d{2}$/.test(iso || '')) return '';
     var t0 = today();
     return iso < t0 ? 'overdue' : iso === t0 ? 'today' : '';
   }
-  /* The date field a tag shows on rows and the calendar: the first Due date field, else the first Date field. */
+  /* The first Date field of a tag: the one rows, tiles and the calendar show. */
   function dateField(def0) {
-    var fs = def0.fields || [], i;
-    for (i = 0; i < fs.length; i++) if (fs[i].type === 'due') return fs[i];
-    for (i = 0; i < fs.length; i++) if (fs[i].type === 'date') return fs[i];
+    var fs = def0.fields || [];
+    for (var i = 0; i < fs.length; i++) if (fs[i].type === 'date') return fs[i];
     return null;
   }
-  /* The date to show for one page: a filled Due date first, else a filled Date. -> { f, v, state } or null */
+  /* The date to show for one page (first filled Date field).
+     -> { f, v, day, eff, time, rem, rep, state } or null. eff = the day after Repeat is applied; state is overdue / today / ''. */
   function pickDate(def0, vals) {
-    var fs = def0.fields || [], i, best = null;
-    for (i = 0; i < fs.length; i++) if (fs[i].type === 'due' && vals[fs[i].id]) { best = fs[i]; break; }
-    if (!best) for (i = 0; i < fs.length; i++) if (fs[i].type === 'date' && vals[fs[i].id]) { best = fs[i]; break; }
-    if (!best) return null;
-    var v = vals[best.id];
-    return { f: best, v: v, state: best.type === 'due' ? dueState(v, isDone(def0, vals)) : '' };
+    var fs = def0.fields || [], f = null, i;
+    for (i = 0; i < fs.length; i++) if (fs[i].type === 'date' && dpart(vals[fs[i].id])) { f = fs[i]; break; }
+    if (!f) return null;
+    var v = vals[f.id], rep = vals[repKey(f)] || '', eff = nextDay(dpart(v), rep);
+    return { f: f, v: v, day: dpart(v), eff: eff, time: tpart(v), rem: vals[remKey(f)] === 'at', rep: rep, state: dateState(eff, isDone(def0, vals)) };
   }
 
   U.fields = {
     TYPES: TYPES, OPS: OPS,
     svg: svg, dot: dot,
     def: def, empty: empty, match: match, text: text,
-    isDate: isDate, isDone: isDone, dueState: dueState, dateField: dateField, pickDate: pickDate,
+    dpart: dpart, tpart: tpart, remKey: remKey, repKey: repKey, dateTimeText: dateTimeText, isDone: isDone, nextDay: nextDay, dateState: dateState, dateField: dateField, pickDate: pickDate,
     dateText: dateText, dayName: dayName, link: link, DAYS: DAYS, today: today, addDays: addDays, MONTHS: MONTHS
   };
 })();
