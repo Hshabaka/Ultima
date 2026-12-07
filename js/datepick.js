@@ -6,8 +6,7 @@
   'use strict';
   var U = window.Ultima, el = U.el;
   var MN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  var REPS = [['', 'Does not repeat'], ['day', 'Every day'], ['week', 'Every week'], ['month', 'Every month'], ['year', 'Every year']];
-  var cur = null;
+    var cur = null;
 
   function pad(n) { return ('0' + n).slice(-2); }
   function iso(y, m, d) { var x = new Date(y, m, d); return x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate()); }
@@ -30,7 +29,7 @@
     var mob = window.innerWidth < 600;
     if (mob) box.classList.add('dmob');
     var T0 = U.fields.today(), base = /^\d{4}-\d{2}-\d{2}$/.test(st.d) ? st.d : T0;
-    var vy = +base.slice(0, 4), vm = +base.slice(5, 7) - 1, repOpen = false;
+    var vy = +base.slice(0, 4), vm = +base.slice(5, 7) - 1;
 
     function changed() { onChange({ d: st.d, t: st.t, rem: st.rem, rep: st.rep }); }
     function toggle(name, icon, on, fn) {
@@ -85,7 +84,7 @@
         }
         changed(); draw();
       }));
-      strip.appendChild(toggle('Repeat', 'repeat', !!st.rep || repOpen, function () { repOpen = !repOpen; draw(); }));
+      strip.appendChild(toggle('Repeat', 'repeat', !!st.rep, function () { st.rep = st.rep ? '' : '1:week'; changed(); draw(); }));
       box.appendChild(strip);
 
       if (st.t) {
@@ -94,67 +93,25 @@
         box.appendChild(row('clock', ti));
       }
       if (st.rem) {
-        box.appendChild(row('bell', el('div', 'At time of event' + (st.t ? '' : ' (09:00)'), 'dbx dtxt')));
         var perm = 'Notification' in window ? Notification.permission : 'denied';
         box.appendChild(el('div', perm === 'granted' ? 'Notifies while the app is open or was used recently.'
           : perm === 'denied' ? 'Notifications are blocked in this browser. The alerts list still works.'
           : 'Allow notifications in the browser prompt to get a notification.', 'dnote'));
       }
-      if (mob) {
-        var mc = /^(\d+):(\w+)$/.exec(st.rep || '');
-        var sel = el('select', null, 'dbx dsel3'); sel.setAttribute('aria-label', 'Repeat');
-        REPS.concat([['custom', 'Custom...']]).forEach(function (r) { var o = el('option', r[1]); o.value = r[0]; sel.appendChild(o); });
-        sel.value = mc ? 'custom' : (st.rep || '');
-        sel.addEventListener('change', function () { st.rep = sel.value === 'custom' ? '2:week' : sel.value; changed(); draw(); });
-        if (st.rep || repOpen) {
-          var rr = row('repeat', sel);
-          if (mc) {
-            var ni2 = el('input', null, 'dnum'); ni2.type = 'number'; ni2.min = '1'; ni2.max = '999'; ni2.value = mc[1]; ni2.setAttribute('aria-label', 'Number');
-            var us2 = el('select', null, 'dunit'); us2.setAttribute('aria-label', 'Unit');
-            [['day', 'days'], ['week', 'weeks'], ['month', 'months'], ['year', 'years']].forEach(function (u) { var o = el('option', u[1]); o.value = u[0]; us2.appendChild(o); });
-            us2.value = mc[2];
-            var set2 = function () { st.rep = Math.max(1, Math.min(999, parseInt(ni2.value, 10) || 1)) + ':' + us2.value; changed(); draw(); };
-            ni2.addEventListener('change', set2); us2.addEventListener('change', set2);
-            rr.appendChild(ni2); rr.appendChild(us2);
-          }
-          box.appendChild(rr);
-        }
-      } else if (st.rep || repOpen) {
-        var isCustom = /^\d+:/.test(st.rep), cur2 = isCustom ? [st.rep, U.fields.repText(st.rep)] : (REPS.filter(function (r) { return r[0] === st.rep; })[0] || REPS[0]);
-        var rb = el('button', null, 'dbx dsel2'); rb.type = 'button';
-        rb.appendChild(el('span', cur2[1])); rb.appendChild(el('i', repOpen ? '\u25b4' : '\u25be'));
-        rb.addEventListener('click', function () { repOpen = !repOpen; draw(); });
-        box.appendChild(row('repeat', rb));
-        if (repOpen) {
-          var ls = el('div', null, 'dls');
-          REPS.forEach(function (r) {
-            var it = el('button', null, 'dopt' + (r[0] === st.rep ? ' on' : '')); it.type = 'button';
-            it.appendChild(el('span', r[1]));
-            if (r[0] === st.rep) it.appendChild(U.fields.svg('check'));
-            it.addEventListener('click', function () { st.rep = r[0]; repOpen = false; changed(); draw(); });
-            ls.appendChild(it);
-          });
-          var cu = el('button', null, 'dopt' + (isCustom ? ' on' : '')); cu.type = 'button';
-          cu.appendChild(el('span', 'Custom...'));
-          if (isCustom) cu.appendChild(U.fields.svg('check'));
-          cu.addEventListener('click', function () { if (!isCustom) st.rep = '2:week'; repOpen = false; changed(); draw(); });
-          ls.appendChild(cu);
-          box.appendChild(ls);
-        }
-        if (isCustom) {
-          var m0 = /^(\d+):(\w+)$/.exec(st.rep);
-          var cr = el('div', null, 'dcus');
-          cr.appendChild(el('span', 'Every'));
-          var ni = el('input', null, 'dnum'); ni.type = 'number'; ni.min = '1'; ni.max = '999'; ni.value = m0[1]; ni.setAttribute('aria-label', 'Number');
-          var us = el('select', null, 'dunit'); us.setAttribute('aria-label', 'Unit');
-          [['day', 'days'], ['week', 'weeks'], ['month', 'months'], ['year', 'years']].forEach(function (u) { var o = el('option', u[1]); o.value = u[0]; us.appendChild(o); });
-          us.value = m0[2];
-          var setCustom = function () { var k = Math.max(1, Math.min(999, parseInt(ni.value, 10) || 1)); st.rep = k + ':' + us.value; changed(); draw(); };
-          ni.addEventListener('change', setCustom);
-          us.addEventListener('change', setCustom);
-          cr.appendChild(ni); cr.appendChild(us);
-          box.appendChild(cr);
-        }
+      if (st.rep) {
+        /* Repeat is one thing: Every [N] [unit]. Older saved values like 'week' read as every 1 week. */
+        var m0 = /^(\d+):(day|week|month|year)$/.exec(st.rep) || [0, '1', st.rep];
+        var cr = el('div', null, 'dcus');
+        var ni = el('input', null, 'dnum'); ni.type = 'number'; ni.min = '1'; ni.max = '999'; ni.value = m0[1]; ni.setAttribute('aria-label', 'Number');
+        var us = el('select', null, 'dunit'); us.setAttribute('aria-label', 'Unit');
+        [['day', 'days'], ['week', 'weeks'], ['month', 'months'], ['year', 'years']].forEach(function (u) { var o = el('option', u[1]); o.value = u[0]; us.appendChild(o); });
+        us.value = m0[2];
+        var setRep = function () { st.rep = Math.max(1, Math.min(999, parseInt(ni.value, 10) || 1)) + ':' + us.value; changed(); };
+        ni.addEventListener('change', setRep);
+        us.addEventListener('change', setRep);
+        var lab = el('span', 'Every');
+        cr.appendChild(lab); cr.appendChild(ni); cr.appendChild(us);
+        box.appendChild(row('repeat', cr));
       }
       var foot = el('div', null, 'dfoot');
       var clr = el('button', 'Clear date', 'dclear'); clr.type = 'button';
