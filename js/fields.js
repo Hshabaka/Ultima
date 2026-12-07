@@ -257,6 +257,6 @@
     svg: svg, dot: dot,
     def: def, empty: empty, match: match, text: text,
     dpart: dpart, tpart: tpart, remKey: remKey, repKey: repKey, dateTimeText: dateTimeText, timeText: timeText, isDone: isDone, nextDay: nextDay, dateState: dateState, dateField: dateField, pickDate: pickDate,
-    dateText: dateText, dayName: dayName, link: link, DAYS: DAYS, today: today, addDays: addDays, MONTHS: MONTHS
+    dateText: dateText, dayName: dayName, link: link, today: today, addDays: addDays, MONTHS: MONTHS
   };
 })();
