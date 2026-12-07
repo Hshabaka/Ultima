@@ -181,7 +181,7 @@
     title.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); title.blur(); } });
     title.addEventListener('change', function () {
       var v = title.value.replace(/\n/g, ' ').trim();
-      if (v !== node.title) U.tree.patch(node.id, { title: v });
+      if (v !== node.title) U.tree.patch(node.id, { title: v }, { by: 'self' });
     });
     grow.appendChild(title);
     trow.appendChild(grow);
@@ -207,7 +207,7 @@
       if (answer !== 'del') return;
       var t = await U.tree.load(), ids = [];
       (function walk(id) { ids.push(id); t.children(id).forEach(function (k) { walk(k.id); }); })(node.id);
-      await U.tree.remove(node.id);
+      await U.tree.remove(node.id, { by: 'self' });
       for (var k = 0; k < ids.length; k++) {
         await U.data.remove(U.tags.tpath(ids[k]));
         var nn = t.get(ids[k]);
@@ -276,7 +276,7 @@
     (node.fl || []).forEach(function (f) {
       var ctl = editor({ type: f.type, name: f.name }, f.value, node.id, function (val) {
         f.value = val == null ? '' : val;
-        return U.tree.patch(node.id, { fl: node.fl });
+        return U.tree.patch(node.id, { fl: node.fl }, { by: 'self' });
       }, redraw);
       var rm = el('button', null, 'gbtn delb');
       rm.type = 'button';
@@ -284,7 +284,7 @@
       rm.appendChild(icon('x'));
       rm.addEventListener('click', function () {
         node.fl = node.fl.filter(function (y) { return y.id !== f.id; });
-        U.tree.patch(node.id, { fl: node.fl }).then(redraw);
+        U.tree.patch(node.id, { fl: node.fl }, { by: 'self' }).then(redraw);
       });
       fields.appendChild(frow(f, lockCtl(ctl), lk ? null : rm));
     });
