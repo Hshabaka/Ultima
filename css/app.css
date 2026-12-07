@@ -520,3 +520,9 @@ html,body{overscroll-behavior-x:none}
 .bul.num::before{display:none}
 .bul.num{font-size:12.5px;color:var(--muted);display:flex;align-items:center;justify-content:center}
 
+
+/* Due date: red when overdue, accent when due today. Not shown when the page is done. */
+.d-overdue{color:var(--red)!important}
+.d-today{color:var(--focus)!important;font-weight:600}
+.calchip.d-overdue{background:color-mix(in srgb,var(--red) 18%,transparent)}
+.calchip.d-today{background:color-mix(in srgb,var(--focus) 18%,transparent)}

@@ -17,7 +17,7 @@
   }
 
   /* One editor. onSet(value) saves it; redraw = call after a change that changes how the page looks. */
-  function editor(f, value, nodeId, onSet, redraw) {
+  function editor(f, value, nodeId, onSet, redraw, ctx) {
     var ctl, v = value;
     if (f.type === 'options') {
       ctl = el('select', null, 'vctl');
@@ -33,11 +33,15 @@
       ctl = el('input', null, 'vctl vcheck');
       ctl.type = 'checkbox';
       ctl.checked = !!v;
-      ctl.addEventListener('change', function () { onSet(ctl.checked); });
+      ctl.addEventListener('change', function () {
+        var p = Promise.resolve(onSet(ctl.checked));
+        if (ctx && ctx.hasDue) p.then(redraw);               /* a done page loses its overdue color at once */
+      });
       return ctl;
     }
-    if (f.type === 'date') {
-      var lab = el('label', null, 'vctl vdate');
+    if (U.fields.isDate(f.type)) {
+      var st = f.type === 'due' && ctx ? U.fields.dueState(v, ctx.done) : '';
+      var lab = el('label', null, 'vctl vdate' + (st ? ' d-' + st : ''));
       lab.appendChild(el('span', v ? U.fields.dateText(v) : 'Empty', v ? '' : 'dim'));
       var di = el('input', null, 'dnat');
       di.type = 'date';
@@ -260,8 +264,9 @@
     /* Every field of every tag: filled or empty */
     defs.forEach(function (d) {
       var vals = data.values[d.id] || {};
+      var cx = { done: U.fields.isDone(d, vals), hasDue: d.fields.some(function (g) { return g.type === 'due'; }) };
       d.fields.forEach(function (f) {
-        var ctl = editor(f, vals[f.id], node.id, function (val) { return U.tags.setValue(node.id, d.id, f.id, val); }, redraw);
+        var ctl = editor(f, vals[f.id], node.id, function (val) { return U.tags.setValue(node.id, d.id, f.id, val); }, redraw, cx);
         if (ctl) fields.appendChild(frow(f, lockCtl(ctl)));
       });
     });
