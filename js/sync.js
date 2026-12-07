@@ -442,4 +442,34 @@
     await recount();
     if (items.length && U.runSync) U.runSync();
   };
+
+  /* ============ Check: does each store hold exactly what this device holds? (read only) ============ */
+  /* -> [{ name, total, ok, waiting, missing, differ, extra, error }] one per connected store.
+     Files with changes still waiting to go are counted as "waiting", not as a difference. */
+  S.verify = async function () {
+    var recs = (await store.list('')).filter(function (r) { return !r.deleted; }), out = [], rs = U.session.active();
+    for (var i = 0; i < rs.length; i++) {
+      var R = rs[i], o = { name: R.name, total: recs.length, ok: 0, waiting: 0, missing: 0, differ: 0, extra: 0, error: null };
+      try {
+        var l = await R.api.list(null), have = {}, keys = {};
+        l.entries.forEach(function (e) { if (e.tag === 'file') have[e.path.toLowerCase()] = e; });
+        var todo = [];
+        recs.forEach(function (r) {
+          keys[r.key] = 1;
+          if (r.dirty || r.conflict) o.waiting++;
+          else if (!have[r.key]) o.missing++;
+          else todo.push(r);
+        });
+        Object.keys(have).forEach(function (k) { if (!keys[k]) o.extra++; });
+        for (var j = 0; j < todo.length; j += BATCH) {
+          await Promise.all(todo.slice(j, j + BATCH).map(async function (r) {
+            var d = await R.api.download(have[r.key].path);
+            if (d.text === r.content) o.ok++; else o.differ++;
+          }));
+        }
+      } catch (e) { o.error = e.message; }
+      out.push(o);
+    }
+    return out;
+  };
 })();
