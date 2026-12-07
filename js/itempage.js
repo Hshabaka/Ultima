@@ -288,7 +288,7 @@
     /* Every field of every tag: filled or empty */
     defs.forEach(function (d) {
       var vals = data.values[d.id] || {};
-      var cx = { done: U.fields.isDone(d, vals), hasDate: d.fields.some(function (g) { return g.type === 'date'; }), vals: vals, set: function (k, val) { return U.tags.setValue(node.id, d.id, k, val); } };
+      var cx = { done: U.fields.isDone(d, vals, node), hasDate: d.fields.some(function (g) { return g.type === 'date'; }), vals: vals, set: function (k, val) { return U.tags.setValue(node.id, d.id, k, val); } };
       d.fields.forEach(function (f) {
         var ctl = editor(f, vals[f.id], node.id, function (val) { return U.tags.setValue(node.id, d.id, f.id, val); }, redraw, cx);
         if (ctl) fields.appendChild(frow(f, lockCtl(ctl)));

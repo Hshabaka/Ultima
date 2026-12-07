@@ -236,7 +236,7 @@
     var patch = {};
     if (n._new) { fields = ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl']; delete n._new; }
     fields.forEach(function (k) { patch[k] = n[k]; });
-    this.bg(function () { return U.tree.patch(id, patch, { by: 'parent' }); });
+    return this.bg(function () { return U.tree.patch(id, patch, { by: 'parent' }); });
   };
   P.saveTags = function (nodeId) {
     var d = this.tdata[nodeId];
@@ -473,7 +473,7 @@
       cb.addEventListener('click', function () {
         if (lk) return;
         n.cb = n.cb === 2 ? 1 : 2;
-        me.save(n.id, ['cb']);
+        Promise.resolve(me.save(n.id, ['cb'])).then(function () { if (U.alerts) U.alerts.refresh(); });
         me.draw();
       });
       line.appendChild(cb);
@@ -957,7 +957,7 @@
     if (this.parentLocked(n.parent)) return;
     if (name === 'chk') {
       if (this.isTask(id)) n.cb = n.cb === 2 ? 1 : 2; else n.cb = n.cb ? 0 : 1;
-      this.save(id, ['cb']);
+      Promise.resolve(this.save(id, ['cb'])).then(function () { if (U.alerts) U.alerts.refresh(); });
       this.draw({ id: id });
     } else if (name === 'in') this.move(id, 'in');
     else if (name === 'out') this.move(id, 'out');
@@ -1121,13 +1121,16 @@
     r.appendChild(nm);
     var v = el('span', null, 'ofval');
     var tv = (me.tdata[n.id] && me.tdata[n.id].values[row.tag]) || {};
+    var td = me.tagsOf(n.id).filter(function (g) { return g.id === row.tag; })[0];
+    var dn = !!td && U.fields.isDone(td, tv, n);
     var ctl = U.page.editor(row.def, row.value, n.id, function (val) {
       var d = me.tdata[n.id];
       if (!d) return null;
       (d.values[row.tag] || (d.values[row.tag] = {}))[row.def.id] = val;
       me.saveTags(n.id);
+      if (U.alerts) U.alerts.refresh();
       return null;
-    }, function () { me.draw(); }, { vals: tv, set: function (k, val) { var d = me.tdata[n.id]; if (!d) return null; (d.values[row.tag] || (d.values[row.tag] = {}))[k] = val; me.saveTags(n.id); return null; } });
+    }, function () { me.draw(); }, { vals: tv, done: dn, hasDate: !!td && td.fields.some(function (g) { return g.type === 'date'; }), set: function (k, val) { var d = me.tdata[n.id]; if (!d) return null; (d.values[row.tag] || (d.values[row.tag] = {}))[k] = val; me.saveTags(n.id); return null; } });
     if (ctl) v.appendChild(ctl);
     r.appendChild(v);
     return r;

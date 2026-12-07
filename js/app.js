@@ -239,17 +239,21 @@
     pop.textContent = '';
     var act = U.session.active();
     if (act.length) {
-      act.forEach(function (r) {
-        var a = r.auth.account() || {};
-        var h = el('div', null, 'mh'), av = el('div', null, 'av');
-        av.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>';
+      U.remotes.forEach(function (r) {
+        var on = r.auth.signedIn();
+        var h = el('div', null, 'mh'), av = el('div', null, 'av' + (on ? '' : ' off'));
+        av.appendChild(U.fields.svg(r.id === 'od' ? 'onedrive' : 'dropbox'));
         h.appendChild(av);
         var ht = el('div');
-        ht.appendChild(el('b', a.name || r.name + ' account'));
-        ht.appendChild(el('span', (a.email ? a.email + ' \u00b7 ' : '') + r.name));
+        ht.appendChild(el('b', r.name));
         h.appendChild(ht);
+        var c = U.fields.dot(on ? '#34a46c' : '#d6455b', 'stc');
+        c.setAttribute('role', 'img');
+        c.setAttribute('aria-label', r.name + (on ? ': connected' : ': not connected'));
+        h.appendChild(c);
         pop.appendChild(h);
       });
+      pop.appendChild(document.createElement('hr'));
       var m1 = mitem(ICO.gear, 'Settings');
       m1.onclick = function () { pop.hidden = true; openSettings(); };
       pop.appendChild(m1);

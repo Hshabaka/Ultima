@@ -27,9 +27,11 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 #pop button:first-child{margin-top:0}
 #pop button:hover{background:var(--hov)}
 #pop #msg{color:var(--err);margin:0 0 4px}
-#pop .mh{display:flex;align-items:center;gap:12px;padding:2px 2px 12px;border-bottom:1px solid var(--line);margin-bottom:6px}
+#pop .mh{display:flex;align-items:center;gap:12px;padding:8px 2px}
 #pop .av{flex:none;width:40px;height:40px;border-radius:50%;border:2px solid var(--green);display:grid;place-items:center;color:var(--ico)}
 #pop .av svg{width:20px;height:20px}
+#pop .av.off{border-color:#d6455b}
+#pop .stc{flex:none;width:12px;height:12px;margin-left:auto}
 #pop .mh b{margin:0}
 #pop .mi{display:flex;align-items:center;gap:12px;width:100%;height:40px;margin:0;padding:0 8px;border:0;border-radius:8px;background:transparent;text-align:left}
 #pop .mi svg{width:20px;height:20px;flex:none;color:var(--ico)}

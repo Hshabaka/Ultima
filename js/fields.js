@@ -49,7 +49,9 @@
     cards: '<rect x="3" y="4" width="7" height="16" rx="2"/><rect x="14" y="4" width="7" height="16" rx="2"/>',
     tiles: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
     pencil: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
-    hash: '<line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/>'
+    hash: '<line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/>',
+    dropbox: '<path d="M3 8l9-5 9 5-9 5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M12 13v8"/>',
+    onedrive: '<path d="M18 10a5 5 0 0 0-9.9-1A4 4 0 0 0 7 17h11a3.5 3.5 0 0 0 0-7z"/>'
   };
 
   /* svg('date') -> an <svg> element. svg('date','ic') adds a class. Icons only; never user text. */
@@ -197,10 +199,18 @@
   function tpart(v) { return typeof v === 'string' && /T\d{2}:\d{2}$/.test(v) ? v.slice(11, 16) : ''; }
   function remKey(f) { return f.id + '~r'; }
   function repKey(f) { return f.id + '~p'; }
-  function dateTimeText(v) { var t = tpart(v); return dateText(dpart(v)) + (t ? ', ' + t : ''); }
+  /* '22:05' -> '10:05 PM'. Anything else comes back as-is. */
+  function timeText(t) {
+    var m = /^(\d{2}):(\d{2})$/.exec(t || '');
+    if (!m) return t || '';
+    var h = +m[1], ap = h >= 12 ? 'PM' : 'AM';
+    return (h % 12 || 12) + ':' + m[2] + ' ' + ap;
+  }
+  function dateTimeText(v) { var t = tpart(v); return dateText(dpart(v)) + (t ? ', ' + timeText(t) : ''); }
 
-  /* A page counts as done when any Checkbox of the same tag is checked. */
-  function isDone(def0, vals) {
+  /* A page counts as done when its own checkbox (the one a task tag gives a line) is checked, or any Checkbox field of the same tag is. */
+  function isDone(def0, vals, node) {
+    if (node && node.cb === 2) return true;
     return (def0.fields || []).some(function (f) { return f.type === 'checkbox' && vals && vals[f.id]; });
   }
   /* The date a repeating Date shows now: the stored day, moved forward by its repeat until it is today or later. */
@@ -233,20 +243,20 @@
   }
   /* The date to show for one page (first filled Date field).
      -> { f, v, day, eff, time, rem, rep, state } or null. eff = the day after Repeat is applied; state is overdue / today / ''. */
-  function pickDate(def0, vals) {
+  function pickDate(def0, vals, node) {
     var fs = def0.fields || [], f = null, i;
     for (i = 0; i < fs.length; i++) if (fs[i].type === 'date' && dpart(vals[fs[i].id])) { f = fs[i]; break; }
     if (!f) return null;
     for (i = 0; i < fs.length; i++) if (fs[i].type === 'date' && dpart(vals[fs[i].id]) && (vals[remKey(fs[i])] === 'at' || vals[repKey(fs[i])])) { f = fs[i]; break; }
     var v = vals[f.id], rep = vals[repKey(f)] || '', rem = vals[remKey(f)] === 'at', eff = nextDay(dpart(v), rep);
-    return { f: f, v: v, day: dpart(v), eff: eff, time: tpart(v), rem: rem, rep: rep, state: rem && !rep ? dateState(eff, isDone(def0, vals)) : '' };
+    return { f: f, v: v, day: dpart(v), eff: eff, time: tpart(v), rem: rem, rep: rep, state: rem && !rep ? dateState(eff, isDone(def0, vals, node)) : '' };
   }
 
   U.fields = {
     TYPES: TYPES, OPS: OPS,
     svg: svg, dot: dot,
     def: def, empty: empty, match: match, text: text,
-    dpart: dpart, tpart: tpart, remKey: remKey, repKey: repKey, dateTimeText: dateTimeText, isDone: isDone, nextDay: nextDay, dateState: dateState, dateField: dateField, pickDate: pickDate,
+    dpart: dpart, tpart: tpart, remKey: remKey, repKey: repKey, dateTimeText: dateTimeText, timeText: timeText, isDone: isDone, nextDay: nextDay, dateState: dateState, dateField: dateField, pickDate: pickDate,
     dateText: dateText, dayName: dayName, link: link, DAYS: DAYS, today: today, addDays: addDays, MONTHS: MONTHS
   };
 })();

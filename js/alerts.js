@@ -59,8 +59,8 @@
         var node = tree.get(ids[j]);
         if (!node || node.deleted) continue;
         var vals = ((await U.tags.dataOf(ids[j])).values[d.id]) || {};
-        var p = U.fields.pickDate(d, vals);
-        if (!p || U.fields.isDone(d, vals)) continue;
+        var p = U.fields.pickDate(d, vals, node);
+        if (!p || U.fields.isDone(d, vals, node)) continue;
         out.push({ id: ids[j], title: node.title || 'Untitled', tag: d, p: p, late: Math.max(0, days(p.eff, t0)), state: p.state });
       }
     }
@@ -83,7 +83,7 @@
     var key = r.id + '|' + r.p.f.id + '|' + r.p.eff + 'T' + (r.p.time || '09:00');
     if (seen()[key]) return;
     mark(key);
-    var body = r.tag.name + ' \u00b7 ' + (r.p.time ? 'Due ' + r.p.time : 'Due today');
+    var body = r.tag.name + ' \u00b7 ' + (r.p.time ? 'Due ' + U.fields.timeText(r.p.time) : 'Due today');
     var o = { body: body, tag: dkey(r), data: { url: '#/p/' + r.id, key: dkey(r) }, actions: [{ action: 'dismiss', title: 'Dismiss' }] };
     try {
       var reg = navigator.serviceWorker && (await navigator.serviceWorker.getRegistration());
@@ -120,7 +120,7 @@
       if (dot) b.appendChild(dot);
       var tx = el('span', null, 'alt');
       tx.appendChild(el('b', r.title));
-      tx.appendChild(el('i', r.tag.name + ' \u00b7 ' + (r.state === 'overdue' ? r.late + (r.late === 1 ? ' day late' : ' days late') : 'Due today' + (r.p.time ? ', ' + r.p.time : ''))));
+      tx.appendChild(el('i', r.tag.name + ' \u00b7 ' + (r.state === 'overdue' ? r.late + (r.late === 1 ? ' day late' : ' days late') : 'Due today' + (r.p.time ? ', ' + U.fields.timeText(r.p.time) : ''))));
       b.appendChild(tx);
       var go = el('button', null, 'alo'); go.type = 'button'; go.setAttribute('aria-label', 'Open ' + r.title);
       go.appendChild(U.fields.svg('chevr', 'alc'));
@@ -128,7 +128,8 @@
       tx.addEventListener('click', function () { close(); U.go('p/' + r.id); });
       b.appendChild(go);
       if (r.p.rem) {
-        var dm = el('button', 'Dismiss', 'ald'); dm.type = 'button';
+        var dm = el('button', null, 'ald'); dm.type = 'button'; dm.setAttribute('aria-label', 'Dismiss');
+        dm.appendChild(U.fields.svg('x'));
         dm.addEventListener('click', function () { dismiss(r); });
         b.appendChild(dm);
       }
@@ -158,9 +159,22 @@
       panel.appendChild(bx);
       panel.appendChild(el('div', 'Tap an alert to open the page. Done items are not shown.', 'alf'));
     }
-    if ('Notification' in window && Notification.permission === 'default' && rows.some(function (r) { return r.p.rem || r.p.rep; })) {
+    if ('Notification' in window && Notification.permission !== 'granted' && rows.some(function (r) { return r.p.rem || r.p.rep; })) {
       var al = el('button', 'Allow notifications', 'alallow'); al.type = 'button';
-      al.addEventListener('click', function () { try { Notification.requestPermission().then(function () { refresh(); }); } catch (e) { /* old browser */ } });
+      al.addEventListener('click', function () {
+        if (Notification.permission === 'denied') { al.textContent = 'Notifications are blocked. Allow them in the app or browser site settings.'; return; }
+        /* A tap that grants permission proves the whole path with one real notification through the service worker. */
+        function settled() {
+          if (Notification.permission === 'granted') {
+            try { navigator.serviceWorker.ready.then(function (reg) { reg.showNotification('Ultima', { body: 'Notifications are on', tag: 'welcome' }); }); } catch (e) { /* shown next time instead */ }
+            refresh();
+          } else al.textContent = 'Notifications stay off. Allow them in the app or browser site settings.';
+        }
+        try {
+          var p = Notification.requestPermission(settled);
+          if (p && p.then) p.then(settled);
+        } catch (e) { al.textContent = 'Allow notifications in the app or browser site settings.'; }
+      });
       panel.appendChild(al);
     }
   }
