@@ -304,16 +304,25 @@
     if (res.sig) await store.setMeta('sig.' + id, res.sig);
   }
 
-  /* Send what each connected store is missing. Returns the first error, or null. */
+  /* Send what each connected store is missing. One store at a time; inside a store, up to 4 files at once.
+     Every file still carries its own version check. A store that fails stops getting new files. Returns the first error, or null. */
+  var PARALLEL = 4;
   async function push(rs, failed) {
-    var recs = await store.dirty(), err = null;
-    for (var i = 0; i < recs.length; i++) {
-      if (!recs[i].dirty || recs[i].conflict) continue;     /* a file in conflict waits; the others go on */
-      for (var j = 0; j < rs.length; j++) {
-        if (failed[rs[j].id]) continue;
-        try { await pushOne(rs[j], recs[i].path); }
-        catch (e) { failed[rs[j].id] = 1; err = err || { e: e, store: rs[j].name }; }
-      }
+    var recs = (await store.dirty()).filter(function (r) { return r.dirty && !r.conflict; });   /* a file in conflict waits; the others go on */
+    var err = null;
+    for (var j = 0; j < rs.length; j++) {
+      var R = rs[j], next = 0;
+      if (failed[R.id]) continue;
+      var worker = async function () {
+        while (!failed[R.id] && next < recs.length) {
+          var rec = recs[next++];
+          try { await pushOne(R, rec.path); }
+          catch (e) { failed[R.id] = 1; err = err || { e: e, store: R.name }; }
+        }
+      };
+      var ws = [];
+      for (var k = 0; k < Math.min(PARALLEL, recs.length); k++) ws.push(worker());
+      await Promise.all(ws);
     }
     return err;
   }
