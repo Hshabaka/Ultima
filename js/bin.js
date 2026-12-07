@@ -30,7 +30,7 @@
     }
   }
 
-  U.bin = { restore: restore, purge: purge };
+  U.bin = { purge: purge };
 
   /* The Settings section: one trash icon row (with how many are in the bin). Tapping it opens the bin. */
   U.bin.build = function (box) {
