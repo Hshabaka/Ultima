@@ -216,6 +216,7 @@
         if (failed) { failed = 0; saveMsg(false); }
       }, function (e) {
         if (window.console) console.error(e);
+        if (e && e.kind === 'locked') return;                /* refused by the lock: the screen should not have allowed it; retrying cannot help */
         if (n < 3) {
           failed = 1; saveMsg(true);
           return new Promise(function (r) { setTimeout(r, 800 * n); }).then(function () { return attempt(n + 1); });
@@ -235,7 +236,7 @@
     var patch = {};
     if (n._new) { fields = ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl']; delete n._new; }
     fields.forEach(function (k) { patch[k] = n[k]; });
-    this.bg(function () { return U.tree.patch(id, patch); });
+    this.bg(function () { return U.tree.patch(id, patch, { by: 'parent' }); });
   };
   P.saveTags = function (nodeId) {
     var d = this.tdata[nodeId];
@@ -906,7 +907,7 @@
       m.deleted = true;
       if (m.img) { var im = m.img; me.bg(function () { return U.data.remove('/media/' + im + '.json'); }); }
       if (me.tdata[x]) { delete me.tdata[x]; me.bg(function () { return U.data.remove(U.tags.tpath(x)); }); }
-      if (!isNew) me.bg(function () { return U.tree.patch(x, { deleted: true }); });
+      if (!isNew) me.bg(function () { return U.tree.patch(x, { deleted: true }, { by: x === id ? 'parent' : 'cascade' }); });
       delete me.timers[x];
     });
     void wasNew;
