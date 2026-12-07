@@ -616,6 +616,7 @@ html,body{overscroll-behavior-x:none}
 .dmob .dfoot{margin-top:10px}
 .alr .alt{cursor:pointer}
 .alo{border:0;background:transparent;color:var(--muted);padding:4px;display:grid;place-items:center;cursor:pointer}
-.ald{flex:none;height:28px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;font-size:12.5px;cursor:pointer}
+.ald{flex:none;width:28px;height:28px;padding:0;display:grid;place-items:center;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;font-size:12.5px;cursor:pointer}
+.aldx{width:13px;height:13px;display:block}
 .alr{cursor:default}
 .alr{box-sizing:border-box}

@@ -129,7 +129,7 @@
       b.appendChild(go);
       if (r.p.rem) {
         var dm = el('button', null, 'ald'); dm.type = 'button'; dm.setAttribute('aria-label', 'Dismiss');
-        dm.appendChild(U.fields.svg('x'));
+        dm.appendChild(U.fields.svg('x', 'aldx'));
         dm.addEventListener('click', function () { dismiss(r); });
         b.appendChild(dm);
       }
@@ -159,21 +159,29 @@
       panel.appendChild(bx);
       panel.appendChild(el('div', 'Tap an alert to open the page. Done items are not shown.', 'alf'));
     }
-    if ('Notification' in window && Notification.permission !== 'granted' && rows.some(function (r) { return r.p.rem || r.p.rep; })) {
+    if (rows.some(function (r) { return r.p.rem || r.p.rep; }) && (!('Notification' in window) || Notification.permission !== 'granted')) {
       var al = el('button', 'Allow notifications', 'alallow'); al.type = 'button';
       al.addEventListener('click', function () {
-        if (Notification.permission === 'denied') { al.textContent = 'Notifications are blocked. Allow them in the app or browser site settings.'; return; }
-        /* A tap that grants permission proves the whole path with one real notification through the service worker. */
-        function settled() {
-          if (Notification.permission === 'granted') {
-            try { navigator.serviceWorker.ready.then(function (reg) { reg.showNotification('Ultima', { body: 'Notifications are on', tag: 'welcome' }); }); } catch (e) { /* shown next time instead */ }
+        /* Every tap ends with a visible answer: granted, blocked, unsupported, or no answer from the browser. */
+        function perm() { try { return Notification.permission; } catch (e) { return 'denied'; } }
+        if (!('Notification' in window)) { al.textContent = 'This browser does not support notifications'; return; }
+        if (perm() === 'denied') { al.textContent = 'Notifications are blocked. Allow them in the app or browser site settings.'; return; }
+        al.textContent = 'Asking\u2026';
+        var done = false, timer = setTimeout(function () { finish(false); }, 4000);
+        function finish(granted) {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          if (granted || perm() === 'granted') {
+            /* Prove the whole path with one real notification through the service worker. */
+            try { navigator.serviceWorker.ready.then(function (reg) { reg.showNotification('Ultima', { body: 'Notifications are on', tag: 'welcome' }); }); } catch (e) { /* the next reminder shows it */ }
             refresh();
-          } else al.textContent = 'Notifications stay off. Allow them in the app or browser site settings.';
+          } else al.textContent = 'No answer from the browser. Allow notifications for this app in its site settings.';
         }
         try {
-          var p = Notification.requestPermission(settled);
-          if (p && p.then) p.then(settled);
-        } catch (e) { al.textContent = 'Allow notifications in the app or browser site settings.'; }
+          var p = Notification.requestPermission(function (r) { finish(r === 'granted'); });
+          if (p && p.then) p.then(function (r) { finish(r === 'granted'); }, function () { finish(false); });
+        } catch (e) { finish(false); }
       });
       panel.appendChild(al);
     }
