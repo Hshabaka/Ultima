@@ -1,0 +1,167 @@
+/* Ultima alerts: the bell in the bar, its count badge, the Alerts list, and notifications for Dates that have Reminder on.
+   The list shows pages whose Date is overdue or due today, and hides pages that are done.
+   Notifications are sent while the app is open or was used recently (timers live in the page, nothing runs on a server). */
+(function () {
+  'use strict';
+  var U = window.Ultima, el = U.el;
+  var btn = document.getElementById('bellbtn'), badge = document.getElementById('bellbadge');
+  var panel = null, rows = [], timers = [], busy = false, again = false, dirtyT = 0;
+  var KEY = 'ultima.notified';
+
+  function days(a, b) {
+    function t(s) { return Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)); }
+    return Math.round((t(b) - t(a)) / 86400000);
+  }
+
+  /* Every Date that is not done and is overdue or due today, or has a reminder. */
+  async function collect() {
+    var out = [];
+    if (!U.session.signedIn()) return out;
+    var defs = await U.tags.list(), tree = await U.tree.load(), t0 = U.fields.today();
+    for (var i = 0; i < defs.length; i++) {
+      var d = defs[i];
+      if (d.deleted || !U.fields.dateField(d)) continue;
+      var ids = await U.tags.items(d.id);
+      for (var j = 0; j < ids.length; j++) {
+        var node = tree.get(ids[j]);
+        if (!node || node.deleted) continue;
+        var vals = ((await U.tags.dataOf(ids[j])).values[d.id]) || {};
+        var p = U.fields.pickDate(d, vals);
+        if (!p || U.fields.isDone(d, vals)) continue;
+        out.push({ id: ids[j], title: node.title || 'Untitled', tag: d, p: p, late: Math.max(0, days(p.eff, t0)), state: p.state });
+      }
+    }
+    return out;
+  }
+
+  function fireTime(r) {
+    var t = r.p.time || '09:00';
+    return new Date(+r.p.eff.slice(0, 4), +r.p.eff.slice(5, 7) - 1, +r.p.eff.slice(8, 10), +t.slice(0, 2), +t.slice(3, 5)).getTime();
+  }
+  function seen() { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) { return {}; } }
+  function mark(k) {
+    var s = seen(), cut = Date.now() - 14 * 86400000, n = {};
+    Object.keys(s).forEach(function (x) { if (s[x] > cut) n[x] = s[x]; });
+    n[k] = Date.now();
+    try { localStorage.setItem(KEY, JSON.stringify(n)); } catch (e) { /* storage blocked */ }
+  }
+  async function notify(r) {
+    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    var key = r.id + '|' + r.p.f.id + '|' + r.p.eff + 'T' + (r.p.time || '09:00');
+    if (seen()[key]) return;
+    mark(key);
+    var body = r.tag.name + ' \u00b7 ' + (r.p.time ? 'Due ' + r.p.time : 'Due today');
+    var o = { body: body, tag: key, data: { url: '#/p/' + r.id } };
+    try {
+      var reg = navigator.serviceWorker && (await navigator.serviceWorker.getRegistration());
+      if (reg && reg.showNotification) await reg.showNotification(r.title, o); else new Notification(r.title, o);
+    } catch (e) { /* the list still shows it */ }
+  }
+  function schedule(list) {
+    timers.forEach(clearTimeout); timers = [];
+    var now = Date.now(), sod = new Date(); sod.setHours(0, 0, 0, 0);
+    list.forEach(function (r) {
+      if (!r.p.rem) return;
+      var at = fireTime(r);
+      if (at < sod.getTime()) return;
+      if (at <= now) { notify(r); return; }
+      if (at - now > 86400000) return;
+      timers.push(setTimeout(function () { refresh(); }, at - now + 500));
+    });
+  }
+
+  function draw() {
+    var n = rows.length;
+    badge.textContent = n > 99 ? '99+' : String(n);
+    badge.hidden = !n;
+    btn.setAttribute('aria-label', n ? 'Alerts, ' + n : 'Alerts');
+    if (panel) fill();
+  }
+
+  function group(box, name, cls, list) {
+    if (!list.length) return;
+    box.appendChild(el('div', name + ' (' + list.length + ')', 'alg ' + cls));
+    list.forEach(function (r) {
+      var b = el('button', null, 'alr'); b.type = 'button';
+      var dot = U.fields.dot ? U.fields.dot(r.tag.color) : null;
+      if (dot) b.appendChild(dot);
+      var tx = el('span', null, 'alt');
+      tx.appendChild(el('b', r.title));
+      tx.appendChild(el('i', r.tag.name + ' \u00b7 ' + (r.state === 'overdue' ? r.late + (r.late === 1 ? ' day late' : ' days late') : 'Due today' + (r.p.time ? ', ' + r.p.time : ''))));
+      b.appendChild(tx);
+      b.appendChild(U.fields.svg('chevr', 'alc'));
+      b.addEventListener('click', function () { close(); U.go('p/' + r.id); });
+      box.appendChild(b);
+    });
+  }
+  function fill() {
+    panel.textContent = '';
+    var hd = el('div', null, 'alh');
+    hd.appendChild(el('b', 'Alerts'));
+    var x = el('button', null, 'alx'); x.type = 'button'; x.setAttribute('aria-label', 'Close');
+    x.appendChild(U.fields.svg('x'));
+    x.addEventListener('click', close);
+    hd.appendChild(x);
+    panel.appendChild(hd);
+    var late = rows.filter(function (r) { return r.state === 'overdue'; }).sort(function (a, b) { return b.late - a.late; });
+    var td = rows.filter(function (r) { return r.state === 'today'; });
+    if (!late.length && !td.length) {
+      var em = el('div', null, 'ale');
+      em.appendChild(U.fields.svg('bell'));
+      em.appendChild(el('span', 'Nothing is due. You are all caught up.'));
+      panel.appendChild(em);
+    } else {
+      var bx = el('div', null, 'alb');
+      group(bx, 'OVERDUE', 'red', late);
+      group(bx, 'DUE TODAY', 'blue', td);
+      panel.appendChild(bx);
+      panel.appendChild(el('div', 'Tap an alert to open the page. Done items are not shown.', 'alf'));
+    }
+    if ('Notification' in window && Notification.permission === 'default' && rows.some(function (r) { return r.p.rem; })) {
+      var al = el('button', 'Allow notifications', 'alallow'); al.type = 'button';
+      al.addEventListener('click', function () { try { Notification.requestPermission().then(function () { refresh(); }); } catch (e) { /* old browser */ } });
+      panel.appendChild(al);
+    }
+  }
+  function open() {
+    if (panel) return;
+    panel = el('div', null, 'alp');
+    panel.id = 'alp';
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'Alerts');
+    document.body.appendChild(panel);
+    btn.setAttribute('aria-expanded', 'true');
+    fill();
+    refresh();
+  }
+  function close() {
+    if (!panel) return;
+    panel.remove(); panel = null;
+    btn.setAttribute('aria-expanded', 'false');
+  }
+
+  async function refresh() {
+    if (busy) { again = true; return; }
+    busy = true;
+    try {
+      rows = (await collect()).filter(function (r) { return r.state || r.p.rem; });
+      schedule(rows);
+      draw();
+    } catch (e) { /* storage not ready; try again on the next refresh */ }
+    busy = false;
+    if (again) { again = false; refresh(); }
+  }
+  function later() { clearTimeout(dirtyT); dirtyT = setTimeout(refresh, 400); }
+
+  btn.addEventListener('click', function () { if (panel) close(); else open(); });
+  document.addEventListener('mousedown', function (e) { if (panel && !panel.contains(e.target) && !btn.contains(e.target)) close(); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
+  window.addEventListener('hashchange', function () { close(); later(); });
+  var r0 = U.refresh;
+  U.refresh = function () { r0(); later(); };
+  setInterval(refresh, 60000);
+  setTimeout(refresh, 800);
+
+  U.alerts = { refresh: refresh, list: function () { return rows.slice(); } };
+})();
