@@ -19,10 +19,18 @@
   function rnd(n) { var a = new Uint8Array(n); crypto.getRandomValues(a); return b64u(a); }
 
   async function tokenCall(body) {
-    var r = await fetch('https://api.dropboxapi.com/oauth2/token', {
-      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body)
-    });
-    if (!r.ok) throw new Error('token ' + r.status);
+    var r;
+    try {
+      r = await fetch('https://api.dropboxapi.com/oauth2/token', {
+        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body)
+      });
+    } catch (x) { var n = new Error('No connection'); n.kind = 'network'; throw n; }
+    if (!r.ok) {
+      /* Dropbox refused the sign-in (revoked or expired): the same message as any other expired login. */
+      var e = new Error(r.status === 400 || r.status === 401 ? 'Dropbox sign-in expired' : 'token ' + r.status);
+      e.kind = r.status === 400 || r.status === 401 ? 'auth' : 'server';
+      throw e;
+    }
     return r.json();
   }
   function save(t, old) {
