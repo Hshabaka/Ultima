@@ -39,7 +39,7 @@
     try { n = JSON.parse(rec.content); } catch (e) { return { problem: 'unreadable ' + rec.path }; }
     if (!n || typeof n !== 'object' || Array.isArray(n)) return { problem: 'not a node ' + rec.path };
     if (!n.id) n.id = rec.path.slice(DIR.length, -'.json'.length);
-    var known = { v: 1, id: 1, parent: 1, title: 1, order: 1, deleted: 1, cb: 1, t: 1, ref: 1, url: 1, img: 1, fl: 1, lk: 1 }, x = {};
+    var known = { v: 1, id: 1, parent: 1, title: 1, order: 1, deleted: 1, cb: 1, t: 1, ref: 1, url: 1, img: 1, fl: 1, lk: 1, dt: 1 }, x = {};
     for (var k in n) if (!known[k]) x[k] = n[k];            // keys from a newer version are kept and written back
     return {
       node: {
@@ -53,6 +53,7 @@
         ref: n.ref ? String(n.ref) : '',                  // ref lines: the page they point to
         url: n.url ? String(n.url) : '',                  // link lines: the address
         img: n.img ? String(n.img) : '',                  // img lines: id of the file in /media/
+        dt: isFinite(+n.dt) ? +n.dt : 0,                    // when it was deleted (ms); pages deleted together share it
         lk: n.lk === true,                                 // page lock: no editing of the content of this page
         fl: Array.isArray(n.fl) ? n.fl.map(function (f) {  // fields typed on the line itself: { id, name, type, value }
           return { id: String(f.id || rid()), name: String(f.name || ''), type: ['text', 'date', 'number', 'url'].indexOf(f.type) >= 0 ? f.type : 'text', value: f.value == null ? '' : f.value };
@@ -88,6 +89,31 @@
   /* Nodes that could not be placed (missing parent, loop, or unreadable file).
      Each entry: { id, reason } with reason 'missing parent', 'loop' or 'unreadable'. */
   Tree.prototype.recovered = function () { return this._recovered || []; };
+
+  /* The pages deleted together with id: id itself and every deleted page under it that went at the same time. */
+  Tree.prototype.group = function (id) {
+    var nodes = this.nodes, root = nodes[id], out = [], stack = [id], guard = 0;
+    if (!root || !root.deleted) return out;
+    while (stack.length && guard++ < 10000) {
+      var cur = stack.pop();
+      out.push(cur);
+      for (var k in nodes) if (nodes[k].parent === cur && nodes[k].deleted && nodes[k].dt === root.dt) stack.push(k);
+    }
+    return out;
+  };
+
+  /* The Recycle Bin: the first page of each deleted group, newest first. count = pages in the group. */
+  Tree.prototype.bin = function () {
+    var nodes = this.nodes, out = [], self = this;
+    for (var id in nodes) {
+      var n = nodes[id];
+      if (!n.deleted) continue;
+      var up = n.parent && nodes[n.parent];
+      if (up && up.deleted && up.dt === n.dt) continue;
+      out.push({ id: id, title: n.title || n.url || '', dt: n.dt, count: self.group(id).length });
+    }
+    return out.sort(function (a, b) { return b.dt - a.dt || (a.id < b.id ? -1 : 1); });
+  };
 
   /* How many nodes go away when id is removed: itself plus everything under it. */
   Tree.prototype.subtreeCount = function (id) {
@@ -143,6 +169,7 @@
     if (n.img) o.img = n.img;
     if (n.fl && n.fl.length) o.fl = n.fl;
     if (n.lk) o.lk = true;
+    if (n.deleted && n.dt) o.dt = n.dt;
     return U.data.save(nodePath(n.id), JSON.stringify(o));
   }
 
@@ -222,7 +249,7 @@
       await guard(p && p.node, patch, opts && opts.by);
       if (p && p.node) n = p.node;
       else n = { id: id, parent: null, title: '', order: 0, deleted: false, cb: 0, t: '', ref: '', url: '', img: '', fl: [], _x: {} };
-      ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'deleted', 'lk'].forEach(function (k) {
+      ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'deleted', 'lk', 'dt'].forEach(function (k) {
         if (patch[k] !== undefined) n[k] = patch[k];
       });
       await saveNode(n);
@@ -233,12 +260,12 @@
        so the caller can ask "delete N items?" first via count(). */
     remove: async function (id, opts) {
       var t = await load(), done = 0, stack = [id], loops = 0;
-      var first = t.get(id);
+      var first = t.get(id), dt = Date.now();
       if (first) await guard(first, { deleted: true }, (opts && opts.by) || 'parent');
       while (stack.length && loops++ < 10000) {
         var cur = t.get(stack.pop());
         if (!cur || cur.deleted) continue;
-        cur.deleted = true;
+        cur.deleted = true; cur.dt = dt;
         await saveNode(cur);
         done++;
         t.children(cur.id).forEach(function (c) { stack.push(c.id); });
