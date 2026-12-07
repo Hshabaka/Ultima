@@ -482,18 +482,16 @@ html,body{overscroll-behavior-x:none}
 .pkp{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;line-height:1.3;color:var(--muted)}
 .pickq{height:34px;font-size:14px}
 
-/* desktop: fields as soft gray boxes; tone steps: page name, field name, field value */
-@media (min-width:900px){
-  .ofields{padding-left:24px}
-  .ofrow{background:var(--fbox);padding:3px 10px;margin:2px 0;border-radius:8px}
-  .ofrow:hover{background:var(--fbox2)}
-  .ofname,.pfname{color:var(--f2)}
-  .ofval,.pfval{color:var(--f3)}
-  .ofrow .fn{color:var(--f2)}
-  .ofrow .fn,.ofrow .fv{background:transparent;border-color:transparent}
-  .ofrow .fv{color:var(--f3)}
-  .ofrow .fn:hover,.ofrow .fv:hover,.ofrow .fn:focus,.ofrow .fv:focus{background:var(--bg);border-color:var(--line)}
-  .ofrow .vctl,.ofrow .vin,.pfrow .vctl,.pfrow .vin{background:transparent;border-color:transparent;color:var(--f3)}
-  .ofrow .vctl:hover,.pfrow .vctl:hover,.ofrow .vin:hover,.pfrow .vin:hover,.ofrow .vctl:focus,.pfrow .vctl:focus,.ofrow .vin:focus,.pfrow .vin:focus{background:var(--bg);border-color:var(--line)}
-  .pfrow{background:var(--fbox);border-bottom:0;padding:3px 10px;margin:2px 0;border-radius:8px}
-}
+/* fields as soft gray boxes (desktop and phone); tone steps: page name, field name, field value */
+@media (min-width:900px){ .ofields{padding-left:24px} }
+.ofrow{background:var(--fbox);padding:3px 10px;margin:2px 0;border-radius:8px}
+.ofrow:hover{background:var(--fbox2)}
+.ofname,.pfname{color:var(--f2)}
+.ofval,.pfval{color:var(--f3)}
+.ofrow .fn{color:var(--f2)}
+.ofrow .fn,.ofrow .fv{background:transparent;border-color:transparent}
+.ofrow .fv{color:var(--f3)}
+.ofrow .fn:hover,.ofrow .fv:hover,.ofrow .fn:focus,.ofrow .fv:focus{background:var(--bg);border-color:var(--line)}
+.ofrow .vctl,.ofrow .vin,.pfrow .vctl,.pfrow .vin{background:transparent;border-color:transparent;color:var(--f3)}
+.ofrow .vctl:hover,.pfrow .vctl:hover,.ofrow .vin:hover,.pfrow .vin:hover,.ofrow .vctl:focus,.pfrow .vctl:focus,.ofrow .vin:focus,.pfrow .vin:focus{background:var(--bg);border-color:var(--line)}
+.pfrow{background:var(--fbox);border-bottom:0;padding:3px 10px;margin:2px 0;border-radius:8px}
