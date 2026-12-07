@@ -5,7 +5,7 @@
      U.store    device store (store.js)
      U.modal    the one overlay window (modal.js)
      U.refresh  draw the current view (registry.js)
-   Nothing here talks to Dropbox directly. */
+   Nothing here talks to a store directly. */
 (function () {
   'use strict';
   var U = window.Ultima, el = U.el;
@@ -79,7 +79,7 @@
   var SETTINGS = [{
     id: 'sync', title: 'Sync', build: function (box) {
       var r1 = el('label', null, 'row');
-      r1.appendChild(el('span', 'Sync with Dropbox'));
+      r1.appendChild(el('span', 'Sync'));
       var cb = el('input');
       cb.type = 'checkbox';
       cb.checked = syncPrefOn();
@@ -124,6 +124,49 @@
       };
     }
   }, {
+    id: 'stores', title: 'Stores', build: function (box) {
+      U.remotes.forEach(function (r) {
+        var on = r.auth.signedIn(), a = on ? r.auth.account() : null;
+        var expired = on && U.sync.status.kind === 'auth' && U.sync.status.store === r.name;
+        var row = el('div', null, 'row');
+        var left = el('div');
+        left.appendChild(el('span', r.name));
+        left.appendChild(el('div', expired ? 'Sign-in expired' : on ? (a && a.email ? a.email : 'Connected') : 'Not connected', 'note'));
+        row.appendChild(left);
+        var b = el('button', expired ? 'Sign in again' : on ? 'Disconnect' : 'Connect');
+        b.type = 'button';
+        b.onclick = function () {
+          if (on && !expired) { disconnect(r); return; }
+          b.disabled = true;
+          U.session.login(r.id);
+        };
+        row.appendChild(b);
+        box.appendChild(row);
+      });
+      if (U.session.active().length > 1) {
+        var vr = el('div', null, 'row'), vl = el('div'), vn = el('div', 'Check that both stores match this device', 'note');
+        vl.appendChild(el('span', 'Check copy'));
+        vl.appendChild(vn);
+        vr.appendChild(vl);
+        var vb = el('button', 'Check');
+        vb.type = 'button';
+        vb.onclick = async function () {
+          vb.disabled = true;
+          vn.textContent = 'Checking';
+          var res = await U.sync.verify();
+          vn.textContent = res.map(function (o) {
+            if (o.error) return o.name + ': could not check (' + o.error + ')';
+            var bad = o.missing + o.differ;
+            return o.name + ': ' + o.ok + ' of ' + o.total + ' match' + (bad ? ', ' + o.missing + ' missing, ' + o.differ + ' different' : '') +
+              (o.waiting ? ', ' + o.waiting + ' waiting' : '') + (o.extra ? ', ' + o.extra + ' only there' : '');
+          }).join('. ');
+          vb.disabled = false;
+        };
+        vr.appendChild(vb);
+        box.appendChild(vr);
+      }
+    }
+  }, {
     id: 'bin', title: 'Recycle Bin', build: function (box) { U.bin.build(box); }
   }];
 
@@ -155,16 +198,19 @@
 
   function openPop(err) {
     pop.textContent = '';
-    var a = U.session.account();
-    if (U.session.signedIn() && a) {
-      var h = el('div', null, 'mh'), av = el('div', null, 'av');
-      av.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>';
-      h.appendChild(av);
-      var ht = el('div');
-      ht.appendChild(el('b', a.name || 'Dropbox account'));
-      ht.appendChild(el('span', a.email));
-      h.appendChild(ht);
-      pop.appendChild(h);
+    var act = U.session.active();
+    if (act.length) {
+      act.forEach(function (r) {
+        var a = r.auth.account() || {};
+        var h = el('div', null, 'mh'), av = el('div', null, 'av');
+        av.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>';
+        h.appendChild(av);
+        var ht = el('div');
+        ht.appendChild(el('b', a.name || r.name + ' account'));
+        ht.appendChild(el('span', (a.email ? a.email + ' \u00b7 ' : '') + r.name));
+        h.appendChild(ht);
+        pop.appendChild(h);
+      });
       var m1 = mitem(ICO.gear, 'Settings');
       m1.onclick = function () { pop.hidden = true; openSettings(); };
       pop.appendChild(m1);
@@ -178,23 +224,36 @@
         m.id = 'msg';
         pop.appendChild(m);
       }
-      var c = el('button', 'Continue with Dropbox');
-      c.type = 'button';
-      c.onclick = function () { c.disabled = true; U.session.login(); };
-      pop.appendChild(c);
+      U.remotes.forEach(function (r) {
+        var c = el('button', 'Continue with ' + r.name);
+        c.type = 'button';
+        c.onclick = function () { c.disabled = true; U.session.login(r.id); };
+        pop.appendChild(c);
+      });
     }
     pop.hidden = false;
   }
 
-  /* ============ Log out (warns when edits have not reached Dropbox) ============ */
+  /* ============ Log out (warns when edits have not reached a store) ============ */
   async function doLogout() {
     pop.hidden = true;
-    await U.store.clear();          /* the device copy goes; Dropbox keeps everything that synced */
+    await U.store.clear();          /* the device copy goes; the stores keep everything that synced */
     U.sync.stop();
     await U.session.logout();
     paint();
     schedule();
     U.refresh();
+  }
+
+  /* Disconnect one store. The data stays on this device and keeps syncing with the other store.
+     The last store goes through the normal log out (it clears this device after a warning). */
+  async function disconnect(r) {
+    if (U.session.active().length <= 1) { U.modal.close(); logout(); return; }
+    await U.session.logout(r.id);
+    await U.sync.forget(r.id);
+    paint();
+    U.sync.recount();
+    openSettings();
   }
 
   async function logout() {
@@ -203,7 +262,7 @@
     if (!n) { doLogout(); return; }
     pop.hidden = true;
     var answer = await U.modal.ask('Log out',
-      n + (n === 1 ? ' edit has' : ' edits have') + ' not synced to Dropbox yet. ' +
+      n + (n === 1 ? ' edit has' : ' edits have') + ' not synced yet. ' +
       'Logging out removes the copy on this device, so ' + (n === 1 ? 'that edit is' : 'those edits are') + ' lost.',
       [{ label: 'Stay logged in', value: 'stay', primary: true }, { label: 'Log out anyway', value: 'out' }],
       'stay');
