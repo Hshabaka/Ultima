@@ -7,7 +7,7 @@
    - Task-type tags (tag setting "Task") put a checkbox after the bullet; "/" adds a plain checkbox;
    - "#" opens the tag picker, chips show the tags (hover shows an orange x, "Remove tag from item");
    - "/" opens the block menu: Field (Plain, Date, Number, Url), Reference, Image / file, Heading,
-     Checkbox, Bullet list, Callout, Link;
+     Checkbox, Bullet list, Callout, Numbering;
    - Tab puts the line under the line above (the parent gets the expand toggle), Shift+Tab moves it back;
    - on a phone, the actions bar shows while a line is edited: above the keyboard when the keyboard is
      open, above the bottom icon bar when it is closed.
@@ -53,7 +53,7 @@
     { id: 'cb', label: 'Checkbox', icon: 'checkbox' },
     { id: 'bl', label: 'Bullet list', icon: 'bull' },
     { id: 'c', label: 'Callout', icon: 'call' },
-    { id: 'link', label: 'Link', icon: 'node' }
+    { id: 'ol', label: 'Numbering', icon: 'olist' }
   ];
 
   /* Choose one page from a list (search box on top). Resolves with the node id, or null. */
@@ -444,10 +444,19 @@
     });
     line.appendChild(ar);
 
-    /* bullet: opens the page; long press = drag */
+    /* bullet: opens the page; long press = drag. List lines show a plain dot or a number instead. */
     var bul = el('button', null, 'bul' + (tags.length ? '' : ' ggray'));
     bul.type = 'button';
     bul.setAttribute('aria-label', 'Open page');
+    if (n.t === 'ol') {
+      var num = 1, sibs = this.kids(n.parent);
+      for (var si = 0; si < sibs.length; si++) {
+        if (sibs[si].id === n.id) break;
+        num = sibs[si].t === 'ol' ? num + 1 : 1;
+      }
+      bul.classList.add('num');
+      bul.textContent = num + '.';
+    } else if (n.t === 'ul') bul.classList.add('lit');
     setColor(bul, tags.length ? tags[0].color : '#9aa0a6');
     var lk = this.parentLocked(n.parent);
     this.bindBullet(bul, item, lk);
@@ -779,10 +788,10 @@
       case 'h': n.t = n.t === 'h' ? '' : 'h'; break;
       case 'c': n.t = n.t === 'c' ? '' : 'c'; break;
       case 'cb': n.cb = n.cb ? 0 : 1; break;
-      case 'bl': n.t = ''; n.cb = 0; break;
+      case 'bl': n.t = n.t === 'ul' ? '' : 'ul'; break;
+      case 'ol': n.t = n.t === 'ol' ? '' : 'ol'; break;
       case 'ref': this.doRef(id); return;
       case 'img': this.doFile(id); return;
-      case 'link': this.doLink(id); return;
     }
     this.save(id, ['title', 't', 'cb']);
     this.draw({ id: id, pos: n.title.length });
@@ -796,7 +805,7 @@
     this.saveTags(nodeId);
   };
 
-  /* Make a special line (reference, link, image) in place when the line is empty, else right after it. */
+  /* Make a special line (reference, image) in place when the line is empty, else right after it. */
   P.special_at = function (id, fields) {
     var n = this.nodes[id], target = n;
     if (n.title.trim() !== '' || n.t || n.cb) target = this.newNode(n.parent, id, '');
@@ -809,14 +818,6 @@
     if (!pick) { this.draw({ id: id }); return; }
     var t = this.special_at(id, { t: 'ref', ref: pick });
     this.save(t.id, ['title', 't', 'ref', 'parent', 'order']);
-    this.draw();
-  };
-  P.doLink = async function (id) {
-    var n = this.nodes[id];
-    var o = await askText('Link', [{ key: 'url', label: 'Address', value: '' }, { key: 'text', label: 'Text', value: n.title }], 'Add link');
-    if (!o || !o.url) { this.draw({ id: id }); return; }
-    var t = this.special_at(id, { t: 'link', url: o.url, title: o.text || o.url });
-    this.save(t.id, ['title', 't', 'url', 'parent', 'order']);
     this.draw();
   };
   P.doFile = function (id) {

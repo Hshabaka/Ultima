@@ -36,6 +36,7 @@
     img: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>',
     head: '<path d="M6 4v16M18 4v16M6 12h12"/>',
     call: '<rect x="3" y="4" width="18" height="16" rx="3"/><line x1="7" y1="9" x2="17" y2="9"/><line x1="7" y1="13" x2="17" y2="13"/>',
+    olist: '<text x="2" y="8" font-size="7" fill="currentColor" stroke="none">1</text><line x1="11" y1="6" x2="20" y2="6"/><text x="2" y="15" font-size="7" fill="currentColor" stroke="none">2</text><line x1="11" y1="12" x2="20" y2="12"/><text x="2" y="22" font-size="7" fill="currentColor" stroke="none">3</text><line x1="11" y1="18" x2="20" y2="18"/>',
     bull: '<line x1="9" y1="6" x2="20" y2="6"/><line x1="9" y1="12" x2="20" y2="12"/><line x1="9" y1="18" x2="20" y2="18"/><circle cx="4.5" cy="6" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="18" r="1"/>',
     home: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/>',
     user: '<circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/>',
