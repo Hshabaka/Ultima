@@ -188,9 +188,43 @@
     this.defList = list;
   };
 
-  /* Run something in the background in order; errors never reach the screen. */
+  /* The one small line shown while a save keeps failing. It goes away when a save works. */
+  var failed = 0;
+  function saveMsg(show, retry) {
+    var m = document.getElementById('savemsg');
+    if (!show) { if (m) m.remove(); return; }
+    if (!m) {
+      m = U.el('div', null, 'upd');
+      m.id = 'savemsg';
+      document.body.appendChild(m);
+    }
+    m.textContent = '';
+    m.appendChild(U.el('span', retry ? 'Not saved.' : 'Not saved, retrying'));
+    if (retry) {
+      var b = U.el('button', 'Retry');
+      b.addEventListener('click', retry);
+      m.appendChild(b);
+    }
+  }
+
+  /* Run something in the background in order. A failed save is tried again (3 times); if it still fails the
+     line "Not saved" stays with a Retry button, so a lost save is never silent. */
   P.bg = function (fn) {
-    this.q = this.q.then(fn).catch(function (e) { if (window.console) console.error(e); });
+    var me = this;
+    function attempt(n) {
+      return Promise.resolve().then(fn).then(function () {
+        if (failed) { failed = 0; saveMsg(false); }
+      }, function (e) {
+        if (window.console) console.error(e);
+        if (n < 3) {
+          failed = 1; saveMsg(true);
+          return new Promise(function (r) { setTimeout(r, 800 * n); }).then(function () { return attempt(n + 1); });
+        }
+        failed = 1;
+        saveMsg(true, function () { saveMsg(true); me.bg(fn); });
+      });
+    }
+    this.q = this.q.then(function () { return attempt(1); });
     return this.q;
   };
 
