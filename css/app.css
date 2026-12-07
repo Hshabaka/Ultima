@@ -1,7 +1,7 @@
 /* Ultima styles.
    Colors come from the variables at the top (light and dark). Change a color there, it changes everywhere.
    Sections: variables, page, round buttons, header ring, menu, modal, update notice, sign-in gate. */
-:root{--fbox:#fafbfc;--fbox2:#f4f5f7;--f2:#59616d;--f3:#8a919b;--bg:#fff;--fg:#1a1d21;--muted:#6b7280;--line:#e3e6ea;--hov:#f5f7f9;--act:#eceff2;--ico:#4b5563;--shadow:rgba(16,24,40,.12);--err:#b42318;--focus:#2563eb;--red:#ef4444;--green:#86efac;color-scheme:light}
+:root{--fbox:#fafbfc;--fbox2:#f4f5f7;--f2:#59616d;--f3:#666d79;--bg:#fff;--fg:#1a1d21;--muted:#6b7280;--line:#e3e6ea;--hov:#f5f7f9;--act:#eceff2;--ico:#4b5563;--shadow:rgba(16,24,40,.12);--err:#b42318;--focus:#2563eb;--red:#ef4444;--green:#86efac;color-scheme:light}
 :root[data-theme=dark]{--fbox:#161a1f;--fbox2:#1b1f25;--f2:#b3b8bf;--f3:#868c95;--bg:#111418;--fg:#e8eaed;--muted:#9aa0a6;--line:#2c3138;--hov:#1b1f25;--act:#252a31;--ico:#c4c9d0;--shadow:rgba(0,0,0,.5);--err:#f97066;--focus:#60a5fa;color-scheme:dark}
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
