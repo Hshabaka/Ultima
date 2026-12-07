@@ -25,8 +25,11 @@
   }
 
   /* make(token) returns a fetch promise. Resolves with the Response when it is ok. */
+  var pauseUntil = 0;                                        /* set when the store says slow down: every request waits, not only the one that was told */
   async function call(make) {
     for (var attempt = 0; attempt < 4; attempt++) {
+      var hold = pauseUntil - Date.now();
+      if (hold > 0) await sleep(hold);
       var tok = await U.dbxAuth.token(attempt > 0);
       if (!tok) throw fail('auth', 'Not signed in');
       var r;
@@ -42,7 +45,12 @@
       if (r.status === 429) {
         var wait = +r.headers.get('Retry-After') || 5;
         if (wait > 60) throw fail('limit', 'Dropbox asked to slow down');
+        pauseUntil = Math.max(pauseUntil, Date.now() + wait * 1000);
         await sleep(wait * 1000);
+        continue;
+      }
+      if (r.status === 409 && /too_many_write_operations/.test(body)) {   /* several writes at once in one folder: wait a moment and retry */
+        pauseUntil = Math.max(pauseUntil, Date.now() + 1000);
         continue;
       }
       if (r.status === 409) {
