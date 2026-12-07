@@ -463,7 +463,8 @@ html,body{overscroll-behavior-x:none}
 .ofrow.edit .vcheck{flex:none}
 
 /* lock icon */
-#lockbtn[hidden]{display:none}
+#lockbtn.na{opacity:.35;cursor:default}
+#lockbtn.na:hover{background:transparent}
 #lockbtn .lc{display:none}
 #lockbtn.locked .lo{display:none}
 #lockbtn.locked .lc{display:block}
