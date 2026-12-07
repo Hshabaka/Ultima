@@ -548,7 +548,7 @@ html,body{overscroll-behavior-x:none}
 .alf{padding:10px 14px;font-size:12px;color:var(--muted);border-top:1px solid var(--line)}
 .ale{display:flex;flex-direction:column;align-items:center;gap:10px;padding:30px 20px;color:var(--muted);text-align:center}
 .ale svg{width:34px;height:34px}
-.alallow{margin:0 14px 12px;height:34px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;cursor:pointer}
+.alallow{margin:0 14px 12px;min-height:34px;height:auto;white-space:normal;line-height:1.3;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;cursor:pointer}
 
 /* Date picker */
 .vdate .vtxt{margin-right:8px}
