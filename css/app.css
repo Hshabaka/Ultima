@@ -64,8 +64,9 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 #sets .ubtn:hover{background:var(--hov)}
 #sets .ubtn.pri{border-color:var(--green)}
 
-/* Update-ready notice (only shown when a new version has been downloaded while the app is open). */
-.upd{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;max-width:calc(100vw - 32px);box-sizing:border-box;background:var(--fg);color:var(--bg);padding:8px 8px 8px 16px;border-radius:12px;font-size:14px;z-index:20;box-shadow:0 8px 24px var(--shadow)}
+/* Update-ready notice (only shown when a new version has been downloaded while the app is open).
+   A toast at the top right: the bottom of the screen belongs to the bottom bar. */
+.upd{position:fixed;top:16px;right:16px;display:flex;align-items:center;gap:8px;max-width:calc(100vw - 32px);box-sizing:border-box;background:var(--fg);color:var(--bg);padding:8px 8px 8px 16px;border-radius:12px;font-size:14px;z-index:46;box-shadow:0 8px 24px var(--shadow)}
 .upd span{white-space:nowrap}
 .upd button{height:32px;padding:0 12px;border:0;border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;cursor:pointer}
 .upd .x{width:32px;padding:0;background:transparent;color:var(--bg);font-size:20px;line-height:1}
