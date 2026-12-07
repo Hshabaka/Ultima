@@ -35,22 +35,46 @@
       ctl.checked = !!v;
       ctl.addEventListener('change', function () {
         var p = Promise.resolve(onSet(ctl.checked));
-        if (ctx && ctx.hasDue) p.then(redraw);               /* a done page loses its overdue color at once */
+        if (ctx && ctx.hasDate) p.then(redraw);               /* a done page loses its overdue color at once */
       });
       return ctl;
     }
-    if (U.fields.isDate(f.type)) {
-      var st = f.type === 'due' && ctx ? U.fields.dueState(v, ctx.done) : '';
-      var lab = el('label', null, 'vctl vdate' + (st ? ' d-' + st : ''));
-      lab.appendChild(el('span', v ? U.fields.dateText(v) : 'Empty', v ? '' : 'dim'));
-      var di = el('input', null, 'dnat');
-      di.type = 'date';
-      di.value = v || '';
-      di.setAttribute('aria-label', f.name || 'Date');
-      di.addEventListener('click', function () { if (di.showPicker) { try { di.showPicker(); } catch (e) { /* needs a gesture */ } } });
-      di.addEventListener('change', function () { Promise.resolve(onSet(di.value || null)).then(redraw); });
-      lab.appendChild(di);
-      return lab;
+    if (f.type === 'date') {
+      var vals0 = (ctx && ctx.vals) || {}, F = U.fields;
+      var stt = { d: F.dpart(v), t: F.tpart(v), rem: vals0[F.remKey(f)] === 'at', rep: vals0[F.repKey(f)] || '' };
+      var btn = el('button', null, 'vctl vdate');
+      btn.type = 'button';
+      btn.setAttribute('aria-label', f.name || 'Date');
+      var chain = Promise.resolve();
+      function paint() {
+        btn.textContent = '';
+        var nxt = stt.rep && stt.d ? F.nextDay(stt.d, stt.rep) : stt.d;
+        var sh = ctx ? F.dateState(nxt, ctx.done) : '';
+        btn.className = 'vctl vdate' + (sh ? ' d-' + sh : '');
+        btn.appendChild(el('span', stt.d ? F.dateTimeText(stt.d + (stt.t ? 'T' + stt.t : '')) : 'Empty', stt.d ? 'vtxt' : 'vtxt dim'));
+        var ic = el('span', null, 'vicons');
+        [['clock', !!stt.t], ['bell', stt.rem], ['repeat', !!stt.rep]].forEach(function (x) {
+          if (stt.d) ic.appendChild(F.svg(x[0], 'vi' + (x[1] ? ' on' : '')));
+        });
+        btn.appendChild(ic);
+      }
+      paint();
+      var dirty = false;
+      btn.addEventListener('click', function () {
+        if (U.datepick.isOpen()) { U.datepick.close(); return; }
+        U.datepick.open(btn, stt, function (n) {
+          stt = n; dirty = true; paint();
+          chain = chain.then(function () {
+            var out = onSet(stt.d ? stt.d + (stt.t ? 'T' + stt.t : '') : null);
+            if (ctx && ctx.set) {
+              return Promise.resolve(out).then(function () { return ctx.set(F.remKey(f), stt.d && stt.rem ? 'at' : null); })
+                .then(function () { return ctx.set(F.repKey(f), stt.d && stt.rep ? stt.rep : null); });
+            }
+            return out;
+          });
+        }, function () { if (dirty) chain.then(redraw).then(function () { if (U.alerts) U.alerts.refresh(); }); });
+      });
+      return btn;
     }
     if (f.type === 'number') {
       ctl = el('input', null, 'vctl');
@@ -264,7 +288,7 @@
     /* Every field of every tag: filled or empty */
     defs.forEach(function (d) {
       var vals = data.values[d.id] || {};
-      var cx = { done: U.fields.isDone(d, vals), hasDue: d.fields.some(function (g) { return g.type === 'due'; }) };
+      var cx = { done: U.fields.isDone(d, vals), hasDate: d.fields.some(function (g) { return g.type === 'date'; }), vals: vals, set: function (k, val) { return U.tags.setValue(node.id, d.id, k, val); } };
       d.fields.forEach(function (f) {
         var ctl = editor(f, vals[f.id], node.id, function (val) { return U.tags.setValue(node.id, d.id, f.id, val); }, redraw, cx);
         if (ctl) fields.appendChild(frow(f, lockCtl(ctl)));
