@@ -109,8 +109,8 @@
   }
 
   /* The date text for a row or tile, with the overdue / today class. */
-  function dateSpan(def0, vals, cls) {
-    var p = U.fields.pickDate(def0, vals);
+  function dateSpan(def0, vals, cls, node) {
+    var p = U.fields.pickDate(def0, vals, node);
     if (!p) return null;
     var txt = p.rep ? U.fields.dateTimeText(p.eff + (p.time ? 'T' + p.time : '')) : U.fields.dateTimeText(p.v);
     return el('span', txt, cls + (p.state ? ' d-' + p.state : ''));
@@ -164,7 +164,7 @@
     go.addEventListener('click', function () { U.go('p/' + item.node.id); });
     row.appendChild(go);
     row.appendChild(el('span', item.node.title || 'Untitled', 'ititle' + (item.node.title ? '' : ' dim')));
-    var dsp = dateSpan(def0, item.vals, 'rdate');
+    var dsp = dateSpan(def0, item.vals, 'rdate', item.node);
     if (dsp) row.appendChild(dsp);
 
     var wrap = el('div', null, 'iwrap');
@@ -283,7 +283,7 @@
   function monday(d) { var x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
 
   function calItem(def0, it, df) {
-    var pk = df ? U.fields.pickDate(def0, it.vals) : null, st = pk ? pk.state : '';
+    var pk = df ? U.fields.pickDate(def0, it.vals, it.node) : null, st = pk ? pk.state : '';
     var chip = el('button', null, 'calchip' + (st ? ' d-' + st : ''));
     chip.type = 'button';
     glow(chip, def0.color);
@@ -395,13 +395,13 @@
       top.appendChild(el('span', it.node.title || 'Untitled', 'ctitle' + (it.node.title ? '' : ' dim')));
       c.appendChild(top);
       if (tiles) {
-        var dsp = dateSpan(def0, it.vals, 'cline');
+        var dsp = dateSpan(def0, it.vals, 'cline', it.node);
         if (dsp) { var dd = el('div', dsp.textContent, dsp.className); c.appendChild(dd); }
       } else {
         filledLines(def0, it).forEach(function (l) {
           var r = el('div', null, 'cline');
           r.appendChild(el('span', l.f.name, 'cl1'));
-          if (l.f.type === 'url') r.appendChild(U.fields.link(it.vals[l.f.id])); else { var pk2 = l.f.type === 'date' ? U.fields.pickDate(def0, it.vals) : null, st2 = pk2 && pk2.f.id === l.f.id ? pk2.state : ''; r.appendChild(el('span', l.t, 'cl2' + (st2 ? ' d-' + st2 : ''))); }
+          if (l.f.type === 'url') r.appendChild(U.fields.link(it.vals[l.f.id])); else { var pk2 = l.f.type === 'date' ? U.fields.pickDate(def0, it.vals, it.node) : null, st2 = pk2 && pk2.f.id === l.f.id ? pk2.state : ''; r.appendChild(el('span', l.t, 'cl2' + (st2 ? ' d-' + st2 : ''))); }
           c.appendChild(r);
         });
       }
@@ -451,7 +451,7 @@
     host.appendChild(cols);
 
     var tk = el('label', null, 'taskrow');
-    tk.appendChild(el('span', 'Task (items get a checkbox)'));
+    tk.appendChild(el('span', 'Task'));
     var tkc = el('input');
     tkc.type = 'checkbox';
     tkc.checked = !!def0.task;
