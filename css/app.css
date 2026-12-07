@@ -374,7 +374,6 @@ body.kbopen #bbar{display:none}
 .pfval{flex:1;min-width:0;display:flex}
 .pfval .vctl{flex:1}
 .vdate{position:relative;display:inline-flex;align-items:center;cursor:pointer}
-.dnat{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
 .vurl{display:flex;align-items:center;gap:6px;border:0;background:transparent;padding:0}
 .vurl a{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .vin{flex:1;min-width:0;height:32px;font:inherit;font-size:13.5px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:0 8px}
@@ -604,3 +603,23 @@ html,body{overscroll-behavior-x:none}
 .dcus{display:flex;align-items:center;gap:8px;margin:8px 0 0 28px}
 .dnum{width:64px;height:34px;box-sizing:border-box;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit}
 .dunit{flex:1;height:34px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit}
+.dday{width:36px;aspect-ratio:1/1;justify-self:center}
+.dback{position:fixed;inset:0;z-index:49;background:rgba(0,0,0,.35)}
+.dpanel.dmob{padding:10px}
+.dmob .dmh{margin-bottom:4px}
+.dmob .dnav{width:30px;height:30px}
+.dmob .dday{width:32px;height:32px;font-size:13.5px;margin:0 auto}
+.dmob .dwk div{padding:2px 0}
+.dmob .dstrip{margin-top:8px;gap:6px}
+.dmob .dtg{height:32px;font-size:13px;gap:4px}
+.dmob .drow{margin-top:8px;gap:8px}
+.dmob .dbx{height:32px}
+.dmob .dsel3{padding:0 6px;min-width:0}
+.dmob .dnum{width:52px;height:32px}
+.dmob .dunit{height:32px;flex:none;width:84px}
+.dmob .dnote{margin:4px 0 0 26px;font-size:11.5px}
+.dmob .dfoot{margin-top:10px}
+.alr .alt{cursor:pointer}
+.alo{border:0;background:transparent;color:var(--muted);padding:4px;display:grid;place-items:center;cursor:pointer}
+.ald{flex:none;height:28px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;font-size:12.5px;cursor:pointer}
+.alr{cursor:default}
