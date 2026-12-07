@@ -44,7 +44,7 @@
         return {
           id: String(f.id || rid()),
           name: String(f.name || ''),
-          type: U.fields.def(f.type === 'due' ? 'date' : f.type).id,   /* older files: the retired type 'due' is a Date, values unchanged */
+          type: U.fields.def(f.type).id,
           options: Array.isArray(f.options) ? f.options.map(function (o) {
             return { id: String(o.id || rid()), label: String(o.label || ''), color: hex(o.color) };
           }) : undefined
