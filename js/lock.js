@@ -27,11 +27,12 @@
       if (!btn) return;
       var page = (location.hash.match(/^#\/p\/([\w-]+)$/) || [])[1];
       var isHome = !page && !/^#\/./.test(location.hash);
-      if (!U.session.signedIn() || (!page && !isHome)) { btn.hidden = true; return; }
+      if (!U.session.signedIn() || (!page && !isHome)) { btn.classList.add('na'); btn.classList.remove('locked'); btn.setAttribute('aria-disabled', 'true'); btn.setAttribute('aria-pressed', 'false'); btn.setAttribute('aria-label', 'Lock (not for this view)'); btn.title = 'Lock (not for this view)'; return; }
       var on;
       if (page) { var rec = await U.tree.load(); var n = rec.get(page); on = !!(n && n.lk); }
       else on = await lock.loadHome();
-      btn.hidden = false;
+      btn.classList.remove('na');
+      btn.removeAttribute('aria-disabled');
       btn.classList.toggle('locked', on);
       btn.setAttribute('aria-pressed', on ? 'true' : 'false');
       btn.setAttribute('aria-label', on ? 'Unlock this page' : 'Lock this page');
@@ -49,7 +50,7 @@
   };
   U.lock = lock;
 
-  if (btn) btn.addEventListener('click', function () { lock.toggle(); });
+  if (btn) btn.addEventListener('click', function () { if (btn.classList.contains('na')) return; lock.toggle(); });
   var r0 = U.refresh;
   U.refresh = function () { r0(); lock.sync(); };
 })();
