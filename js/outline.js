@@ -100,37 +100,6 @@
   }
 
   /* Make a small dialog with text boxes. fields = [{ key, label, value }]. Resolves with an object or null. */
-  function askText(title, fields, okLabel) {
-    return new Promise(function (resolve) {
-      var body = el('div'), done = false, inputs = {};
-      function finish(v) { if (!done) { done = true; resolve(v); } }
-      fields.forEach(function (f) {
-        var lab = el('label', null, 'asklab');
-        lab.appendChild(el('span', f.label));
-        var i = el('input');
-        i.type = 'text';
-        i.value = f.value || '';
-        i.className = 'askin';
-        inputs[f.key] = i;
-        lab.appendChild(i);
-        body.appendChild(lab);
-      });
-      var bar = el('div', null, 'bar'), ok = el('button', okLabel || 'OK', 'ubtn pri');
-      ok.type = 'button';
-      ok.addEventListener('click', function () {
-        var o = {};
-        for (var k in inputs) o[k] = inputs[k].value.trim();
-        finish(o);
-        U.modal.close();
-      });
-      bar.appendChild(ok);
-      body.appendChild(bar);
-      U.modal.open(title, body, { onClose: function () { finish(null); } });
-      var first = inputs[fields[0].key];
-      first.focus();
-      first.addEventListener('keydown', function (e) { if (e.key === 'Enter') ok.click(); });
-    });
-  }
 
   /* Read a file picked by the user into a JSON-safe object. Images are shrunk. */
   function readPicked(file) {
