@@ -1,0 +1,113 @@
+/* Ultima OneDrive sign-in (PKCE, no secret).
+   - Only the public app (client) ID below is used. It is not a secret: it only names the app registered by the owner.
+   - The token stays on this device (localStorage). Nothing secret is in the repository.
+   - The return address (https://hshabaka.github.io/Ultima/) is registered in the Microsoft Entra portal by the owner,
+     as a "single-page application" address. Permissions: Files.ReadWrite.AppFolder (one folder, Apps/<app name>) and offline_access.
+   - Microsoft gives a single-page app a refresh token that lasts 24 hours, so OneDrive asks for a new sign-in about once a day.
+     Edits made in between wait on the device.
+   Exposes U.odAuth (registered as a store in onedrive.js). */
+(function () {
+  'use strict';
+  var U = window.Ultima;
+  var CID = '26d479ad-3dea-46c3-9ecb-87e8c58d3728';
+  var BASE = 'https://login.microsoftonline.com/common/oauth2/v2.0';
+  var SCOPE = 'openid profile email offline_access Files.ReadWrite.AppFolder';
+  var TK = 'ultima.od.token', AC = 'ultima.od.account', PV = 'ultima.od.pkce';
+  var redirect = location.origin + location.pathname;
+
+  function jget(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
+  function b64u(buf) {
+    var s = '', a = new Uint8Array(buf);
+    for (var i = 0; i < a.length; i++) s += String.fromCharCode(a[i]);
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function rnd(n) { var a = new Uint8Array(n); crypto.getRandomValues(a); return b64u(a); }
+
+  /* The name and email inside the id_token (read only, to show who is connected). */
+  function claims(idt) {
+    try {
+      var p = idt.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+      var j = JSON.parse(decodeURIComponent(escape(atob(p + '==='.slice((p.length + 3) % 4)))));
+      return { name: j.name || '', email: j.email || j.preferred_username || '' };
+    } catch (e) { return null; }
+  }
+
+  async function tokenCall(body) {
+    var r;
+    try {
+      r = await fetch(BASE + '/token', {
+        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body)
+      });
+    } catch (x) { var n = new Error('No connection'); n.kind = 'network'; throw n; }
+    if (!r.ok) {
+      /* Microsoft refused the sign-in (expired after 24 hours, or revoked): the same message as any other expired login. */
+      var bad = r.status === 400 || r.status === 401;
+      var e = new Error(bad ? 'OneDrive sign-in expired' : 'token ' + r.status);
+      e.kind = bad ? 'auth' : 'server';
+      throw e;
+    }
+    return r.json();
+  }
+  function save(t, old) {
+    var o = { access: t.access_token, refresh: t.refresh_token || (old && old.refresh), exp: Date.now() + (t.expires_in || 3600) * 1000 - 60000 };
+    localStorage.setItem(TK, JSON.stringify(o));
+    if (t.id_token) { var c = claims(t.id_token); if (c) localStorage.setItem(AC, JSON.stringify(c)); }
+    return o;
+  }
+
+  /* A valid access token, refreshed when it is about to expire. force = true refreshes now. */
+  async function access(force) {
+    var t = jget(TK);
+    if (!t) return null;
+    if (!force && Date.now() < t.exp) return t.access;
+    if (!t.refresh) return null;
+    return save(await tokenCall({ grant_type: 'refresh_token', refresh_token: t.refresh, client_id: CID, scope: SCOPE }), t).access;
+  }
+
+  U.odAuth = {
+    signedIn: function () { return !!jget(TK); },
+    token: access,
+    account: function () { return jget(AC); },
+    /* Go to Microsoft to sign in. */
+    login: async function () {
+      var verifier = rnd(48), state = rnd(16);
+      var hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+      sessionStorage.setItem(PV, JSON.stringify({ v: verifier, s: state }));
+      var q = new URLSearchParams({
+        client_id: CID, response_type: 'code', redirect_uri: redirect, response_mode: 'query', scope: SCOPE,
+        code_challenge: b64u(hash), code_challenge_method: 'S256', state: state, prompt: 'select_account'
+      });
+      location.href = BASE + '/authorize?' + q;
+    },
+    /* The name and email come with the sign-in, so there is nothing to load. */
+    loadAccount: async function () { return jget(AC); },
+    /* Handle the return from Microsoft (?code=...). 'none' when this return was not started here. */
+    finishLogin: async function () {
+      var p = new URLSearchParams(location.search);
+      if (!p.has('code') && !p.has('error')) return 'none';
+      var saved = null;
+      try { saved = JSON.parse(sessionStorage.getItem(PV)); } catch (e) { /* ignore */ }
+      if (!saved || p.get('state') !== saved.s) return 'none';
+      sessionStorage.removeItem(PV);
+      history.replaceState(null, '', location.pathname);
+      if (p.has('error')) return 'failed';
+      try {
+        save(await tokenCall({
+          grant_type: 'authorization_code', code: p.get('code'), client_id: CID, redirect_uri: redirect,
+          code_verifier: saved.v, scope: SCOPE
+        }));
+        return 'ok';
+      } catch (e) {
+        localStorage.removeItem(TK);
+        localStorage.removeItem(AC);
+        return 'failed';
+      }
+    },
+    /* Forget the sign-in on this device. */
+    logout: async function () {
+      localStorage.removeItem(TK);
+      localStorage.removeItem(AC);
+      sessionStorage.removeItem(PV);
+    }
+  };
+})();

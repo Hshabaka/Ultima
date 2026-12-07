@@ -3,7 +3,7 @@
    - One list of views. Every view has an id, a title, a parent and a render function.
    - "home" is the only root. Every other view must name a parent that exists (no orphans, no loops).
    - One page (index.html). The address uses #/view-id, so the back button works and no extra HTML files exist.
-   - Every view needs a Dropbox sign-in. Signed out: a sign-in card instead of the view.
+   - Every view needs a sign-in (any store). Signed out: a sign-in card instead of the view.
      The landing (home) stays blank when signed out.
    No page content or design lives here yet; views are added later with U.register(). */
 (function () {
@@ -66,11 +66,13 @@
     if (!signedIn) {
       if (id !== 'home') {
         var gate = el('div', null, 'gate');
-        gate.appendChild(el('p', 'Sign in with Dropbox to see this page.'));
-        var b = el('button', 'Continue with Dropbox');
-        b.type = 'button';
-        b.onclick = function () { U.session.login(); };
-        gate.appendChild(b);
+        gate.appendChild(el('p', 'Sign in to see this page.'));
+        U.remotes.forEach(function (rm) {
+          var b = el('button', 'Continue with ' + rm.name);
+          b.type = 'button';
+          b.onclick = function () { U.session.login(rm.id); };
+          gate.appendChild(b);
+        });
         box.appendChild(gate);
       }
       return;
