@@ -275,7 +275,7 @@ main#view{display:block;padding:0 0 96px;min-height:100vh;box-sizing:border-box}
 .oline{display:flex;align-items:flex-start;gap:2px;min-height:30px;padding:1px 4px;border-radius:8px}
 .oline:hover,.oline.sel{background:var(--hov)}
 .oline.dragging{opacity:.45}
-.arrowbtn{flex:none;width:22px;height:26px;border:0;background:transparent;color:var(--muted);display:grid;place-items:center;padding:0;cursor:pointer;border-radius:6px}
+.arrowbtn{flex:none;width:22px;height:29px;border:0;background:transparent;color:var(--muted);display:grid;place-items:center;padding:0;cursor:pointer;border-radius:6px}
 .arrowbtn svg{width:14px;height:14px}
 .arrowbtn.none{visibility:hidden}
 .arrowbtn:hover{background:var(--act)}
@@ -289,7 +289,10 @@ main#view{display:block;padding:0 0 96px;min-height:100vh;box-sizing:border-box}
 .ltxt.call{padding-left:12px;box-shadow:inset 3px 0 0 var(--focus);border-radius:2px;background:var(--hov)}
 .ltxt.done{text-decoration:line-through;color:var(--muted)}
 .ghostrow .ltxt{color:var(--muted)}
-.ochildren{margin-left:14px;padding-left:6px;border-left:1px solid var(--line)}
+.ochildren{margin-left:22px;padding-left:6px}
+.outline{position:relative}
+.outline>svg.conn{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.conn path{fill:none;stroke-width:1.2;stroke-linecap:round;stroke-linejoin:round;opacity:.9}
 .ofields{padding:0 0 4px 46px}
 .ofrow{display:flex;align-items:center;gap:8px;padding:2px 4px;font-size:13px;border-radius:6px;cursor:pointer}
 .ofrow:hover{background:var(--hov)}
@@ -423,7 +426,7 @@ a.ulink,.pfval a,.cline a,.ofval a{color:var(--focus)}
   .irow{padding-left:8px}
   .irow .arrow{margin-left:auto}
   .oline{padding:0 2px}
-  .ochildren{margin-left:10px;padding-left:4px}
+  .ochildren{margin-left:16px;padding-left:6px}
   .ofields{padding-left:34px}
   .outline{padding:4px 6px 24px}
   .pfname{width:96px}
@@ -442,3 +445,19 @@ html,body{overscroll-behavior-x:none}
 .lmain:has(.chip) .agrow{flex:0 1 auto}
 .oline.sel .cx{display:inline-grid}
 .lmain:has(.chip) .agrow>textarea{width:0;min-width:100%}
+.oline:has(.ltxt.head)>.arrowbtn{height:34px}
+.oline>.cbx{margin-top:4.5px}
+@media (max-width:899px){.oline .arrowbtn{margin-left:8px}}
+/* two-column slash menu */
+.omenu.two{width:min(340px,calc(100vw - 16px));display:grid;grid-template-columns:1fr 1fr;gap:2px 4px;padding:4px}
+.omenu.two .mi{height:32px;font-size:13.5px;padding:0 8px;gap:8px}
+/* compact fields on pages */
+.fields{padding:2px 0 4px}
+.pfrow{gap:8px;padding:1px 0;min-height:0}
+.pfname{width:96px;font-size:12.5px}
+.vctl,.vin{height:26px;font-size:13px;border-radius:6px;padding:0 6px}
+.plabel{margin:8px 2px 2px}
+.tintin{padding-bottom:6px}
+.ofrow.edit .ofval{overflow:visible;display:flex;align-items:center}
+.ofrow.edit .vctl{flex:1;min-width:0}
+.ofrow.edit .vcheck{flex:none}
