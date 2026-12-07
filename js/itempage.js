@@ -205,14 +205,7 @@
         n > 1 ? 'This page and ' + (n - 1) + ' under it will be deleted.' : 'This page will be deleted.',
         [{ label: 'Cancel', value: 'cancel', primary: true }, { label: 'Delete', value: 'del' }], 'cancel');
       if (answer !== 'del') return;
-      var t = await U.tree.load(), ids = [];
-      (function walk(id) { ids.push(id); t.children(id).forEach(function (k) { walk(k.id); }); })(node.id);
-      await U.tree.remove(node.id, { by: 'self' });
-      for (var k = 0; k < ids.length; k++) {
-        await U.data.remove(U.tags.tpath(ids[k]));
-        var nn = t.get(ids[k]);
-        if (nn && nn.img) await U.data.remove('/media/' + nn.img + '.json');
-      }
+      await U.tree.remove(node.id, { by: 'self' });          /* soft delete: everything stays stored in the Recycle Bin */
       U.go(node.parent ? 'p/' + node.parent : 'home');
     });
     if (!lk) trow.appendChild(del);
