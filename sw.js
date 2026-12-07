@@ -68,6 +68,17 @@ self.addEventListener('message', function (e) {
   if (e.data === 'check') e.waitUntil(check().catch(function () {}));
 });
 
+self.addEventListener('notificationclick', function (e) {
+  e.notification.close();
+  var url = new URL('./' + ((e.notification.data && e.notification.data.url) || ''), self.registration.scope).href;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (cs) {
+    for (var i = 0; i < cs.length; i++) {
+      if (cs[i].url.indexOf(self.registration.scope) === 0 && cs[i].focus) { cs[i].navigate(url); return cs[i].focus(); }
+    }
+    return self.clients.openWindow(url);
+  }));
+});
+
 self.addEventListener('fetch', function (e) {
   var req = e.request;
   var u = new URL(req.url);
