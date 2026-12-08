@@ -1,11 +1,9 @@
 {
- "v": "9b6a3c18f1",
+ "v": "23532caccc",
  "files": [
   "./",
-  "index.html",
-  "manifest.webmanifest",
-  "sw.js",
   "css/app.css",
+  "index.html",
   "js/alerts.js",
   "js/app.js",
   "js/auth.js",
@@ -21,6 +19,8 @@
   "js/onedrive.js",
   "js/outline.js",
   "js/pwa.js",
+  "js/record.js",
+  "js/recoworker.js",
   "js/registry.js",
   "js/remotes.js",
   "js/store.js",
@@ -29,6 +29,9 @@
   "js/tags.js",
   "js/tagslist.js",
   "js/theme.js",
-  "js/tree.js"
+  "js/tree.js",
+  "js/vendor/whisper.js",
+  "manifest.webmanifest",
+  "sw.js"
  ]
 }
