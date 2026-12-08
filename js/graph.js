@@ -1,0 +1,229 @@
+/* Ultima Graph: a map of how things connect. Read only, nothing is written.
+   Dots:  pages (lines that hold other lines) and any line that is tagged or linked, plus every tag.
+   Lines between dots:
+     Parent    a page and what sits inside it
+     Link      a link line that points to another page (page reference)
+     Tag       a tagged line and its tag
+   Plain lines with nothing attached are left out and counted in the caption, so the map stays readable.
+   Big trees: at most MAX dots (the most connected ones). The layout stops by itself when it settles
+   (and when the page is left or hidden), so it does not drain the battery.
+   Tap a dot: opens that page or tag. Drag a dot to move it, drag the background to pan, pinch or wheel to zoom. */
+(function () {
+  'use strict';
+  var U = window.Ultima, el = U.el;
+  var MAX = 300;
+
+  async function build() {
+    var tree = await U.tree.load(), defs = await U.tags.list(), byTag = {};
+    defs.forEach(function (d) { byTag[d.id] = d; });
+    var recs = await U.data.list(U.tags.TDIR), tdata = {};
+    recs.forEach(function (r) { var d = U.tags.parseData(r); tdata[d.id] = d; });
+    var live = {}, kids = {}, live_n = 0;
+    Object.keys(tree.nodes).forEach(function (id) {
+      var n = tree.nodes[id];
+      if (n.deleted || n._recovered) return;
+      var ok = true, p = n, g = 0;
+      while (p && p.parent && g++ < 1000) { p = tree.nodes[p.parent]; if (!p || p.deleted) { ok = false; break; } }
+      if (!ok) return;
+      live[id] = n; live_n++;
+      if (n.parent) kids[n.parent] = (kids[n.parent] || 0) + 1;
+    });
+    var need = {}, links = [], tagEdges = [];
+    Object.keys(live).forEach(function (id) {
+      var n = live[id];
+      if (kids[id]) need[id] = 1;
+      if (n.t === 'ref' && n.ref && live[n.ref]) {
+        var from = n.parent && live[n.parent] ? n.parent : null;
+        if (from) { links.push([from, n.ref]); need[from] = 1; need[n.ref] = 1; }
+      }
+      var td = tdata[id];
+      if (td) td.tags.forEach(function (t) { if (byTag[t]) { tagEdges.push([id, t]); need[id] = 1; } });
+    });
+    var nodes = [], idx = {};
+    function add(o) { idx[o.key] = nodes.length; o.deg = 0; nodes.push(o); }
+    Object.keys(need).forEach(function (id) {
+      var n = live[id];
+      add({ key: 'n' + id, id: id, kind: 'page', label: n.title || 'Untitled', link: 'p/' + id });
+    });
+    defs.forEach(function (d) { add({ key: 't' + d.id, id: d.id, kind: 'tag', label: '#' + d.name, color: d.color, link: 't/' + d.id }); });
+    var edges = [];
+    Object.keys(need).forEach(function (id) {
+      var p = live[id].parent;
+      if (p && need[p]) edges.push({ a: idx['n' + id], b: idx['n' + p], type: 'parent' });
+    });
+    links.forEach(function (l) { edges.push({ a: idx['n' + l[0]], b: idx['n' + l[1]], type: 'link' }); });
+    tagEdges.forEach(function (e) { edges.push({ a: idx['n' + e[0]], b: idx['t' + e[1]], type: 'tag' }); });
+    edges.forEach(function (e) { nodes[e.a].deg++; nodes[e.b].deg++; });
+    var total = nodes.length;
+    if (total > MAX) {
+      nodes.sort(function (a, b) { return b.deg - a.deg; });
+      nodes = nodes.slice(0, MAX);
+      var keep = {};
+      nodes.forEach(function (n, i) { keep[n.key] = i; });
+      var old = edges; edges = [];
+    }
+    /* rebuild index and edges (works for capped and uncapped) */
+    var map = {}; nodes.forEach(function (n, i) { map[n.key] = i; });
+    var E = [];
+    Object.keys(need).forEach(function (id) {
+      var p = live[id].parent;
+      if (p && map['n' + id] != null && map['n' + p] != null) E.push({ a: map['n' + id], b: map['n' + p], type: 'parent' });
+    });
+    links.forEach(function (l) { if (map['n' + l[0]] != null && map['n' + l[1]] != null) E.push({ a: map['n' + l[0]], b: map['n' + l[1]], type: 'link' }); });
+    tagEdges.forEach(function (e) { if (map['n' + e[0]] != null && map['t' + e[1]] != null) E.push({ a: map['n' + e[0]], b: map['t' + e[1]], type: 'tag' }); });
+    nodes.forEach(function (n) { n.deg = 0; });
+    E.forEach(function (e) { nodes[e.a].deg++; nodes[e.b].deg++; });
+    var hidden = Math.max(0, live_n - Object.keys(need).length);
+    return { nodes: nodes, edges: E, total: total, hidden: hidden, current: null };
+  }
+
+  function css(name, fb) { var v = getComputedStyle(document.documentElement).getPropertyValue(name).trim(); return v || fb; }
+
+  async function render(box) {
+    var wrap = el('div', null, 'gwrap');
+    var bar = el('div', null, 'gbar');
+    var show = { parent: true, link: true, tag: true }, chips = {};
+    [['parent', 'Parent'], ['link', 'Links'], ['tag', 'Tags']].forEach(function (p) {
+      var b = el('button', p[1], 'gchip on'); b.type = 'button'; chips[p[0]] = b;
+      b.addEventListener('click', function () { show[p[0]] = !show[p[0]]; b.classList.toggle('on', show[p[0]]); kick(); });
+      bar.appendChild(b);
+    });
+    var cv = el('canvas', null, 'gcv');
+    var cap = el('p', 'Loading\u2026', 'gcap');
+    wrap.appendChild(bar); wrap.appendChild(cv); wrap.appendChild(cap);
+    box.appendChild(wrap);
+    var G = await build();
+    var N = G.nodes, E = G.edges;
+    if (!N.length) { cap.textContent = 'Nothing to connect yet.'; cv.hidden = true; return; }
+    cap.textContent = N.length + ' dots, ' + E.length + ' lines' + (G.total > N.length ? ' (showing the ' + N.length + ' most connected of ' + G.total + ')' : '') + (G.hidden ? '. ' + G.hidden + ' plain lines are not drawn.' : '.');
+
+    /* start positions: spread on a ring, repeatable */
+    N.forEach(function (n, i) { var a = i * 2.399963, r = 14 * Math.sqrt(i + 1); n.x = Math.cos(a) * r; n.y = Math.sin(a) * r; n.vx = 0; n.vy = 0; n.r = n.kind === 'tag' ? 6 : 4 + Math.min(7, Math.sqrt(n.deg) * 2); });
+    var ctx = cv.getContext('2d'), W = 0, H = 0, dpr = Math.min(2, window.devicePixelRatio || 1);
+    var view = { x: 0, y: 0, k: 1 }, alpha = 1, running = false, drag = null, moved = 0, fitted = false;
+    var pts = {}, pinch = null, sel = null, touched = false;
+
+    function size() {
+      var r = cv.getBoundingClientRect(); W = Math.max(1, r.width); H = Math.max(1, r.height);
+      cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    }
+    function fit() {
+      var x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+      N.forEach(function (n) { x0 = Math.min(x0, n.x); x1 = Math.max(x1, n.x); y0 = Math.min(y0, n.y); y1 = Math.max(y1, n.y); });
+      var w = Math.max(60, x1 - x0), h = Math.max(60, y1 - y0);
+      view.k = Math.max(0.1, Math.min(2.2, Math.min((W - 150) / w, (H - 80) / h)));
+      view.x = W / 2 - ((x0 + x1) / 2) * view.k; view.y = H / 2 - ((y0 + y1) / 2) * view.k;
+    }
+    function step() {
+      var i, j, a, b, dx, dy, d2, d, f, n = N.length;
+      for (i = 0; i < n; i++) for (j = i + 1; j < n; j++) {
+        a = N[i]; b = N[j]; dx = b.x - a.x; dy = b.y - a.y; d2 = dx * dx + dy * dy + 0.01;
+        if (d2 > 90000) continue;
+        f = 1400 / d2; d = Math.sqrt(d2); dx = dx / d * f; dy = dy / d * f;
+        a.vx -= dx; a.vy -= dy; b.vx += dx; b.vy += dy;
+      }
+      E.forEach(function (e) {
+        a = N[e.a]; b = N[e.b]; dx = b.x - a.x; dy = b.y - a.y; d = Math.sqrt(dx * dx + dy * dy) + 0.01;
+        f = (d - (e.type === 'tag' ? 70 : 50)) * 0.04; dx = dx / d * f; dy = dy / d * f;
+        a.vx += dx; a.vy += dy; b.vx -= dx; b.vy -= dy;
+      });
+      var e2 = 0;
+      N.forEach(function (p) {
+        p.vx -= p.x * 0.004; p.vy -= p.y * 0.004;
+        if (p === (drag && drag.node)) { p.vx = 0; p.vy = 0; return; }
+        p.vx *= 0.82; p.vy *= 0.82;
+        p.x += p.vx * alpha; p.y += p.vy * alpha; e2 += p.vx * p.vx + p.vy * p.vy;
+      });
+      return e2 / N.length;
+    }
+    function draw() {
+      var fg = css('--fg', '#1b1c1e'), mu = css('--muted', '#5a5d62'), ln = css('--line', '#d3d3d0'), tl = css('--teal', '#0b625b'), bg = css('--bg', '#f3f3f1');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+      ctx.translate(view.x, view.y); ctx.scale(view.k, view.k);
+      ctx.lineWidth = 1.2 / view.k;
+      E.forEach(function (e) {
+        if (!show[e.type]) return;
+        var a = N[e.a], b = N[e.b];
+        ctx.strokeStyle = e.type === 'link' ? tl : mu; ctx.globalAlpha = e.type === 'parent' ? 0.45 : 0.7;
+        ctx.setLineDash(e.type === 'tag' ? [3 / view.k, 3 / view.k] : []);
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      });
+      ctx.setLineDash([]); ctx.globalAlpha = 1;
+      N.forEach(function (n) {
+        ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, 6.2832);
+        ctx.fillStyle = n.kind === 'tag' ? n.color : fg; ctx.globalAlpha = n.kind === 'tag' ? 1 : 0.82; ctx.fill(); ctx.globalAlpha = 1;
+        if (n === sel || (G.current && n.kind === 'page' && G.current === n.id)) { ctx.lineWidth = 2 / view.k; ctx.strokeStyle = tl; ctx.beginPath(); ctx.arc(n.x, n.y, n.r + 3, 0, 6.2832); ctx.stroke(); }
+      });
+      if (view.k > 0.7 || N.length < 40) {
+        ctx.font = (11 / Math.max(view.k, 0.9)) + 'px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+        N.forEach(function (n) {
+          var t = n.label.length > 22 ? n.label.slice(0, 21) + '\u2026' : n.label;
+          ctx.lineWidth = 3 / view.k; ctx.strokeStyle = bg; ctx.strokeText(t, n.x, n.y + n.r + 2);
+          ctx.fillStyle = n.kind === 'tag' ? n.color : fg; ctx.fillText(t, n.x, n.y + n.r + 2);
+        });
+      }
+    }
+    function frame() {
+      if (!box.isConnected || document.hidden) { running = false; return; }
+      var e = step(); alpha = Math.max(0.05, alpha * 0.985);
+      if (!fitted && N.length > 1 && frames > 40) { fit(); fitted = true; }
+      frames++;
+      draw();
+      if (e < 0.0004 && !drag && frames > 60) { running = false; if (!fitted) { fit(); fitted = true; } draw(); return; }
+      requestAnimationFrame(frame);
+    }
+    var frames = 0;
+    function kick() { alpha = Math.max(alpha, 0.4); if (!running) { running = true; requestAnimationFrame(frame); } else { draw(); } }
+    document.addEventListener('visibilitychange', function () { if (!document.hidden && box.isConnected && !running) { running = true; requestAnimationFrame(frame); } });
+
+    size(); fit();
+    if (window.ResizeObserver) new ResizeObserver(function () { size(); if (!touched) fit(); draw(); }).observe(cv);
+    setTimeout(function () { size(); if (!touched) fit(); draw(); }, 60);
+    /* settle without animation first for small maps, so there is something steady to look at at once */
+    for (var s = 0; s < 220; s++) { step(); alpha = Math.max(0.05, alpha * 0.985); }
+    fit(); fitted = true; alpha = 0.3; draw();
+    running = false;
+
+    function pos(ev) { var r = cv.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; }
+    function world(p) { return { x: (p.x - view.x) / view.k, y: (p.y - view.y) / view.k }; }
+    function hit(p) {
+      var w = world(p), best = null, bd = 1e9;
+      N.forEach(function (n) { var dx = n.x - w.x, dy = n.y - w.y, d = Math.sqrt(dx * dx + dy * dy); if (d < n.r + 10 / view.k && d < bd) { bd = d; best = n; } });
+      return best;
+    }
+    cv.addEventListener('pointerdown', function (ev) {
+      touched = true; cv.setPointerCapture(ev.pointerId); pts[ev.pointerId] = pos(ev);
+      var ids = Object.keys(pts);
+      if (ids.length === 2) { var a = pts[ids[0]], b = pts[ids[1]]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), k: view.k }; drag = null; return; }
+      var p = pos(ev), n = hit(p); moved = 0;
+      drag = { node: n, x: p.x, y: p.y, vx: view.x, vy: view.y };
+    });
+    cv.addEventListener('pointermove', function (ev) {
+      if (!pts[ev.pointerId]) return;
+      pts[ev.pointerId] = pos(ev);
+      if (pinch && Object.keys(pts).length === 2) {
+        var ids = Object.keys(pts), a = pts[ids[0]], b = pts[ids[1]], d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+        var k = Math.max(0.15, Math.min(5, pinch.k * d / pinch.d)), w = world({ x: cx, y: cy });
+        view.k = k; view.x = cx - w.x * k; view.y = cy - w.y * k; draw(); return;
+      }
+      if (!drag) return;
+      var p = pos(ev); moved = Math.max(moved, Math.abs(p.x - drag.x) + Math.abs(p.y - drag.y));
+      if (drag.node && moved > 4) { var w2 = world(p); drag.node.x = w2.x; drag.node.y = w2.y; kick(); }
+      else if (!drag.node) { view.x = drag.vx + p.x - drag.x; view.y = drag.vy + p.y - drag.y; draw(); }
+    });
+    function up(ev) {
+      var was = drag; delete pts[ev.pointerId];
+      if (Object.keys(pts).length < 2) pinch = null;
+      if (was && was.node && moved <= 4) { sel = was.node; draw(); U.go(was.node.link); }
+      drag = null;
+    }
+    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    cv.addEventListener('wheel', function (ev) {
+      ev.preventDefault(); touched = true;
+      var p = pos(ev), w = world(p), k = Math.max(0.15, Math.min(5, view.k * (ev.deltaY < 0 ? 1.12 : 1 / 1.12)));
+      view.k = k; view.x = p.x - w.x * k; view.y = p.y - w.y * k; draw();
+    }, { passive: false });
+  }
+
+  U.register({ id: 'graph', title: 'Graph', parent: 'home', render: render });
+})();
