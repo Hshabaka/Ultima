@@ -48,6 +48,7 @@
     { id: 'number', label: 'Number', icon: 'number', field: true },
     { id: 'url', label: 'Url', icon: 'url', field: true },
     { id: 'ref', label: 'Reference', icon: 'node' },
+    { id: 'rec', label: 'Add record', icon: 'mic' },
     { id: 'img', label: 'Image / file', icon: 'img' },
     { id: 'h', label: 'Heading', icon: 'head' },
     { id: 'cb', label: 'Checkbox', icon: 'checkbox' },
@@ -203,7 +204,7 @@
     var n = this.nodes[id];
     if (!n) return;
     var patch = {};
-    if (n._new) { fields = ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl']; delete n._new; }
+    if (n._new) { fields = ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'a']; delete n._new; }
     fields.forEach(function (k) { patch[k] = n[k]; });
     return this.bg(function () { return U.tree.patch(id, patch, { by: 'parent' }); });
   };
@@ -449,7 +450,7 @@
     }
 
     var main = el('div', null, 'lmain');
-    if (n.t === 'ref' || n.t === 'link' || n.t === 'img') main.appendChild(this.special(n, lk));
+    if (n.t === 'ref' || n.t === 'link' || n.t === 'img' || n.t === 'rec') main.appendChild(this.special(n, lk));
     else {
       var grow = el('div', null, 'agrow');
       grow.setAttribute('data-v', n.title + ' ');
@@ -555,6 +556,50 @@
       l.textContent = n.title || n.url;
       l.classList.add('linkline');
       w.appendChild(l);
+    } else if (n.t === 'rec') {
+      var box = el('div', null, 'recline');
+      w.appendChild(box);
+      var recId = U.record && U.record.recording(), txSt = U.record && U.record.txState(n.id);
+      if (recId === n.id) {
+        /* this line is recording right now */
+        box.appendChild(el('span', null, 'recdot'));
+        var tm = el('span', '0:00', 'rectime');
+        tm.id = 'rectime-' + n.id;
+        box.appendChild(tm);
+        var st = el('button', null, 'recbtn recstop');
+        st.type = 'button';
+        st.setAttribute('aria-label', 'Stop');
+        st.appendChild(icon('stop', 'ic'));
+        st.addEventListener('click', function () { U.record.stop(); });
+        box.appendChild(st);
+      } else if (txSt) {
+        var note = txSt.phase === 'download' ? 'Downloading ' + txSt.pct + '%' : 'Transcribing ' + (txSt.cur + 1) + '/' + txSt.tot;
+        box.appendChild(el('span', note, 'rectime'));
+      } else {
+        var playing = U.record && U.record.playing() === n.id;
+        var pb = el('button', null, 'recbtn');
+        pb.type = 'button';
+        pb.setAttribute('aria-label', playing ? 'Stop' : 'Play');
+        pb.appendChild(icon(playing ? 'stop' : 'play', 'ic'));
+        pb.addEventListener('click', function () { U.record.play(n, { redraw: function () { me.draw(); } }); });
+        box.appendChild(pb);
+        box.appendChild(el('span', U.record.fmt(n.a ? n.a.dur : 0), 'rectime'));
+        if (!(n.a && n.a.tx)) {
+          var tb = el('button', null, 'recbtn');
+          tb.type = 'button';
+          tb.setAttribute('aria-label', 'Transcribe');
+          tb.appendChild(icon('tscript', 'ic'));
+          tb.addEventListener('click', function () {
+            U.record.transcribe(n, {
+              redraw: function () { me.draw(); },
+              done: function (text) { n.a = { dur: n.a ? n.a.dur : 0, tx: text }; me.save(n.id, ['a']); me.draw(); },
+              fail: function () { me.draw(); }
+            });
+          });
+          box.appendChild(tb);
+        }
+      }
+      if (n.a && n.a.tx) { w.style.flexWrap = 'wrap'; w.classList.add('recwrap'); w.appendChild(el('div', n.a.tx, 'rectx')); }
     } else {
       var box = el('div', null, 'imgline');
       w.appendChild(box);
@@ -761,6 +806,7 @@
       case 'ol': n.t = n.t === 'ol' ? '' : 'ol'; break;
       case 'ref': this.doRef(id); return;
       case 'img': this.doFile(id); return;
+      case 'rec': this.doRec(id); return;
     }
     this.save(id, ['title', 't', 'cb']);
     this.draw({ id: id, pos: n.title.length });
@@ -780,6 +826,23 @@
     if (n.title.trim() !== '' || n.t || n.cb) target = this.newNode(n.parent, id, '');
     for (var k in fields) target[k] = fields[k];
     return target;
+  };
+
+  /* A voice record line: start recording right away; the audio file is saved when recording stops. */
+  P.doRec = function (id) {
+    var me = this, t = this.special_at(id, { t: 'rec', a: null, title: '' });
+    this.save(t.id, ['title', 't', 'parent', 'order']);
+    this.draw();
+    U.record.start(t, {
+      redraw: function () { me.draw(); },
+      done: function (a) { t.a = a; me.save(t.id, ['a']); me.draw(); },
+      fail: function () {
+        /* no microphone or recording failed: the empty record line goes away */
+        t.t = ''; t.a = null;
+        me.save(t.id, ['t', 'a']);
+        me.draw({ id: t.id });
+      }
+    });
   };
 
   P.doRef = async function (id) {
