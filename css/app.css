@@ -604,3 +604,12 @@ html,body{overscroll-behavior-x:none}
 .aldx{width:13px;height:13px;display:block}
 .alr{cursor:default}
 .alr{box-sizing:border-box}
+.recline{display:flex;align-items:center;gap:10px;padding:6px 2px;min-height:28px}
+.recbtn{width:30px;height:30px;border:1px solid var(--line);background:transparent;color:var(--fg);border-radius:50%;padding:0;display:grid;place-items:center;cursor:pointer;flex:none}
+.recbtn svg{width:14px;height:14px}
+.recbtn:hover{background:var(--act)}
+.recdot{width:10px;height:10px;border-radius:50%;background:#d6455b;flex:none;animation:recpulse 1.2s ease-in-out infinite}
+@keyframes recpulse{0%,100%{opacity:1}50%{opacity:.35}}
+.rectime{font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
+.rectx{flex-basis:100%;margin:2px 0 6px;margin-inline-start:40px;font-size:14px;color:var(--fg);white-space:pre-wrap}
+.recwrap .sx{position:absolute;top:8px;inset-inline-end:2px}

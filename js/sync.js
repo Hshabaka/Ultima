@@ -128,7 +128,7 @@
   /* ============ Data API: what views use to read and write content ============ */
   /* Paths are relative to the app folder, one folder per page, one small JSON file per item:
      "/lists/groceries.json". Views never talk to a store; they call these and sync does the rest. */
-  function isSynced(path) { return /\.json$/i.test(path); }
+  function isSynced(path) { return /\.(json|webm)$/i.test(path); }
 
   U.data = {
     read: function (path) { return store.get(path).then(function (r) { return r && !r.deleted ? r.content : null; }); },

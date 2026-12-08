@@ -156,4 +156,24 @@
         : Promise.resolve(false);
     }
   };
+
+    /* Binary payloads (voice records) travel as data URLs inside the same file records, so sync treats them like any file. */
+  U.blob = {
+    /* 'data:...;base64,xxxx' -> Uint8Array */
+    toBytes: function (dataUrl) {
+      var bin = atob(String(dataUrl).slice(String(dataUrl).indexOf(',') + 1));
+      var b = new Uint8Array(bin.length);
+      for (var k = 0; k < bin.length; k++) b[k] = bin.charCodeAt(k);
+      return b;
+    },
+    /* Blob -> Promise of a data URL */
+    fromBlob: function (blob) {
+      return new Promise(function (resolve, reject) {
+        var r = new FileReader();
+        r.onload = function () { resolve(r.result); };
+        r.onerror = function () { reject(r.error); };
+        r.readAsDataURL(blob);
+      });
+    }
+  };
 })();

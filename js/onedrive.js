@@ -21,7 +21,8 @@
 
   function fail(kind, msg) { var e = new Error(msg || kind); e.kind = kind; return e; }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
-  function isSynced(path) { return /\.json$/i.test(path); }
+  function isSynced(path) { return /\.(json|webm)$/i.test(path); }
+  function isBin(path) { return /\.webm$/i.test(path); }
 
   /* path <-> the one flat name used in OneDrive */
   function enc(path) {
@@ -157,6 +158,7 @@
       var m = known && known.rev ? known : await U.od.meta(path);
       if (!m) throw fail('notfound', 'not found');
       var r = await get(itemUrl(path) + '/content');
+      if (isBin(path)) return { text: await U.blob.fromBlob(new Blob([await r.arrayBuffer()], { type: 'audio/webm' })), rev: m.rev, modified: m.modified };
       return { text: await r.text(), rev: m.rev, modified: m.modified };
     },
 
@@ -164,7 +166,7 @@
        Microsoft refuses with kind 'conflict' instead of overwriting. An update up to 4 MB is one PUT; a new or larger file uses an upload session.
        -> { rev, modified } */
     upload: async function (path, text, rev) {
-      var bytes = new TextEncoder().encode(text), total = bytes.length, last = null;
+      var bytes = isBin(path) ? U.blob.toBytes(text) : new TextEncoder().encode(text), total = bytes.length, last = null;
       if (rev && total <= SIMPLE) {          /* an update: one request. A new file keeps the upload session, which refuses to overwrite. */
         var jr = await (await call(function (t) {
           var h = { Authorization: 'Bearer ' + t, 'Content-Type': 'text/plain' };
