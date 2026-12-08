@@ -1,0 +1,237 @@
+/* Voice records: a line carries a recording ({ t: 'rec', a: { dur, tx } }); the audio lives at /records/<line id>.webm
+   and syncs like every other file. Recording is Opus in WebM (mono, 24 kbps). Transcription runs on the device:
+   a quantized Whisper model (~181 MB) is fetched once, checked, and kept in the 'whisper-v1' cache (outside the app
+   files, so app updates never re-download it); the engine is a Web Worker so the page stays alive while it runs. */
+(function () {
+  'use strict';
+  var U = window.Ultima;
+
+  var MODEL = {
+    url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin',
+    size: 190085487,
+    sha256: 'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb',
+    cache: 'whisper-v1',
+    key: 'whisper-small-q5_1'
+  };
+  var modelOverride = new URLSearchParams(location.search).get('model');
+  if (modelOverride) MODEL.url = modelOverride;
+
+  /* ============ Recording ============ */
+  var rec = null;   /* { id, mr, stream, chunks, t0, hooks, timer } */
+
+  function fmt(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
+
+  function tick() {
+    if (!rec) return;
+    var s = document.getElementById('rectime-' + rec.id);
+    if (s) s.textContent = fmt((Date.now() - rec.t0) / 1000);
+  }
+
+  function cleanup() {
+    if (rec && rec.stream) rec.stream.getTracks().forEach(function (t) { t.stop(); });
+    clearInterval(rec && rec.timer);
+    rec = null;
+  }
+
+  /* Start recording into line node. hooks: { redraw, done(a), fail() } */
+  function start(node, hooks) {
+    if (rec) return hooks.fail();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') return hooks.fail();
+    navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } }).then(function (stream) {
+      var mr;
+      try {
+        mr = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 24000 });
+      } catch (e) {
+        try { mr = new MediaRecorder(stream); } catch (e2) { stream.getTracks().forEach(function (t) { t.stop(); }); return hooks.fail(); }
+      }
+      rec = { id: node.id, mr: mr, stream: stream, chunks: [], t0: Date.now(), hooks: hooks };
+      mr.ondataavailable = function (e) { if (e.data && e.data.size) rec.chunks.push(e.data); };
+      mr.onstop = finish;
+      mr.start(1000);
+      rec.timer = setInterval(tick, 500);
+      hooks.redraw();
+    }, function () { hooks.fail(); });
+  }
+
+  function finish() {
+    var r = rec;
+    if (!r) return;
+    var blob = new Blob(r.chunks, { type: r.mr.mimeType || 'audio/webm' });
+    var dur = Math.round((Date.now() - r.t0) / 1000);
+    var hooks = r.hooks, id = r.id;
+    cleanup();
+    if (!blob.size || dur < 1) return hooks.fail();
+    U.blob.fromBlob(blob).then(function (dataUrl) {
+      return U.data.save('/records/' + id + '.webm', dataUrl).then(function () { hooks.done({ dur: dur, tx: '' }); });
+    }, function () { hooks.fail(); });
+  }
+
+  function stop() { if (rec) { try { rec.mr.stop(); } catch (e) { cleanup(); rec && rec.hooks.fail(); } } }
+
+  /* ============ Playback ============ */
+  var play = null;  /* { id, audio, hooks } */
+
+  function stopPlay() {
+    if (play) { play.audio.pause(); var h = play.hooks; play = null; h.redraw(); }
+  }
+
+  function playRec(node, hooks) {
+    if (play && play.id === node.id) { stopPlay(); return; }
+    stopPlay();
+    U.data.read('/records/' + node.id + '.webm').then(function (dataUrl) {
+      if (!dataUrl) return;
+      var a = new Audio(dataUrl);
+      play = { id: node.id, audio: a, hooks: hooks };
+      a.onended = function () { stopPlay(); };
+      a.onerror = function () { stopPlay(); };
+      a.play().catch(function () { stopPlay(); });
+      hooks.redraw();
+    });
+  }
+
+  /* ============ Transcription ============ */
+  var tx = null;    /* { id, phase, pct, cur, tot, hooks } */
+  var worker = null, workerReady = false, pendingPcm = null;
+
+  function txState(id) { return tx && tx.id === id ? tx : null; }
+
+  function redraw() { if (tx) tx.hooks.redraw(); }
+
+  function failTx(msg) {
+    if (!tx) return;
+    var h = tx.hooks;
+    tx = null;
+    h.fail(msg);
+  }
+
+  function ensureWorker(buf) {
+    if (workerReady) return Promise.resolve();
+    return new Promise(function (resolve, reject) {
+      worker = new Worker('js/recoworker.js');
+      worker.onmessage = function (e) {
+        var m = e.data || {};
+        if (m.type === 'ready') { workerReady = true; resolve(); }
+        else if (m.type === 'text') { onChunkText(m.text); }
+        else if (m.type === 'error') { reject(new Error(m.error || 'engine')); }
+      };
+      worker.onerror = function () { reject(new Error('engine')); }
+      worker.postMessage({ type: 'model', buf: buf }, [buf]);
+    });
+  }
+
+  /* Download the model once into the whisper-v1 cache; afterwards it is read from there (offline). */
+  function ensureModel() {
+    return caches.open(MODEL.cache).then(function (c) {
+      return c.match(MODEL.key).then(function (hit) {
+        if (hit) return hit.arrayBuffer();
+        return fetch(MODEL.url).then(function (r) {
+          if (!r.ok || !r.body) throw new Error('model');
+          var total = +r.headers.get('content-length') || MODEL.size || 0;
+          var all = new Uint8Array(total), got = 0;
+          var reader = r.body.getReader();
+          function pump() {
+            return reader.read().then(function (m) {
+              if (m.done) return;
+              all.set(m.value, got); got += m.value.length;
+              if (tx) { tx.pct = total ? Math.round(100 * got / total) : 0; redraw(); }
+              return pump();
+            });
+          }
+          return pump().then(function () {
+            if (total && got !== total) throw new Error('model size');
+            return window.crypto.subtle.digest('SHA-256', all).then(function (hash) {
+              var hex = Array.prototype.map.call(new Uint8Array(hash), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+              if (MODEL.sha256 && hex !== MODEL.sha256) throw new Error('model check failed');
+              return c.put(MODEL.key, new Response(all.buffer)).then(function () { return all.buffer; });
+            });
+          });
+        });
+      });
+    });
+  }
+
+  /* data URL -> 16 kHz mono Float32Array */
+  function decodePcm(dataUrl) {
+    var bytes = U.blob.toBytes(dataUrl);
+    var AC = window.AudioContext || window.webkitAudioContext;
+    var ac = new AC();
+    return ac.decodeAudioData(bytes.buffer.slice(0)).then(function (buf) {
+      var ch = buf.getChannelData(0), sr = buf.sampleRate;
+      if (sr === 16000) { ac.close(); return ch; }
+      var len = Math.round(ch.length * 16000 / sr);
+      var off = new OfflineAudioContext(1, len, 16000);
+      var b2 = off.createBuffer(1, ch.length, sr);
+      b2.copyToChannel(ch, 0);
+      var src = off.createBufferSource();
+      src.buffer = b2;
+      src.connect(off.destination);
+      src.start();
+      return off.startRendering().then(function (rb) { ac.close(); return rb.getChannelData(0); });
+    });
+  }
+
+  var CHUNK = 115;   /* seconds per engine pass (the engine caps at 120 s) */
+  var chunksLeft = 0, textSoFar = '';
+
+  function sendNext() {
+    if (!pendingPcm || !pendingPcm.length) return;
+    var pcm = pendingPcm[0];
+    worker.postMessage({ type: 'pcm', buf: pcm.buffer, lang: 'auto' }, [pcm.buffer]);
+  }
+
+  function onChunkText(text) {
+    if (!tx) return;
+    pendingPcm.shift();
+    textSoFar += (textSoFar && text ? '\n' : '') + text;
+    tx.cur = tx.tot - pendingPcm.length;
+    redraw();
+    if (pendingPcm.length) { sendNext(); return; }
+    var done = textSoFar, h = tx.hooks;
+    tx = null;
+    h.done(done);
+  }
+
+  /* Transcribe the record on node. hooks: { redraw, done(text), fail(msg) } */
+  function transcribe(node, hooks) {
+    if (tx) return hooks.fail('busy');
+    tx = { id: node.id, phase: 'download', pct: 0, cur: 0, tot: 0, hooks: hooks };
+    hooks.redraw();
+    ensureModel().then(function (buf) {
+      if (!tx) return;
+      return ensureWorker(buf).then(function () {
+        if (!tx) return;
+        return U.data.read('/records/' + node.id + '.webm');
+      });
+    }).then(function (dataUrl) {
+      if (!tx) return;
+      if (!dataUrl) throw new Error('no audio');
+      return decodePcm(dataUrl);
+    }).then(function (pcm) {
+      if (!tx) return;
+      var per = CHUNK * 16000, parts = [];
+      for (var off = 0; off < pcm.length; off += per) parts.push(pcm.slice(off, Math.min(off + per, pcm.length)));
+      if (!parts.length) throw new Error('no audio');
+      pendingPcm = parts;
+      textSoFar = '';
+      tx.phase = 'run';
+      tx.tot = parts.length;
+      tx.cur = 0;
+      redraw();
+      sendNext();
+    }).catch(function (e) {
+      failTx(e && e.message ? e.message : 'failed');
+    });
+  }
+
+  U.record = {
+    recording: function () { return rec ? rec.id : null; },
+    start: start,
+    stop: stop,
+    playing: function () { return play ? play.id : null; },
+    play: playRec,
+    stopPlay: stopPlay,
+    transcribe: transcribe,
+    txState: txState,
+    fmt: fmt
+  };
+})();
