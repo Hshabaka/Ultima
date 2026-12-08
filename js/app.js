@@ -181,39 +181,6 @@
       }
     }
   }, {
-    id: 'ai', title: 'AI', build: function (box) {
-      var M = U.record.model, row = el('div', null, 'row'), tl = el('div', null, 'tl'), cb = el('input'), armed = 0, timer = 0;
-      var nm = el('b', 'Transcription'), sm = el('small'), bar = el('div', null, 'dlbar'), fill = el('i');
-      cb.type = 'checkbox';
-      bar.appendChild(fill);
-      tl.appendChild(nm); tl.appendChild(sm); tl.appendChild(bar);
-      row.appendChild(tl); row.appendChild(cb);
-      box.appendChild(row);
-      function draw() {
-        var m = M.state(), mb = Math.round(M.size / 1048576) + ' MB';
-        cb.checked = m.phase !== 'none';
-        cb.disabled = m.phase === 'down';
-        bar.hidden = m.phase !== 'down';
-        fill.style.width = m.pct + '%';
-        sm.className = m.err && m.phase === 'none' ? 'err' : '';
-        sm.textContent = m.phase === 'down' ? 'Downloading ' + m.pct + '%' :
-          m.phase === 'ready' ? (armed ? 'Untick again to delete it' : 'Ready, ' + mb + '. Works offline.') :
-          m.err || 'Not downloaded. Tick to download (' + mb + ').';
-      }
-      cb.onchange = function () {
-        var m = M.state();
-        if (cb.checked) { M.download(); return; }
-        if (m.phase !== 'ready') { draw(); return; }
-        if (armed) { armed = 0; clearTimeout(timer); M.remove(); return; }
-        armed = 1;
-        timer = setTimeout(function () { armed = 0; draw(); }, 4000);
-        draw();
-      };
-      M.watch(draw);
-      draw();
-      M.check();
-    }
-  }, {
     id: 'bin', title: 'Recycle Bin', build: function (box) { U.bin.build(box); }
   }];
 
@@ -354,7 +321,7 @@
   /* The one entry point used by the timer, by edits, and by the conflict dialog. */
   U.runSync = function () {
     if (document.hidden || !navigator.onLine) return Promise.resolve();
-    return U.sync.run();
+    return U.sync.run().then(function () { return U.audio.flush(); });
   };
 
   function tick() { if (syncOn()) U.runSync(); }
@@ -386,12 +353,16 @@
 
   /* ============ Start ============ */
   async function init() {
+    /* Transcription was removed: drop what it left on the device. */
+    ['whisper-v1', 'whisper-v2', 'whisper-v3'].forEach(function (n) { if (window.caches) caches.delete(n); });
+    localStorage.removeItem('ultima-txq'); localStorage.removeItem('ultima-txlog');
     localStorage.removeItem('ultima.dbx.cursor');   /* old version kept it in localStorage; sync now keeps it in the store */
     var fin = await U.session.finishLogin();
     if (fin === 'failed') { openPop('Sign-in did not finish. Try again.'); paint(); U.refresh(); return; }
     paint();
     schedule();
     U.refresh();
+    U.audio.flush();                                 /* audio waiting on this device goes to the cloud */
     if (U.session.signedIn()) {
       U.store.persist();                            /* ask the browser not to clear our data */
       try { await U.session.loadAccount(); paint(); } catch (e) { /* offline is fine */ }

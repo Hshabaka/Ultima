@@ -14,7 +14,7 @@ One page app. Live at https://hshabaka.github.io/Ultima/
   landing stays blank.
 - Sync compares Dropbox revs, never times. Push is conditional on the rev, pull never overwrites
   unsynced edits, conflicts and delete/edit collisions are the user's choice, and no delete is
-  silent. Only `.json` files are synced, text only.
+  silent. Only `.json` files are synced, text only. Voice audio is not synced: it goes straight to the cloud.
 
 ## Files
 
@@ -27,6 +27,7 @@ One page app. Live at https://hshabaka.github.io/Ultima/
 - `js/auth.js` - Dropbox sign-in
 - `js/dropbox.js` - Dropbox file layer
 - `js/sync.js` - sync engine, the data API views use, and status text
+- `js/audio.js` - voice audio: cloud only (upload and check on stop, play from memory, delete there); kept on the device only while it cannot be uploaded
 - `js/tree.js` - the tree of user-created pages and folders (/nodes/<id>.json, flat id-based; no screens yet)
 - `js/app.js` - header, menu, Settings, sync timer, wave ring
 - `js/pwa.js` - offline registration and the update notice

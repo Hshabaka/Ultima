@@ -26,7 +26,7 @@
       var n = t.get(ids[i]);
       await U.data.remove(U.tags.tpath(ids[i]));
       if (n && n.img) await U.data.remove('/media/' + n.img + '.json');
-      if (n && n.a) await U.data.remove('/records/' + ids[i] + '.webm');
+      if (n && n.a && !(await U.audio.remove(ids[i]))) throw new Error('audio not deleted');
       await U.data.remove(norm(ids[i]));
     }
   }

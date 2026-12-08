@@ -1,0 +1,127 @@
+/* Voice audio lives in the cloud only (Dropbox or OneDrive), never in the app's own storage.
+   save    on stop: upload to every connected store and read it back to check. Not connected or the upload fails:
+           the audio waits on this device (the 'queue' store) and is uploaded later by flush; it is only removed after the check passes.
+   url     play: the audio is fetched into memory as a blob URL (the caller revokes it); nothing is kept.
+   remove  delete from the stores and from the waiting list.
+   flush   upload what waits; first moves audio saved by older versions (/records/ in the file store) into the waiting list. */
+(function () {
+  'use strict';
+  var U = window.Ultima, store = U.store;
+  var errs = {}, busy = null, again = false, loud = false;
+
+  function path(id) { return '/records/' + id + '.webm'; }
+  function same(a, b) {
+    var x = U.blob.toBytes(a), y = U.blob.toBytes(b);
+    if (x.length !== y.length) return false;
+    for (var i = 0; i < x.length; i++) if (x[i] !== y[i]) return false;
+    return true;
+  }
+
+  /* Write to one store and read it back. */
+  async function put(R, id, data) {
+    var p = path(id);
+    try { await R.api.upload(p, data, null); }
+    catch (e) {
+      if (e.kind !== 'conflict') throw e;                    /* already there: replace it */
+      var m = await R.api.meta(p);
+      await R.api.upload(p, data, m && m.rev);
+    }
+    var back = await R.api.download(p);
+    if (!same(back.text, data)) throw new Error('Upload check failed');
+  }
+
+  function waiting() { return store.queueAll().then(function (a) { return a.filter(function (x) { return x.nid; }); }); }
+
+  async function moveOld() {
+    var old = (await store.list('/records/')).filter(function (r) { return /\.webm$/i.test(r.path) && !r.deleted && r.content; });
+    for (var i = 0; i < old.length; i++) {
+      var id = old[i].path.replace(/^.*\//, '').replace(/\.webm$/i, '');
+      await store.addQueue({ nid: id, data: old[i].content });   /* kept in the waiting list first, then dropped from the file store */
+      await store.remove(old[i].path);
+    }
+    return old.length;
+  }
+
+  /* One round: move old audio into the waiting list, upload everything that waits. True when something changed on screen. */
+  async function round() {
+    var changed = (await moveOld()) > 0;
+    var items = await waiting(), rs = U.session.active();
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i], ok = rs.length > 0, was = errs[it.nid] || '';
+      errs[it.nid] = rs.length ? '' : 'Not in the cloud. Connect Dropbox or OneDrive in Settings.';
+      for (var j = 0; j < rs.length; j++) {
+        try { await put(rs[j], it.nid, it.data); }
+        catch (e) { ok = false; errs[it.nid] = 'Not uploaded yet: ' + (e.kind === 'network' ? 'no connection' : e.message) + '. Kept on this phone.'; }
+      }
+      if (ok) { await store.queueRemove(it.id); delete errs[it.nid]; }
+      if (ok || (errs[it.nid] || '') !== was) changed = true;
+    }
+    return changed;
+  }
+
+  var A = U.audio = {
+    save: async function (id, data) {
+      await store.addQueue({ nid: id, data: data });
+      await A.flush(true);
+      return !(await A.local(id));
+    },
+
+    /* Is the audio of this line still only on this device? */
+    local: function (id) { return waiting().then(function (a) { return a.some(function (x) { return x.nid === id; }); }); },
+
+    fail: function (id, msg) { errs[id] = msg; },
+
+    /* The one-line message for audio that is not in the cloud yet ('' when there is nothing to say). */
+    note: function (id) {
+      if (errs[id]) return errs[id];
+      return '';
+    },
+
+    /* quiet: the caller redraws itself (no page refresh at the end). */
+    flush: function (quiet) {
+      if (quiet !== true) loud = true;
+      if (busy) { again = true; return busy; }          /* audio added while one round runs is taken by another round */
+      busy = (async function () {
+        var changed = false;
+        do {
+          again = false;
+          try { changed = (await round()) || changed; } catch (e) { /* the audio stays where it is; the next flush tries again */ }
+        } while (again);
+        busy = null;
+        var draw = changed && loud;
+        loud = false;
+        if (draw && U.refresh) U.refresh();
+      })();
+      return busy;
+    },
+
+    /* A blob URL of the audio, or null with a reason in note(id). */
+    url: async function (id) {
+      var w = (await waiting()).filter(function (x) { return x.nid === id; })[0];
+      var data = w && w.data;
+      if (!data) {
+        var rs = U.session.active(), why = rs.length ? 'Could not load the audio.' : 'Connect Dropbox or OneDrive to play it.';
+        for (var i = 0; i < rs.length && !data; i++) {
+          try { data = (await rs[i].api.download(path(id))).text; }
+          catch (e) { why = e.kind === 'network' ? 'No connection. The audio is in your cloud.' : e.kind === 'notfound' ? 'The audio is not in your cloud.' : 'Could not load the audio.'; }
+        }
+        if (!data) { errs[id] = why; return null; }
+      }
+      delete errs[id];
+      return URL.createObjectURL(new Blob([U.blob.toBytes(data)], { type: 'audio/webm' }));
+    },
+
+    /* Delete from the cloud and the waiting list. Resolves false when a store could not be reached (nothing is lost; try again). */
+    remove: async function (id) {
+      var q = (await waiting()).filter(function (x) { return x.nid === id; });
+      for (var i = 0; i < q.length; i++) await store.queueRemove(q[i].id);
+      var rs = U.session.active(), ok = true;
+      for (var j = 0; j < rs.length; j++) {
+        try { await rs[j].api.remove(path(id), null); }
+        catch (e) { if (e.kind !== 'notfound') ok = false; }
+      }
+      delete errs[id];
+      return ok;
+    }
+  };
+})();

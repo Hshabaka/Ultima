@@ -1,5 +1,5 @@
 {
- "v": "1dc266873d",
+ "v": "983f9436f6",
  "files": [
   "./",
   "index.html",
@@ -8,6 +8,7 @@
   "css/app.css",
   "js/alerts.js",
   "js/app.js",
+  "js/audio.js",
   "js/auth.js",
   "js/bin.js",
   "js/datepick.js",
@@ -22,7 +23,6 @@
   "js/outline.js",
   "js/pwa.js",
   "js/record.js",
-  "js/recoworker.js",
   "js/registry.js",
   "js/remotes.js",
   "js/store.js",
@@ -31,7 +31,6 @@
   "js/tags.js",
   "js/tagslist.js",
   "js/theme.js",
-  "js/tree.js",
-  "js/vendor/whisper.js"
+  "js/tree.js"
  ]
 }
