@@ -637,3 +637,4 @@ html,body{overscroll-behavior-x:none}
 #sets .bar{height:6px;border-radius:3px;background:var(--line);margin-top:6px;position:relative;overflow:hidden}
 #sets .bar[hidden]{display:none}
 #sets .bar>i{position:absolute;inset:0 auto 0 0;background:var(--focus)}
+.recline .rectime{white-space:nowrap}
