@@ -33,13 +33,14 @@
   /* Actions: order on the bar is Move, Delete, Tag. Each gets the list of selected line ids. */
   var ACTIONS = [
     { id: 'sel_out', icon: 'left', cls: 'sm', label: 'Outdent', run: function () { act('out'); } },
-    { id: 'sel_up', icon: 'up', cls: 'sm', label: 'Move up', run: function () { act('up'); } },
+    { id: 'sel_in', icon: 'right', cls: 'sm', label: 'Indent', run: function () { act('in'); } },
     { id: 'selmove', icon: 'move', label: 'Move selected lines', run: function (ids) { doMove(ids); } },
     { id: 'seldel', icon: 'trash', label: 'Delete selected lines', run: function (ids) { doDelete(ids); } },
     { id: 'seltag', icon: 'tag', label: 'Tag selected lines', run: function (ids) { doTag(ids); } },
-    { id: 'sel_down', icon: 'down', cls: 'sm', label: 'Move down', run: function () { act('down'); } },
-    { id: 'sel_in', icon: 'right', cls: 'sm', label: 'Indent', run: function () { act('in'); } }
+    { id: 'sel_up', icon: 'up', cls: 'sm', label: 'Move up', run: function () { act('up'); } },
+    { id: 'sel_down', icon: 'down', cls: 'sm', label: 'Move down', run: function () { act('down'); } }
   ];
+
   ACTIONS.forEach(function (a) {
     var b = el('button', null, 'rbtn selb' + (a.cls ? ' ' + a.cls : ''));
     b.type = 'button'; b.id = a.id; b.setAttribute('aria-label', a.label); b.title = a.label;
