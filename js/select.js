@@ -108,16 +108,19 @@
     var defs = o.defList || [];
     if (!defs.length) { note('No tags', 'There are no tags yet. Make one on the Tags page.'); return; }
     var pick = await new Promise(function (resolve) {
-      var body = el('div'), list = el('div', null, 'picklist'), done = false;
+      var body = el('div'), list = el('div', null, 'picklist tgl'), done = false;
       function fin(v) { if (!done) { done = true; resolve(v); } }
       defs.forEach(function (d) {
-        var b = el('button', null, 'pkrow'); b.type = 'button';
-        b.appendChild(el('span', '# ' + d.name, 'pkt'));
+        var b = el('button', null, 'pkrow tgrow'); b.type = 'button';
+        var col = /^#[0-9a-f]{6}$/i.test(d.color || '') ? d.color : '#9aa0a6';
+        b.style.setProperty('--c', col); b.style.setProperty('--cs', col + '2e'); b.style.setProperty('--cb', col + '22');
+        b.appendChild(el('span', null, 'tgdot'));
+        b.appendChild(el('span', '# ' + d.name, 'chip tgchip'));
         b.addEventListener('click', function () { fin(d); U.modal.close(); });
         list.appendChild(b);
       });
       body.appendChild(list);
-      U.modal.open('Tag ' + c.ids.length + (c.ids.length === 1 ? ' line' : ' lines'), body, { cls: 'pick', onClose: function () { fin(null); } });
+      U.modal.open('Tag', body, { cls: 'pick', onClose: function () { fin(null); } });
     });
     if (!pick) return;
     c.ids.forEach(function (id) { o.addTag(id, pick); });

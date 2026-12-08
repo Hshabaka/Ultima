@@ -82,9 +82,55 @@
           walk(n.id, trail ? trail + ' \u203a ' + t : t);
         });
       })(null, '');
+      /* With nothing typed the list is the real page tree: indent per level, chevrons to open and close.
+         Blocked pages and the page being moved (with everything under them) are not shown. */
+      var openIds = {}, total = 0;
+      function kidsOf(parent) {
+        return tree.children(parent).filter(function (n) {
+          return !(opts.block && opts.block.indexOf(n.id) >= 0) && n.id !== excludeId;
+        });
+      }
+      (function count(parent) { kidsOf(parent).forEach(function (n) { total++; count(n.id); }); })(null);
+      (function expand(parent, depth) {
+        kidsOf(parent).forEach(function (n) { if (total <= 60 || depth < 1) openIds[n.id] = true; expand(n.id, depth + 1); });
+      })(null, 0);
+      function treeRow(id, title, depth, isHome, hasKids) {
+        var b = el('div', null, 'pkrow pktree');
+        b.setAttribute('role', 'button');
+        b.tabIndex = 0;
+        b.dataset.depth = String(depth);
+        b.classList.add('d' + Math.min(depth, 8));
+        var ch = el('button', null, 'pkchev' + (hasKids ? '' : ' none'));
+        ch.type = 'button';
+        ch.setAttribute('aria-label', hasKids ? (openIds[id] ? 'Collapse' : 'Expand') : '');
+        if (hasKids) {
+          ch.appendChild(icon(openIds[id] ? 'chevd' : 'chevr'));
+          ch.addEventListener('click', function (e) { e.stopPropagation(); openIds[id] = !openIds[id]; draw(); });
+        } else ch.disabled = true;
+        b.appendChild(ch);
+        if (isHome) b.appendChild(icon('home', 'pkhome')); else b.appendChild(el('span', null, 'pkdot'));
+        b.appendChild(el('span', title, 'pkt'));
+        var go = function () { finish(id); U.modal.close(); };
+        b.addEventListener('click', go);
+        b.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+        return b;
+      }
+      function drawTree() {
+        if (opts.home) list.appendChild(treeRow('__home', 'Home', 0, true, false));
+        (function walk(parent, depth) {
+          kidsOf(parent).forEach(function (n) {
+            var kids = kidsOf(n.id), base = opts.home ? 1 : 0;
+            list.appendChild(treeRow(n.id, n.title || 'Untitled', depth + base, false, kids.length > 0));
+            if (kids.length && openIds[n.id]) walk(n.id, depth + 1);
+          });
+        })(null, 0);
+        if (!list.firstChild) list.appendChild(el('p', 'No pages found.', 'ptext'));
+      }
       function draw() {
         list.textContent = '';
         var t = q.value.trim().toLowerCase(), n = 0;
+        if (!t) { list.classList.add('tree'); drawTree(); return; }
+        list.classList.remove('tree');
         all.forEach(function (p) {
           if (t && p.label.toLowerCase().indexOf(t) < 0) return;
           if (++n > 60) return;
