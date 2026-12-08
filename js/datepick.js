@@ -88,8 +88,21 @@
       box.appendChild(strip);
 
       if (st.t) {
-        var ti = el('input', null, 'dbx'); ti.type = 'time'; ti.value = st.t; ti.setAttribute('aria-label', 'Time');
-        ti.addEventListener('change', function () { st.t = ti.value || '09:00'; changed(); });
+        var ti;
+        if (mob) {                                           /* phones keep their own time input */
+          ti = el('input', null, 'dbx'); ti.type = 'time'; ti.value = st.t;
+          ti.addEventListener('change', function () { st.t = ti.value || '09:00'; changed(); });
+        } else {                                             /* desktop: the big clock */
+          ti = el('button', U.fields.timeText(st.t), 'dbx dtime'); ti.type = 'button';
+          ti.addEventListener('click', function () {
+            U.clock.open(box, st.t, function (v) {
+              box.classList.remove('tclk');
+              if (v) { st.t = v; changed(); }
+              draw();
+            });
+          });
+        }
+        ti.setAttribute('aria-label', 'Time');
         box.appendChild(row('clock', ti));
       }
       if (st.rem) {
