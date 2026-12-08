@@ -179,7 +179,7 @@
       if (d0) defs.push(d0);
     }
     var redraw = function () { U.refresh(); };
-    var lk = !!node.lk;
+    var lk = false;   /* the page lock was removed (old flags stay in the data) */
     function lockCtl(ctl) {
       if (!lk || !ctl) return ctl;
       var hasLink = !!ctl.querySelector('.nlx');
