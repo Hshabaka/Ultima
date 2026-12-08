@@ -129,8 +129,18 @@
   function setPhase(p) { if (!tx) return; tx.phase = p; tx.t0 = Date.now(); redraw(); }
   function endTx() { clearInterval(tx.timer); var h = tx.hooks; tx = null; return h; }
 
+  /* What the last run did, kept so the page can show it: audio length, engine window, time, segments, memory. */
+  var info = null;
+  function setInfo(id, s) { info = { id: id, s: s }; try { localStorage.setItem('ultima-txlog', JSON.stringify(info)); } catch (e) { } }
+  function lastInfo(id) {
+    if (!info) { try { info = JSON.parse(localStorage.getItem('ultima-txlog')); } catch (e) { } }
+    return info && info.id === id ? info.s : '';
+  }
+
   function failTx(msg) {
     if (!tx) return;
+    var id = tx.id, sec = Math.round((Date.now() - tx.t0) / 1000);
+    setInfo(id, msg + ' (after ' + sec + ' s in this step)');
     endTx().fail(msg);
   }
 
@@ -141,7 +151,7 @@
       worker.onmessage = function (e) {
         var m = e.data || {};
         if (m.type === 'ready') { workerReady = true; resolve(); }
-        else if (m.type === 'text') { onChunkText(m.text); }
+        else if (m.type === 'text') { onChunkText(m.text, m.info); }
         else if (m.type === 'error') { worker.terminate(); worker = null; reject(new Error(m.error || 'engine')); }
       };
       worker.onerror = function (ev) { if (worker) worker.terminate(); worker = null; reject(new Error((ev && ev.message) || 'engine stopped')); };
@@ -292,10 +302,11 @@
     worker.postMessage({ type: 'pcm', buf: pcm.buffer, lang: 'auto' }, [pcm.buffer]);
   }
 
-  function onChunkText(text) {
+  function onChunkText(text, i) {
 
     if (!tx) return;
     pendingPcm.shift();
+    if (i) setInfo(tx.id, 'Chunk ' + (tx.tot - pendingPcm.length) + '/' + tx.tot + ': ' + i.secs + ' s audio, window ' + i.ctx + ', ' + Math.round(i.ms / 1000) + ' s, ' + i.segs + ' segments, ' + i.lines + ' lines, ' + i.mb + ' MB');
     textSoFar += (textSoFar && text ? '\n' : '') + text;
     tx.cur = tx.tot - pendingPcm.length;
     tx.t0 = Date.now();
@@ -314,7 +325,7 @@
       if (lim && Date.now() - tx.t0 > lim) {
         var ph = tx.phase;
         if (worker) { worker.terminate(); worker = null; workerReady = false; }
-        failTx(ph + ': no answer after ' + Math.round(lim / 60000) + ' min');
+        failTx(ph + ': no answer after ' + Math.round(lim / 60000) + ' min, the device may be out of memory');
       } else redraw();
     }, 1000);
     var stage = 'download';
@@ -360,6 +371,7 @@
     transcribe: transcribe,
     txState: txState,
     txLabel: txLabel,
+    lastInfo: lastInfo,
     model: {
       size: MODEL.size,
       state: function () { return mdl; },

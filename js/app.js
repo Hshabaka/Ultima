@@ -183,7 +183,7 @@
   }, {
     id: 'ai', title: 'AI', build: function (box) {
       var M = U.record.model, row = el('div', null, 'row'), tl = el('div', null, 'tl'), cb = el('input'), armed = 0, timer = 0;
-      var nm = el('b', 'Transcription'), sm = el('small'), bar = el('div', null, 'bar'), fill = el('i');
+      var nm = el('b', 'Transcription'), sm = el('small'), bar = el('div', null, 'dlbar'), fill = el('i');
       cb.type = 'checkbox';
       bar.appendChild(fill);
       tl.appendChild(nm); tl.appendChild(sm); tl.appendChild(bar);

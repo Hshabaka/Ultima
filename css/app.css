@@ -40,7 +40,7 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 #pop hr{border:0;border-top:1px solid var(--line);margin:6px 0}
 #sets{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;padding:16px;z-index:60}
 #sets[hidden]{display:none}
-#sets .card{width:100%;max-width:420px;max-height:calc(100vh - 32px);overflow:auto;box-sizing:border-box;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px var(--shadow);padding:18px}
+#sets .card{width:100%;max-width:420px;max-height:85vh;max-height:85dvh;overflow:auto;box-sizing:border-box;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px var(--shadow);padding:18px}
 #sets .top{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
 #sets h2{margin:0;font-size:18px;font-weight:600}
 #sets .x{width:36px;height:36px;border-radius:50%;border:0;background:transparent;color:var(--ico);font-size:22px;line-height:1;cursor:pointer}
@@ -622,6 +622,7 @@ html,body{overscroll-behavior-x:none}
 .recbar{position:relative;flex:1;height:6px;border-radius:3px;background:var(--line);cursor:pointer;min-width:40px;touch-action:none}
 .recbar::before{content:'';position:absolute;inset:-12px 0}
 .recbar>i{position:absolute;inset-inline-start:0;top:0;bottom:0;width:0;border-radius:3px;background:var(--focus);pointer-events:none}
+.recinfo{font-size:12px;opacity:.65;padding:0 0 2px;overflow-wrap:anywhere}
 .recspin{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--focus);animation:recspin 1s linear infinite;flex:none}
 @keyframes recspin{to{transform:rotate(360deg)}}
 .txline{color:var(--muted);gap:8px;padding:2px}
@@ -634,7 +635,7 @@ html,body{overscroll-behavior-x:none}
 #sets .tl b{display:block;font-weight:400;font-size:15px}
 #sets .tl small{display:block;font-size:12px;color:var(--muted);margin-top:2px}
 #sets .tl small.err{color:var(--err)}
-#sets .bar{height:6px;border-radius:3px;background:var(--line);margin-top:6px;position:relative;overflow:hidden}
-#sets .bar[hidden]{display:none}
-#sets .bar>i{position:absolute;inset:0 auto 0 0;background:var(--focus)}
+#sets .dlbar{height:6px;border-radius:3px;background:var(--line);margin-top:6px;position:relative;overflow:hidden}
+#sets .dlbar[hidden]{display:none}
+#sets .dlbar>i{position:absolute;inset:0 auto 0 0;background:var(--focus)}
 .recline .rectime{white-space:nowrap}

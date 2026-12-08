@@ -24,6 +24,7 @@
   /* ---------- small helpers ---------- */
   function icon(n, cls) { return U.fields.svg(n, cls); }
   function isNarrow() { return window.innerWidth <= 600; }
+  function touchy() { return isNarrow() || matchMedia('(pointer: coarse)').matches; }
 
   function loadCollapsed() { try { return JSON.parse(localStorage.getItem(CK)) || {}; } catch (e) { return {}; } }
   /* Fold state of a line: 0 = down (fields with data and sub pages), 1 = right (sub pages only), 2 = up (all hidden). */
@@ -575,7 +576,10 @@
       txErr[n.id] = null;
       U.record.transcribe(n, {
         redraw: function () { me.draw(); },
-        done: function (text) { a.tx = text; a.hide = 0; n.a = a; me.save(n.id, ['a']); me.draw(); },
+        done: function (text) {
+          if (!text) { txErr[n.id] = 'No speech found. Tap to retry'; me.draw(); return; }
+          a.tx = text; a.hide = 0; n.a = a; me.save(n.id, ['a']); me.draw();
+        },
         fail: function (msg) { txErr[n.id] = 'Failed, ' + msg + '. Tap to retry'; me.draw(); }
       });
     }
@@ -639,6 +643,9 @@
       eb.addEventListener('click', startTx);
       w.appendChild(eb);
     }
+
+    var li = !txSt && !lk && a.dur ? U.record.lastInfo(n.id) : '';
+    if (li) w.appendChild(el('div', li, 'recinfo'));
 
     if (a.tx) {
       var tl = el('div', null, 'recline txline');
@@ -793,6 +800,8 @@
     this.closeMenu();
     this.menu = { kind: kind, id: id, ta: ta, start: start, query: query, index: 0, el: null };
     this.renderMenu();
+    /* On a phone the blocks menu needs the whole screen: close the keyboard; picking a block brings it back. */
+    if (kind === 'slash' && touchy()) ta.blur();
   };
 
   P.renderMenu = function () {
@@ -819,8 +828,11 @@
     if (!box.parentNode) document.body.appendChild(box);
     var r = this.rowOf(m.id), rect = r ? r.getBoundingClientRect() : m.ta.getBoundingClientRect();
     var left = Math.max(8, Math.min(rect.left + 28, window.innerWidth - 248));
+    var vv = window.visualViewport, lo = vv ? vv.offsetTop : 0, hi = vv ? vv.offsetTop + vv.height : window.innerHeight;
+    box.style.maxHeight = Math.max(120, hi - lo - 16) + 'px';
     var top = rect.bottom + 6, h = box.offsetHeight;
-    if (top + h > window.innerHeight - 8 && rect.top - h - 6 > 8) top = rect.top - h - 6;
+    if (top + h > hi - 8 && rect.top - h - 6 > lo + 8) top = rect.top - h - 6;
+    top = Math.max(lo + 8, Math.min(top, hi - h - 8));
     box.style.left = left + 'px';
     box.style.top = top + 'px';
   };
@@ -1345,7 +1357,6 @@
 
   /* The bar shows while a line is being edited (touch screens and narrow screens) and hides on leaving the lines. */
   (function () {
-    function touchy() { return isNarrow() || matchMedia('(pointer: coarse)').matches; }
     document.addEventListener('focusin', function (e) {
       var o = U.outline.current;
       if (!o || !o.host.isConnected || !touchy()) return;
@@ -1360,6 +1371,16 @@
       }, 60);
     });
   })();
+
+  /* The menu follows the visible area when the keyboard opens or closes, and a tap outside it closes it. */
+  if (window.visualViewport) visualViewport.addEventListener('resize', function () {
+    var o = U.outline.current;
+    if (o && o.menu && o.host.isConnected) o.renderMenu();
+  });
+  document.addEventListener('pointerdown', function (e) {
+    var o = U.outline.current;
+    if (o && o.menu && o.menu.el && !o.menu.el.contains(e.target)) o.closeMenu();
+  }, true);
 
   U.outline = {
     current: null,
