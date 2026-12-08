@@ -75,19 +75,32 @@
     if (play) { play.audio.pause(); var h = play.hooks; play = null; h.redraw(); }
   }
 
-  function playRec(node, hooks) {
-    if (play && play.id === node.id) { stopPlay(); return; }
+  /* Move the progress bar and clock of the playing record without redrawing the page. */
+  function paint(id, cur, dur) {
+    var b = document.querySelector('[data-rb="' + id + '"] i'), t = document.querySelector('[data-rt="' + id + '"]');
+    if (b) b.style.width = (dur ? Math.min(100, 100 * cur / dur) : 0) + '%';
+    if (t) t.textContent = fmt(cur) + ' / ' + fmt(dur);
+  }
+
+  /* Play the record (from 'at' seconds when given); tapping it again stops. */
+  function playRec(node, hooks, at) {
+    if (play && play.id === node.id && at == null) { stopPlay(); return; }
     stopPlay();
     U.data.read('/records/' + node.id + '.webm').then(function (dataUrl) {
       if (!dataUrl) return;
-      var a = new Audio(dataUrl);
+      var a = new Audio(dataUrl), dur = node.a ? node.a.dur : 0;
       play = { id: node.id, audio: a, hooks: hooks };
       a.onended = function () { stopPlay(); };
       a.onerror = function () { stopPlay(); };
+      a.ontimeupdate = function () { paint(node.id, a.currentTime, dur); };
+      if (at) a.currentTime = at;
       a.play().catch(function () { stopPlay(); });
       hooks.redraw();
     });
   }
+
+  function seek(id, sec) { if (play && play.id === id) play.audio.currentTime = sec; }
+  function position(id) { return play && play.id === id ? play.audio.currentTime : 0; }
 
   /* ============ Transcription ============ */
   var tx = null;    /* { id, phase, pct, cur, tot, hooks } */
@@ -266,6 +279,8 @@
     stop: stop,
     playing: function () { return play ? play.id : null; },
     play: playRec,
+    seek: seek,
+    position: position,
     stopPlay: stopPlay,
     transcribe: transcribe,
     txState: txState,
