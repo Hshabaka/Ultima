@@ -1,5 +1,4 @@
-/* Ultima Search and Graph pages: empty placeholders until those views are built (no data, no fake results).
-   They exist so the bottom bar can show the Search and Graph icons now. */
+/* Ultima Graph page: an empty placeholder until the view is built (no data, no fake results). */
 (function () {
   'use strict';
   var U = window.Ultima, el = U.el;
@@ -11,6 +10,5 @@
       box.appendChild(w);
     };
   }
-  U.register({ id: 'search', title: 'Search', parent: 'home', render: soon('Search', 'Coming soon.') });
   U.register({ id: 'graph', title: 'Graph', parent: 'home', render: soon('Graph', 'Coming soon.') });
 })();

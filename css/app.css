@@ -686,3 +686,20 @@ main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 :root[data-theme=dark] .cbx{border-color:#9aa0a6}
 .arrowbtn{color:#6b7280}
 :root[data-theme=dark] .arrowbtn{color:#9aa0a6}
+
+/* Search page */
+.srch{max-width:640px;margin:0 auto;padding:8px 12px 0}
+.srchin{width:100%;box-sizing:border-box;height:42px;padding:0 16px;border:1px solid var(--line);border-radius:999px;background:var(--chipbg);box-shadow:var(--chsh);color:var(--fg);font:inherit;font-size:16px;outline:none}
+.srchin:focus{border-color:var(--focus)}
+.srchnote{margin:14px 6px;color:var(--muted);font-size:14px}
+.srchnote[hidden]{display:none}
+.srchres{margin-top:6px;display:flex;flex-direction:column}
+.srow{display:flex;align-items:flex-start;gap:10px;width:100%;box-sizing:border-box;padding:9px 6px;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--fg);font:inherit;text-align:start;cursor:pointer}
+.srow:hover,.srow:focus-visible{background:var(--hov);outline:none}
+.sdot{flex:none;width:10px;height:10px;margin-top:6px;border-radius:50%;background:var(--c,#9aa0a6);box-shadow:0 0 0 4px color-mix(in srgb,var(--c,#9aa0a6) 22%,transparent)}
+.smain{min-width:0;display:flex;flex-direction:column;gap:2px}
+.stitle{font-size:15.5px;overflow-wrap:anywhere}
+.spath{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sextra{font-size:12.5px;color:var(--f2);overflow-wrap:anywhere}
+.stags{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}
+.srch mark{background:color-mix(in srgb,var(--focus) 28%,transparent);color:inherit;border-radius:3px;padding:0 1px}
