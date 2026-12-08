@@ -15,6 +15,10 @@
   var ICONS = {
     move: '<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>',
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1.2 13h9.6L18 7M10 11v6M14 11v6"/>',
+    left: '<path d="M12.5 6l-6 6 6 6M19 6l-6 6 6 6"/>',
+    right: '<path d="M11.5 6l6 6-6 6M5 6l6 6-6 6"/>',
+    up: '<path d="M12 20V5M6 11l6-6 6 6"/>',
+    down: '<path d="M12 4v15M6 13l6 6 6-6"/>',
     tag: '<path d="M3 12.5V4h8.5L21 13.5 13.5 21 3 12.5z"/><circle cx="7.6" cy="8.6" r="1.3"/>'
   };
   function icon(name) {
@@ -28,14 +32,19 @@
 
   /* Actions: order on the bar is Move, Delete, Tag. Each gets the list of selected line ids. */
   var ACTIONS = [
+    { id: 'sel_out', icon: 'left', cls: 'sm', label: 'Outdent', run: function () { act('out'); } },
+    { id: 'sel_up', icon: 'up', cls: 'sm', label: 'Move up', run: function () { act('up'); } },
     { id: 'selmove', icon: 'move', label: 'Move selected lines', run: function (ids) { doMove(ids); } },
     { id: 'seldel', icon: 'trash', label: 'Delete selected lines', run: function (ids) { doDelete(ids); } },
-    { id: 'seltag', icon: 'tag', label: 'Tag selected lines', run: function (ids) { doTag(ids); } }
+    { id: 'seltag', icon: 'tag', label: 'Tag selected lines', run: function (ids) { doTag(ids); } },
+    { id: 'sel_down', icon: 'down', cls: 'sm', label: 'Move down', run: function () { act('down'); } },
+    { id: 'sel_in', icon: 'right', cls: 'sm', label: 'Indent', run: function () { act('in'); } }
   ];
   ACTIONS.forEach(function (a) {
-    var b = el('button', null, 'rbtn selb');
+    var b = el('button', null, 'rbtn selb' + (a.cls ? ' ' + a.cls : ''));
     b.type = 'button'; b.id = a.id; b.setAttribute('aria-label', a.label); b.title = a.label;
     b.appendChild(icon(a.icon));
+    b.addEventListener('mousedown', function (e) { e.preventDefault(); });
     b.addEventListener('click', function () { a.run(ids()); });
     bar.appendChild(b);
   });
@@ -77,7 +86,7 @@
     var o = cur(); if (!o) return;
     var c = chosen(o); if (!c.ids.length) { note('Locked', 'These lines are on a locked page. Unlock it first.'); return; }
     /* a page cannot go into itself or anything under it: those pages are not offered */
-    var pick = await U.outline.pickPage(o.tree, null, { block: c.ids, home: true });
+    var pick = await U.outline.pickPage(o.tree, null, { block: c.ids, home: true, nofocus: true });
     if (!pick) return;
     var dest = pick === '__home' ? null : pick;
     if (c.ids.some(function (id) { return dest && o.inSubtree(dest, id); })) { note('Not possible', 'A page cannot move into itself or into a page under it.'); return; }
@@ -135,7 +144,7 @@
       o.draw(); paint();
       return;
     }
-    if (name === 'down' || name === 'out') { if (name === 'down') list.reverse(); }
+    if (name === 'down' || name === 'out') list.reverse();   /* keeps the group in its order */
     list.forEach(function (id) { o.sel = id; o.move(id, name); });
     o.sel = null;
     paint();
@@ -152,14 +161,11 @@
     });
     var n = count();
     document.body.classList.toggle('selmode', n > 0);
-    var t = U.outline && U.outline.tool;
-    if (t) {
-      if (n > 0) { t.show(); } else { t.hide(); }
-      if (t.el) t.el.classList.toggle('selmode', n > 0);
-    }
   }
 
-  function toggle(id) { if (sel[id]) delete sel[id]; else sel[id] = 1; paint(); }
+  /* the keyboard never opens in select mode: a text box that has focus is released when a line is selected */
+  function release() { var a = document.activeElement; if (a && /^(TEXTAREA|INPUT)$/.test(a.tagName)) a.blur(); }
+  function toggle(id) { if (sel[id]) delete sel[id]; else { sel[id] = 1; release(); } paint(); }
   function clear() { if (!count()) return; sel = {}; paint(); }
 
   U.select = {
