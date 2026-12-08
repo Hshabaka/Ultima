@@ -1,18 +1,18 @@
 /* Voice records: a line carries a recording ({ t: 'rec', a: { dur, tx } }); the audio lives at /records/<line id>.webm
    and syncs like every other file. Recording is Opus in WebM (mono, 24 kbps). Transcription runs on the device:
-   a quantized Whisper model (~167 MB, Egyptian Arabic small) is fetched once, checked, and kept in the 'whisper-v2' cache (outside the app
+   a quantized Whisper model (~252 MB, Egyptian Arabic small) is fetched once, checked, and kept in the 'whisper-v3' cache (outside the app
    files, so app updates never re-download it); the engine is a Web Worker so the page stays alive while it runs. */
 (function () {
   'use strict';
   var U = window.Ultima;
 
   var MODEL = {
-    url: 'https://huggingface.co/AshrafMMahdy/futo-egyptian-arabic-models/resolve/main/small_egy_acft_q5_0.bin',
-    size: 175209680,
-    sha256: '1b43329c3a6059da9bfd4643bb64d96688f71589c9a9eca199c695e5611928db',
-    cache: 'whisper-v2',
-    key: 'whisper-egy-small-q5_0',
-    old: 'whisper-v1'   /* the first model (general small): removed so it does not sit on the phone */
+    url: 'https://huggingface.co/AshrafMMahdy/futo-egyptian-arabic-models/resolve/main/small_egy_acft_q8_0.bin',
+    size: 264464624,
+    sha256: 'fe6a363bd52bb07c968c515d29461ad28c233a283bf51527e2070e931d6470fc',
+    cache: 'whisper-v3',
+    key: 'whisper-egy-small-q8_0',
+    old: ['whisper-v1', 'whisper-v2']   /* earlier models: removed once the current one is stored, so they do not sit on the phone */
   };
   var modelOverride = new URLSearchParams(location.search).get('model');
   if (modelOverride) MODEL.url = modelOverride;
@@ -107,9 +107,50 @@
   var tx = null;    /* { id, phase, pct, cur, tot, hooks } */
   var worker = null, workerReady = false, pendingPcm = null;
 
-  function txState(id) { return tx && tx.id === id ? tx : null; }
+  /* The queue: clips waiting behind the running one (tx). Ids are kept in localStorage so an app restart picks them up again. */
+  var q = [], batchTot = 0, batchDone = 0, wl = null;
+  var QKEY = 'ultima-txq';
+  function persistQ() {
+    var ids = (tx ? [tx.id] : []).concat(q.map(function (x) { return x.id; }));
+    try { if (ids.length) localStorage.setItem(QKEY, JSON.stringify(ids)); else localStorage.removeItem(QKEY); } catch (e) { }
+  }
+  function waiting(id) { for (var i = 0; i < q.length; i++) if (q[i].id === id) return i; return -1; }
+  function txState(id) {
+    if (tx && tx.id === id) return tx;
+    var i = waiting(id);
+    return i < 0 ? null : { id: id, phase: 'wait', pos: batchDone + 2 + i, t0: Date.now() };
+  }
 
-  function redraw() { if (tx) tx.hooks.redraw(); }
+  /* Hooks for a clip: the ones given when it was queued, else the open page's line, else a plain save into the store. */
+  function hooksFor(id, given) {
+    if (given) return given;
+    var o = U.outline && U.outline.current;
+    if (o && o.host && o.host.isConnected && o.nodes && o.nodes[id] && o.txHooks) return o.txHooks(id);
+    return {
+      redraw: function () { },
+      done: function (text) {
+        if (!text) return;
+        U.tree.load().then(function (t) {
+          var n = t.get(id);
+          if (!n || !n.a) return;
+          return U.tree.patch(id, { a: { dur: n.a.dur, tx: text, hide: 0 } }).then(function () { U.refresh(); });
+        });
+      },
+      fail: function () { }
+    };
+  }
+
+  /* Keep the screen on while clips are being transcribed (the browser lets go of it by itself when the page is hidden). */
+  function lock(on) {
+    try {
+      if (!on) { if (wl) { wl.release(); wl = null; } return; }
+      if (wl || !navigator.wakeLock) return;
+      navigator.wakeLock.request('screen').then(function (l) { wl = l; l.addEventListener('release', function () { if (wl === l) wl = null; }); }, function () { });
+    } catch (e) { }
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && tx) lock(true); });
+
+  function redraw() { if (tx) hooksFor(tx.id, tx.hooks).redraw(); }
 
   /* short readable reason for an error */
   function why(e) {
@@ -121,13 +162,22 @@
   var LIMIT = { engine: 120000, audio: 60000, run: 360000 };   /* ms with no answer before giving up */
   function txLabel(t) {
     var sec = Math.round((Date.now() - t.t0) / 1000);
+    if (t.phase === 'wait') return 'Waiting, ' + t.pos + ' of ' + batchTot;
     if (t.phase === 'download') return 'Downloading ' + t.pct + '%';
     if (t.phase === 'engine') return 'Starting engine ' + sec + ' s';
     if (t.phase === 'audio') return 'Reading audio ' + sec + ' s';
+    if (batchTot > 1) return 'Transcribing ' + (batchDone + 1) + ' of ' + batchTot + ', ' + sec + ' s';
     return 'Transcribing ' + (t.cur + 1) + '/' + t.tot + ', ' + sec + ' s';
   }
   function setPhase(p) { if (!tx) return; tx.phase = p; tx.t0 = Date.now(); redraw(); }
-  function endTx() { clearInterval(tx.timer); var h = tx.hooks; tx = null; return h; }
+  function endTx() {
+    clearInterval(tx.timer);
+    var t = tx, h = hooksFor(t.id, t.hooks);
+    tx = null; batchDone++;
+    persistQ();
+    if (q.length) setTimeout(pump, 50); else { batchTot = 0; batchDone = 0; lock(false); }
+    return h;
+  }
 
   /* What the last run did, kept so the page can show it: audio length, engine window, time, segments, memory. */
   var info = null;
@@ -179,12 +229,20 @@
     });
     return dlP;
   }
-  function modelCheck() {
-    return caches.delete(MODEL.old).then(function () { return caches.open(MODEL.cache); }).then(function (c) { return c.match(MODEL.key); }).then(function (hit) {
+  /* Is the current model stored whole? Then the earlier models are removed. */
+  function dropOld() { return Promise.all(MODEL.old.map(function (n) { return caches.delete(n); })); }
+  function modelReady() {
+    return caches.open(MODEL.cache).then(function (c) { return c.match(MODEL.key); }).then(function (hit) {
       return hit ? hit.blob() : null;
     }).then(function (b) {
-      if (!dlP) { mdl.phase = b && b.size === MODEL.size ? 'ready' : 'none'; notify(); }
-    }, function () { });
+      var ok = !!b && b.size === MODEL.size;
+      return ok ? dropOld().then(function () { return true; }) : false;
+    }, function () { return false; });
+  }
+  function modelCheck() {
+    return modelReady().then(function (ok) {
+      if (!dlP) { mdl.phase = ok ? 'ready' : 'none'; notify(); }
+    });
   }
   function modelRemove() {
     return caches.delete(MODEL.cache).then(function () {
@@ -194,7 +252,7 @@
   }
 
   function ensureModel() {
-    return caches.delete(MODEL.old).then(function () { return caches.open(MODEL.cache); }).then(function (c) {
+    return caches.open(MODEL.cache).then(function (c) {
       return c.match(MODEL.key).then(function (hit) {
         if (!hit) return dlModel(c);
         return hit.arrayBuffer().then(function (b) {
@@ -204,7 +262,7 @@
           return b;
         });
       });
-    });
+    }).then(function (b) { return dropOld().then(function () { return b; }); });
   }
 
   /* After a refused fetch: which of the two hosts in the chain can this device reach at all? */
@@ -340,34 +398,73 @@
     endTx().done(done);
   }
 
-  /* Transcribe the record on node. hooks: { redraw, done(text), fail(msg) } */
+  /* Queue the record on node. hooks: { redraw, done(text), fail(msg) } (none: the open page or the store gets the result).
+     Clips run one at a time, in the order they were queued. */
   function transcribe(node, hooks) {
-    if (tx) return hooks.fail('busy');
-    tx = { id: node.id, phase: 'download', pct: 0, cur: 0, tot: 0, hooks: hooks, t0: Date.now() };
-    tx.timer = setInterval(function () {
-      var lim = LIMIT[tx.phase];
-      if (lim && Date.now() - tx.t0 > lim) {
-        var ph = tx.phase;
+    var id = node.id;
+    if ((tx && tx.id === id) || waiting(id) >= 0) return;
+    if (!tx && !q.length) { batchTot = 0; batchDone = 0; }
+    q.push({ id: id, hooks: hooks || null });
+    batchTot++;
+    persistQ();
+    if (hooks) hooks.redraw();
+    pump();
+  }
+
+  /* After a recording: transcribe it right away, when the model is already on the phone (no surprise download). */
+  function auto(node, hooks) {
+    return modelReady().then(function (ok) { if (ok) transcribe(node, hooks); });
+  }
+
+  /* After an app restart: clips still waiting are queued again (when the model is on the phone). */
+  function resume() {
+    var ids = [];
+    try { ids = JSON.parse(localStorage.getItem(QKEY) || '[]'); } catch (e) { }
+    if (!ids.length || tx || q.length) return;
+    modelReady().then(function (ok) {
+      if (!ok) return;
+      return U.tree.load().then(function (t) {
+        ids.forEach(function (id) {
+          var n = t.get(id);
+          if (n && n.a && n.a.dur && !n.a.tx) transcribe(n, null);
+        });
+        persistQ();
+      });
+    });
+  }
+  setTimeout(resume, 4000);
+
+  function pump() {
+    if (tx || !q.length) return;
+    var it = q.shift();
+    var item = tx = { id: it.id, phase: 'download', pct: 0, cur: 0, tot: 0, hooks: it.hooks, t0: Date.now() };
+    persistQ();
+    lock(true);
+    item.timer = setInterval(function () {
+      if (tx !== item) return;
+      var lim = LIMIT[item.phase];
+      if (lim && Date.now() - item.t0 > lim) {
+        var ph = item.phase;
         if (worker) { worker.terminate(); worker = null; workerReady = false; }
         failTx(ph + ': no answer after ' + Math.round(lim / 60000) + ' min, the device may be out of memory');
       } else redraw();
     }, 1000);
     var stage = 'download';
-    hooks.redraw();
+    redraw();
     getModel().then(function (buf) {
-      if (!tx) return;
+      if (tx !== item) return;
       stage = 'engine'; setPhase('engine');
       return ensureWorker(buf).then(function () {
-        if (!tx) return;
+        if (tx !== item) return;
         stage = 'audio'; setPhase('audio');
-        return U.data.read('/records/' + node.id + '.webm');
+        return U.data.read('/records/' + item.id + '.webm');
       });
     }).then(function (dataUrl) {
-      if (!tx) return;
+      if (tx !== item) return;
       if (!dataUrl) throw new Error('no audio');
       return decodePcm(dataUrl);
     }).then(function (pcm) {
-      if (!tx) return;
+      if (tx !== item) return;
       aud = audioStats(pcm);
       lastPcm = pcm.slice();
       var per = CHUNK * 16000, parts = [];
@@ -375,13 +472,12 @@
       if (!parts.length) throw new Error('no audio');
       pendingPcm = parts;
       textSoFar = '';
-      tx.tot = parts.length;
-      tx.cur = 0;
+      item.tot = parts.length;
+      item.cur = 0;
       setPhase('run');
       sendNext();
     }).catch(function (e) {
-
-      failTx(stage + ': ' + why(e));
+      if (tx === item) failTx(stage + ': ' + why(e));
     });
   }
 
@@ -395,6 +491,7 @@
     position: position,
     stopPlay: stopPlay,
     transcribe: transcribe,
+    auto: auto,
     txState: txState,
     txLabel: txLabel,
     lastInfo: lastInfo,
