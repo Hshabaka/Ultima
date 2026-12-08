@@ -299,7 +299,7 @@
   function sendNext() {
     if (!pendingPcm || !pendingPcm.length) return;
     var pcm = pendingPcm[0];
-    worker.postMessage({ type: 'pcm', buf: pcm.buffer, lang: 'auto' }, [pcm.buffer]);
+    worker.postMessage({ type: 'pcm', buf: pcm.buffer, lang: 'ar' }, [pcm.buffer]);
   }
 
   function onChunkText(text, i) {
