@@ -162,7 +162,6 @@
   /* The one small line shown while a save keeps failing. It goes away when a save works. */
   var failed = 0;
   /* Transcribe errors per line id, cleared on the next tap. */
-  var txErr = {};
   function saveMsg(show, retry) {
     var m = document.getElementById('savemsg');
     if (!show) { if (m) m.remove(); return; }
@@ -550,7 +549,7 @@
   function recRow(me, n, lk) {
     var w = el('div', null, 'recwrap');
     var a = n.a || { dur: 0, tx: '', hide: 0 };
-    var recId = U.record.recording(), txSt = U.record.txState(n.id);
+    var recId = U.record.recording();
 
     function iconBtn(name, label, fn) {
       var b = el('button', null, 'recbtn');
@@ -572,10 +571,6 @@
       return b;
     }
     function changed() { if (!a.dur && !a.tx) n.a = null; else n.a = a; me.save(n.id, ['a']); me.draw(); }
-    function startTx() {
-      txErr[n.id] = null;
-      U.record.transcribe(n, me.txHooks(n.id));
-    }
 
     if (recId === n.id) {
       var r0 = el('div', null, 'recline');
@@ -613,40 +608,15 @@
       var tt = el('span', U.record.fmt(cur) + ' / ' + U.record.fmt(a.dur), 'rectime');
       tt.setAttribute('data-rt', n.id);
       row.appendChild(tt);
-      if (txSt) {
-        row.appendChild(el('span', null, 'recspin'));
-        row.appendChild(el('span', U.record.txLabel(txSt), 'rectime'));
-      } else if (!a.tx && !lk) {
-        row.appendChild(iconBtn('tscript', 'Transcribe', startTx));
-      }
-      if (!lk && !txSt) row.appendChild(delBtn('Delete audio', function () {
-        U.data.remove('/records/' + n.id + '.webm').then(function () { U.record.stopPlay(); a.dur = 0; changed(); });
+      if (!lk) row.appendChild(delBtn('Delete audio', function () {
+        U.record.stopPlay();
+        U.audio.remove(n.id).then(function (ok) { if (ok) { a.dur = 0; changed(); } else { U.audio.fail(n.id, 'Not deleted: no connection to the cloud.'); me.draw(); } });
       }));
       w.appendChild(row);
-    } else if (txSt) {
-      var r2 = el('div', null, 'recline');
-      r2.appendChild(el('span', null, 'recspin'));
-      r2.appendChild(el('span', U.record.txLabel(txSt), 'rectime'));
-      w.appendChild(r2);
     }
 
-    if (txErr[n.id] && !txSt) {
-      var eb = el('button', txErr[n.id], 'recerr');
-      eb.type = 'button';
-      eb.addEventListener('click', startTx);
-      w.appendChild(eb);
-    }
-
-    var li = !txSt && !lk && a.dur ? U.record.lastInfo(n.id) : '';
-    if (li) {
-      w.appendChild(el('div', li, 'recinfo'));
-      if (U.record.hasWav()) {
-        var sv = el('button', 'Save audio sample', 'recerr recsave');
-        sv.type = 'button';
-        sv.addEventListener('click', function () { U.record.saveWav(); });
-        w.appendChild(sv);
-      }
-    }
+    var note = a.dur ? U.audio.note(n.id) : '';
+    if (note) w.appendChild(el('div', note, 'recerr'));
 
     if (a.tx) {
       var tl = el('div', null, 'recline txline');
@@ -660,22 +630,6 @@
     }
     return w;
   }
-  /* What a transcription does to the line with this id: redraw while it runs, save the text, or show why nothing came. */
-  P.txHooks = function (id) {
-    var me = this;
-    return {
-      redraw: function () { me.draw(); },
-      done: function (text) {
-        var n = me.nodes[id];
-        if (!n) return;
-        if (!text) { txErr[id] = 'No speech found. Tap to retry'; me.draw(); return; }
-        var a = n.a || { dur: 0, tx: '', hide: 0 };
-        a.tx = text; a.hide = 0; n.a = a;
-        me.save(id, ['a']); me.draw();
-      },
-      fail: function (msg) { txErr[id] = 'Failed, ' + msg + '. Tap to retry'; me.draw(); }
-    };
-  };
   P.recrow = function (n, lk) { return recRow(this, n, lk); };
 
   /* reference, link and image lines */
@@ -944,7 +898,6 @@
       done: function (a) {
         t.a = { dur: a.dur, tx: had && had.tx || '', hide: 0 };
         me.save(t.id, ['a']); me.draw();
-        U.record.auto(t, me.txHooks(t.id));
       },
       fail: function () { me.draw({ id: t.id }); }   /* no microphone or recording failed: the line stays as it was */
     });
