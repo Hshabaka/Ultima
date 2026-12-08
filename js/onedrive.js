@@ -21,7 +21,7 @@
 
   function fail(kind, msg) { var e = new Error(msg || kind); e.kind = kind; return e; }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
-  function isSynced(path) { return /\.(json|webm)$/i.test(path); }
+  function isSynced(path) { return /\.json$/i.test(path); }
   function isBin(path) { return /\.webm$/i.test(path); }
 
   /* path <-> the one flat name used in OneDrive */
