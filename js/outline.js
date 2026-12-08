@@ -618,7 +618,7 @@
       row.appendChild(tt);
       if (txSt) {
         row.appendChild(el('span', null, 'recspin'));
-        row.appendChild(el('span', txSt.phase === 'download' ? txSt.pct + '%' : (txSt.cur + 1) + '/' + txSt.tot, 'rectime'));
+        row.appendChild(el('span', U.record.txLabel(txSt), 'rectime'));
       } else if (!a.tx && !lk) {
         row.appendChild(iconBtn('tscript', 'Transcribe', startTx));
       }
@@ -629,7 +629,7 @@
     } else if (txSt) {
       var r2 = el('div', null, 'recline');
       r2.appendChild(el('span', null, 'recspin'));
-      r2.appendChild(el('span', txSt.phase === 'download' ? txSt.pct + '%' : (txSt.cur + 1) + '/' + txSt.tot, 'rectime'));
+      r2.appendChild(el('span', U.record.txLabel(txSt), 'rectime'));
       w.appendChild(r2);
     }
 
