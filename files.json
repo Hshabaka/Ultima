@@ -1,5 +1,5 @@
 {
- "v": "0525c8eaa2",
+ "v": "9834dd5ee7",
  "files": [
   "./",
   "index.html",
@@ -11,6 +11,7 @@
   "js/audio.js",
   "js/auth.js",
   "js/bin.js",
+  "js/clock.js",
   "js/datepick.js",
   "js/dropbox.js",
   "js/fields.js",
