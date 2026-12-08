@@ -1,17 +1,18 @@
 /* Voice records: a line carries a recording ({ t: 'rec', a: { dur, tx } }); the audio lives at /records/<line id>.webm
    and syncs like every other file. Recording is Opus in WebM (mono, 24 kbps). Transcription runs on the device:
-   a quantized Whisper model (~181 MB) is fetched once, checked, and kept in the 'whisper-v1' cache (outside the app
+   a quantized Whisper model (~167 MB, Egyptian Arabic small) is fetched once, checked, and kept in the 'whisper-v2' cache (outside the app
    files, so app updates never re-download it); the engine is a Web Worker so the page stays alive while it runs. */
 (function () {
   'use strict';
   var U = window.Ultima;
 
   var MODEL = {
-    url: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin',
-    size: 190085487,
-    sha256: 'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb',
-    cache: 'whisper-v1',
-    key: 'whisper-small-q5_1'
+    url: 'https://huggingface.co/AshrafMMahdy/futo-egyptian-arabic-models/resolve/main/small_egy_acft_q5_0.bin',
+    size: 175209680,
+    sha256: '1b43329c3a6059da9bfd4643bb64d96688f71589c9a9eca199c695e5611928db',
+    cache: 'whisper-v2',
+    key: 'whisper-egy-small-q5_0',
+    old: 'whisper-v1'   /* the first model (general small): removed so it does not sit on the phone */
   };
   var modelOverride = new URLSearchParams(location.search).get('model');
   if (modelOverride) MODEL.url = modelOverride;
@@ -169,7 +170,7 @@
     return dlP;
   }
   function modelCheck() {
-    return caches.open(MODEL.cache).then(function (c) { return c.match(MODEL.key); }).then(function (hit) {
+    return caches.delete(MODEL.old).then(function () { return caches.open(MODEL.cache); }).then(function (c) { return c.match(MODEL.key); }).then(function (hit) {
       return hit ? hit.blob() : null;
     }).then(function (b) {
       if (!dlP) { mdl.phase = b && b.size === MODEL.size ? 'ready' : 'none'; notify(); }
@@ -183,7 +184,7 @@
   }
 
   function ensureModel() {
-    return caches.open(MODEL.cache).then(function (c) {
+    return caches.delete(MODEL.old).then(function () { return caches.open(MODEL.cache); }).then(function (c) {
       return c.match(MODEL.key).then(function (hit) {
         if (!hit) return dlModel(c);
         return hit.arrayBuffer().then(function (b) {
