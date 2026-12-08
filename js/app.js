@@ -231,7 +231,7 @@
     var bar = el('div', null, 'mbar');
     if (withSettings) {
       var ok = U.sync.status.lastOk;
-      bar.appendChild(el('span', ok ? 'last synced ' + new Date(ok).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : 'not synced yet', 'mlast'));
+      bar.appendChild(el('span', ok ? 'last synced ' + new Date(ok).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }) : 'not synced yet', 'mlast'));
     }
     var dark = function () { return root.getAttribute('data-theme') === 'dark'; };
     var tb = ibtn('Theme', U.fields.svg(dark() ? 'moon' : 'sun'));
