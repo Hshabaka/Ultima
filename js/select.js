@@ -1,0 +1,183 @@
+/* Ultima multi-select: a small dot at the right of every line selects it.
+   While one or more lines are selected, the five round buttons of the bottom bar are replaced by three
+   actions (Move, Delete, Tag) and the line actions bar shows above them, without the keyboard.
+   This file holds the selection and the bar swap. The actions are added step by step (see ACTIONS).
+   It never changes data by itself; leaving the page or deselecting the last dot restores the normal bar. */
+(function () {
+  'use strict';
+  var U = window.Ultima, el = U.el;
+  var sel = {}, bar = el('nav', null, 'selbar');
+  bar.id = 'selbar'; bar.setAttribute('aria-label', 'Selected lines');
+  document.body.appendChild(bar);
+  var NS = 'http://www.w3.org/2000/svg';
+
+  /* The three icons, one place, easy to swap. Each is the inside of a 24x24 stroke icon. */
+  var ICONS = {
+    move: '<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>',
+    trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1.2 13h9.6L18 7M10 11v6M14 11v6"/>',
+    tag: '<path d="M3 12.5V4h8.5L21 13.5 13.5 21 3 12.5z"/><circle cx="7.6" cy="8.6" r="1.3"/>'
+  };
+  function icon(name) {
+    var s = document.createElementNS(NS, 'svg');
+    s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor');
+    s.setAttribute('stroke-width', '1.8'); s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round');
+    s.setAttribute('aria-hidden', 'true');
+    s.innerHTML = ICONS[name];
+    return s;
+  }
+
+  /* Actions: order on the bar is Move, Delete, Tag. Each gets the list of selected line ids. */
+  var ACTIONS = [
+    { id: 'selmove', icon: 'move', label: 'Move selected lines', run: function (ids) { doMove(ids); } },
+    { id: 'seldel', icon: 'trash', label: 'Delete selected lines', run: function (ids) { doDelete(ids); } },
+    { id: 'seltag', icon: 'tag', label: 'Tag selected lines', run: function (ids) { doTag(ids); } }
+  ];
+  ACTIONS.forEach(function (a) {
+    var b = el('button', null, 'rbtn selb');
+    b.type = 'button'; b.id = a.id; b.setAttribute('aria-label', a.label); b.title = a.label;
+    b.appendChild(icon(a.icon));
+    b.addEventListener('click', function () { a.run(ids()); });
+    bar.appendChild(b);
+  });
+
+
+  /* ---- helpers on the page's outline ---- */
+  function cur() { var o = U.outline && U.outline.current; return o && o.host.isConnected ? o : null; }
+  /* selected lines in page order; a line whose parent is also selected is left out (it travels with it) and locked lines are skipped */
+  function chosen(o) {
+    var order = o.host.querySelectorAll('.oitem:not(.ghostrow)'), out = [], skipped = 0;
+    var set = {}; ids().forEach(function (x) { set[x] = 1; });
+    Array.prototype.forEach.call(order, function (it) {
+      var id = it.dataset.id; if (!set[id] || !o.nodes[id]) return;
+      var up = false, n = o.nodes[id], g = 0;
+      while (n && n.parent && g++ < 1000) { if (set[n.parent]) { up = true; break; } n = o.nodes[n.parent]; }
+      if (up) return;
+      if (o.parentLocked(o.nodes[id].parent)) { skipped++; return; }
+      out.push(id);
+    });
+    return { ids: out, skipped: skipped };
+  }
+  function note(title, text) { return U.modal.ask(title, text, [{ label: 'OK', value: 1, primary: true }], 1); }
+
+  async function doDelete() {
+    var o = cur(); if (!o) return;
+    var c = chosen(o); if (!c.ids.length) { note('Locked', 'These lines are on a locked page. Unlock it first.'); return; }
+    var n = c.ids.length;
+    var kids = 0; c.ids.forEach(function (id) { (function w(x) { o.kids(x).forEach(function (k) { kids++; w(k.id); }); })(id); });
+    var txt = n === 1 ? 'Delete this line' : 'Delete these ' + n + ' lines';
+    txt += kids ? ' and the ' + kids + ' line' + (kids === 1 ? '' : 's') + ' under ' + (n === 1 ? 'it' : 'them') + '?' : '?';
+    txt += ' They go to the Bin in Settings, where you can restore them.';
+    var v = await U.modal.ask('Delete lines', txt, [{ label: 'Cancel', value: 'no' }, { label: 'Delete', value: 'yes', primary: true }], 'no');
+    if (v !== 'yes') return;
+    c.ids.forEach(function (id) { o.removeLine(id); });
+    sel = {}; paint();
+  }
+
+  async function doMove() {
+    var o = cur(); if (!o) return;
+    var c = chosen(o); if (!c.ids.length) { note('Locked', 'These lines are on a locked page. Unlock it first.'); return; }
+    /* a page cannot go into itself or anything under it: those pages are not offered */
+    var pick = await U.outline.pickPage(o.tree, null, { block: c.ids, home: true });
+    if (!pick) return;
+    var dest = pick === '__home' ? null : pick;
+    if (c.ids.some(function (id) { return dest && o.inSubtree(dest, id); })) { note('Not possible', 'A page cannot move into itself or into a page under it.'); return; }
+    if (o.parentLocked(dest)) { note('Locked', 'That page is locked. Unlock it first.'); return; }
+    c.ids.forEach(function (id) {
+      var n = o.nodes[id], last = o.kids(dest).filter(function (k) { return k.id !== id; }).pop();
+      o.flush(id);
+      n.order = o.orderAfter(dest, last ? last.id : null, id);
+      n.parent = dest;
+      o.save(id, ['parent', 'order', 'title']);
+    });
+    sel = {}; o.draw(); paint();
+  }
+
+  async function doTag() {
+    var o = cur(); if (!o) return;
+    var c = chosen(o); if (!c.ids.length) { note('Locked', 'These lines are on a locked page. Unlock it first.'); return; }
+    var defs = o.defList || [];
+    if (!defs.length) { note('No tags', 'There are no tags yet. Make one on the Tags page.'); return; }
+    var pick = await new Promise(function (resolve) {
+      var body = el('div'), list = el('div', null, 'picklist'), done = false;
+      function fin(v) { if (!done) { done = true; resolve(v); } }
+      defs.forEach(function (d) {
+        var b = el('button', null, 'pkrow'); b.type = 'button';
+        b.appendChild(el('span', '# ' + d.name, 'pkt'));
+        b.addEventListener('click', function () { fin(d); U.modal.close(); });
+        list.appendChild(b);
+      });
+      body.appendChild(list);
+      U.modal.open('Tag ' + c.ids.length + (c.ids.length === 1 ? ' line' : ' lines'), body, { cls: 'pick', onClose: function () { fin(null); } });
+    });
+    if (!pick) return;
+    c.ids.forEach(function (id) { o.addTag(id, pick); });
+    sel = {};
+    if (U.alerts) U.alerts.refresh();
+    o.draw(); paint();
+  }
+
+  /* the line actions bar, applied to every selected line */
+  function act(name) {
+    var o = cur(); if (!o) return;
+    if (name === 'hash') { doTag(); return; }
+    if (name === 'slash' || name === 'at' || name === 'attach') return;   /* these work on one line */
+    var c = chosen(o), list = c.ids.slice();
+    if (!list.length) return;
+    if (name === 'chk') {
+      /* lines without a checkbox get one first; when all have one, done is toggled for the whole group */
+      var plain = list.filter(function (id) { return !o.hasCheckbox(o.nodes[id]); });
+      if (plain.length) plain.forEach(function (id) { o.nodes[id].cb = 1; o.save(id, ['cb']); });
+      else {
+        var allDone = list.every(function (id) { return o.nodes[id].cb === 2; });
+        list.forEach(function (id) { o.nodes[id].cb = allDone ? 1 : 2; o.save(id, ['cb']); });
+      }
+      if (U.alerts) U.alerts.refresh();
+      o.draw(); paint();
+      return;
+    }
+    if (name === 'down' || name === 'out') { if (name === 'down') list.reverse(); }
+    list.forEach(function (id) { o.sel = id; o.move(id, name); });
+    o.sel = null;
+    paint();
+  }
+  function ids() { return Object.keys(sel); }
+  function count() { return ids().length; }
+
+  /* The dots in view follow the selection without redrawing the page. */
+  function paint() {
+    Array.prototype.forEach.call(document.querySelectorAll('.seldot'), function (d) {
+      var on = !!sel[d.dataset.id];
+      d.classList.toggle('on', on);
+      d.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    var n = count();
+    document.body.classList.toggle('selmode', n > 0);
+    var t = U.outline && U.outline.tool;
+    if (t) {
+      if (n > 0) { t.show(); } else { t.hide(); }
+      if (t.el) t.el.classList.toggle('selmode', n > 0);
+    }
+  }
+
+  function toggle(id) { if (sel[id]) delete sel[id]; else sel[id] = 1; paint(); }
+  function clear() { if (!count()) return; sel = {}; paint(); }
+
+  U.select = {
+    has: function (id) { return !!sel[id]; },
+    on: function () { return count() > 0; },
+    ids: ids, count: count, act: act, toggle: toggle, clear: clear, paint: paint, icon: icon, ICONS: ICONS,
+    /* the dot a line carries; outline.js calls this for every line */
+    dot: function (id) {
+      var d = el('button', null, 'seldot' + (sel[id] ? ' on' : ''));
+      d.type = 'button'; d.dataset.id = id;
+      d.setAttribute('aria-label', 'Select line'); d.setAttribute('aria-pressed', sel[id] ? 'true' : 'false');
+      d.addEventListener('click', function (e) { e.stopPropagation(); toggle(id); });
+      return d;
+    },
+    /* a line that no longer exists is dropped from the selection (after a delete or a move) */
+    prune: function (exists) { ids().forEach(function (id) { if (!exists(id)) delete sel[id]; }); paint(); }
+  };
+
+  addEventListener('hashchange', clear);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && count() && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) clear(); });
+})();
