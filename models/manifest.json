@@ -1,0 +1,16 @@
+{
+ "parts": [
+  "whisper-small-q5_1.part-00",
+  "whisper-small-q5_1.part-01",
+  "whisper-small-q5_1.part-02",
+  "whisper-small-q5_1.part-03",
+  "whisper-small-q5_1.part-04",
+  "whisper-small-q5_1.part-05",
+  "whisper-small-q5_1.part-06",
+  "whisper-small-q5_1.part-07",
+  "whisper-small-q5_1.part-08",
+  "whisper-small-q5_1.part-09"
+ ],
+ "size": 190085487,
+ "sha256": "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"
+}
