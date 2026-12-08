@@ -1,7 +1,7 @@
 /* Ultima Graph: a map of how things connect. Read only, nothing is written.
-   Dots:  pages (lines that hold other lines) and any line that is tagged or linked, plus every tag.
+   Dots:  the root (Home, always shown), pages (lines that hold other lines) and any line that is tagged or linked, plus every tag.
    Lines between dots:
-     Parent    a page and what sits inside it
+     Parent    an arrow from a parent (the root or a page) to each of its children
      Link      a link line that points to another page (page reference)
      Tag       a tagged line and its tag
    Plain lines with nothing attached are left out and counted in the caption, so the map stays readable.
@@ -41,6 +41,7 @@
     });
     var nodes = [], idx = {};
     function add(o) { idx[o.key] = nodes.length; o.deg = 0; nodes.push(o); }
+    add({ key: 'root', id: 'home', kind: 'root', label: 'Home', link: 'home' });   /* the root is always there */
     Object.keys(need).forEach(function (id) {
       var n = live[id];
       add({ key: 'n' + id, id: id, kind: 'page', label: n.title || 'Untitled', link: 'p/' + id });
@@ -50,12 +51,14 @@
     Object.keys(need).forEach(function (id) {
       var p = live[id].parent;
       if (p && need[p]) edges.push({ a: idx['n' + id], b: idx['n' + p], type: 'parent' });
+      else if (!p) edges.push({ a: idx['n' + id], b: idx['root'], type: 'parent' });
     });
     links.forEach(function (l) { edges.push({ a: idx['n' + l[0]], b: idx['n' + l[1]], type: 'link' }); });
     tagEdges.forEach(function (e) { edges.push({ a: idx['n' + e[0]], b: idx['t' + e[1]], type: 'tag' }); });
     edges.forEach(function (e) { nodes[e.a].deg++; nodes[e.b].deg++; });
     var total = nodes.length;
     if (total > MAX) {
+      nodes.forEach(function (n) { if (n.kind === 'root') n.deg = 1e9; });
       nodes.sort(function (a, b) { return b.deg - a.deg; });
       nodes = nodes.slice(0, MAX);
       var keep = {};
@@ -68,6 +71,7 @@
     Object.keys(need).forEach(function (id) {
       var p = live[id].parent;
       if (p && map['n' + id] != null && map['n' + p] != null) E.push({ a: map['n' + id], b: map['n' + p], type: 'parent' });
+      else if (!p && map['n' + id] != null) E.push({ a: map['n' + id], b: map['root'], type: 'parent' });
     });
     links.forEach(function (l) { if (map['n' + l[0]] != null && map['n' + l[1]] != null) E.push({ a: map['n' + l[0]], b: map['n' + l[1]], type: 'link' }); });
     tagEdges.forEach(function (e) { if (map['n' + e[0]] != null && map['t' + e[1]] != null) E.push({ a: map['n' + e[0]], b: map['t' + e[1]], type: 'tag' }); });
@@ -98,7 +102,7 @@
     cap.textContent = N.length + ' dots, ' + E.length + ' lines' + (G.total > N.length ? ' (showing the ' + N.length + ' most connected of ' + G.total + ')' : '') + (G.hidden ? '. ' + G.hidden + ' plain lines are not drawn.' : '.');
 
     /* start positions: spread on a ring, repeatable */
-    N.forEach(function (n, i) { var a = i * 2.399963, r = 14 * Math.sqrt(i + 1); n.x = Math.cos(a) * r; n.y = Math.sin(a) * r; n.vx = 0; n.vy = 0; n.r = n.kind === 'tag' ? 6 : 4 + Math.min(7, Math.sqrt(n.deg) * 2); });
+    N.forEach(function (n, i) { var a = i * 2.399963, r = 14 * Math.sqrt(i + 1); n.x = Math.cos(a) * r; n.y = Math.sin(a) * r; n.vx = 0; n.vy = 0; n.r = n.kind === 'root' ? 10 : n.kind === 'tag' ? 6 : 4 + Math.min(7, Math.sqrt(n.deg) * 2); });
     var ctx = cv.getContext('2d'), W = 0, H = 0, dpr = Math.min(2, window.devicePixelRatio || 1);
     var view = { x: 0, y: 0, k: 1 }, alpha = 1, running = false, drag = null, moved = 0, fitted = false;
     var pts = {}, pinch = null, sel = null, touched = false;
@@ -147,11 +151,16 @@
         ctx.strokeStyle = e.type === 'link' ? tl : mu; ctx.globalAlpha = e.type === 'parent' ? 0.45 : 0.7;
         ctx.setLineDash(e.type === 'tag' ? [3 / view.k, 3 / view.k] : []);
         ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+        if (e.type === 'parent') {   /* arrow from the parent (b) to the child (a), tip at the edge of the child's dot */
+          var dx = a.x - b.x, dy = a.y - b.y, d = Math.sqrt(dx * dx + dy * dy) || 1, ux = dx / d, uy = dy / d, tx = a.x - ux * (a.r + 1), ty = a.y - uy * (a.r + 1), L = 8 / Math.max(view.k, 0.6);
+          ctx.globalAlpha = 0.8; ctx.fillStyle = mu; ctx.beginPath(); ctx.moveTo(tx, ty);
+          ctx.lineTo(tx - ux * L + uy * L * 0.45, ty - uy * L - ux * L * 0.45); ctx.lineTo(tx - ux * L - uy * L * 0.45, ty - uy * L + ux * L * 0.45); ctx.closePath(); ctx.fill();
+        }
       });
       ctx.setLineDash([]); ctx.globalAlpha = 1;
       N.forEach(function (n) {
         ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, 6.2832);
-        ctx.fillStyle = n.kind === 'tag' ? n.color : fg; ctx.globalAlpha = n.kind === 'tag' ? 1 : 0.82; ctx.fill(); ctx.globalAlpha = 1;
+        ctx.fillStyle = n.kind === 'tag' ? n.color : n.kind === 'root' ? tl : fg; ctx.globalAlpha = n.kind === 'page' ? 0.82 : 1; ctx.fill(); ctx.globalAlpha = 1;
         if (n === sel || (G.current && n.kind === 'page' && G.current === n.id)) { ctx.lineWidth = 2 / view.k; ctx.strokeStyle = tl; ctx.beginPath(); ctx.arc(n.x, n.y, n.r + 3, 0, 6.2832); ctx.stroke(); }
       });
       if (view.k > 0.7 || N.length < 40) {
