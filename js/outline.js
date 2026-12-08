@@ -160,6 +160,8 @@
 
   /* The one small line shown while a save keeps failing. It goes away when a save works. */
   var failed = 0;
+  /* Transcribe errors per line id, cleared on the next tap. */
+  var txErr = {};
   function saveMsg(show, retry) {
     var m = document.getElementById('savemsg');
     if (!show) { if (m) m.remove(); return; }
@@ -575,6 +577,8 @@
       } else if (txSt) {
         var note = txSt.phase === 'download' ? 'Downloading ' + txSt.pct + '%' : 'Transcribing ' + (txSt.cur + 1) + '/' + txSt.tot;
         box.appendChild(el('span', note, 'rectime'));
+      } else if (txErr[n.id]) {
+        box.appendChild(el('span', txErr[n.id], 'rectime recerr'));
       } else {
         var playing = U.record && U.record.playing() === n.id;
         var pb = el('button', null, 'recbtn');
@@ -590,10 +594,11 @@
           tb.setAttribute('aria-label', 'Transcribe');
           tb.appendChild(icon('tscript', 'ic'));
           tb.addEventListener('click', function () {
+            txErr[n.id] = null;
             U.record.transcribe(n, {
               redraw: function () { me.draw(); },
               done: function (text) { n.a = { dur: n.a ? n.a.dur : 0, tx: text }; me.save(n.id, ['a']); me.draw(); },
-              fail: function () { me.draw(); }
+              fail: function () { txErr[n.id] = 'Download failed, tap to retry'; me.draw(); }
             });
           });
           box.appendChild(tb);
