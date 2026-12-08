@@ -276,10 +276,12 @@
   /* data URL -> 16 kHz mono Float32Array */
   function decodePcm(dataUrl) {
     var bytes = U.blob.toBytes(dataUrl);
+    srcBytes = bytes.length;
     var AC = window.AudioContext || window.webkitAudioContext;
     var ac = new AC();
     return ac.decodeAudioData(bytes.buffer.slice(0)).then(function (buf) {
       var ch = buf.getChannelData(0), sr = buf.sampleRate;
+      srcRate = sr;
       if (sr === 16000) { ac.close(); return ch; }
       var len = Math.round(ch.length * 16000 / sr);
       var off = new OfflineAudioContext(1, len, 16000);
@@ -291,6 +293,28 @@
       src.start();
       return off.startRendering().then(function (rb) { ac.close(); return rb.getChannelData(0); });
     });
+  }
+
+  /* The audio as passed to the engine: size, source rate, peak and RMS level (so a silent or broken decode is visible). */
+  var aud = '', lastPcm = null, srcRate = 0, srcBytes = 0;
+  function audioStats(p) {
+    var pk = 0, sq = 0, bad = 0, i, v;
+    for (i = 0; i < p.length; i++) { v = p[i]; if (v !== v) { bad++; continue; } if (Math.abs(v) > pk) pk = Math.abs(v); sq += v * v; }
+    return 'read ' + srcBytes + ' bytes from storage, decoded ' + p.length + ' samples, from ' + srcRate + ' Hz, peak ' + pk.toFixed(3) + ', rms ' + Math.sqrt(sq / Math.max(1, p.length)).toFixed(4) + (bad ? ', ' + bad + ' bad' : '');
+  }
+  /* 16 kHz mono WAV of the last audio sent to the engine, saved as a file so it can be tested elsewhere. */
+  function saveWav() {
+    if (!lastPcm) return false;
+    var n = lastPcm.length, b = new ArrayBuffer(44 + n * 2), d = new DataView(b), i, s;
+    function str(o, t) { for (var k = 0; k < t.length; k++) d.setUint8(o + k, t.charCodeAt(k)); }
+    str(0, 'RIFF'); d.setUint32(4, 36 + n * 2, true); str(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true);
+    d.setUint32(24, 16000, true); d.setUint32(28, 32000, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); str(36, 'data'); d.setUint32(40, n * 2, true);
+    for (i = 0; i < n; i++) { s = Math.max(-1, Math.min(1, lastPcm[i])); d.setInt16(44 + i * 2, s < 0 ? s * 32768 : s * 32767, true); }
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+    a.download = 'ultima-audio-sample.wav';
+    document.body.appendChild(a); a.click(); a.remove();
+    return true;
   }
 
   var CHUNK = 115;   /* seconds per engine pass (the engine caps at 120 s) */
@@ -306,7 +330,7 @@
 
     if (!tx) return;
     pendingPcm.shift();
-    if (i) setInfo(tx.id, 'Chunk ' + (tx.tot - pendingPcm.length) + '/' + tx.tot + ': ' + i.secs + ' s audio, window ' + i.ctx + ', ' + Math.round(i.ms / 1000) + ' s, ' + i.segs + ' segments, ' + i.lines + ' lines, ' + i.mb + ' MB');
+    if (i) setInfo(tx.id, 'Chunk ' + (tx.tot - pendingPcm.length) + '/' + tx.tot + ': ' + i.secs + ' s audio, window ' + i.ctx + ', ' + Math.round(i.ms / 1000) + ' s, ' + i.segs + ' segments, ' + i.seglines + ' timed lines of ' + i.lines + ', ' + i.mb + ' MB. Audio: ' + aud + '. Engine said: ' + (i.raw || 'nothing'));
     textSoFar += (textSoFar && text ? '\n' : '') + text;
     tx.cur = tx.tot - pendingPcm.length;
     tx.t0 = Date.now();
@@ -344,6 +368,8 @@
       return decodePcm(dataUrl);
     }).then(function (pcm) {
       if (!tx) return;
+      aud = audioStats(pcm);
+      lastPcm = pcm.slice();
       var per = CHUNK * 16000, parts = [];
       for (var off = 0; off < pcm.length; off += per) parts.push(pcm.slice(off, Math.min(off + per, pcm.length)));
       if (!parts.length) throw new Error('no audio');
@@ -372,6 +398,8 @@
     txState: txState,
     txLabel: txLabel,
     lastInfo: lastInfo,
+    saveWav: saveWav,
+    hasWav: function () { return !!lastPcm; },
     model: {
       size: MODEL.size,
       state: function () { return mdl; },
