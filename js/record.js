@@ -113,7 +113,7 @@
   /* short readable reason for an error */
   function why(e) {
     var n = e && e.name && e.name !== 'Error' ? e.name : '', m = e && e.message ? e.message : '';
-    return ((n && m.indexOf(n) < 0 ? n + ' ' : '') + m).trim().slice(0, 50) || 'unknown';
+    return ((n && m.indexOf(n) < 0 ? n + ' ' : '') + m).trim().slice(0, 90) || 'unknown';
   }
 
   function failTx(msg) {
@@ -143,6 +143,35 @@
      connection does not lose the progress already made. */
   var DL = { tries: 6, stall: 20000, wait: 1500 };
 
+  /* Model state for Settings: phase is 'none' | 'down' | 'ready'; one download at a time, shared with Transcribe. */
+  var mdl = { phase: 'none', pct: 0, err: '', on: null }, dlP = null;
+  function notify() { if (mdl.on) mdl.on(); }
+  function progress(p) {
+    if (tx && tx.phase === 'download') { tx.pct = p; redraw(); }
+    if (mdl.phase === 'down') { mdl.pct = p; notify(); }
+  }
+  function getModel() {
+    if (dlP) return dlP;
+    if (mdl.phase !== 'ready') { mdl.phase = 'down'; mdl.pct = 0; mdl.err = ''; notify(); }
+    dlP = ensureModel().then(function (b) { dlP = null; mdl.phase = 'ready'; notify(); return b; }, function (e) {
+      dlP = null; mdl.phase = 'none'; mdl.err = 'Failed, download: ' + why(e) + '. Tap to retry'; notify(); throw e;
+    });
+    return dlP;
+  }
+  function modelCheck() {
+    return caches.open(MODEL.cache).then(function (c) { return c.match(MODEL.key); }).then(function (hit) {
+      return hit ? hit.blob() : null;
+    }).then(function (b) {
+      if (!dlP) { mdl.phase = b && b.size === MODEL.size ? 'ready' : 'none'; notify(); }
+    }, function () { });
+  }
+  function modelRemove() {
+    return caches.delete(MODEL.cache).then(function () {
+      if (worker) { worker.terminate(); worker = null; workerReady = false; }
+      mdl.phase = 'none'; mdl.err = ''; notify();
+    });
+  }
+
   function ensureModel() {
     return caches.open(MODEL.cache).then(function (c) {
       return c.match(MODEL.key).then(function (hit) {
@@ -154,6 +183,20 @@
           return b;
         });
       });
+    });
+  }
+
+  /* After a refused fetch: which of the two hosts in the chain can this device reach at all? */
+  var cspHit = '';
+  document.addEventListener('securitypolicyviolation', function (e) { cspHit = e.effectiveDirective + ' ' + e.blockedURI; });
+  function reach(u) {
+    var c = new AbortController(), t = setTimeout(function () { c.abort(); }, 8000);
+    return fetch(u, { mode: 'no-cors', signal: c.signal }).then(function () { clearTimeout(t); return 1; }, function () { clearTimeout(t); return 0; });
+  }
+  function probe() {
+    return Promise.all([reach('https://huggingface.co/favicon.ico'), reach('https://us.aws.cdn.hf.co/')]).then(function (r) {
+      if (cspHit) return 'blocked by app rule: ' + cspHit.slice(0, 60);
+      return r[0] ? (r[1] ? 'both hosts reachable, file refused' : 'no route to hf.co file host') : 'no route to huggingface.co';
     });
   }
 
@@ -179,7 +222,7 @@
               all = bigger;
             }
             all.set(v, got); got += v.length; lastT = Date.now();
-            if (tx) { tx.pct = MODEL.size ? Math.min(99, Math.round(100 * got / MODEL.size)) : 0; redraw(); }
+            progress(MODEL.size ? Math.min(99, Math.round(100 * got / MODEL.size)) : 0);
             return pump();
           });
         }
@@ -188,7 +231,10 @@
         if (MODEL.size && got !== MODEL.size) throw new Error('short');
       }).catch(function (e) {
         last = why(e);
-        if (tries >= DL.tries) throw new Error(last);
+        if (tries >= DL.tries) {
+          if (!(e && e.name === 'TypeError')) throw new Error(last);
+          return probe().then(function (d) { throw new Error(last + ' (' + d + ')'); });
+        }
         return new Promise(function (r) { setTimeout(r, DL.wait); }).then(attempt);
       });
     }
@@ -254,7 +300,7 @@
     tx = { id: node.id, phase: 'download', pct: 0, cur: 0, tot: 0, hooks: hooks };
     var stage = 'download';
     hooks.redraw();
-    ensureModel().then(function (buf) {
+    getModel().then(function (buf) {
       if (!tx) return;
       stage = 'engine';
       return ensureWorker(buf).then(function () {
@@ -295,6 +341,14 @@
     stopPlay: stopPlay,
     transcribe: transcribe,
     txState: txState,
+    model: {
+      size: MODEL.size,
+      state: function () { return mdl; },
+      watch: function (fn) { mdl.on = fn; },
+      check: modelCheck,
+      download: function () { getModel().catch(function () { }); },
+      remove: modelRemove
+    },
     fmt: fmt
   };
 })();
