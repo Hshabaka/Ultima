@@ -15,7 +15,8 @@
 
   function fail(kind, msg) { var e = new Error(msg || kind); e.kind = kind; return e; }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
-  function isSynced(path) { return /\.json$/i.test(path); }
+  function isSynced(path) { return /\.(json|webm)$/i.test(path); }
+  function isBin(path) { return /\.webm$/i.test(path); }
 
   /* The Dropbox-API-Arg header must be plain ASCII: escape everything else. */
   function argHeader(o) {
@@ -108,6 +109,7 @@
         });
       });
       var m = JSON.parse(r.headers.get('Dropbox-API-Result') || '{}');
+      if (isBin(path)) return { text: await U.blob.fromBlob(new Blob([await r.arrayBuffer()], { type: 'audio/webm' })), rev: m.rev, modified: m.server_modified };
       return { text: await r.text(), rev: m.rev, modified: m.server_modified };
     },
 
@@ -119,7 +121,7 @@
         return fetch('https://content.dropboxapi.com/2/files/upload', {
           method: 'POST',
           headers: { Authorization: 'Bearer ' + t, 'Dropbox-API-Arg': argHeader(arg), 'Content-Type': 'application/octet-stream' },
-          body: text
+          body: isBin(path) ? U.blob.toBytes(text) : text
         });
       });
       var m = await r.json();
