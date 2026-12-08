@@ -770,3 +770,14 @@ body.selmode .otool{display:none !important}
 .addbar .abin::placeholder{color:var(--muted)}
 body.hasbar main#view{padding-bottom:170px}
 body.selmode .addbar{display:none !important}
+
+/* Fields shade under the page title */
+.fwrap{position:relative}
+.fwrap.has{height:20px}
+.fhandle{display:grid;place-items:center;width:100%;height:20px;padding:0;border:0;background:transparent;cursor:pointer;touch-action:none}
+.fhandle .fpill{display:block;width:44px;height:5px;border-radius:3px;background:var(--muted);opacity:.45}
+.fhandle:hover .fpill{opacity:.7}
+.fshade{position:absolute;left:0;right:0;top:20px;z-index:46;background:var(--bg);border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 30px var(--shadow);padding:6px 10px 0;max-height:60vh;overflow:auto}
+.fshade[hidden]{display:none}
+.fshade .fields{padding:2px 0 4px}
+.fscrim{position:fixed;inset:0;z-index:45;background:rgba(0,0,0,.12)}
