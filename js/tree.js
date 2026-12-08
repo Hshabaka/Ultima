@@ -49,13 +49,13 @@
         order: isFinite(+n.order) ? +n.order : 0,
         deleted: !!n.deleted,
         cb: n.cb === 2 ? 2 : n.cb === 1 ? 1 : 0,          // line checkbox: 0 none, 1 open, 2 done
-        t: typeof n.t === 'string' ? n.t : '',            // line kind: '' text, h heading, c callout, ref, link, img
+        t: typeof n.t === 'string' && n.t !== 'rec' ? n.t : '',  // line kind: '' text, h heading, c callout, ref, link, img (old 'rec' lines are plain lines with a record)
         ref: n.ref ? String(n.ref) : '',                  // ref lines: the page they point to
         url: n.url ? String(n.url) : '',                  // link lines: the address
         img: n.img ? String(n.img) : '',                  // img lines: id of the file in /media/
         dt: isFinite(+n.dt) ? +n.dt : 0,                    // when it was deleted (ms); pages deleted together share it
-        a: n.a && typeof n.a === 'object' && !Array.isArray(n.a)      // voice record on the line: { dur seconds, tx transcript }
-          ? { dur: isFinite(+n.a.dur) ? +n.a.dur : 0, tx: typeof n.a.tx === 'string' ? n.a.tx : '' } : null,
+        a: n.a && typeof n.a === 'object' && !Array.isArray(n.a)      // voice record on the line: { dur seconds (0 = audio deleted), tx transcript, hide 1 = transcript collapsed }
+          ? { dur: isFinite(+n.a.dur) ? +n.a.dur : 0, tx: typeof n.a.tx === 'string' ? n.a.tx : '', hide: n.a.hide ? 1 : 0 } : null,
         lk: n.lk === true,                                 // page lock: no editing of the content of this page
         fl: Array.isArray(n.fl) ? n.fl.map(function (f) {  // fields typed on the line itself: { id, name, type, value }
           return { id: String(f.id || rid()), name: String(f.name || ''), type: ['text', 'date', 'number', 'url'].indexOf(f.type) >= 0 ? f.type : 'text', value: f.value == null ? '' : f.value };
