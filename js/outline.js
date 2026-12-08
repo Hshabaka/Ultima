@@ -59,7 +59,8 @@
   ];
 
   /* Choose one page from a list (search box on top). Resolves with the node id, or null. */
-  function pickPage(tree, excludeId) {
+  function pickPage(tree, excludeId, opts) {
+    opts = opts || {};
     return new Promise(function (resolve) {
       var body = el('div'), done = false;
       function finish(v) { if (!done) { done = true; resolve(v); } }
@@ -72,8 +73,10 @@
       body.appendChild(q);
       body.appendChild(list);
       var all = [];
+      if (opts.home) all.push({ id: '__home', title: 'Home', trail: '', label: 'Home' });
       (function walk(parent, trail) {
         tree.children(parent).forEach(function (n) {
+          if (opts.block && opts.block.indexOf(n.id) >= 0) return;   /* a blocked page hides with everything under it */
           var t = n.title || 'Untitled';
           if (n.id !== excludeId) all.push({ id: n.id, title: t, trail: trail, label: trail + ' ' + t });
           walk(n.id, trail ? trail + ' \u203a ' + t : t);
@@ -416,6 +419,7 @@
       me.draw();
     });
     line.appendChild(ar);
+    if (U.select) line.appendChild(U.select.dot(n.id));
 
     /* bullet: opens the page; long press = drag. List lines show a plain dot or a number instead. */
     var bul = el('button', null, 'bul' + (tags.length ? '' : ' ggray'));
@@ -1271,6 +1275,7 @@
         if (a[1]) b.appendChild(icon(a[1])); else b.appendChild(el('span', a[0] === 'hash' ? '#' : a[0] === 'slash' ? '/' : '@'));
         b.addEventListener('mousedown', function (e) { e.preventDefault(); });
         b.addEventListener('click', function () {
+          if (U.select && U.select.on()) { U.select.act(a[0]); return; }
           var o = U.outline.current;
           if (o && o.host.isConnected) o.act(a[0]);
         });
@@ -1304,7 +1309,7 @@
       tool.on = true;
       tool.place();
     },
-    hide: function () { if (tool.el) tool.el.hidden = true; tool.on = false; tool.setPending(null); },
+    hide: function () { if (U.select && U.select.on()) return; if (tool.el) tool.el.hidden = true; tool.on = false; tool.setPending(null); },
     setPending: function (a) {
       tool.pending = a;
       if (!tool.el) return;

@@ -738,3 +738,22 @@ main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 /* Search box inside the path bar: no square focus box, the whole bar shows focus */
 #pathbox .psearch:focus,#pathbox .psearch:focus-visible{outline:none}
 #pathbox:focus-within{border-color:var(--focus)}
+
+/* multi-select: a very faint dot at the right end of each line; three actions replace the five bottom buttons */
+.oline .seldot{order:10;flex:none;width:22px;height:29px;margin-left:2px;border:0;background:transparent;padding:0;cursor:pointer;display:grid;place-items:center;border-radius:6px}
+.oline .seldot::before{content:"";width:9px;height:9px;border-radius:50%;box-sizing:border-box;border:1px solid rgba(120,124,130,.28);background:transparent;transition:background .12s,border-color .12s}
+.oline .seldot.on::before{background:#5f6368;border-color:#5f6368}
+:root[data-theme=dark] .oline .seldot::before{border-color:rgba(200,204,210,.22)}
+:root[data-theme=dark] .oline .seldot.on::before{background:#b4b7bc;border-color:#b4b7bc}
+.oline:has(.ltxt.head)>.seldot{height:34px}
+#selbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom) + 44px);display:none;align-items:center;gap:12px;z-index:30}
+body.selmode #selbar{display:flex}
+body.selmode #bbar{display:none}
+#selbar .rbtn{width:40px;height:40px}
+#selbar .rbtn svg{width:20px;height:20px}
+/* slim line actions bar while lines are selected: narrow, centered, small icons */
+.otool.selmode{left:50%;right:auto;transform:translateX(-50%);gap:0;padding:2px 4px;border-radius:999px;box-shadow:0 2px 8px var(--shadow)}
+.otool.selmode .kt{flex:none;width:28px;height:26px;border-radius:999px;font-size:13px}
+.otool.selmode .kt svg{width:14px;height:14px}
+.otool.selmode{bottom:calc(14px + env(safe-area-inset-bottom)) !important}
+.otool.selmode .kt[data-act=slash],.otool.selmode .kt[data-act=at],.otool.selmode .kt[data-act=attach]{opacity:.3;pointer-events:none}
