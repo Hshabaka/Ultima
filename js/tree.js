@@ -39,7 +39,7 @@
     try { n = JSON.parse(rec.content); } catch (e) { return { problem: 'unreadable ' + rec.path }; }
     if (!n || typeof n !== 'object' || Array.isArray(n)) return { problem: 'not a node ' + rec.path };
     if (!n.id) n.id = rec.path.slice(DIR.length, -'.json'.length);
-    var known = { v: 1, id: 1, parent: 1, title: 1, order: 1, deleted: 1, cb: 1, t: 1, ref: 1, url: 1, img: 1, fl: 1, lk: 1, dt: 1 }, x = {};
+    var known = { v: 1, id: 1, parent: 1, title: 1, order: 1, deleted: 1, cb: 1, t: 1, ref: 1, url: 1, img: 1, fl: 1, lk: 1, dt: 1, a: 1 }, x = {};
     for (var k in n) if (!known[k]) x[k] = n[k];            // keys from a newer version are kept and written back
     return {
       node: {
@@ -54,6 +54,8 @@
         url: n.url ? String(n.url) : '',                  // link lines: the address
         img: n.img ? String(n.img) : '',                  // img lines: id of the file in /media/
         dt: isFinite(+n.dt) ? +n.dt : 0,                    // when it was deleted (ms); pages deleted together share it
+        a: n.a && typeof n.a === 'object' && !Array.isArray(n.a)      // voice record on the line: { dur seconds, tx transcript }
+          ? { dur: isFinite(+n.a.dur) ? +n.a.dur : 0, tx: typeof n.a.tx === 'string' ? n.a.tx : '' } : null,
         lk: n.lk === true,                                 // page lock: no editing of the content of this page
         fl: Array.isArray(n.fl) ? n.fl.map(function (f) {  // fields typed on the line itself: { id, name, type, value }
           return { id: String(f.id || rid()), name: String(f.name || ''), type: ['text', 'date', 'number', 'url'].indexOf(f.type) >= 0 ? f.type : 'text', value: f.value == null ? '' : f.value };
@@ -168,6 +170,7 @@
     if (n.url) o.url = n.url;
     if (n.img) o.img = n.img;
     if (n.fl && n.fl.length) o.fl = n.fl;
+    if (n.a) o.a = n.a;
     if (n.lk) o.lk = true;
     if (n.deleted && n.dt) o.dt = n.dt;
     return U.data.save(nodePath(n.id), JSON.stringify(o));
@@ -249,7 +252,7 @@
       await guard(p && p.node, patch, opts && opts.by);
       if (p && p.node) n = p.node;
       else n = { id: id, parent: null, title: '', order: 0, deleted: false, cb: 0, t: '', ref: '', url: '', img: '', fl: [], _x: {} };
-      ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'deleted', 'lk', 'dt'].forEach(function (k) {
+      ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'deleted', 'lk', 'dt', 'a'].forEach(function (k) {
         if (patch[k] !== undefined) n[k] = patch[k];
       });
       await saveNode(n);
