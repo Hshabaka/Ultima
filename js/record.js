@@ -119,33 +119,68 @@
     });
   }
 
-  /* Download the model once into the whisper-v1 cache; afterwards it is read from there (offline). */
+  /* Download the model once into the whisper-v1 cache; afterwards it is read from there (offline).
+     The download resumes where it stopped (Range) and retries on stalls, so a dropped
+     connection does not lose the progress already made. */
+  var DL = { tries: 6, stall: 20000, wait: 1500 };
+
   function ensureModel() {
     return caches.open(MODEL.cache).then(function (c) {
       return c.match(MODEL.key).then(function (hit) {
-        if (hit) return hit.arrayBuffer();
-        return fetch(MODEL.url).then(function (r) {
-          if (!r.ok || !r.body) throw new Error('model');
-          var total = +r.headers.get('content-length') || MODEL.size || 0;
-          var all = new Uint8Array(total), got = 0;
-          var reader = r.body.getReader();
-          function pump() {
-            return reader.read().then(function (m) {
-              if (m.done) return;
-              all.set(m.value, got); got += m.value.length;
-              if (tx) { tx.pct = total ? Math.round(100 * got / total) : 0; redraw(); }
-              return pump();
-            });
+        if (!hit) return dlModel(c);
+        return hit.arrayBuffer().then(function (b) {
+          if (MODEL.size && b.byteLength !== MODEL.size) {
+            return c.delete(MODEL.key).then(function () { return dlModel(c); });
           }
-          return pump().then(function () {
-            if (total && got !== total) throw new Error('model size');
-            return window.crypto.subtle.digest('SHA-256', all).then(function (hash) {
-              var hex = Array.prototype.map.call(new Uint8Array(hash), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
-              if (MODEL.sha256 && hex !== MODEL.sha256) throw new Error('model check failed');
-              return c.put(MODEL.key, new Response(all.buffer)).then(function () { return all.buffer; });
-            });
-          });
+          return b;
         });
+      });
+    });
+  }
+
+  function dlModel(c) {
+    var all = new Uint8Array(MODEL.size), got = 0, tries = 0;
+    function attempt() {
+      tries++;
+      var ctrl = new AbortController();
+      var opt = { signal: ctrl.signal };
+      if (got) opt.headers = { Range: 'bytes=' + got + '-' };
+      return fetch(MODEL.url, opt).then(function (r) {
+        if (got && r.status === 200) got = 0;   /* the server ignored Range: start over */
+        if (!((r.status >= 200 && r.status < 300) || r.status === 206) || !r.body) throw new Error('http ' + r.status);
+        var reader = r.body.getReader(), lastT = Date.now();
+        var watch = setInterval(function () { if (Date.now() - lastT > DL.stall) ctrl.abort(); }, 1000);
+        function pump() {
+          return reader.read().then(function (m) {
+            if (m.done) return;
+            var v = m.value;
+            if (got + v.length > all.length) {
+              var bigger = new Uint8Array(Math.max(all.length * 2, got + v.length));
+              bigger.set(all.subarray(0, got));
+              all = bigger;
+            }
+            all.set(v, got); got += v.length; lastT = Date.now();
+            if (tx) { tx.pct = MODEL.size ? Math.min(99, Math.round(100 * got / MODEL.size)) : 0; redraw(); }
+            return pump();
+          });
+        }
+        return pump().then(function () { clearInterval(watch); }, function (e) { clearInterval(watch); throw e; });
+      }).then(function () {
+        if (MODEL.size && got !== MODEL.size) throw new Error('short');
+      }).catch(function (e) {
+        if (tries >= DL.tries) throw new Error('download failed');
+        return new Promise(function (r) { setTimeout(r, DL.wait); }).then(attempt);
+      });
+    }
+    return attempt().then(function () {
+      var full = all.subarray(0, got);
+      return window.crypto.subtle.digest('SHA-256', full).then(function (hash) {
+        var hex = Array.prototype.map.call(new Uint8Array(hash), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+        if (MODEL.sha256 && hex !== MODEL.sha256) {
+          c.delete(MODEL.key);
+          throw new Error('model check failed');
+        }
+        return c.put(MODEL.key, new Response(full)).then(function () { return full.buffer; });
       });
     });
   }
@@ -180,6 +215,7 @@
   }
 
   function onChunkText(text) {
+
     if (!tx) return;
     pendingPcm.shift();
     textSoFar += (textSoFar && text ? '\n' : '') + text;
@@ -219,6 +255,7 @@
       redraw();
       sendNext();
     }).catch(function (e) {
+
       failTx(e && e.message ? e.message : 'failed');
     });
   }
