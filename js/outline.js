@@ -645,7 +645,15 @@
     }
 
     var li = !txSt && !lk && a.dur ? U.record.lastInfo(n.id) : '';
-    if (li) w.appendChild(el('div', li, 'recinfo'));
+    if (li) {
+      w.appendChild(el('div', li, 'recinfo'));
+      if (U.record.hasWav()) {
+        var sv = el('button', 'Save audio sample', 'recerr recsave');
+        sv.type = 'button';
+        sv.addEventListener('click', function () { U.record.saveWav(); });
+        w.appendChild(sv);
+      }
+    }
 
     if (a.tx) {
       var tl = el('div', null, 'recline txline');
