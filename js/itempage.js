@@ -205,6 +205,20 @@
     title.setAttribute('aria-label', 'Page title');
     var grow = el('div', null, 'agrow titlegrow');
     grow.setAttribute('data-v', node.title + ' ');
+    if (defs.some(function (d) { return d.task; })) {
+      /* a Task page: the checkbox sits in front of the title */
+      var cbx = el('button', null, 'cbx' + (node.cb === 2 ? ' on' : ''));
+      cbx.type = 'button';
+      cbx.setAttribute('role', 'checkbox');
+      cbx.setAttribute('aria-checked', node.cb === 2 ? 'true' : 'false');
+      cbx.setAttribute('aria-label', 'Done');
+      cbx.appendChild(icon('check'));
+      if (!lk) cbx.addEventListener('click', function () {
+        node.cb = node.cb === 2 ? 1 : 2;
+        U.tree.patch(node.id, { cb: node.cb }, { by: 'self' }).then(function () { if (U.alerts) U.alerts.refresh(); redraw(); });
+      });
+      trow.appendChild(cbx);
+    }
     title.addEventListener('input', function () { grow.setAttribute('data-v', title.value + ' '); });
     title.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); title.blur(); } });
     title.addEventListener('change', function () {
@@ -213,6 +227,16 @@
     });
     grow.appendChild(title);
     trow.appendChild(grow);
+    if (node.a || (U.record && U.record.recording() === node.id)) {
+      /* the page's own voice record: in the title row, next to the title */
+      var timer = null;
+      var rec = U.outline.recRow({
+        save: function () { return U.tree.patch(node.id, { a: node.a }, { by: 'self' }); },
+        draw: function () { if (!timer) timer = setTimeout(function () { timer = null; redraw(); }, 250); }
+      }, node, lk);
+      rec.classList.add('phrec');
+      trow.appendChild(rec);
+    }
     var back = el('button', null, 'backbtn');
     back.type = 'button';
     back.title = 'Back';

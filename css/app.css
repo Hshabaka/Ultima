@@ -340,7 +340,12 @@ body.kbopen #bbar{display:none}
 /* item page */
 .tintband{background:linear-gradient(180deg,color-mix(in srgb,var(--tintc,#9aa0a6) 16%,transparent),transparent)}
 .tintin{max-width:760px;margin:0 auto;padding:14px 16px 12px}
-.ititlerow{display:flex;align-items:flex-start;gap:8px}
+.ititlerow{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap}
+.ititlerow>.titlegrow{order:1}
+.ititlerow>.phrec{order:2;flex:1 1 240px;min-width:0}
+.ititlerow>.backbtn{order:3}
+@media (max-width:700px){.ititlerow>.phrec{order:5;flex-basis:100%}}
+.ititlerow>.cbx{margin-top:6px}
 .titlegrow{flex:1}
 .titlegrow::after,.titlegrow>.ptitle{font-size:26px;font-weight:650;line-height:1.2;padding:4px 2px}
 .titlegrow>.ptitle{background:transparent;border-radius:0}

@@ -544,8 +544,8 @@
   function disarm() { if (armed) { armed.btn.classList.remove('sure'); armed.btn.textContent = ''; armed.btn.appendChild(icon('trash', 'ic')); armed = null; } }
   document.addEventListener('click', function (e) { if (armed && e.target !== armed.btn) disarm(); }, true);
 
-  P.recrow = function (n, lk) {
-    var me = this, w = el('div', null, 'recwrap');
+  function recRow(me, n, lk) {
+    var w = el('div', null, 'recwrap');
     var a = n.a || { dur: 0, tx: '', hide: 0 };
     var recId = U.record.recording(), txSt = U.record.txState(n.id);
 
@@ -649,7 +649,8 @@
       if (open) w.appendChild(el('div', a.tx, 'rectx'));
     }
     return w;
-  };
+  }
+  P.recrow = function (n, lk) { return recRow(this, n, lk); };
 
   /* reference, link and image lines */
   P.special = function (n, lk) {
@@ -1368,6 +1369,7 @@
       await o.start();
       return o;
     },
-    pickPage: pickPage
+    pickPage: pickPage,
+    recRow: recRow
   };
 })();
