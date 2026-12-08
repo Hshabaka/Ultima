@@ -717,3 +717,11 @@ main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 :root{--ring:var(--teal)}
 #hbar #signin.on{border-color:var(--ring)}
 #bbar .rbtn.cur{border-color:var(--ring);box-shadow:0 0 0 1px var(--ring),var(--chsh)}
+/* Settings buttons (Connect, Disconnect, Check, Review): same round chip look as the other Jarvis buttons */
+#sets .row button{flex:none;height:34px;min-width:84px;padding:0 16px;border:1px solid var(--line);border-radius:999px;background:var(--chipbg);box-shadow:var(--chsh);color:var(--fg);font:inherit;font-size:14px;cursor:pointer}
+#sets .row button:hover{background:var(--act)}
+#sets .row button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+#sets .row button:disabled{opacity:.5;cursor:default}
+/* Cloud state in the user menu: ring color for connected, quiet gray for not connected */
+#pop .av{border:2px solid var(--ring);box-shadow:var(--chsh);color:var(--fg)}
+#pop .av.off{border-color:var(--line);color:var(--muted);opacity:.6}
