@@ -100,7 +100,7 @@
       q.addEventListener('input', draw);
       draw();
       U.modal.open('Choose a page', body, { cls: 'pick', onClose: function () { finish(null); } });
-      if (!matchMedia('(pointer: coarse)').matches) q.focus();
+      if (!opts.nofocus && !matchMedia('(pointer: coarse)').matches) q.focus();
     });
   }
 
@@ -1021,6 +1021,7 @@
       n.order = this.orderAfter(n.parent, sibs[i + 1].id, id);
     }
     this.save(id, ['parent', 'order', 'title']);
+    if (U.select && U.select.on()) { this.draw(); return; }   /* select mode: no focus, so no keyboard */
     var pos = null, ta = this.taOf(id);
     if (ta && document.activeElement === ta) pos = ta.selectionStart;
     this.draw({ id: id, pos: pos == null ? undefined : pos });
@@ -1309,7 +1310,7 @@
       tool.on = true;
       tool.place();
     },
-    hide: function () { if (U.select && U.select.on()) return; if (tool.el) tool.el.hidden = true; tool.on = false; tool.setPending(null); },
+    hide: function () { if (tool.el) tool.el.hidden = true; tool.on = false; tool.setPending(null); },
     setPending: function (a) {
       tool.pending = a;
       if (!tool.el) return;
