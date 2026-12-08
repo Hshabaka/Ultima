@@ -5,3 +5,23 @@ try {
     document.documentElement.setAttribute('data-theme', 'dark');
   }
 } catch (e) { /* storage blocked: stay light */ }
+
+/* The status area and browser bar take the page color, so the header never looks like a separate band.
+   The color is read from the page itself and follows the light/dark toggle. */
+(function () {
+  function paint() {
+    var bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+    if (!bg) return;
+    var all = document.querySelectorAll('meta[name=theme-color]');
+    for (var i = all.length - 1; i > 0; i--) all[i].parentNode.removeChild(all[i]);
+    var m = all[0];
+    if (!m) { m = document.createElement('meta'); m.setAttribute('name', 'theme-color'); document.head.appendChild(m); }
+    m.removeAttribute('media');
+    m.setAttribute('content', bg);
+  }
+  function start() {
+    paint();
+    new MutationObserver(paint).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
