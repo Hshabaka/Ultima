@@ -622,10 +622,5 @@ html,body{overscroll-behavior-x:none}
 .recbar{position:relative;flex:1;height:6px;border-radius:3px;background:var(--line);cursor:pointer;min-width:40px;touch-action:none}
 .recbar::before{content:'';position:absolute;inset:-12px 0}
 .recbar>i{position:absolute;inset-inline-start:0;top:0;bottom:0;width:0;border-radius:3px;background:var(--focus);pointer-events:none}
-.txline{color:var(--muted);gap:8px;padding:2px}
-.txline .ic{width:16px;height:16px}
-.txlabel{font-size:13px}
-.txline .recbtn{width:28px;height:28px;border:0}
 .recbtn.sure{width:auto;border-radius:6px;border:1px solid #c00;color:#c00;padding:0 8px;font-size:13px;white-space:nowrap}
-.rectx{margin:2px 0 8px;padding:8px 10px;background:var(--hov);border-radius:8px;font-size:14px;color:var(--fg);white-space:pre-wrap}
 .recline .rectime{white-space:nowrap}
