@@ -347,6 +347,7 @@
 
   /* Lock: a line is governed by the flag of the page it sits in (Home for top-level lines). */
   P.parentLocked = function (pid) {
+    return false;   /* the page lock was removed */
     if (!pid) return !!U.lock.home;
     var p = this.nodes[pid];
     return !!(p && p.lk);
