@@ -18,7 +18,7 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 #spin{position:absolute;inset:-2px;width:44px;height:44px;display:none;pointer-events:none;overflow:visible}
 #spin circle{fill:none;stroke-width:2}
 #spin .tr{stroke:var(--ring);opacity:.28}
-#spin path{fill:none;stroke:var(--ring);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#spin path{fill:none;stroke:var(--ring);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
 #signin.sync #spin{display:block}
 #pop{min-width:220px;max-width:calc(100vw - 40px);box-sizing:border-box;background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px var(--shadow);padding:14px;font-size:14px}
 #pop[hidden]{display:none}
@@ -760,3 +760,13 @@ body.selmode #bbar{display:none}
 #selbar .rbtn.sm{width:38px;height:38px}
 #selbar .rbtn.sm svg{width:19px;height:19px}
 body.selmode .otool{display:none !important}
+
+/* Add bar (fixed input above the bottom icon bar) */
+.addbar{position:fixed;left:12px;right:12px;margin:0 auto;max-width:736px;height:46px;border-radius:23px;background:var(--bg);border:1px solid var(--line);box-shadow:0 6px 18px var(--shadow);display:flex;align-items:center;gap:10px;padding:0 6px;z-index:35;box-sizing:border-box}
+.addbar[hidden]{display:none}
+.addbar .abdot{flex:none;width:34px;height:34px;border-radius:50%;background:var(--chipbg);border:1px solid var(--line);display:grid;place-items:center;box-shadow:var(--chsh);padding:0;cursor:pointer}
+.addbar .abdot i{width:12px;height:12px;border-radius:50%;background:#9aa0a6;display:block}
+.addbar .abin{flex:1;min-width:0;height:100%;border:0;outline:0;background:transparent;color:var(--fg);font:inherit;font-size:16px}
+.addbar .abin::placeholder{color:var(--muted)}
+body.hasbar main#view{padding-bottom:170px}
+body.selmode .addbar{display:none !important}
