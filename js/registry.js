@@ -60,10 +60,10 @@
     if (!page && !tag && (!U.views[id] || U.check().length)) id = 'home';
     var v = U.views[id];
     U.current = id;
-    box.textContent = '';
     var signedIn = U.session.signedIn();
     document.title = id === 'home' || !signedIn ? 'Ultima' : (v ? 'Ultima \u00b7 ' + v.title : 'Ultima');
     if (!signedIn) {
+      box.textContent = '';
       if (id !== 'home') {
         var gate = el('div', null, 'gate');
         gate.appendChild(el('p', 'Sign in to see this page.'));
@@ -86,6 +86,7 @@
         if (seq !== U._renderSeq) return;
         box.textContent = '';
         while (host.firstChild) box.appendChild(host.firstChild);
+        if (U._fade) { U._fade = false; box.classList.remove('vin'); void box.offsetWidth; box.classList.add('vin'); }   /* a short fade when the page changes, not on a redraw */
       };
       var fail = function () {
         if (seq !== U._renderSeq) return;
@@ -102,7 +103,7 @@
       box.appendChild(el('p', 'This page could not load.', 'gate'));
     }
   };
-  addEventListener('hashchange', function () { U.refresh(); });
+  addEventListener('hashchange', function () { U._fade = true; U.refresh(); });
 
   /* The landing. Its content (the tag list) comes from U.home when signed in; blank when signed out. */
   U.register({ id: 'home', title: 'Home', parent: null, render: function (box) { if (U.home && U.home.render) return U.home.render(box); } });

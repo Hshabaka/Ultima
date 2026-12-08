@@ -538,12 +538,8 @@
     return row;
   };
 
-
   /* A voice record under its line: audio row (play, bar, time, delete audio) and the note when the audio is not in the cloud yet.
-     Deleting audio asks with a second tap on the same button. */
-  var armed = null;   /* the button waiting for its confirming tap */
-  function disarm() { if (armed) { armed.btn.classList.remove('sure'); armed.btn.textContent = ''; armed.btn.appendChild(icon('trash', 'ic')); armed = null; } }
-  document.addEventListener('click', function (e) { if (armed && e.target !== armed.btn) disarm(); }, true);
+     Delete audio acts at once. */
 
   function recRow(me, n, lk) {
     var w = el('div', null, 'recwrap');
@@ -557,16 +553,6 @@
       b.title = label;
       b.appendChild(icon(name, 'ic'));
       b.addEventListener('click', fn);
-      return b;
-    }
-    function delBtn(label, fn) {
-      var b = iconBtn('trash', label, function () {
-        if (armed && armed.btn === b) { disarm(); fn(); return; }
-        disarm();
-        b.classList.add('sure');
-        b.textContent = label;
-        armed = { btn: b };
-      });
       return b;
     }
     function changed() { if (!a.dur) n.a = null; else n.a = a; me.save(n.id, ['a']); me.draw(); }
@@ -585,7 +571,7 @@
     }
 
     if (a.dur) {
-      var row = el('div', null, 'recline');
+      var dur0 = a.dur, row = el('div', null, 'recline');
       var playing = U.record.playing() === n.id;
       row.appendChild(iconBtn(playing ? 'stop' : 'play', playing ? 'Stop' : 'Play', function () { U.record.play(n, { redraw: function () { me.draw(); } }); }));
       var bar = el('div', null, 'recbar');
@@ -607,15 +593,18 @@
       var tt = el('span', U.record.fmt(cur) + ' / ' + U.record.fmt(a.dur), 'rectime');
       tt.setAttribute('data-rt', n.id);
       row.appendChild(tt);
-      if (!lk) row.appendChild(delBtn('Delete audio', function () {
+      if (!lk) row.appendChild(iconBtn('trash', 'Delete audio', function () {
         U.record.stopPlay();
+        var blank = me.removeLine && n.title.trim() === '' && !n.t && !n.cb && !(n.fl && n.fl.length) && !me.kids(n.id).length && !(me.tdata[n.id] && me.tdata[n.id].tags.length);
+        /* Gone from the screen at once; the cloud delete runs after. If it fails, the record comes back with a short note. */
+        if (blank) me.removeLine(n.id);                     /* a line that held only the record goes to the Recycle Bin */
+        else { a.dur = 0; changed(); }
         U.audio.remove(n.id).then(function (ok) {
-          if (!ok) { U.audio.fail(n.id, 'Not deleted: no connection to the cloud.'); me.draw(); return; }
-          a.dur = 0;
-          var blank = me.removeLine && n.title.trim() === '' && !n.t && !n.cb && !(n.fl && n.fl.length) && !me.kids(n.id).length && !(me.tdata[n.id] && me.tdata[n.id].tags.length);
-          if (!blank) { changed(); return; }
-          n.a = null; me.save(n.id, ['a']);
-          me.removeLine(n.id);                  /* a line that held only the record goes to the Recycle Bin with it */
+          if (ok) { if (blank) { n.a = null; me.save(n.id, ['a']); } return; }
+          U.audio.fail(n.id, 'Not deleted: no connection to the cloud.');
+          if (blank) { n.deleted = false; me.bg(function () { return U.tree.patch(n.id, { deleted: false, dt: 0 }, { by: 'parent' }); }); }
+          else { a.dur = dur0; n.a = a; me.save(n.id, ['a']); }
+          me.draw();
         });
       }));
       w.appendChild(row);
