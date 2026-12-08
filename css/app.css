@@ -3,7 +3,8 @@
    Sections: variables, page, round buttons, header ring, menu, modal, update notice, sign-in gate. */
 :root{--fbox:#fafbfc;--fbox2:#f4f5f7;--f2:#59616d;--f3:#666d79;--bg:#fff;--fg:#1a1d21;--muted:#6b7280;--line:#e3e6ea;--hov:#f5f7f9;--act:#eceff2;--ico:#4b5563;--shadow:rgba(16,24,40,.12);--err:#b42318;--focus:#2563eb;--red:#ef4444;--green:#86efac;color-scheme:light}
 :root[data-theme=dark]{--fbox:#161a1f;--fbox2:#1b1f25;--f2:#b3b8bf;--f3:#868c95;--bg:#111418;--fg:#e8eaed;--muted:#9aa0a6;--line:#2c3138;--hov:#1b1f25;--act:#252a31;--ico:#c4c9d0;--shadow:rgba(0,0,0,.5);--err:#f97066;--focus:#60a5fa;color-scheme:dark}
-html,body{height:100%;margin:0}
+html,html{background:var(--bg)}
+body{height:100%;margin:0}
 body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .rbtn{position:relative;width:44px;height:44px;border-radius:50%;border:2px solid var(--line);background:var(--bg);color:var(--ico);display:grid;place-items:center;cursor:pointer;padding:0;transition:background .15s}
@@ -239,14 +240,14 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 /* ============ Round 1-4: shell (bottom bar), outline, item page, tag views ============ */
 :root{--tint:12%;--okc:#22c55e}
 main#view{display:block;padding:0 0 96px;min-height:100vh;box-sizing:border-box}
-#bbar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:6px;border-radius:999px;background:var(--bg);border:1px solid var(--line);box-shadow:0 6px 20px var(--shadow);z-index:30}
+#bbar{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:6px;border-radius:999px;background:var(--bg);border:1px solid var(--line);box-shadow:0 6px 20px var(--shadow);z-index:30}
 #bbar .rbtn{width:42px;height:42px;border:2px solid transparent}
 #bbar .rbtn svg{width:21px;height:21px}
 #bbar #signin{border-color:var(--red)}
 #bbar #signin.on{border-color:var(--green)}
 #bbar #signin.sync{border-color:transparent}
 #bbar #spin{inset:-2px;width:42px;height:42px}
-#pop{position:fixed;top:auto;right:auto;left:50%;bottom:82px;transform:translateX(-50%);width:max-content;z-index:35}
+#pop{position:fixed;top:auto;right:auto;left:50%;bottom:calc(82px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;z-index:35}
 .dim{color:var(--muted)}
 
 /* glowing bullet (permanent, in the tag color; gray when untagged) */
@@ -518,7 +519,7 @@ html,body{overscroll-behavior-x:none}
 #bbar #bellbtn{position:relative}
 #bellbadge{position:absolute;top:-2px;right:-2px;min-width:17px;height:17px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:var(--red);color:#fff;font-size:11px;font-weight:700;line-height:17px;text-align:center}
 #bellbadge[hidden]{display:none}
-.alp{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);width:min(380px,94vw);max-height:min(70vh,520px);display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 28px rgba(0,0,0,.25);z-index:40;overflow:hidden}
+.alp{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(380px,94vw);max-height:min(70vh,520px);display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 28px rgba(0,0,0,.25);z-index:40;overflow:hidden}
 .alh{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid var(--line)}
 .alx{width:30px;height:30px;border:0;background:transparent;color:var(--muted);border-radius:8px;display:grid;place-items:center;cursor:pointer}
 .alx svg{width:18px;height:18px}
