@@ -1,8 +1,8 @@
 /* Ultima styles.
    Colors come from the variables at the top (light and dark). Change a color there, it changes everywhere.
    Sections: variables, page, round buttons, header ring, menu, modal, update notice, sign-in gate. */
-:root{--fbox:#fafbfc;--fbox2:#f4f5f7;--f2:#59616d;--f3:#666d79;--bg:#fff;--fg:#1a1d21;--muted:#6b7280;--line:#e3e6ea;--hov:#f5f7f9;--act:#eceff2;--ico:#4b5563;--shadow:rgba(16,24,40,.12);--err:#b42318;--focus:#2563eb;--red:#ef4444;--green:#86efac;color-scheme:light}
-:root[data-theme=dark]{--fbox:#161a1f;--fbox2:#1b1f25;--f2:#b3b8bf;--f3:#868c95;--bg:#111418;--fg:#e8eaed;--muted:#9aa0a6;--line:#2c3138;--hov:#1b1f25;--act:#252a31;--ico:#c4c9d0;--shadow:rgba(0,0,0,.5);--err:#f97066;--focus:#60a5fa;color-scheme:dark}
+:root{--fbox:#fbf8f4;--fbox2:#f6f0e9;--f2:#57504b;--f3:#6b625a;--bg:#fffdfb;--fg:#1c1917;--muted:#6f665e;--line:#e7ded4;--hov:#f6f0e9;--act:#eee4d8;--ico:#57504b;--shadow:rgba(28,25,23,.10);--err:#b42318;--focus:#0f766e;--red:#ef4444;--green:#86efac;color-scheme:light}
+:root[data-theme=dark]{--fbox:#182535;--fbox2:#1d2c3f;--f2:#cbd5e1;--f3:#94a3b8;--bg:#141e2b;--fg:#f1f5f9;--muted:#9aa8ba;--line:#2a3b52;--hov:#1d2c3f;--act:#25384f;--ico:#cbd5e1;--shadow:rgba(0,0,0,.5);--err:#f97066;--focus:#5eead4;color-scheme:dark}
 html,html{background:var(--bg)}
 body{height:100%;margin:0}
 body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -642,3 +642,38 @@ html,body{overscroll-behavior-x:none}
 .tclk .tc-n{fill:var(--fg);font-size:17px;text-anchor:middle;dominant-baseline:central;pointer-events:none}
 .tclk .tc-n.sel{fill:#fff}
 .tclk .tc-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+
+
+/* ============ Header (path bar at the top left, bell and user at the top right) and bottom bar ============ */
+:root{--hh:56px}
+main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
+#hbar{position:fixed;top:0;left:0;right:0;z-index:24;box-sizing:border-box;height:calc(var(--hh) + env(safe-area-inset-top));padding:env(safe-area-inset-top) 10px 0 10px;display:flex;align-items:center;gap:8px;background:var(--bg);border-bottom:1px solid var(--line)}
+#pathbox{flex:1 1 auto;min-width:0;height:36px;box-sizing:border-box;display:flex;align-items:center;gap:2px;padding:0 8px;border:1px solid var(--line);border-radius:12px;background:var(--fbox);font-size:13px;line-height:1;color:var(--muted);overflow-x:auto;overflow-y:hidden;white-space:nowrap;scrollbar-width:none}
+#pathbox::-webkit-scrollbar{display:none}
+#pathbox .pseg{flex:0 1 auto;min-width:0;max-width:46vw;padding:6px 5px;border:0;border-radius:8px;background:transparent;color:inherit;font:inherit;font-size:13px;line-height:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+#pathbox button.pseg:hover{background:var(--hov);color:var(--fg)}
+#pathbox .pseg:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+#pathbox .pcur{color:var(--fg);font-weight:600;cursor:default;flex:0 1 auto}
+#pathbox .pfold{flex:none;letter-spacing:1px}
+#pathbox .pchev{flex:none;width:12px;height:12px;color:var(--muted);opacity:.7}
+[dir=rtl] #pathbox .pchev{transform:scaleX(-1)}
+#hright{flex:none;display:flex;align-items:center;gap:6px}
+#hbar .rbtn{width:40px;height:40px;border:2px solid transparent;background:transparent}
+#hbar .rbtn svg{width:21px;height:21px}
+#hbar .rbtn:hover{background:var(--hov)}
+#hbar #signin{border-color:var(--red)}
+#hbar #signin.on{border-color:var(--green)}
+#hbar #signin.sync{border-color:transparent}
+#hbar #spin{inset:-2px;width:40px;height:40px}
+#bbar{display:grid;grid-template-columns:repeat(5,42px);justify-items:center;gap:6px}
+#bbar .bslot[hidden]{display:block;visibility:hidden;width:42px;height:42px}
+#bbar .bslot:not([hidden]){display:grid;place-items:center;width:42px;height:42px}
+#pop{left:auto;right:10px;bottom:auto;top:calc(var(--hh) + 6px + env(safe-area-inset-top));transform:none;max-height:calc(100vh - var(--hh) - 24px);overflow:auto}
+.alp{left:auto;right:10px;bottom:auto;top:calc(var(--hh) + 6px + env(safe-area-inset-top));transform:none}
+.upd{top:calc(var(--hh) + 8px + env(safe-area-inset-top))}
+#pathbox.open .pseg{flex:none;max-width:70vw}
+/* Checkbox outline and toggle arrow keep their exact old tone (the rows are not part of the theme change). */
+.cbx{border-color:#6b7280}
+:root[data-theme=dark] .cbx{border-color:#9aa0a6}
+.arrowbtn{color:#6b7280}
+:root[data-theme=dark] .arrowbtn{color:#9aa0a6}

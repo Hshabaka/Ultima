@@ -1,5 +1,5 @@
 {
- "v": "9834dd5ee7",
+ "v": "4b11fa8210",
  "files": [
   "./",
   "index.html",
@@ -22,6 +22,7 @@
   "js/onedrive-auth.js",
   "js/onedrive.js",
   "js/outline.js",
+  "js/pathbar.js",
   "js/pwa.js",
   "js/record.js",
   "js/registry.js",
