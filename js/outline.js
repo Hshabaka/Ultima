@@ -609,13 +609,20 @@
       row.appendChild(tt);
       if (!lk) row.appendChild(delBtn('Delete audio', function () {
         U.record.stopPlay();
-        U.audio.remove(n.id).then(function (ok) { if (ok) { a.dur = 0; changed(); } else { U.audio.fail(n.id, 'Not deleted: no connection to the cloud.'); me.draw(); } });
+        U.audio.remove(n.id).then(function (ok) {
+          if (!ok) { U.audio.fail(n.id, 'Not deleted: no connection to the cloud.'); me.draw(); return; }
+          a.dur = 0;
+          var blank = me.removeLine && n.title.trim() === '' && !n.t && !n.cb && !(n.fl && n.fl.length) && !me.kids(n.id).length && !(me.tdata[n.id] && me.tdata[n.id].tags.length);
+          if (!blank) { changed(); return; }
+          n.a = null; me.save(n.id, ['a']);
+          me.removeLine(n.id);                  /* a line that held only the record goes to the Recycle Bin with it */
+        });
       }));
       w.appendChild(row);
     }
 
     var note = a.dur ? U.audio.note(n.id) : '';
-    if (note) w.appendChild(el('div', note, 'recerr'));
+    if (note) { var nt = el('div', note, 'recerr'); nt.setAttribute('data-an', n.id); w.appendChild(nt); }
 
     return w;
   }

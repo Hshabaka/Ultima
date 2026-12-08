@@ -7,7 +7,7 @@
 (function () {
   'use strict';
   var U = window.Ultima, store = U.store;
-  var errs = {}, busy = null, again = false, loud = false;
+  var errs = {}, pend = {}, busy = null, again = false;
 
   function path(id) { return '/records/' + id + '.webm'; }
   function same(a, b) {
@@ -42,55 +42,54 @@
     return old.length;
   }
 
-  /* One round: move old audio into the waiting list, upload everything that waits. True when something changed on screen. */
+  /* Update the notes already on screen (no redraw of the page): the text changes, and it goes away when the audio is in the cloud. */
+  function paint() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-an]'), function (e) {
+      var t = A.note(e.getAttribute('data-an'));
+      if (t) e.textContent = t; else e.remove();
+    });
+  }
+
+  /* One round: move old audio into the waiting list, upload everything that waits.  */
   async function round() {
-    var changed = (await moveOld()) > 0;
+    await moveOld();
     var items = await waiting(), rs = U.session.active();
+    items.forEach(function (x) { pend[x.nid] = 1; });
     for (var i = 0; i < items.length; i++) {
-      var it = items[i], ok = rs.length > 0, was = errs[it.nid] || '';
+      var it = items[i], ok = rs.length > 0;
       errs[it.nid] = rs.length ? '' : 'Not in the cloud. Connect Dropbox or OneDrive in Settings.';
       for (var j = 0; j < rs.length; j++) {
         try { await put(rs[j], it.nid, it.data); }
         catch (e) { ok = false; errs[it.nid] = 'Not uploaded yet: ' + (e.kind === 'network' ? 'no connection' : e.message) + '. Kept on this phone.'; }
       }
-      if (ok) { await store.queueRemove(it.id); delete errs[it.nid]; }
-      if (ok || (errs[it.nid] || '') !== was) changed = true;
+      if (ok) { await store.queueRemove(it.id); delete errs[it.nid]; delete pend[it.nid]; }
     }
-    return changed;
   }
 
   var A = U.audio = {
+    /* Keep the audio on the device and return at once; the upload and check run in the background. */
     save: async function (id, data) {
       await store.addQueue({ nid: id, data: data });
-      await A.flush(true);
-      return !(await A.local(id));
+      pend[id] = 1;
+      A.flush();
     },
-
-    /* Is the audio of this line still only on this device? */
-    local: function (id) { return waiting().then(function (a) { return a.some(function (x) { return x.nid === id; }); }); },
 
     fail: function (id, msg) { errs[id] = msg; },
 
     /* The one-line message for audio that is not in the cloud yet ('' when there is nothing to say). */
     note: function (id) {
-      if (errs[id]) return errs[id];
-      return '';
+      return errs[id] || (pend[id] ? 'Uploading' : '');
     },
 
-    /* quiet: the caller redraws itself (no page refresh at the end). */
-    flush: function (quiet) {
-      if (quiet !== true) loud = true;
+    flush: function () {
       if (busy) { again = true; return busy; }          /* audio added while one round runs is taken by another round */
       busy = (async function () {
-        var changed = false;
         do {
           again = false;
-          try { changed = (await round()) || changed; } catch (e) { /* the audio stays where it is; the next flush tries again */ }
+          try { await round(); } catch (e) { /* the audio stays where it is; the next flush tries again */ }
+          paint();
         } while (again);
         busy = null;
-        var draw = changed && loud;
-        loud = false;
-        if (draw && U.refresh) U.refresh();
       })();
       return busy;
     },
@@ -120,7 +119,7 @@
         try { await rs[j].api.remove(path(id), null); }
         catch (e) { if (e.kind !== 'notfound') ok = false; }
       }
-      delete errs[id];
+      delete errs[id]; delete pend[id];
       return ok;
     }
   };
