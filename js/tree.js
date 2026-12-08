@@ -190,6 +190,7 @@
     return !!(p && p.node && p.node.lk);
   }
   async function guard(node, patch, by) {
+    return;   /* the page lock feature was removed: nothing is refused any more. Old lk flags stay in the data, untouched. */
     if (by === 'cascade') return;
     var content = Object.keys(patch).some(function (k) { return k !== 'lk' && patch[k] !== undefined; });
     if (!content) return;
