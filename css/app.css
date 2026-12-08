@@ -1,8 +1,8 @@
 /* Ultima styles.
    Colors come from the variables at the top (light and dark). Change a color there, it changes everywhere.
    Sections: variables, page, round buttons, header ring, menu, modal, update notice, sign-in gate. */
-:root{--fbox:#fbf8f4;--fbox2:#f6f0e9;--f2:#57504b;--f3:#6b625a;--bg:#fffdfb;--fg:#1c1917;--muted:#6f665e;--line:#e7ded4;--hov:#f6f0e9;--act:#eee4d8;--ico:#57504b;--shadow:rgba(28,25,23,.10);--err:#b42318;--focus:#0f766e;--red:#ef4444;--green:#86efac;color-scheme:light}
-:root[data-theme=dark]{--fbox:#182535;--fbox2:#1d2c3f;--f2:#cbd5e1;--f3:#94a3b8;--bg:#141e2b;--fg:#f1f5f9;--muted:#9aa8ba;--line:#2a3b52;--hov:#1d2c3f;--act:#25384f;--ico:#cbd5e1;--shadow:rgba(0,0,0,.5);--err:#f97066;--focus:#5eead4;color-scheme:dark}
+:root{--fbox:#ecece9;--fbox2:#e4e4e1;--f2:#3a3c40;--f3:#5a5d62;--bg:#f3f3f1;--fg:#1b1c1e;--muted:#5a5d62;--line:#d3d3d0;--hov:#e9e9e6;--act:#dcdcd9;--ico:#1b1c1e;--shadow:rgba(27,28,30,.10);--err:#b42318;--focus:#0b625b;--red:#ef4444;--green:#86efac;--chipbg:#e4e4e1;--paper:#e9e9e6;--teal:#0b625b;color-scheme:light}
+:root[data-theme=dark]{--fbox:#1f2022;--fbox2:#26272a;--f2:#d3d4d7;--f3:#b4b6ba;--bg:#2a2b2e;--fg:#f2f2f3;--muted:#b4b6ba;--line:#3d3e41;--hov:#333437;--act:#3a3b3e;--ico:#f2f2f3;--shadow:rgba(0,0,0,.35);--err:#f97066;--focus:#5eead4;--chipbg:#1a1b1d;--paper:#1f2022;--teal:#1aa699;color-scheme:dark}
 html,html{background:var(--bg)}
 body{height:100%;margin:0}
 body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -644,34 +644,43 @@ html,body{overscroll-behavior-x:none}
 .tclk .tc-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
 
 
-/* ============ Header (path bar at the top left, bell and user at the top right) and bottom bar ============ */
-:root{--hh:56px}
+/* ============ Header (path bar at the top left, bell and user at the top right) and bottom bar: Jarvis chips ============ */
+:root{--hh:56px;--chsh:0 1px 4px rgba(0,0,0,.12)}
 main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
-#hbar{position:fixed;top:0;left:0;right:0;z-index:24;box-sizing:border-box;height:calc(var(--hh) + env(safe-area-inset-top));padding:env(safe-area-inset-top) 10px 0 10px;display:flex;align-items:center;gap:8px;background:var(--bg);border-bottom:1px solid var(--line)}
-#pathbox{flex:1 1 auto;min-width:0;height:36px;box-sizing:border-box;display:flex;align-items:center;gap:2px;padding:0 8px;border:1px solid var(--line);border-radius:12px;background:var(--fbox);font-size:13px;line-height:1;color:var(--muted);overflow-x:auto;overflow-y:hidden;white-space:nowrap;scrollbar-width:none}
+#hbar{position:fixed;top:0;left:0;right:0;z-index:24;box-sizing:border-box;height:calc(var(--hh) + env(safe-area-inset-top));padding:env(safe-area-inset-top) 10px 0 10px;display:flex;align-items:center;gap:8px;background:var(--bg)}
+#pathbox{flex:1 1 auto;min-width:0;height:34px;box-sizing:border-box;display:flex;align-items:center;gap:2px;padding:0 8px;border:1px solid var(--line);border-radius:999px;background:var(--chipbg);box-shadow:var(--chsh);font-size:13px;line-height:1;color:var(--muted);overflow-x:auto;overflow-y:hidden;white-space:nowrap;scrollbar-width:none}
 #pathbox::-webkit-scrollbar{display:none}
 #pathbox .pseg{flex:0 1 auto;min-width:0;max-width:46vw;padding:6px 5px;border:0;border-radius:8px;background:transparent;color:inherit;font:inherit;font-size:13px;line-height:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
-#pathbox button.pseg:hover{background:var(--hov);color:var(--fg)}
+#pathbox button.pseg:hover{background:var(--act);color:var(--fg)}
 #pathbox .pseg:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
-#pathbox .pcur{color:var(--fg);font-weight:600;cursor:default;flex:0 1 auto}
+#pathbox .pcur{color:var(--fg);font-weight:700;cursor:default;flex:0 1 auto}
 #pathbox .pfold{flex:none;letter-spacing:1px}
-#pathbox .pchev{flex:none;width:12px;height:12px;color:var(--muted);opacity:.7}
+#pathbox .pchev{flex:none;width:12px;height:12px;color:var(--muted);opacity:.8}
 [dir=rtl] #pathbox .pchev{transform:scaleX(-1)}
-#hright{flex:none;display:flex;align-items:center;gap:6px}
-#hbar .rbtn{width:40px;height:40px;border:2px solid transparent;background:transparent}
-#hbar .rbtn svg{width:21px;height:21px}
-#hbar .rbtn:hover{background:var(--hov)}
-#hbar #signin{border-color:var(--red)}
+#pathbox.open .pseg{flex:none;max-width:70vw}
+#hright{flex:none;display:flex;align-items:center;gap:8px}
+.rbtn,#bbar .rbtn,#hbar .rbtn{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--chipbg);color:var(--fg);box-shadow:var(--chsh)}
+.rbtn:hover{background:var(--act)}
+#hbar .rbtn svg,#bbar .rbtn svg{width:20px;height:20px}
+#hbar #signin{border:2px solid var(--red)}
 #hbar #signin.on{border-color:var(--green)}
 #hbar #signin.sync{border-color:transparent}
-#hbar #spin{inset:-2px;width:40px;height:40px}
-#bbar{display:grid;grid-template-columns:repeat(5,42px);justify-items:center;gap:6px}
-#bbar .bslot[hidden]{display:block;visibility:hidden;width:42px;height:42px}
-#bbar .bslot:not([hidden]){display:grid;place-items:center;width:42px;height:42px}
+#hbar #spin{inset:-2px;width:36px;height:36px}
+#bbar{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;z-index:30}
+#bbar .rbtn{width:40px;height:40px}
+#bbar .rbtn.cur{border-color:var(--teal);box-shadow:0 0 0 1px var(--teal),var(--chsh)}
+#lockbtn.locked{background:var(--act)}
+#pop,.alp,#sets .card{background:var(--paper);border:1px solid var(--line);border-radius:20px;box-shadow:0 8px 24px var(--shadow);color:var(--fg)}
 #pop{left:auto;right:10px;bottom:auto;top:calc(var(--hh) + 6px + env(safe-area-inset-top));transform:none;max-height:calc(100vh - var(--hh) - 24px);overflow:auto}
 .alp{left:auto;right:10px;bottom:auto;top:calc(var(--hh) + 6px + env(safe-area-inset-top));transform:none}
+#pop .ib,#pop .av,#pop>button,#sets .ubtn,#sets select,#sets .ival input[type=number]{background:var(--chipbg);border:1px solid var(--line);box-shadow:var(--chsh);color:var(--fg)}
+#pop>button,#sets .ubtn{border-radius:999px}
+#pop .av{border-width:2px}
+#sets .ubtn.pri{border-color:var(--teal)}
 .upd{top:calc(var(--hh) + 8px + env(safe-area-inset-top))}
-#pathbox.open .pseg{flex:none;max-width:70vw}
+.soon{padding:24px 16px;color:var(--muted)}
+.soon h2{margin:0 0 6px;color:var(--fg);font-size:20px}
+.soon p{margin:0}
 /* Checkbox outline and toggle arrow keep their exact old tone (the rows are not part of the theme change). */
 .cbx{border-color:#6b7280}
 :root[data-theme=dark] .cbx{border-color:#9aa0a6}

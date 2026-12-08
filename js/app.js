@@ -352,6 +352,8 @@
   document.addEventListener('click', function (e) { if (!pop.contains(e.target)) pop.hidden = true; });
   document.getElementById('tagsbtn').addEventListener('click', function () { U.go('tags'); });
   document.getElementById('homebtn').addEventListener('click', function () { U.go('home'); });
+  document.getElementById('graphbtn').addEventListener('click', function () { U.go('graph'); });
+  document.getElementById('searchbtn').addEventListener('click', function () { U.go('search'); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') pop.hidden = true; });
 
   /* ============ Start ============ */

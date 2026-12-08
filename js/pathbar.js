@@ -74,6 +74,11 @@
     var key = location.hash;
     if (key !== shownKey) { open = false; shownKey = key; }
     draw(list);
+    var cur = U.current === 'home' ? 'homebtn' : U.current === 'tags' || /^t\//.test(U.current) ? 'tagsbtn' : U.current === 'graph' ? 'graphbtn' : U.current === 'search' ? 'searchbtn' : '';
+    ['homebtn', 'tagsbtn', 'graphbtn', 'searchbtn'].forEach(function (id) {
+      var b = document.getElementById(id);
+      if (b) { b.classList.toggle('cur', id === cur); if (id === cur) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
+    });
   }
 
   var base = U.refresh;

@@ -1,5 +1,5 @@
 {
- "v": "4b11fa8210",
+ "v": "4278aeea04",
  "files": [
   "./",
   "index.html",
@@ -27,6 +27,7 @@
   "js/record.js",
   "js/registry.js",
   "js/remotes.js",
+  "js/soon.js",
   "js/store.js",
   "js/sync.js",
   "js/tagpage.js",
