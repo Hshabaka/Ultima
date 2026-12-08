@@ -34,10 +34,10 @@
   /* ============ Wave ring (shown while a sync runs, at least 1.4 s) ============ */
   var wv = document.getElementById('wv'), raf = 0, w0 = 0, waveSince = 0, waveTimer = 0;
   function wdraw(t) {
-    var cyc = (t % 1333) / 1333, len = 70 + 130 * (0.5 - 0.5 * Math.cos(cyc * 2 * Math.PI));
-    var st = t * 360 / 1568, ph = t * 0.011, d = '', n = Math.max(2, Math.round(len / 2));
+    var cyc = (t % 1333) / 1333, len = 130 + 140 * (0.5 - 0.5 * Math.cos(cyc * 2 * Math.PI));
+    var st = t * 360 / 1100, ph = t * 0.011, d = '', n = Math.max(2, Math.round(len / 2));
     for (var i = 0; i <= n; i++) {
-      var a = (st + len * i / n) * Math.PI / 180, r = 21 + 1.6 * Math.sin(10 * a - ph);
+      var a = (st + len * i / n) * Math.PI / 180, r = 21 + 2.6 * Math.sin(10 * a - ph);
       d += (i ? 'L' : 'M') + (22 + r * Math.cos(a)).toFixed(2) + ' ' + (22 + r * Math.sin(a)).toFixed(2);
     }
     wv.setAttribute('d', d);
