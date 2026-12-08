@@ -23,10 +23,10 @@
 
   /* ============ Theme ============ */
   var root = document.documentElement;
-  var tm = document.querySelector('meta[name=theme-color]');
+  var tms = document.querySelectorAll('meta[name=theme-color]');
   function theme(t, keep) {
     if (t === 'dark') root.setAttribute('data-theme', 'dark'); else root.removeAttribute('data-theme');
-    if (tm) tm.setAttribute('content', t === 'dark' ? '#111418' : '#ffffff');
+    Array.prototype.forEach.call(tms, function (m) { m.setAttribute('content', t === 'dark' ? '#111418' : '#ffffff'); });
     if (!keep) try { localStorage.setItem('ultima.theme', t); } catch (e) { /* storage blocked */ }
   }
   theme(root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light', true);
