@@ -33,41 +33,49 @@
 
   U.bin = { purge: purge };
 
-  /* The Settings section: one trash icon row (with how many are in the bin). Tapping it opens the bin. */
-  U.bin.build = function (box) {
+  /* The Delete tab: every deleted page with Restore and the permanent delete, Delete all on top.
+     again() reopens this tab after a dialog has replaced the window. */
+  U.bin.build = function (box, again) {
     var h = box.querySelector('h3');
     if (h) h.remove();
-    var b = el('button', null, 'binopen');
-    b.type = 'button';
-    b.setAttribute('aria-label', 'Recycle Bin');
-    b.title = 'Recycle Bin';
-    b.appendChild(U.fields.svg('trash'));
-    b.appendChild(el('span', 'Recycle Bin'));
-    var cnt = el('span', '', 'bcount');
-    b.appendChild(cnt);
-    b.addEventListener('click', openBin);
-    box.appendChild(b);
-    U.tree.load().then(function (t) { var n = t.bin().length; cnt.textContent = n ? String(n) : ''; });
-  };
-
-  /* The bin: every deleted page with Restore and the permanent delete. */
-  function openBin() {
-    var list = el('div', null, 'binlist');
-    U.modal.open('Recycle Bin', list);
+    var top = el('div', null, 'btop'), list = el('div', null, 'binlist');
+    box.appendChild(top);
+    box.appendChild(list);
     async function draw() {
       var t = await U.tree.load(), items = t.bin();
       list.textContent = '';
+      top.textContent = '';
       if (!items.length) { list.appendChild(el('div', 'Nothing here.', 'note')); return; }
       var total = 0;
       items.forEach(function (it) { total += it.count; });
+      /* Delete all: asks first, with the real count, and the ask is the only way through. */
+      var all = el('button', 'Delete all', 'ubtn ball');
+      all.type = 'button';
+      all.addEventListener('click', async function () {
+        var yes = await U.modal.ask('Delete all',
+          'Delete all ' + total + (total === 1 ? ' page' : ' pages') + ' forever? This cannot be undone.',
+          [{ label: 'Cancel', value: false }, { label: 'Delete all', value: true, primary: true }], false);
+        if (yes) {
+          var t2 = await U.tree.load(), roots = t2.bin();
+          for (var i = 0; i < roots.length; i++) {
+            try { await purge(roots[i].id); } catch (e) { /* shown again by the list */ }
+          }
+          U.refresh();
+        }
+        again();
+      });
+      top.appendChild(all);
       items.forEach(function (it) {
         var row = el('div', null, 'brow');
         var txt = el('div', null, 'btxt');
         txt.appendChild(el('span', it.title || 'Untitled', 'bt'));
         if (it.count > 1) txt.appendChild(el('span', it.count - 1 + ' under it', 'bs'));
         row.appendChild(txt);
-        var rb = el('button', 'Restore', 'bbtn');
+        var rb = el('button', null, 'bbtn bres');
         rb.type = 'button';
+        rb.title = 'Restore';
+        rb.setAttribute('aria-label', 'Restore');
+        rb.appendChild(U.fields.svg('undo'));
         rb.addEventListener('click', async function () {
           rb.disabled = true;
           try { await restore(it.id); } catch (e) { /* shown again by the list */ }
@@ -83,7 +91,7 @@
         db.addEventListener('click', async function () {
           if (!db.classList.contains('sure')) {              /* first tap asks, second tap deletes */
             db.classList.add('sure');
-            db.textContent = 'Delete forever';
+            db.textContent = 'Sure?';
             return;
           }
           db.disabled = true;
@@ -93,23 +101,7 @@
         row.appendChild(db);
         list.appendChild(row);
       });
-      /* Delete all: asks first, with the real count, and the ask is the only way through. */
-      var all = el('button', 'Delete all', 'ubtn ball');
-      all.type = 'button';
-      all.addEventListener('click', async function () {
-        var yes = await U.modal.ask('Delete all',
-          'Delete all ' + total + (total === 1 ? ' page' : ' pages') + ' forever? This cannot be undone.',
-          [{ label: 'Cancel', value: false }, { label: 'Delete all', value: true, primary: true }], false);
-        if (!yes) { openBin(); return; }            /* back to the bin, nothing touched */
-        var t = await U.tree.load(), roots = t.bin();
-        for (var i = 0; i < roots.length; i++) {
-          try { await purge(roots[i].id); } catch (e) { /* shown again by the list */ }
-        }
-        U.refresh();
-        openBin();
-      });
-      list.appendChild(all);
     }
     draw();
-  }
+  };
 })();
