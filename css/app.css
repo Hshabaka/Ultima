@@ -618,6 +618,7 @@ html,body{overscroll-behavior-x:none}
 @keyframes recpulse{0%,100%{opacity:1}50%{opacity:.35}}
 .rectime{font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
 .recerr{color:#c00;background:none;border:0;padding:2px 0;font:inherit;font-size:13px;cursor:pointer;text-align:start}
+.recsave{color:var(--focus)}
 .recwrap{flex-basis:100%;min-width:0}
 .recbar{position:relative;flex:1;height:6px;border-radius:3px;background:var(--line);cursor:pointer;min-width:40px;touch-action:none}
 .recbar::before{content:'';position:absolute;inset:-12px 0}
