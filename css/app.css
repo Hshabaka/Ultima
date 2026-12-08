@@ -725,3 +725,5 @@ main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 /* Cloud state in the user menu: ring color for connected, quiet gray for not connected */
 #pop .av{border:2px solid var(--ring);box-shadow:var(--chsh);color:var(--fg)}
 #pop .av.off{border-color:var(--line);color:var(--muted);opacity:.6}
+/* Header: no separate strip. The page color runs from the very top; rows that scroll under the icons fade out instead of being cut off */
+#hbar::after{content:'';position:absolute;left:0;right:0;top:100%;height:16px;background:linear-gradient(to bottom,var(--bg),transparent);pointer-events:none}
