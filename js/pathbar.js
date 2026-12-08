@@ -9,6 +9,12 @@
   var box = document.getElementById('pathbox');
   if (!box) return;
   var open = false, shownKey = '';
+  /* On the Search page the last part of the path is the search box itself: Home > what you type.
+     It is one input kept for the whole session, so a redraw of the path never loses what was typed. */
+  var sin = el('input', null, 'pseg pcur psearch');
+  sin.type = 'text'; sin.placeholder = 'search'; sin.autocomplete = 'off'; sin.spellcheck = false;
+  sin.setAttribute('dir', 'auto'); sin.setAttribute('enterkeyhint', 'search'); sin.setAttribute('aria-label', 'Search');
+  U.searchInput = sin;
 
   function chev() {
     var s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -42,6 +48,7 @@
   }
 
   function draw(list) {
+    if (U.current === 'search' && sin.parentNode === box) return;   /* keep the focused box as it is */
     box.textContent = '';
     var folded = list.length > 3 && !open;
     box.classList.toggle('open', list.length > 3 && open);
@@ -57,6 +64,8 @@
       } else if (p.go) {
         b = el('button', p.t, 'pseg');
         b.addEventListener('click', function () { U.go(p.go); });
+      } else if (U.current === 'search' && i === shown.length - 1) {
+        b = sin;
       } else {
         b = el('span', p.t, 'pseg pcur');
         b.setAttribute('aria-current', 'page');

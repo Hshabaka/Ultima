@@ -104,14 +104,11 @@
 
   async function render(box) {
     var wrap = el('div', null, 'srch');
-    var inp = el('input', null, 'srchin');
-    inp.type = 'search';
-    inp.placeholder = 'Search titles, text and tags';
-    inp.setAttribute('aria-label', 'Search');
-    inp.autocomplete = 'off';
+    var inp = U.searchInput || el('input');
+    inp.value = '';
     var list = el('div', null, 'srchres');
     var note = el('p', 'Type to search titles, text and tags.', 'srchnote');
-    wrap.appendChild(inp); wrap.appendChild(note); wrap.appendChild(list);
+    wrap.appendChild(note); wrap.appendChild(list);
     box.appendChild(wrap);
     var idx = await build(), t = 0;
     function draw() {
@@ -149,10 +146,10 @@
         list.appendChild(row);
       });
     }
-    inp.addEventListener('input', function () { clearTimeout(t); t = setTimeout(draw, 100); });
-    inp.addEventListener('keydown', function (e) { if (e.key === 'Escape') { inp.value = ''; draw(); } });
+    inp.oninput = function () { clearTimeout(t); t = setTimeout(draw, 100); };
+    inp.onkeydown = function (e) { if (e.key === 'Escape') { inp.value = ''; draw(); } };
     draw();
-    if (!/Android|iPhone|iPad/i.test(navigator.userAgent) || true) setTimeout(function () { try { inp.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }, 50);
+    setTimeout(function () { try { inp.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }, 120);
   }
 
   U.register({ id: 'search', title: 'Search', parent: 'home', render: render });
