@@ -2,7 +2,7 @@
    Small functions over the Dropbox HTTP API. No library. Used only by sync.js.
    Paths are relative to the app folder ("/lists/groceries.json"). The Dropbox key is app-folder only,
    so the app folder is Dropbox's root for us.
-   Only ".json" files are synced. Text only.
+   Only ".json" files are synced. Audio (".webm") is read and written by audio.js through download and upload, never listed.
 
    Every call goes through call(), which:
    - refreshes the token once on a 401,
@@ -15,7 +15,7 @@
 
   function fail(kind, msg) { var e = new Error(msg || kind); e.kind = kind; return e; }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
-  function isSynced(path) { return /\.(json|webm)$/i.test(path); }
+  function isSynced(path) { return /\.json$/i.test(path); }
   function isBin(path) { return /\.webm$/i.test(path); }
 
   /* The Dropbox-API-Arg header must be plain ASCII: escape everything else. */
