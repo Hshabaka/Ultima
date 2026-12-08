@@ -110,6 +110,12 @@
 
   function redraw() { if (tx) tx.hooks.redraw(); }
 
+  /* short readable reason for an error */
+  function why(e) {
+    var n = e && e.name && e.name !== 'Error' ? e.name : '', m = e && e.message ? e.message : '';
+    return ((n && m.indexOf(n) < 0 ? n + ' ' : '') + m).trim().slice(0, 50) || 'unknown';
+  }
+
   function failTx(msg) {
     if (!tx) return;
     var h = tx.hooks;
@@ -125,9 +131,9 @@
         var m = e.data || {};
         if (m.type === 'ready') { workerReady = true; resolve(); }
         else if (m.type === 'text') { onChunkText(m.text); }
-        else if (m.type === 'error') { reject(new Error(m.error || 'engine')); }
+        else if (m.type === 'error') { worker.terminate(); worker = null; reject(new Error(m.error || 'engine')); }
       };
-      worker.onerror = function () { reject(new Error('engine')); }
+      worker.onerror = function (ev) { if (worker) worker.terminate(); worker = null; reject(new Error((ev && ev.message) || 'engine stopped')); };
       worker.postMessage({ type: 'model', buf: buf }, [buf]);
     });
   }
@@ -152,7 +158,7 @@
   }
 
   function dlModel(c) {
-    var all = new Uint8Array(MODEL.size), got = 0, tries = 0;
+    var all = new Uint8Array(MODEL.size), got = 0, tries = 0, last = '';
     function attempt() {
       tries++;
       var ctrl = new AbortController();
@@ -181,7 +187,8 @@
       }).then(function () {
         if (MODEL.size && got !== MODEL.size) throw new Error('short');
       }).catch(function (e) {
-        if (tries >= DL.tries) throw new Error('download failed');
+        last = why(e);
+        if (tries >= DL.tries) throw new Error(last);
         return new Promise(function (r) { setTimeout(r, DL.wait); }).then(attempt);
       });
     }
@@ -191,9 +198,10 @@
         var hex = Array.prototype.map.call(new Uint8Array(hash), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
         if (MODEL.sha256 && hex !== MODEL.sha256) {
           c.delete(MODEL.key);
-          throw new Error('model check failed');
+          throw new Error('file check failed');
         }
-        return c.put(MODEL.key, new Response(full)).then(function () { return full.buffer; });
+        /* keeping a copy for next time is a bonus: if the phone refuses it, transcribe with what we have */
+        return c.put(MODEL.key, new Response(full)).then(function () { return full.buffer; }, function () { return full.buffer; });
       });
     });
   }
@@ -244,11 +252,14 @@
   function transcribe(node, hooks) {
     if (tx) return hooks.fail('busy');
     tx = { id: node.id, phase: 'download', pct: 0, cur: 0, tot: 0, hooks: hooks };
+    var stage = 'download';
     hooks.redraw();
     ensureModel().then(function (buf) {
       if (!tx) return;
+      stage = 'engine';
       return ensureWorker(buf).then(function () {
         if (!tx) return;
+        stage = 'audio';
         return U.data.read('/records/' + node.id + '.webm');
       });
     }).then(function (dataUrl) {
@@ -269,7 +280,7 @@
       sendNext();
     }).catch(function (e) {
 
-      failTx(e && e.message ? e.message : 'failed');
+      failTx(stage + ': ' + why(e));
     });
   }
 
