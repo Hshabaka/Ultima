@@ -406,12 +406,14 @@
     /* expand / collapse toggle: left on desktop, right on phone (CSS). Always there so lines stay aligned. */
     var ar = el('button', null, 'arrowbtn' + (hasBody ? '' : ' none'));
     ar.type = 'button';
-    var fs = fold(n.id);
+    /* three states (down, right, up) only when the line has a sub page; otherwise just down and right */
+    var cyc = kids.length ? 3 : 2, fs = fold(n.id);
+    if (fs >= cyc) fs = cyc - 1;
     ar.setAttribute('aria-label', fs === 0 ? 'Fields and sub pages shown' : fs === 1 ? 'Only sub pages shown' : 'Everything hidden');
     ar.dataset.fold = String(fs);
     ar.appendChild(icon(fs === 0 ? 'chevd' : fs === 1 ? 'chevr' : 'chevu'));
     ar.addEventListener('click', function () {
-      setFold(n.id, (fold(n.id) + 1) % 3);
+      setFold(n.id, (Math.min(fold(n.id), cyc - 1) + 1) % cyc);
       me.draw();
     });
     line.appendChild(ar);

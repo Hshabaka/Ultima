@@ -181,6 +181,39 @@
       }
     }
   }, {
+    id: 'ai', title: 'AI', build: function (box) {
+      var M = U.record.model, row = el('div', null, 'row'), tl = el('div', null, 'tl'), cb = el('input'), armed = 0, timer = 0;
+      var nm = el('b', 'Transcription'), sm = el('small'), bar = el('div', null, 'bar'), fill = el('i');
+      cb.type = 'checkbox';
+      bar.appendChild(fill);
+      tl.appendChild(nm); tl.appendChild(sm); tl.appendChild(bar);
+      row.appendChild(tl); row.appendChild(cb);
+      box.appendChild(row);
+      function draw() {
+        var m = M.state(), mb = Math.round(M.size / 1048576) + ' MB';
+        cb.checked = m.phase !== 'none';
+        cb.disabled = m.phase === 'down';
+        bar.hidden = m.phase !== 'down';
+        fill.style.width = m.pct + '%';
+        sm.className = m.err && m.phase === 'none' ? 'err' : '';
+        sm.textContent = m.phase === 'down' ? 'Downloading ' + m.pct + '%' :
+          m.phase === 'ready' ? (armed ? 'Untick again to delete it' : 'Ready, ' + mb + '. Works offline.') :
+          m.err || 'Not downloaded. Tick to download (' + mb + ').';
+      }
+      cb.onchange = function () {
+        var m = M.state();
+        if (cb.checked) { M.download(); return; }
+        if (m.phase !== 'ready') { draw(); return; }
+        if (armed) { armed = 0; clearTimeout(timer); M.remove(); return; }
+        armed = 1;
+        timer = setTimeout(function () { armed = 0; draw(); }, 4000);
+        draw();
+      };
+      M.watch(draw);
+      draw();
+      M.check();
+    }
+  }, {
     id: 'bin', title: 'Recycle Bin', build: function (box) { U.bin.build(box); }
   }];
 
