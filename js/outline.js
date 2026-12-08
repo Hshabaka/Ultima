@@ -452,7 +452,7 @@
     }
 
     var main = el('div', null, 'lmain');
-    if (n.t === 'ref' || n.t === 'link' || n.t === 'img' || n.t === 'rec') main.appendChild(this.special(n, lk));
+    if (n.t === 'ref' || n.t === 'link' || n.t === 'img') main.appendChild(this.special(n, lk));
     else {
       var grow = el('div', null, 'agrow');
       grow.setAttribute('data-v', n.title + ' ');
@@ -460,7 +460,7 @@
       ta.rows = 1;
       ta.value = n.title;
       ta.dataset.id = n.id;
-      ta.placeholder = HINT;
+      ta.placeholder = n.a ? 'Untitled' : HINT;
       ta.setAttribute('aria-label', 'Line');
       ta.spellcheck = false;
       if (lk) { ta.readOnly = true; ta.placeholder = ''; }
@@ -469,6 +469,7 @@
       main.appendChild(grow);
     }
     tags.forEach(function (d) { main.appendChild(me.chip(n, d, lk)); });
+    if (n.a || (U.record && U.record.recording() === n.id)) main.appendChild(this.recrow(n, lk));
     main.addEventListener('click', function (e) {
       if (e.target === main) { var t = main.querySelector('.ltxt'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }
     });
@@ -536,6 +537,120 @@
     return row;
   };
 
+
+  /* A voice record under its line: audio row (play, bar, time, transcribe, delete audio) and a transcript row
+     (show/hide, delete transcript). Deleting audio or transcript asks with a second tap on the same button. */
+  var armed = null;   /* the button waiting for its confirming tap */
+  function disarm() { if (armed) { armed.btn.classList.remove('sure'); armed.btn.textContent = ''; armed.btn.appendChild(icon('trash', 'ic')); armed = null; } }
+  document.addEventListener('click', function (e) { if (armed && e.target !== armed.btn) disarm(); }, true);
+
+  P.recrow = function (n, lk) {
+    var me = this, w = el('div', null, 'recwrap');
+    var a = n.a || { dur: 0, tx: '', hide: 0 };
+    var recId = U.record.recording(), txSt = U.record.txState(n.id);
+
+    function iconBtn(name, label, fn) {
+      var b = el('button', null, 'recbtn');
+      b.type = 'button';
+      b.setAttribute('aria-label', label);
+      b.title = label;
+      b.appendChild(icon(name, 'ic'));
+      b.addEventListener('click', fn);
+      return b;
+    }
+    function delBtn(label, fn) {
+      var b = iconBtn('trash', label, function () {
+        if (armed && armed.btn === b) { disarm(); fn(); return; }
+        disarm();
+        b.classList.add('sure');
+        b.textContent = label;
+        armed = { btn: b };
+      });
+      return b;
+    }
+    function changed() { if (!a.dur && !a.tx) n.a = null; else n.a = a; me.save(n.id, ['a']); me.draw(); }
+    function startTx() {
+      txErr[n.id] = null;
+      U.record.transcribe(n, {
+        redraw: function () { me.draw(); },
+        done: function (text) { a.tx = text; a.hide = 0; n.a = a; me.save(n.id, ['a']); me.draw(); },
+        fail: function () { txErr[n.id] = 'Download failed, tap to retry'; me.draw(); }
+      });
+    }
+
+    if (recId === n.id) {
+      var r0 = el('div', null, 'recline');
+      r0.appendChild(el('span', null, 'recdot'));
+      var tm = el('span', '0:00', 'rectime');
+      tm.id = 'rectime-' + n.id;
+      r0.appendChild(tm);
+      var st = iconBtn('stop', 'Stop', function () { U.record.stop(); });
+      st.classList.add('recstop');
+      r0.appendChild(st);
+      w.appendChild(r0);
+      return w;
+    }
+
+    if (a.dur) {
+      var row = el('div', null, 'recline');
+      var playing = U.record.playing() === n.id;
+      row.appendChild(iconBtn(playing ? 'stop' : 'play', playing ? 'Stop' : 'Play', function () { U.record.play(n, { redraw: function () { me.draw(); } }); }));
+      var bar = el('div', null, 'recbar');
+      bar.setAttribute('data-rb', n.id);
+      bar.setAttribute('role', 'slider');
+      bar.setAttribute('aria-label', 'Seek');
+      var fill = el('i');
+      bar.appendChild(fill);
+      var cur = playing ? U.record.position(n.id) : 0;
+      fill.style.width = (100 * Math.min(1, cur / a.dur)) + '%';
+      bar.addEventListener('click', function (e) {
+        var rc = bar.getBoundingClientRect(), f = (e.clientX - rc.left) / rc.width;
+        if (getComputedStyle(bar).direction === 'rtl') f = 1 - f;
+        var sec = Math.max(0, Math.min(1, f)) * a.dur;
+        if (U.record.playing() === n.id) U.record.seek(n.id, sec);
+        else U.record.play(n, { redraw: function () { me.draw(); } }, sec);
+      });
+      row.appendChild(bar);
+      var tt = el('span', U.record.fmt(cur) + ' / ' + U.record.fmt(a.dur), 'rectime');
+      tt.setAttribute('data-rt', n.id);
+      row.appendChild(tt);
+      if (txSt) {
+        row.appendChild(el('span', null, 'recspin'));
+        row.appendChild(el('span', txSt.phase === 'download' ? txSt.pct + '%' : (txSt.cur + 1) + '/' + txSt.tot, 'rectime'));
+      } else if (!a.tx && !lk) {
+        row.appendChild(iconBtn('tscript', 'Transcribe', startTx));
+      }
+      if (!lk && !txSt) row.appendChild(delBtn('Delete audio', function () {
+        U.data.remove('/records/' + n.id + '.webm').then(function () { U.record.stopPlay(); a.dur = 0; changed(); });
+      }));
+      w.appendChild(row);
+    } else if (txSt) {
+      var r2 = el('div', null, 'recline');
+      r2.appendChild(el('span', null, 'recspin'));
+      r2.appendChild(el('span', txSt.phase === 'download' ? txSt.pct + '%' : (txSt.cur + 1) + '/' + txSt.tot, 'rectime'));
+      w.appendChild(r2);
+    }
+
+    if (txErr[n.id] && !txSt) {
+      var eb = el('button', txErr[n.id], 'recerr');
+      eb.type = 'button';
+      eb.addEventListener('click', startTx);
+      w.appendChild(eb);
+    }
+
+    if (a.tx) {
+      var tl = el('div', null, 'recline txline');
+      tl.appendChild(icon('tscript', 'ic'));
+      tl.appendChild(el('span', 'Transcript', 'txlabel'));
+      var open = !a.hide;
+      tl.appendChild(iconBtn(open ? 'chevu' : 'chevd', open ? 'Hide transcript' : 'Show transcript', function () { a.hide = open ? 1 : 0; n.a = a; me.save(n.id, ['a']); me.draw(); }));
+      if (!lk) tl.appendChild(delBtn('Delete transcript', function () { a.tx = ''; a.hide = 0; changed(); }));
+      w.appendChild(tl);
+      if (open) w.appendChild(el('div', a.tx, 'rectx'));
+    }
+    return w;
+  };
+
   /* reference, link and image lines */
   P.special = function (n, lk) {
     var me = this, w = el('div', null, 'special');
@@ -558,53 +673,6 @@
       l.textContent = n.title || n.url;
       l.classList.add('linkline');
       w.appendChild(l);
-    } else if (n.t === 'rec') {
-      var box = el('div', null, 'recline');
-      w.appendChild(box);
-      var recId = U.record && U.record.recording(), txSt = U.record && U.record.txState(n.id);
-      if (recId === n.id) {
-        /* this line is recording right now */
-        box.appendChild(el('span', null, 'recdot'));
-        var tm = el('span', '0:00', 'rectime');
-        tm.id = 'rectime-' + n.id;
-        box.appendChild(tm);
-        var st = el('button', null, 'recbtn recstop');
-        st.type = 'button';
-        st.setAttribute('aria-label', 'Stop');
-        st.appendChild(icon('stop', 'ic'));
-        st.addEventListener('click', function () { U.record.stop(); });
-        box.appendChild(st);
-      } else if (txSt) {
-        var note = txSt.phase === 'download' ? 'Downloading ' + txSt.pct + '%' : 'Transcribing ' + (txSt.cur + 1) + '/' + txSt.tot;
-        box.appendChild(el('span', note, 'rectime'));
-      } else if (txErr[n.id]) {
-        box.appendChild(el('span', txErr[n.id], 'rectime recerr'));
-      } else {
-        var playing = U.record && U.record.playing() === n.id;
-        var pb = el('button', null, 'recbtn');
-        pb.type = 'button';
-        pb.setAttribute('aria-label', playing ? 'Stop' : 'Play');
-        pb.appendChild(icon(playing ? 'stop' : 'play', 'ic'));
-        pb.addEventListener('click', function () { U.record.play(n, { redraw: function () { me.draw(); } }); });
-        box.appendChild(pb);
-        box.appendChild(el('span', U.record.fmt(n.a ? n.a.dur : 0), 'rectime'));
-        if (!(n.a && n.a.tx)) {
-          var tb = el('button', null, 'recbtn');
-          tb.type = 'button';
-          tb.setAttribute('aria-label', 'Transcribe');
-          tb.appendChild(icon('tscript', 'ic'));
-          tb.addEventListener('click', function () {
-            txErr[n.id] = null;
-            U.record.transcribe(n, {
-              redraw: function () { me.draw(); },
-              done: function (text) { n.a = { dur: n.a ? n.a.dur : 0, tx: text }; me.save(n.id, ['a']); me.draw(); },
-              fail: function () { txErr[n.id] = 'Download failed, tap to retry'; me.draw(); }
-            });
-          });
-          box.appendChild(tb);
-        }
-      }
-      if (n.a && n.a.tx) { w.style.flexWrap = 'wrap'; w.classList.add('recwrap'); w.appendChild(el('div', n.a.tx, 'rectx')); }
     } else {
       var box = el('div', null, 'imgline');
       w.appendChild(box);
@@ -656,10 +724,10 @@
       var id = idOf();
       me.flush(id);
       var n = me.nodes[id];
-      if (n && n._new && n.title === '' && !n.fl.length) {
+      if (n && n._new && n.title === '' && !n.fl.length && !n.a) {
         setTimeout(function () {
           var cur = me.nodes[id];
-          if (!cur || !cur._new || cur.title !== '' || !me.host.isConnected) return;
+          if (!cur || !cur._new || cur.title !== '' || cur.a || !me.host.isConnected) return;
           if (document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('ltxt') && me.host.contains(document.activeElement)) {
             if (document.activeElement.dataset.id === id) return;
           }
@@ -835,18 +903,14 @@
 
   /* A voice record line: start recording right away; the audio file is saved when recording stops. */
   P.doRec = function (id) {
-    var me = this, t = this.special_at(id, { t: 'rec', a: null, title: '' });
-    this.save(t.id, ['title', 't', 'parent', 'order']);
+    var me = this, t = this.nodes[id];
+    if (!t || (t.a && t.a.dur)) { this.draw({ id: id }); return; }   /* a line holds one record; delete its audio first */
+    var had = t.a;
     this.draw();
     U.record.start(t, {
       redraw: function () { me.draw(); },
-      done: function (a) { t.a = a; me.save(t.id, ['a']); me.draw(); },
-      fail: function () {
-        /* no microphone or recording failed: the empty record line goes away */
-        t.t = ''; t.a = null;
-        me.save(t.id, ['t', 'a']);
-        me.draw({ id: t.id });
-      }
+      done: function (a) { t.a = { dur: a.dur, tx: had && had.tx || '', hide: 0 }; me.save(t.id, ['a']); me.draw(); },
+      fail: function () { me.draw({ id: t.id }); }   /* no microphone or recording failed: the line stays as it was */
     });
   };
 
@@ -907,7 +971,7 @@
     if (e.key === 'Tab') { e.preventDefault(); this.move(id, e.shiftKey ? 'out' : 'in'); return; }
     if (e.key === 'Backspace' && pos === 0 && end === 0) {
       if (n.t || n.cb) { e.preventDefault(); n.t = ''; n.cb = 0; this.save(id, ['t', 'cb']); this.draw({ id: id, pos: 0 }); return; }
-      if (ta.value === '' && !this.kids(id).length && !(n.fl && n.fl.length)) {
+      if (ta.value === '' && !this.kids(id).length && !(n.fl && n.fl.length) && !n.a) {
         e.preventDefault();
         var prev = this.prevLine(id);
         this.removeLine(id, prev);
