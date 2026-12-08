@@ -354,7 +354,7 @@
   /* ============ Start ============ */
   async function init() {
     /* Transcription was removed: drop what it left on the device. */
-    ['whisper-v1', 'whisper-v2', 'whisper-v3'].forEach(function (n) { if (window.caches) caches.delete(n); });
+    if (window.caches) caches.keys().then(function (ks) { ks.forEach(function (k) { if (/^whisper/.test(k)) caches.delete(k); }); });
     localStorage.removeItem('ultima-txq'); localStorage.removeItem('ultima-txlog');
     localStorage.removeItem('ultima.dbx.cursor');   /* old version kept it in localStorage; sync now keeps it in the store */
     var fin = await U.session.finishLogin();
