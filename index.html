@@ -18,9 +18,9 @@
 <header id="hbar">
 <nav id="pathbox" aria-label="Path"></nav>
 <div id="hright">
-<button id="bellbtn" class="rbtn" type="button" aria-label="Alerts" title="Alerts" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span id="bellbadge" hidden>0</span></button>
+<button id="bellbtn" class="rbtn" type="button" aria-label="Alerts" title="Alerts" aria-haspopup="dialog" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg><span id="bellbadge" hidden>0</span></button>
 <button id="signin" class="rbtn" type="button" aria-label="Sign in" title="Sign in" aria-haspopup="true">
-<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></svg>
 <svg id="spin" viewBox="0 0 44 44" aria-hidden="true"><circle class="tr" cx="22" cy="22" r="21"/><path id="wv" d=""/></svg>
 </button>
 </div>
@@ -28,9 +28,9 @@
 <nav id="bbar" aria-label="Main">
 <button id="lockbtn" class="rbtn" type="button" aria-label="Lock this page" title="Lock this page" aria-pressed="false"><svg class="lo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/></svg><svg class="lc" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></button>
 <button id="tagsbtn" class="rbtn" type="button" aria-label="Tags" title="Tags"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/></svg></button>
-<button id="homebtn" class="rbtn" type="button" aria-label="Home" title="Home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg></button>
-<span class="bslot" id="bgraph" hidden></span>
-<span class="bslot" id="bsearch" hidden></span>
+<button id="homebtn" class="rbtn" type="button" aria-label="Home" title="Home"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"/></svg></button>
+<button id="graphbtn" class="rbtn" type="button" aria-label="Graph" title="Graph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="7" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M8 8l3 8M16 8l-3 8M8.5 7h7"/></svg></button>
+<button id="searchbtn" class="rbtn" type="button" aria-label="Search" title="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
 </nav>
 <div id="pop" hidden role="dialog"></div>
 <div id="sets" hidden role="dialog" aria-modal="true" aria-label="Settings"></div>
@@ -54,6 +54,7 @@
 <script src="js/itempage.js"></script>
 <script src="js/tagslist.js"></script>
 <script src="js/bin.js"></script>
+<script src="js/soon.js"></script>
 <script src="js/home.js"></script>
 <script src="js/datepick.js"></script>
 <script src="js/clock.js"></script>
