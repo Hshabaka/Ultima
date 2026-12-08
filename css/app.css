@@ -752,8 +752,10 @@ body.selmode #bbar{display:none}
 #selbar .rbtn{width:40px;height:40px}
 #selbar .rbtn svg{width:20px;height:20px}
 /* slim line actions bar while lines are selected: narrow, centered, small icons */
-.otool.selmode{left:50%;right:auto;transform:translateX(-50%);gap:0;padding:2px 4px;border-radius:999px;box-shadow:0 2px 8px var(--shadow)}
-.otool.selmode .kt{flex:none;width:28px;height:26px;border-radius:999px;font-size:13px}
-.otool.selmode .kt svg{width:14px;height:14px}
-.otool.selmode{bottom:calc(14px + env(safe-area-inset-bottom)) !important}
-.otool.selmode .kt[data-act=slash],.otool.selmode .kt[data-act=at],.otool.selmode .kt[data-act=attach]{opacity:.3;pointer-events:none}
+
+#selbar{bottom:calc(14px + env(safe-area-inset-bottom));gap:8px}
+#selbar .rbtn{width:44px;height:44px}
+#selbar .rbtn svg{width:22px;height:22px}
+#selbar .rbtn.sm{width:38px;height:38px}
+#selbar .rbtn.sm svg{width:19px;height:19px}
+body.selmode .otool{display:none !important}
