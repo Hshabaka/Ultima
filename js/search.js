@@ -149,7 +149,7 @@
     inp.oninput = function () { clearTimeout(t); t = setTimeout(draw, 100); };
     inp.onkeydown = function (e) { if (e.key === 'Escape') { inp.value = ''; draw(); } };
     draw();
-    setTimeout(function () { try { inp.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }, 120);
+    /* no auto focus: the keyboard opens only when the path bar is tapped */
   }
 
   U.register({ id: 'search', title: 'Search', parent: 'home', render: render });

@@ -163,18 +163,23 @@
         });
       }
     }
-    function frame() {
-      if (!box.isConnected || document.hidden) { running = false; return; }
-      var e = step(); alpha = Math.max(0.05, alpha * 0.985);
-      if (!fitted && N.length > 1 && frames > 40) { fit(); fitted = true; }
+    var calm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches), last = 0;
+    /* The map keeps moving gently while it is on screen (about 30 frames a second). It stops when the page is
+       left or hidden, and wakes again when it is shown or a dot is dragged. With reduced motion it settles and rests. */
+    function frame(ts) {
+      if (!cv.isConnected || document.hidden) { running = false; return; }
+      if (ts - last < 30) { requestAnimationFrame(frame); return; }
+      last = ts;
+      var e = step(); alpha = Math.max(calm ? 0.05 : 0.2, alpha * 0.985);
+      if (!calm) N.forEach(function (n) { if (!(drag && drag.node === n)) { n.vx += (Math.random() - 0.5) * 0.3; n.vy += (Math.random() - 0.5) * 0.3; } });
       frames++;
       draw();
-      if (e < 0.0004 && !drag && frames > 60) { running = false; if (!fitted) { fit(); fitted = true; } draw(); return; }
+      if (calm && e < 0.0004 && !drag && frames > 60) { running = false; return; }
       requestAnimationFrame(frame);
     }
     var frames = 0;
     function kick() { alpha = Math.max(alpha, 0.4); if (!running) { running = true; requestAnimationFrame(frame); } else { draw(); } }
-    document.addEventListener('visibilitychange', function () { if (!document.hidden && box.isConnected && !running) { running = true; requestAnimationFrame(frame); } });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden && cv.isConnected && !running) { running = true; requestAnimationFrame(frame); } });
 
     size(); fit();
     if (window.ResizeObserver) new ResizeObserver(function () { size(); if (!touched) fit(); draw(); }).observe(cv);
@@ -182,13 +187,13 @@
     /* settle without animation first for small maps, so there is something steady to look at at once */
     for (var s = 0; s < 220; s++) { step(); alpha = Math.max(0.05, alpha * 0.985); }
     fit(); fitted = true; alpha = 0.3; draw();
-    running = false;
+    running = true; requestAnimationFrame(frame);
 
     function pos(ev) { var r = cv.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; }
     function world(p) { return { x: (p.x - view.x) / view.k, y: (p.y - view.y) / view.k }; }
     function hit(p) {
       var w = world(p), best = null, bd = 1e9;
-      N.forEach(function (n) { var dx = n.x - w.x, dy = n.y - w.y, d = Math.sqrt(dx * dx + dy * dy); if (d < n.r + 10 / view.k && d < bd) { bd = d; best = n; } });
+      N.forEach(function (n) { var dx = n.x - w.x, dy = n.y - w.y, d = Math.sqrt(dx * dx + dy * dy); if (d < n.r + 16 / view.k && d < bd) { bd = d; best = n; } });
       return best;
     }
     cv.addEventListener('pointerdown', function (ev) {
