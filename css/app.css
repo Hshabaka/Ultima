@@ -28,16 +28,6 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 #pop button:first-child{margin-top:0}
 #pop button:hover{background:var(--hov)}
 #pop #msg{color:var(--err);margin:0 0 4px}
-#pop .mh{display:flex;align-items:center;gap:12px;padding:8px 2px}
-#pop .av{flex:none;width:40px;height:40px;border-radius:50%;border:2px solid var(--green);display:grid;place-items:center;color:var(--ico)}
-#pop .av svg{width:20px;height:20px}
-#pop .av.off{border-color:#d6455b}
-#pop .stc{flex:none;width:12px;height:12px;margin-left:auto}
-#pop .mh b{margin:0}
-#pop .mi{display:flex;align-items:center;gap:12px;width:100%;height:40px;margin:0;padding:0 8px;border:0;border-radius:8px;background:transparent;text-align:left}
-#pop .mi svg{width:20px;height:20px;flex:none;color:var(--ico)}
-#pop .mi:hover{background:var(--hov)}
-#pop hr{border:0;border-top:1px solid var(--line);margin:6px 0}
 #sets{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;padding:16px;z-index:60}
 #sets[hidden]{display:none}
 #sets .card{width:100%;max-width:420px;max-height:85vh;max-height:85dvh;overflow:auto;box-sizing:border-box;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px var(--shadow);padding:18px}
@@ -45,8 +35,6 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 #sets h2{margin:0;font-size:18px;font-weight:600}
 #sets .x{width:36px;height:36px;border-radius:50%;border:0;background:transparent;color:var(--ico);font-size:22px;line-height:1;cursor:pointer}
 #sets .x:hover{background:var(--hov)}
-#sets .sec{padding:12px 0;border-top:1px solid var(--line)}
-#sets .sec h3{margin:0 0 8px;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
 #sets .row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:36px;font-size:15px}
 #sets .row input[type=checkbox]{width:20px;height:20px;margin:0;accent-color:#22c55e}
 #sets select{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;height:34px;padding:0 8px}
@@ -58,7 +46,6 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 #sets .row[hidden]{display:none}
 
 /* Menu items: icon + text (the text must not use the muted style of other menu spans). */
-#pop .mi span{margin:0;color:inherit}
 
 /* Modal text and buttons (used by the log out warning and the sync choice dialog). */
 #sets .ptext{margin:0 0 8px;line-height:1.45;white-space:pre-line}
@@ -487,12 +474,7 @@ html,body{overscroll-behavior-x:none}
 .ofrow .vctl:hover,.pfrow .vctl:hover,.ofrow .vin:hover,.pfrow .vin:hover,.ofrow .vctl:focus,.pfrow .vctl:focus,.ofrow .vin:focus,.pfrow .vin:focus{background:var(--bg);border-color:var(--fbox2)}
 .pfrow{background:var(--fbox);border-bottom:0;padding:3px 10px;margin:2px 0;border-radius:8px}
 #savemsg{top:12px;bottom:auto;z-index:30}
-#sets .binopen{display:flex;align-items:center;gap:10px;width:100%;min-height:40px;padding:0;border:0;background:transparent;color:var(--fg);font:inherit;font-size:15px;cursor:pointer;text-align:left}
-#sets .binopen svg{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:var(--ico)}
-#sets .binopen .bcount{margin-left:auto;min-width:22px;height:22px;padding:0 6px;box-sizing:border-box;border-radius:11px;background:var(--act);color:var(--muted);font-size:12px;line-height:22px;text-align:center}
-#sets .binopen .bcount:empty{display:none}
 #sets .brow{display:flex;align-items:center;gap:8px;min-height:44px;border-bottom:1px solid var(--line)}
-#sets .brow:last-child{border-bottom:0}
 #sets .btxt{flex:1;min-width:0;display:flex;flex-direction:column}
 #sets .bt{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #sets .bs{font-size:12px;color:var(--muted)}
@@ -501,7 +483,6 @@ html,body{overscroll-behavior-x:none}
 #sets .bdel svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #sets .bdel.sure{color:var(--err);border-color:var(--err);padding:0 10px}
 #sets .ball{width:100%;margin-top:10px;color:var(--err);border-color:var(--err)}
-#sets .sec .row+.row{margin-top:8px}
 /* list lines: a plain dot (bullet list) or a number (numbering) instead of the glowing bullet */
 .bul.lit::before{background:var(--muted);box-shadow:none}
 .bul.num::before{display:none}
@@ -568,20 +549,9 @@ html,body{overscroll-behavior-x:none}
 .dclear,.ddone{height:34px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;cursor:pointer}
 .ddone{background:var(--focus);border-color:var(--focus);color:#fff}
 
-/* Theme switch in the Settings menu */
-#pop .trow{cursor:default}
-#pop .trow>span{flex:1}
-.tsw{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden;flex:none}
-#pop .tsw button{margin:0;width:auto;height:28px;border:0;border-radius:0;display:flex;align-items:center;font-size:12.5px;background:transparent}
-#pop .tsw button svg{width:14px;height:14px}
-#pop .tsw button.on{background:var(--focus);color:#fff}
 .alr>svg:not(.alc){width:14px;height:14px}
 .alb{overflow-x:hidden}
 @media (max-width:480px){.vicons .vi:not(.on){display:none}}
-#pop:has(.trow){min-width:268px}
-#pop .trow{gap:10px}
-#pop .tsw button{padding:0 8px;gap:4px}
-#pop .tsw button.on svg{color:#fff}
 .vdate{max-width:100%;min-width:0}
 .vdate .vtxt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .vicons{flex:none}
@@ -625,3 +595,27 @@ html,body{overscroll-behavior-x:none}
 #view.vin{animation:vin .18s ease-out}
 @keyframes vin{from{opacity:0}}
 @media (prefers-reduced-motion:reduce){#view.vin{animation:none}}
+
+/* User menu: the two cloud icons, then the bar with Settings and Theme */
+#pop .mclouds{display:flex;justify-content:center;gap:14px;margin:0 0 12px}
+#pop .av{flex:none;width:40px;height:40px;border-radius:50%;border:2px solid var(--green);display:grid;place-items:center;color:var(--ico)}
+#pop .av svg{width:20px;height:20px}
+#pop .av.off{border-color:var(--red)}
+#pop .mbar{display:flex;gap:8px;padding-top:10px;border-top:1px solid var(--line)}
+#pop .mbar:first-child{padding-top:0;border-top:0}
+#pop .ib{margin:0;width:40px;height:40px;padding:0;display:grid;place-items:center;border-radius:50%;color:var(--ico)}
+#pop .ib svg{width:20px;height:20px}
+
+/* Settings window: tabs on the left, the tab on the right */
+#sets.st .card{max-width:440px;height:min(460px,85dvh);display:flex;flex-direction:column;overflow:hidden}
+#sets .stbody{flex:1;min-height:0;display:flex;gap:12px}
+#sets .stabs{flex:none;width:84px;display:flex;flex-direction:column;gap:4px;border-right:1px solid var(--line);padding-right:10px}
+#sets .stab{height:38px;padding:0 10px;border:0;border-radius:8px;background:transparent;color:var(--fg);font:inherit;font-size:14px;text-align:left;cursor:pointer}
+#sets .stab:hover{background:var(--hov)}
+#sets .stab.on{background:var(--act);font-weight:600}
+#sets .spane{flex:1;min-width:0;overflow:auto}
+#sets .spane .row+.row{margin-top:8px}
+#sets .lout{width:100%;margin-top:14px}
+#sets .btop:not(:empty){margin-bottom:6px}
+#sets .btop .ball{margin:0}
+#sets .bbtn.bres svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
