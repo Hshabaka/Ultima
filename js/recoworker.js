@@ -47,7 +47,7 @@ function handle(e) {
       allText = []; lines = 0;
       var t0 = Date.now(), pcm = new Float32Array(m.buf), secs = pcm.length / 16000;
       /* The model is trained for short windows: a clip under 29 s uses a window of its own length (50 steps per second, plus margin); longer audio uses the full 30 s window. */
-      var ctx = secs < 29 ? Math.min(1500, Math.round(secs * 50) + 128) : 0;
+      var ctx = secs < 29 ? Math.min(1500, Math.round(secs * 50) + 32) : 0;
       Module.full_default(instance, pcm, m.lang || 'auto', 1, false, ctx);
       self.postMessage({ type: 'text', text: allText.join(' ').trim(), info: { secs: Math.round(secs * 10) / 10, ctx: ctx, ms: Date.now() - t0, segs: allText.length, lines: lines, mb: Math.round(Module.HEAPU8.length / 1048576) } });
     }
