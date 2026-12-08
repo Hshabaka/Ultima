@@ -74,6 +74,31 @@
   /* Add a new setting by adding one entry here. build(box) fills its section. */
   var stEl = null, reviewRow = null;
   var SETTINGS = [{
+    id: 'login', title: 'Login', build: function (box) {
+      U.remotes.forEach(function (r) {
+        var on = r.auth.signedIn(), a = on ? r.auth.account() : null;
+        var expired = on && U.sync.status.kind === 'auth' && U.sync.status.store === r.name;
+        var row = el('div', null, 'row');
+        var left = el('div');
+        left.appendChild(el('span', r.name));
+        left.appendChild(el('div', expired ? 'Sign-in expired' : on ? (a && a.email ? a.email : 'Connected') : 'Not connected', 'note'));
+        row.appendChild(left);
+        var b = el('button', expired ? 'Sign in again' : on ? 'Disconnect' : 'Connect');
+        b.type = 'button';
+        b.onclick = function () {
+          if (on && !expired) { disconnect(r); return; }
+          b.disabled = true;
+          U.session.login(r.id);
+        };
+        row.appendChild(b);
+        box.appendChild(row);
+      });
+      var lo = el('button', 'Log out', 'ubtn lout');
+      lo.type = 'button';
+      lo.onclick = function () { U.modal.close(); logout(); };
+      box.appendChild(lo);
+    }
+  }, {
     id: 'sync', title: 'Sync', build: function (box) {
       var r1 = el('label', null, 'row');
       r1.appendChild(el('span', 'Sync'));
@@ -136,27 +161,6 @@
       }
       num.onchange = apply;
       unit.onchange = apply;
-    }
-  }, {
-    id: 'stores', title: 'Stores', build: function (box) {
-      U.remotes.forEach(function (r) {
-        var on = r.auth.signedIn(), a = on ? r.auth.account() : null;
-        var expired = on && U.sync.status.kind === 'auth' && U.sync.status.store === r.name;
-        var row = el('div', null, 'row');
-        var left = el('div');
-        left.appendChild(el('span', r.name));
-        left.appendChild(el('div', expired ? 'Sign-in expired' : on ? (a && a.email ? a.email : 'Connected') : 'Not connected', 'note'));
-        row.appendChild(left);
-        var b = el('button', expired ? 'Sign in again' : on ? 'Disconnect' : 'Connect');
-        b.type = 'button';
-        b.onclick = function () {
-          if (on && !expired) { disconnect(r); return; }
-          b.disabled = true;
-          U.session.login(r.id);
-        };
-        row.appendChild(b);
-        box.appendChild(row);
-      });
       if (U.session.active().length > 1) {
         var vr = el('div', null, 'row'), vl = el('div'), vn = el('div', 'Check that both stores match this device', 'note');
         vl.appendChild(el('span', 'Check copy'));
@@ -181,89 +185,83 @@
       }
     }
   }, {
-    id: 'bin', title: 'Recycle Bin', build: function (box) { U.bin.build(box); }
+    id: 'bin', title: 'Delete', build: function (box) { U.bin.build(box, function () { openSettings('bin'); }); }
   }];
 
-  function openSettings() {
-    stEl = null;
-    reviewRow = null;
-    var body = el('div');
+  var lastTab = 'login';
+  function openSettings(tab) {
+    var body = el('div', null, 'stbody'), tabs = el('div', null, 'stabs'), pane = el('div', null, 'spane');
+    function show(st) {
+      lastTab = st.id;
+      stEl = null;
+      reviewRow = null;
+      Array.prototype.forEach.call(tabs.children, function (b) {
+        var on = b.getAttribute('data-tab') === st.id;
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      pane.textContent = '';
+      st.build(pane);
+    }
     SETTINGS.forEach(function (st) {
-      var sec = el('div', null, 'sec');
-      sec.appendChild(el('h3', st.title));
-      st.build(sec);
-      body.appendChild(sec);
+      var b = el('button', st.title, 'stab');
+      b.type = 'button';
+      b.setAttribute('data-tab', st.id);
+      b.onclick = function () { show(st); };
+      tabs.appendChild(b);
     });
-    U.modal.open('Settings', body);
+    body.appendChild(tabs);
+    body.appendChild(pane);
+    U.modal.open('Settings', body, { cls: 'st' });
+    show(SETTINGS.filter(function (st) { return st.id === (tab || lastTab); })[0] || SETTINGS[0]);
   }
 
   /* ============ Menu ============ */
-  var ICO = {
-    gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
-    out: '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>'
-  };
-  function mitem(ico, txt) {
-    var b = el('button', null, 'mi');
+  function ibtn(label, node) {
+    var b = el('button', null, 'ib');
     b.type = 'button';
-    b.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ico + '</svg>';
-    b.appendChild(el('span', txt));
+    b.setAttribute('aria-label', label);
+    b.title = label;
+    b.appendChild(node);
     return b;
   }
 
-  /* The Theme row of the Settings menu: Light | Dark. */
-  function themeRow() {
-    var r = el('div', null, 'mi trow');
-    r.appendChild(U.fields.svg(root.getAttribute('data-theme') === 'dark' ? 'moon' : 'sun'));
-    r.appendChild(el('span', 'Theme'));
-    var sw = el('div', null, 'tsw'); sw.setAttribute('role', 'group'); sw.setAttribute('aria-label', 'Theme');
-    [['light', 'Light', 'sun'], ['dark', 'Dark', 'moon']].forEach(function (o) {
-      var b = el('button', null, 'tsb'); b.type = 'button';
-      var on = (root.getAttribute('data-theme') === 'dark') === (o[0] === 'dark');
-      if (on) b.classList.add('on');
-      b.setAttribute('aria-pressed', on ? 'true' : 'false');
-      b.appendChild(U.fields.svg(o[2]));
-      b.appendChild(el('span', o[1]));
-      b.addEventListener('click', function (e) {
-        e.stopPropagation();
-        theme(o[0]);
-        Array.prototype.forEach.call(sw.children, function (c, i) { c.classList.toggle('on', c === b); c.setAttribute('aria-pressed', c === b ? 'true' : 'false'); });
-        r.firstChild.replaceWith(U.fields.svg(o[0] === 'dark' ? 'moon' : 'sun'));
-      });
-      sw.appendChild(b);
-    });
-    r.appendChild(sw);
-    return r;
+  /* The bottom bar of the menu: Settings (signed in only) on the left, Theme next to it (tap switches light and dark). */
+  function menuBar(withSettings) {
+    var bar = el('div', null, 'mbar');
+    if (withSettings) {
+      var gb = ibtn('Settings', U.fields.svg('gear'));
+      gb.onclick = function () { pop.hidden = true; openSettings(); };
+      bar.appendChild(gb);
+    }
+    var dark = function () { return root.getAttribute('data-theme') === 'dark'; };
+    var tb = ibtn('Theme', U.fields.svg(dark() ? 'moon' : 'sun'));
+    tb.onclick = function (e) {
+      e.stopPropagation();
+      theme(dark() ? 'light' : 'dark');
+      tb.replaceChildren(U.fields.svg(dark() ? 'moon' : 'sun'));
+    };
+    bar.appendChild(tb);
+    return bar;
   }
 
   function openPop(err) {
     pop.textContent = '';
     var act = U.session.active();
     if (act.length) {
+      var cl = el('div', null, 'mclouds');
       U.remotes.forEach(function (r) {
-        var on = r.auth.signedIn();
-        var h = el('div', null, 'mh'), av = el('div', null, 'av' + (on ? '' : ' off'));
+        var on = r.auth.signedIn(), av = el('div', null, 'av' + (on ? '' : ' off'));
         av.appendChild(U.fields.svg(r.id === 'od' ? 'onedrive' : 'dropbox'));
-        h.appendChild(av);
-        var ht = el('div');
-        ht.appendChild(el('b', r.name));
-        h.appendChild(ht);
-        var c = U.fields.dot(on ? '#34a46c' : '#d6455b', 'stc');
-        c.setAttribute('role', 'img');
-        c.setAttribute('aria-label', r.name + (on ? ': connected' : ': not connected'));
-        h.appendChild(c);
-        pop.appendChild(h);
+        av.setAttribute('role', 'img');
+        av.setAttribute('aria-label', r.name + (on ? ': connected' : ': not connected'));
+        av.title = av.getAttribute('aria-label');
+        cl.appendChild(av);
       });
-      pop.appendChild(document.createElement('hr'));
-      var m1 = mitem(ICO.gear, 'Settings');
-      m1.onclick = function () { pop.hidden = true; openSettings(); };
-      pop.appendChild(m1);
-      pop.appendChild(themeRow());
-      pop.appendChild(document.createElement('hr'));
-      var m2 = mitem(ICO.out, 'Log out');
-      m2.onclick = logout;
-      pop.appendChild(m2);
+      pop.appendChild(cl);
+      pop.appendChild(menuBar(true));
     } else {
-      pop.appendChild(themeRow());
+      pop.appendChild(menuBar(false));
       if (err) {
         var m = el('span', err);
         m.id = 'msg';
