@@ -116,11 +116,21 @@
     return ((n && m.indexOf(n) < 0 ? n + ' ' : '') + m).trim().slice(0, 90) || 'unknown';
   }
 
+  /* One line for the spinner: what the engine is doing now and for how long, so it never looks stuck. */
+  var LIMIT = { engine: 120000, audio: 60000, run: 360000 };   /* ms with no answer before giving up */
+  function txLabel(t) {
+    var sec = Math.round((Date.now() - t.t0) / 1000);
+    if (t.phase === 'download') return 'Downloading ' + t.pct + '%';
+    if (t.phase === 'engine') return 'Starting engine ' + sec + ' s';
+    if (t.phase === 'audio') return 'Reading audio ' + sec + ' s';
+    return 'Transcribing ' + (t.cur + 1) + '/' + t.tot + ', ' + sec + ' s';
+  }
+  function setPhase(p) { if (!tx) return; tx.phase = p; tx.t0 = Date.now(); redraw(); }
+  function endTx() { clearInterval(tx.timer); var h = tx.hooks; tx = null; return h; }
+
   function failTx(msg) {
     if (!tx) return;
-    var h = tx.hooks;
-    tx = null;
-    h.fail(msg);
+    endTx().fail(msg);
   }
 
   function ensureWorker(buf) {
@@ -287,25 +297,33 @@
     pendingPcm.shift();
     textSoFar += (textSoFar && text ? '\n' : '') + text;
     tx.cur = tx.tot - pendingPcm.length;
+    tx.t0 = Date.now();
     redraw();
     if (pendingPcm.length) { sendNext(); return; }
-    var done = textSoFar, h = tx.hooks;
-    tx = null;
-    h.done(done);
+    var done = textSoFar;
+    endTx().done(done);
   }
 
   /* Transcribe the record on node. hooks: { redraw, done(text), fail(msg) } */
   function transcribe(node, hooks) {
     if (tx) return hooks.fail('busy');
-    tx = { id: node.id, phase: 'download', pct: 0, cur: 0, tot: 0, hooks: hooks };
+    tx = { id: node.id, phase: 'download', pct: 0, cur: 0, tot: 0, hooks: hooks, t0: Date.now() };
+    tx.timer = setInterval(function () {
+      var lim = LIMIT[tx.phase];
+      if (lim && Date.now() - tx.t0 > lim) {
+        var ph = tx.phase;
+        if (worker) { worker.terminate(); worker = null; workerReady = false; }
+        failTx(ph + ': no answer after ' + Math.round(lim / 60000) + ' min');
+      } else redraw();
+    }, 1000);
     var stage = 'download';
     hooks.redraw();
     getModel().then(function (buf) {
       if (!tx) return;
-      stage = 'engine';
+      stage = 'engine'; setPhase('engine');
       return ensureWorker(buf).then(function () {
         if (!tx) return;
-        stage = 'audio';
+        stage = 'audio'; setPhase('audio');
         return U.data.read('/records/' + node.id + '.webm');
       });
     }).then(function (dataUrl) {
@@ -319,10 +337,9 @@
       if (!parts.length) throw new Error('no audio');
       pendingPcm = parts;
       textSoFar = '';
-      tx.phase = 'run';
       tx.tot = parts.length;
       tx.cur = 0;
-      redraw();
+      setPhase('run');
       sendNext();
     }).catch(function (e) {
 
@@ -341,6 +358,7 @@
     stopPlay: stopPlay,
     transcribe: transcribe,
     txState: txState,
+    txLabel: txLabel,
     model: {
       size: MODEL.size,
       state: function () { return mdl; },
