@@ -574,14 +574,7 @@
     function changed() { if (!a.dur && !a.tx) n.a = null; else n.a = a; me.save(n.id, ['a']); me.draw(); }
     function startTx() {
       txErr[n.id] = null;
-      U.record.transcribe(n, {
-        redraw: function () { me.draw(); },
-        done: function (text) {
-          if (!text) { txErr[n.id] = 'No speech found. Tap to retry'; me.draw(); return; }
-          a.tx = text; a.hide = 0; n.a = a; me.save(n.id, ['a']); me.draw();
-        },
-        fail: function (msg) { txErr[n.id] = 'Failed, ' + msg + '. Tap to retry'; me.draw(); }
-      });
+      U.record.transcribe(n, me.txHooks(n.id));
     }
 
     if (recId === n.id) {
@@ -667,6 +660,22 @@
     }
     return w;
   }
+  /* What a transcription does to the line with this id: redraw while it runs, save the text, or show why nothing came. */
+  P.txHooks = function (id) {
+    var me = this;
+    return {
+      redraw: function () { me.draw(); },
+      done: function (text) {
+        var n = me.nodes[id];
+        if (!n) return;
+        if (!text) { txErr[id] = 'No speech found. Tap to retry'; me.draw(); return; }
+        var a = n.a || { dur: 0, tx: '', hide: 0 };
+        a.tx = text; a.hide = 0; n.a = a;
+        me.save(id, ['a']); me.draw();
+      },
+      fail: function (msg) { txErr[id] = 'Failed, ' + msg + '. Tap to retry'; me.draw(); }
+    };
+  };
   P.recrow = function (n, lk) { return recRow(this, n, lk); };
 
   /* reference, link and image lines */
@@ -932,7 +941,11 @@
     this.draw();
     U.record.start(t, {
       redraw: function () { me.draw(); },
-      done: function (a) { t.a = { dur: a.dur, tx: had && had.tx || '', hide: 0 }; me.save(t.id, ['a']); me.draw(); },
+      done: function (a) {
+        t.a = { dur: a.dur, tx: had && had.tx || '', hide: 0 };
+        me.save(t.id, ['a']); me.draw();
+        U.record.auto(t, me.txHooks(t.id));
+      },
       fail: function () { me.draw({ id: t.id }); }   /* no microphone or recording failed: the line stays as it was */
     });
   };
