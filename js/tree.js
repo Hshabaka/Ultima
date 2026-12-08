@@ -54,8 +54,9 @@
         url: n.url ? String(n.url) : '',                  // link lines: the address
         img: n.img ? String(n.img) : '',                  // img lines: id of the file in /media/
         dt: isFinite(+n.dt) ? +n.dt : 0,                    // when it was deleted (ms); pages deleted together share it
-        a: n.a && typeof n.a === 'object' && !Array.isArray(n.a)      // voice record on the line: { dur seconds (0 = audio deleted), tx transcript, hide 1 = transcript collapsed }
-          ? { dur: isFinite(+n.a.dur) ? +n.a.dur : 0, tx: typeof n.a.tx === 'string' ? n.a.tx : '', hide: n.a.hide ? 1 : 0 } : null,
+        a: n.a && typeof n.a === 'object' && !Array.isArray(n.a) && +n.a.dur > 0      // voice record on the line: { dur seconds }; audio is in the cloud (audio.js)
+          ? { dur: +n.a.dur } : null,
+        _strip: !!(n.a && typeof n.a === 'object' && (n.a.tx !== undefined || n.a.hide !== undefined || !(+n.a.dur > 0))),   // saved by the removed transcription feature: rewritten below
         lk: n.lk === true,                                 // page lock: no editing of the content of this page
         fl: Array.isArray(n.fl) ? n.fl.map(function (f) {  // fields typed on the line itself: { id, name, type, value }
           return { id: String(f.id || rid()), name: String(f.name || ''), type: ['text', 'date', 'number', 'url'].indexOf(f.type) >= 0 ? f.type : 'text', value: f.value == null ? '' : f.value };
@@ -154,6 +155,7 @@
       if (guard >= 1000) bad = 'loop';
       if (bad) { recovered.push({ id: id, reason: bad }); nodes[id].parent = null; nodes[id]._recovered = true; }
     }
+    for (var sid in nodes) if (nodes[sid]._strip) { nodes[sid]._strip = false; await saveNode(nodes[sid]); }   /* drop old transcripts from the stored file */
     var t = new Tree(nodes, problems);
     t._recovered = recovered;
     return t;
