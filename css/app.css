@@ -781,3 +781,19 @@ body.selmode .addbar{display:none !important}
 .fshade[hidden]{display:none}
 .fshade .fields{padding:2px 0 4px}
 .fscrim{position:fixed;inset:0;z-index:45;background:rgba(0,0,0,.12)}
+
+/* Tag popup: real tag colors */
+.picklist.tgl{gap:8px;padding:2px}
+.pkrow.tgrow{flex-direction:row;justify-content:flex-start;align-items:center;gap:12px;min-height:46px;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.pkrow.tgrow:hover{background:var(--act)}
+.tgdot{flex:none;width:14px;height:14px;border-radius:50%;background:var(--c);box-shadow:0 0 0 4px var(--cs)}
+.tgchip{height:26px;padding:0 12px;font-size:14.5px}
+/* Move popup: real page tree */
+.picklist.tree{gap:1px}
+.pkrow.pktree{flex-direction:row;justify-content:flex-start;align-items:center;gap:6px;min-height:42px;padding:0 8px;cursor:pointer;font-size:15px}
+.pkrow.pktree.d1{padding-left:28px}.pkrow.pktree.d2{padding-left:48px}.pkrow.pktree.d3{padding-left:68px}.pkrow.pktree.d4{padding-left:88px}.pkrow.pktree.d5{padding-left:108px}.pkrow.pktree.d6{padding-left:128px}.pkrow.pktree.d7{padding-left:148px}.pkrow.pktree.d8{padding-left:168px}
+.pkchev{flex:none;width:28px;height:28px;display:grid;place-items:center;padding:0;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer}
+.pkchev.none{visibility:hidden}
+.pkchev svg{width:16px;height:16px}
+.pkdot{flex:none;width:9px;height:9px;border-radius:50%;background:#9aa0a6}
+.pktree svg.pkhome{flex:none;width:18px;height:18px;color:var(--ico)}
