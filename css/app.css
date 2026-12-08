@@ -621,3 +621,24 @@ html,body{overscroll-behavior-x:none}
 #sets .btop:not(:empty){margin-bottom:6px}
 #sets .btop .ball{margin:0}
 #sets .bbtn.bres svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+/* Desktop clock time picker */
+.dtime{cursor:pointer;text-align:left}
+.dtime:hover{background:var(--hov)}
+.tclk .tc-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.tclk .tc-read{display:flex;align-items:center;font-size:36px;font-weight:600;color:var(--muted)}
+.tclk .tc-read button{border:0;background:transparent;color:inherit;font:inherit;padding:0 2px;cursor:pointer;border-radius:8px}
+.tclk .tc-read button.on{color:var(--focus)}
+.tclk .tc-ap{display:flex;flex-direction:column;gap:6px}
+.tclk .tc-ap button{width:54px;height:32px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;font-size:14px;cursor:pointer}
+.tclk .tc-ap button.on{background:var(--focus);border-color:var(--focus);color:#fff}
+.tclk .tc-face{display:block;width:100%;max-width:300px;margin:0 auto;touch-action:none;cursor:pointer;user-select:none}
+.tclk .tc-bg{fill:var(--hov)}
+.tclk .tc-tk{stroke:var(--muted);stroke-width:1;opacity:.7}
+.tclk .tc-tk.five{stroke:var(--fg);stroke-width:2;opacity:1}
+.tclk .tc-hand{stroke:var(--focus);stroke-width:2}
+.tclk .tc-dot{fill:var(--focus)}
+.tclk .tc-knob{fill:var(--focus)}
+.tclk .tc-n{fill:var(--fg);font-size:17px;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.tclk .tc-n.sel{fill:#fff}
+.tclk .tc-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
