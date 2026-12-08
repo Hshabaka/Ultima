@@ -14,7 +14,7 @@
           dirty    true while any connected store has not received the latest change
           deleted  true while a delete has not reached every store
           conflict null, or per store: { dbx: { rev, modified } or { deleted: true } } when that store has a newer version
-   queue  reserved for later (ordered list of waiting actions)
+   queue  voice audio waiting to be uploaded to the cloud (audio.js)
    meta   small values: the change cursor and listing signature per store, the connected stores, kept backups
 
    Records written by the first version (one "rev", one "conflict") are converted when they are read.
