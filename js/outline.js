@@ -161,7 +161,6 @@
 
   /* The one small line shown while a save keeps failing. It goes away when a save works. */
   var failed = 0;
-  /* Transcribe errors per line id, cleared on the next tap. */
   function saveMsg(show, retry) {
     var m = document.getElementById('savemsg');
     if (!show) { if (m) m.remove(); return; }
@@ -540,15 +539,15 @@
   };
 
 
-  /* A voice record under its line: audio row (play, bar, time, transcribe, delete audio) and a transcript row
-     (show/hide, delete transcript). Deleting audio or transcript asks with a second tap on the same button. */
+  /* A voice record under its line: audio row (play, bar, time, delete audio) and the note when the audio is not in the cloud yet.
+     Deleting audio asks with a second tap on the same button. */
   var armed = null;   /* the button waiting for its confirming tap */
   function disarm() { if (armed) { armed.btn.classList.remove('sure'); armed.btn.textContent = ''; armed.btn.appendChild(icon('trash', 'ic')); armed = null; } }
   document.addEventListener('click', function (e) { if (armed && e.target !== armed.btn) disarm(); }, true);
 
   function recRow(me, n, lk) {
     var w = el('div', null, 'recwrap');
-    var a = n.a || { dur: 0, tx: '', hide: 0 };
+    var a = n.a || { dur: 0 };
     var recId = U.record.recording();
 
     function iconBtn(name, label, fn) {
@@ -570,7 +569,7 @@
       });
       return b;
     }
-    function changed() { if (!a.dur && !a.tx) n.a = null; else n.a = a; me.save(n.id, ['a']); me.draw(); }
+    function changed() { if (!a.dur) n.a = null; else n.a = a; me.save(n.id, ['a']); me.draw(); }
 
     if (recId === n.id) {
       var r0 = el('div', null, 'recline');
@@ -618,16 +617,6 @@
     var note = a.dur ? U.audio.note(n.id) : '';
     if (note) w.appendChild(el('div', note, 'recerr'));
 
-    if (a.tx) {
-      var tl = el('div', null, 'recline txline');
-      tl.appendChild(icon('tscript', 'ic'));
-      tl.appendChild(el('span', 'Transcript', 'txlabel'));
-      var open = !a.hide;
-      tl.appendChild(iconBtn(open ? 'chevu' : 'chevd', open ? 'Hide transcript' : 'Show transcript', function () { a.hide = open ? 1 : 0; n.a = a; me.save(n.id, ['a']); me.draw(); }));
-      if (!lk) tl.appendChild(delBtn('Delete transcript', function () { a.tx = ''; a.hide = 0; changed(); }));
-      w.appendChild(tl);
-      if (open) w.appendChild(el('div', a.tx, 'rectx'));
-    }
     return w;
   }
   P.recrow = function (n, lk) { return recRow(this, n, lk); };
@@ -891,12 +880,11 @@
   P.doRec = function (id) {
     var me = this, t = this.nodes[id];
     if (!t || (t.a && t.a.dur)) { this.draw({ id: id }); return; }   /* a line holds one record; delete its audio first */
-    var had = t.a;
     this.draw();
     U.record.start(t, {
       redraw: function () { me.draw(); },
       done: function (a) {
-        t.a = { dur: a.dur, tx: had && had.tx || '', hide: 0 };
+        t.a = { dur: a.dur };
         me.save(t.id, ['a']); me.draw();
       },
       fail: function () { me.draw({ id: t.id }); }   /* no microphone or recording failed: the line stays as it was */

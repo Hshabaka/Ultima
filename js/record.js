@@ -1,4 +1,4 @@
-/* Voice records: a line carries a recording ({ t: 'rec', a: { dur, tx } }). The audio is kept in the cloud only (audio.js).
+/* Voice records: a line carries a recording ({ a: { dur } }). The audio is kept in the cloud only (audio.js).
    Recording is Opus in WebM (mono, 24 kbps). */
 (function () {
   'use strict';
@@ -50,7 +50,7 @@
     cleanup();
     if (!blob.size || dur < 1) return hooks.fail();
     U.blob.fromBlob(blob).then(function (dataUrl) {
-      return U.audio.save(id, dataUrl).then(function () { hooks.done({ dur: dur, tx: '' }); });
+      return U.audio.save(id, dataUrl).then(function () { hooks.done({ dur: dur }); });
     }, function () { hooks.fail(); });
   }
 
