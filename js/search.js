@@ -1,0 +1,159 @@
+/* Ultima Search: one box that looks through everything at once.
+   It reads only (page tree, tag definitions, tag data); it never writes.
+   What it matches (every word you type must be found, any case):
+   - page and line titles
+   - text typed into the line's own fields and link addresses
+   - tag names on a line ("task" or "#task") and the text, number and option values of its tag fields
+   - tag definitions (the tag itself, opens its tag page)
+   Results: titles first, then other matches. A tap opens the page. */
+(function () {
+  'use strict';
+  var U = window.Ultima, el = U.el;
+  var MAX = 100;
+
+  function norm(s) { return String(s == null ? '' : s).toLowerCase(); }
+
+  /* Build the search index from what is on the device. */
+  async function build() {
+    var tree = await U.tree.load(), defs = await U.tags.list(), byTag = {};
+    defs.forEach(function (d) { byTag[d.id] = d; });
+    var recs = await U.data.list(U.tags.TDIR), tdata = {};
+    recs.forEach(function (r) { var d = U.tags.parseData(r); tdata[d.id] = d; });
+    var items = [];
+    Object.keys(tree.nodes).forEach(function (id) {
+      var n = tree.nodes[id];
+      if (n.deleted || n._recovered) return;
+      /* a line inside a deleted page is gone too */
+      var ok = true, p = n, guard = 0;
+      while (p && p.parent && guard++ < 1000) { p = tree.nodes[p.parent]; if (!p || p.deleted) { ok = false; break; } }
+      if (!ok) return;
+      var td = tdata[id], tags = [], vals = [];
+      if (td) {
+        td.tags.forEach(function (tid) {
+          var d = byTag[tid];
+          if (!d) return;
+          tags.push(d);
+          var v = td.values && td.values[tid];
+          if (v && typeof v === 'object') {
+            d.fields.forEach(function (f) {
+              var x = v[f.id];
+              if (x == null || x === '') return;
+              if (f.options && f.options.length) {
+                var ids = Array.isArray(x) ? x : [x];
+                ids.forEach(function (oid) { f.options.forEach(function (o) { if (o.id === oid) vals.push(o.label); }); });
+              } else if (typeof x === 'string' || typeof x === 'number') vals.push(String(x));
+            });
+          }
+        });
+      }
+      var extra = [];
+      (n.fl || []).forEach(function (f) { if (f.value !== '') extra.push(String(f.value)); });
+      if (n.url) extra.push(n.url);
+      extra = extra.concat(vals);
+      items.push({
+        id: id, title: n.title || '', tags: tags, extra: extra,
+        hay: norm(n.title), hayX: norm(extra.join(' ') + ' ' + tags.map(function (d) { return d.name + ' #' + d.name; }).join(' ')),
+        path: tree.path(id).slice(0, -1).map(function (x) { return (tree.nodes[x] && tree.nodes[x].title) || 'Untitled'; })
+      });
+    });
+    return { items: items, defs: defs };
+  }
+
+  function words(q) { return norm(q).split(/\s+/).filter(Boolean); }
+
+  function run(idx, q) {
+    var w = words(q), out = [];
+    if (!w.length) return out;
+    idx.defs.forEach(function (d) {
+      var h = norm(d.name);
+      if (w.every(function (x) { return h.indexOf(x.replace(/^#/, '')) >= 0; })) out.push({ kind: 'tag', def: d, score: 1 });
+    });
+    idx.items.forEach(function (it) {
+      var inT = 0, inX = 0;
+      var ok = w.every(function (x) {
+        if (it.hay.indexOf(x) >= 0) { inT++; return true; }
+        if (it.hayX.indexOf(x) >= 0) { inX++; return true; }
+        return false;
+      });
+      if (!ok) return;
+      out.push({ kind: 'item', it: it, score: inT === w.length ? (it.hay.indexOf(w[0]) === 0 ? 3 : 2) : 1 });
+    });
+    out.sort(function (a, b) { return b.score - a.score || (a.kind === 'tag' ? -1 : 0); });
+    return out.slice(0, MAX);
+  }
+
+  function mark(text, w) {
+    var box = document.createDocumentFragment(), low = norm(text), i = 0;
+    while (i < text.length) {
+      var best = -1, bl = 0;
+      w.forEach(function (x) { var p = low.indexOf(x, i); if (p >= 0 && (best < 0 || p < best)) { best = p; bl = x.length; } });
+      if (best < 0) { box.appendChild(document.createTextNode(text.slice(i))); break; }
+      if (best > i) box.appendChild(document.createTextNode(text.slice(i, best)));
+      box.appendChild(el('mark', text.slice(best, best + bl)));
+      i = best + bl;
+    }
+    return box;
+  }
+
+  function tagChip(d) {
+    var c = el('span', '# ' + d.name, 'chip');
+    c.style.setProperty('--c', d.color);
+    c.style.setProperty('--cb', d.color + '22');
+    return c;
+  }
+
+  async function render(box) {
+    var wrap = el('div', null, 'srch');
+    var inp = el('input', null, 'srchin');
+    inp.type = 'search';
+    inp.placeholder = 'Search titles, text and tags';
+    inp.setAttribute('aria-label', 'Search');
+    inp.autocomplete = 'off';
+    var list = el('div', null, 'srchres');
+    var note = el('p', 'Type to search titles, text and tags.', 'srchnote');
+    wrap.appendChild(inp); wrap.appendChild(note); wrap.appendChild(list);
+    box.appendChild(wrap);
+    var idx = await build(), t = 0;
+    function draw() {
+      list.textContent = '';
+      var q = inp.value, w = words(q);
+      if (!w.length) { note.textContent = 'Type to search titles, text and tags.'; note.hidden = false; return; }
+      var res = run(idx, q);
+      note.hidden = res.length > 0;
+      if (!res.length) { note.textContent = 'No results.'; return; }
+      res.forEach(function (r) {
+        var row = el('button', null, 'srow');
+        row.type = 'button';
+        var dot = el('span', null, 'sdot');
+        var main = el('span', null, 'smain');
+        var title = el('span', null, 'stitle');
+        if (r.kind === 'tag') {
+          dot.style.setProperty('--c', r.def.color);
+          title.appendChild(mark('#' + r.def.name, w.map(function (x) { return x.replace(/^#/, ''); })));
+          main.appendChild(title); main.appendChild(el('span', 'Tag', 'spath'));
+          row.addEventListener('click', function () { U.go('t/' + r.def.id); });
+        } else {
+          var it = r.it;
+          dot.style.setProperty('--c', it.tags.length ? it.tags[0].color : '#9aa0a6');
+          title.appendChild(it.title ? mark(it.title, w) : document.createTextNode('Untitled'));
+          main.appendChild(title);
+          var sub = el('span', null, 'spath');
+          sub.textContent = ['Home'].concat(it.path).join(' > ');
+          main.appendChild(sub);
+          var extraHit = it.extra.filter(function (x) { return w.some(function (y) { return norm(x).indexOf(y) >= 0; }) && !(it.hay.indexOf(w[0]) >= 0 && w.length === 1); })[0];
+          if (extraHit) { var ex = el('span', null, 'sextra'); ex.appendChild(mark(extraHit.length > 90 ? extraHit.slice(0, 90) + '\u2026' : extraHit, w)); main.appendChild(ex); }
+          if (it.tags.length) { var tr = el('span', null, 'stags'); it.tags.forEach(function (d) { tr.appendChild(tagChip(d)); }); main.appendChild(tr); }
+          row.addEventListener('click', function () { U.go('p/' + it.id); });
+        }
+        row.appendChild(dot); row.appendChild(main);
+        list.appendChild(row);
+      });
+    }
+    inp.addEventListener('input', function () { clearTimeout(t); t = setTimeout(draw, 100); });
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Escape') { inp.value = ''; draw(); } });
+    draw();
+    if (!/Android|iPhone|iPad/i.test(navigator.userAgent) || true) setTimeout(function () { try { inp.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }, 50);
+  }
+
+  U.register({ id: 'search', title: 'Search', parent: 'home', render: render });
+})();
