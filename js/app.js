@@ -226,13 +226,12 @@
     return b;
   }
 
-  /* The bottom bar of the menu: Settings (signed in only) on the left, Theme next to it (tap switches light and dark). */
+  /* The bottom bar of the menu: the last sync time on the left; on the right Theme, then Settings (signed in only) at the far right. */
   function menuBar(withSettings) {
     var bar = el('div', null, 'mbar');
     if (withSettings) {
-      var gb = ibtn('Settings', U.fields.svg('gear'));
-      gb.onclick = function () { pop.hidden = true; openSettings(); };
-      bar.appendChild(gb);
+      var ok = U.sync.status.lastOk;
+      bar.appendChild(el('span', ok ? 'last synced ' + new Date(ok).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false }) : 'not synced yet', 'mlast'));
     }
     var dark = function () { return root.getAttribute('data-theme') === 'dark'; };
     var tb = ibtn('Theme', U.fields.svg(dark() ? 'moon' : 'sun'));
@@ -241,7 +240,13 @@
       theme(dark() ? 'light' : 'dark');
       tb.replaceChildren(U.fields.svg(dark() ? 'moon' : 'sun'));
     };
+    tb.classList.add('first');
     bar.appendChild(tb);
+    if (withSettings) {
+      var gb = ibtn('Settings', U.fields.svg('gear'));
+      gb.onclick = function () { pop.hidden = true; openSettings(); };
+      bar.appendChild(gb);
+    }
     return bar;
   }
 
