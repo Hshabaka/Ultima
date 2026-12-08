@@ -297,7 +297,6 @@
     this.wrap = wrap;
     var me = this, kids = this.kids(this.root);
     kids.forEach(function (n) { wrap.appendChild(me.item(n)); });
-    if (!this.parentLocked(this.root)) wrap.appendChild(this.ghost());
     host.appendChild(wrap);
     this.connect();
     if (this.ro) this.ro.disconnect();
@@ -1344,17 +1343,114 @@
   });
   document.addEventListener('pointerdown', function (e) {
     var o = U.outline.current;
-    if (o && o.menu && o.menu.el && !o.menu.el.contains(e.target)) o.closeMenu();
+    if (o && o.menu && o.menu.el && !o.menu.el.contains(e.target)) { o.closeMenu(); addbar.cleanup(o); }
   }, true);
+
+
+  /* ============ Add bar: one fixed input at the bottom of every page, just above the bottom icon bar ============ */
+  var addbar = {
+    el: null, inp: null,
+    build: function () {
+      var bar = el('div', null, 'addbar');
+      bar.hidden = true;
+      var dot = el('button', null, 'abdot');
+      dot.type = 'button';
+      dot.setAttribute('aria-label', 'Blocks');
+      dot.appendChild(el('i'));
+      dot.addEventListener('mousedown', function (e) { e.preventDefault(); });
+      dot.addEventListener('click', function () { addbar.blocks(); });
+      var inp = el('input', null, 'abin');
+      inp.type = 'text';
+      inp.placeholder = 'Add a line';
+      inp.setAttribute('aria-label', 'Add a line at the end of this page');
+      inp.autocomplete = 'off';
+      inp.enterKeyHint = 'done';
+      inp.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); addbar.add(); }
+      });
+      bar.appendChild(dot);
+      bar.appendChild(inp);
+      document.body.appendChild(bar);
+      addbar.el = bar; addbar.inp = inp;
+      if (window.visualViewport) {
+        visualViewport.addEventListener('resize', addbar.place);
+        visualViewport.addEventListener('scroll', addbar.place);
+      }
+      addEventListener('resize', addbar.place);
+    },
+    cur: function () {
+      var o = U.outline.current;
+      return o && o.host.isConnected ? o : null;
+    },
+    last: function (o) { var k = o.kids(o.root); return k.length ? k[k.length - 1].id : null; },
+    /* Enter: the typed text becomes the last line of the page. */
+    add: function () {
+      var o = addbar.cur(), v = addbar.inp.value;
+      if (!o || v.trim() === '') return;
+      var n = o.newNode(o.root, addbar.last(o), v);
+      o.save(n.id, ['title']);
+      addbar.inp.value = '';
+      o.draw();
+      var r = o.rowOf(n.id);
+      if (r && r.scrollIntoView) r.scrollIntoView({ block: 'nearest' });
+    },
+    /* The gray dot works like typing "/": the keyboard closes and the blocks menu opens for a new last line. */
+    blocks: function () {
+      var o = addbar.cur();
+      if (!o) return;
+      var v = addbar.inp.value;
+      addbar.inp.value = '';
+      addbar.inp.blur();
+      var n = o.newNode(o.root, addbar.last(o), v);
+      o.barNode = n.id;
+      o.draw();
+      var r = o.rowOf(n.id), ta = o.taOf(n.id);
+      if (!ta) return;
+      if (r && r.scrollIntoView) r.scrollIntoView({ block: 'center' });
+      ta.value = v + '/';
+      o.openMenu('slash', n.id, ta, v.length, '');
+    },
+    /* A menu closed without a pick leaves no empty line behind. */
+    cleanup: function (o) {
+      var id = o.barNode;
+      if (!id) return;
+      o.barNode = null;
+      var n = o.nodes[id];
+      if (n && n._new && n.title === '' && !n.t && !n.cb && !n.ref && !n.url && !n.img && !n.a && !(n.fl && n.fl.length) && !o.kids(id).length) {
+        delete o.nodes[id];
+        o.draw();
+      }
+    },
+    place: function () {
+      if (!addbar.el) return;
+      var kb = tool.kbHeight(), bb = document.getElementById('bbar');
+      document.body.classList.toggle('kbopen', kb > 0);
+      var bottom = kb > 0 ? kb + 8 : (bb ? bb.offsetHeight : 54) + 14 + 10;
+      addbar.el.style.setProperty('bottom', bottom + 'px');
+    },
+    sync: function () {
+      if (!addbar.el) addbar.build();
+      var show = !!addbar.cur() && !(tool.on && tool.el && !tool.el.hidden);
+      addbar.el.hidden = !show;
+      document.body.classList.toggle('hasbar', !!addbar.cur());
+      if (show) addbar.place();
+    }
+  };
+  setInterval(function () { if (U.outline.current || addbar.el) addbar.sync(); }, 300);
+  addEventListener('hashchange', function () { setTimeout(addbar.sync, 30); });
+  document.addEventListener('focusin', function () { setTimeout(addbar.sync, 90); });
+  document.addEventListener('focusout', function () { setTimeout(addbar.sync, 120); });
 
   U.outline = {
     current: null,
+    addbar: addbar,
     tool: tool,
     mount: async function (host, rootId) {
       var o = new Outline(host, rootId);
       U.outline.current = o;
       tool.hide();
       await o.start();
+      addbar.sync();
       return o;
     },
     pickPage: pickPage,
