@@ -574,7 +574,7 @@
       U.record.transcribe(n, {
         redraw: function () { me.draw(); },
         done: function (text) { a.tx = text; a.hide = 0; n.a = a; me.save(n.id, ['a']); me.draw(); },
-        fail: function () { txErr[n.id] = 'Download failed, tap to retry'; me.draw(); }
+        fail: function (msg) { txErr[n.id] = 'Failed, ' + msg + '. Tap to retry'; me.draw(); }
       });
     }
 
