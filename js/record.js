@@ -54,7 +54,7 @@
     }, function () { hooks.fail(); });
   }
 
-  function stop() { if (rec) { try { rec.mr.stop(); } catch (e) { cleanup(); rec && rec.hooks.fail(); } } }
+  function stop() { if (rec) { try { rec.mr.stop(); } catch (e) { var h = rec.hooks; cleanup(); h.fail(); } } }
 
   /* ============ Playback ============ */
   var play = null;  /* { id, audio, url, hooks } */
