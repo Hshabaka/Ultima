@@ -236,7 +236,6 @@
         if (failed) { failed = 0; saveMsg(false); }
       }, function (e) {
         if (window.console) console.error(e);
-        if (e && e.kind === 'locked') return;                /* refused by the lock: the screen should not have allowed it; retrying cannot help */
         if (n < 3) {
           failed = 1; saveMsg(true);
           return new Promise(function (r) { setTimeout(r, 800 * n); }).then(function () { return attempt(n + 1); });

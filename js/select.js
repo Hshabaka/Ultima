@@ -53,25 +53,24 @@
 
   /* ---- helpers on the page's outline ---- */
   function cur() { var o = U.outline && U.outline.current; return o && o.host.isConnected ? o : null; }
-  /* selected lines in page order; a line whose parent is also selected is left out (it travels with it) and locked lines are skipped */
+  /* selected lines in page order; a line whose parent is also selected is left out (it travels with it) */
   function chosen(o) {
-    var order = o.host.querySelectorAll('.oitem'), out = [], skipped = 0;
+    var order = o.host.querySelectorAll('.oitem'), out = [];
     var set = {}; ids().forEach(function (x) { set[x] = 1; });
     Array.prototype.forEach.call(order, function (it) {
       var id = it.dataset.id; if (!set[id] || !o.nodes[id]) return;
       var up = false, n = o.nodes[id], g = 0;
       while (n && n.parent && g++ < 1000) { if (set[n.parent]) { up = true; break; } n = o.nodes[n.parent]; }
       if (up) return;
-      if (o.parentLocked(o.nodes[id].parent)) { skipped++; return; }
       out.push(id);
     });
-    return { ids: out, skipped: skipped };
+    return { ids: out };
   }
   function note(title, text) { return U.modal.ask(title, text, [{ label: 'OK', value: 1, primary: true }], 1); }
 
   async function doDelete() {
     var o = cur(); if (!o) return;
-    var c = chosen(o); if (!c.ids.length) { note('Locked', 'These lines are on a locked page. Unlock it first.'); return; }
+    var c = chosen(o); if (!c.ids.length) return;
     var n = c.ids.length;
     var kids = 0; c.ids.forEach(function (id) { (function w(x) { o.kids(x).forEach(function (k) { kids++; w(k.id); }); })(id); });
     var txt = n === 1 ? 'Delete this line' : 'Delete these ' + n + ' lines';
@@ -85,13 +84,12 @@
 
   async function doMove() {
     var o = cur(); if (!o) return;
-    var c = chosen(o); if (!c.ids.length) { note('Locked', 'These lines are on a locked page. Unlock it first.'); return; }
+    var c = chosen(o); if (!c.ids.length) return;
     /* a page cannot go into itself or anything under it: those pages are not offered */
     var pick = await U.outline.pickPage(o.tree, null, { block: c.ids, home: true, nofocus: true });
     if (!pick) return;
     var dest = pick === '__home' ? null : pick;
     if (c.ids.some(function (id) { return dest && o.inSubtree(dest, id); })) { note('Not possible', 'A page cannot move into itself or into a page under it.'); return; }
-    if (o.parentLocked(dest)) { note('Locked', 'That page is locked. Unlock it first.'); return; }
     c.ids.forEach(function (id) {
       var n = o.nodes[id], last = o.kids(dest).filter(function (k) { return k.id !== id; }).pop();
       o.flush(id);
@@ -104,7 +102,7 @@
 
   async function doTag() {
     var o = cur(); if (!o) return;
-    var c = chosen(o); if (!c.ids.length) { note('Locked', 'These lines are on a locked page. Unlock it first.'); return; }
+    var c = chosen(o); if (!c.ids.length) return;
     var defs = o.defList || [];
     if (!defs.length) { note('No tags', 'There are no tags yet. Make one on the Tags page.'); return; }
     var pick = await new Promise(function (resolve) {

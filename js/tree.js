@@ -178,32 +178,6 @@
     return U.data.save(nodePath(n.id), JSON.stringify(o));
   }
 
-  /* The lock, enforced here for every saved change to a page or a line, so no screen can skip it.
-     Who governs a change is said by the caller (opts.by):
-       'parent'   a line: the flag of the page it sits in (Home for a top-level line); a move needs both places open
-       'self'     the content of a page on its own screen: the page's own flag
-       'cascade'  the rest of a subtree delete whose first page was already checked
-     Changing only the lock flag itself is always allowed. Tag data and creating items from a tag page are not checked here. */
-  async function flagOf(parentId) {
-    if (!parentId) { await U.lock.loadHome(); return !!U.lock.home; }
-    var r = await U.store.get(nodePath(parentId)), p = r && !r.deleted ? parse(r) : null;
-    return !!(p && p.node && p.node.lk);
-  }
-  async function guard(node, patch, by) {
-    return;   /* the page lock feature was removed: nothing is refused any more. Old lk flags stay in the data, untouched. */
-    if (by === 'cascade') return;
-    var content = Object.keys(patch).some(function (k) { return k !== 'lk' && patch[k] !== undefined; });
-    if (!content) return;
-    var bad = false;
-    if (by === 'self') bad = !!(node && node.lk);
-    else {
-      if (node) bad = await flagOf(node.parent);
-      if (!bad && patch.parent !== undefined && (!node || patch.parent !== node.parent)) bad = await flagOf(patch.parent);
-      if (!bad && !node && patch.parent === undefined) bad = await flagOf(null);
-    }
-    if (bad) { var e = new Error('This page is locked'); e.kind = 'locked'; throw e; }
-  }
-
   U.tree = {
     FMT: FMT,
     DIR: DIR,
@@ -249,10 +223,9 @@
     /* Change some fields of ONE node file, starting from what is in the device store right now
        (not from a tree loaded earlier), so an edit to one field never undoes a change pulled in the meantime.
        patch: any of title, parent, order, cb, t, ref, url, img, fl, deleted. A node not in the store is created from the patch. */
-    patch: async function (id, patch, opts) {
+    patch: async function (id, patch) {
       var rec = await U.store.get(nodePath(id)), n;
       var p = rec && !rec.deleted ? parse(rec) : null;
-      await guard(p && p.node, patch, opts && opts.by);
       if (p && p.node) n = p.node;
       else n = { id: id, parent: null, title: '', order: 0, deleted: false, cb: 0, t: '', ref: '', url: '', img: '', fl: [], _x: {} };
       ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'deleted', 'lk', 'dt', 'a'].forEach(function (k) {
@@ -264,10 +237,8 @@
 
     /* Soft delete id and everything under it. Returns how many nodes were marked,
        so the caller can ask "delete N items?" first via count(). */
-    remove: async function (id, opts) {
-      var t = await load(), done = 0, stack = [id], loops = 0;
-      var first = t.get(id), dt = Date.now();
-      if (first) await guard(first, { deleted: true }, (opts && opts.by) || 'parent');
+    remove: async function (id) {
+      var t = await load(), done = 0, stack = [id], loops = 0, dt = Date.now();
       while (stack.length && loops++ < 10000) {
         var cur = t.get(stack.pop());
         if (!cur || cur.deleted) continue;

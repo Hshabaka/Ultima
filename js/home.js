@@ -8,7 +8,6 @@
   async function render(box) {
     var wrap = el('div', null, 'home');
     box.appendChild(wrap);
-    await U.lock.loadHome();
     await U.outline.mount(wrap, null);
   }
 
