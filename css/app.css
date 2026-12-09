@@ -274,6 +274,19 @@ main#view{display:block;padding:0 0 calc(72px + env(safe-area-inset-bottom));hei
 .bul.noopen{cursor:default}
 .oline.plain{align-items:center}
 .oline.plain .ofields.inrow{flex:1;min-width:0;padding:0 0 2px}
+/* input lines (bare field lines, ref/link/image, voice): the gray bars run to the row's right edge, the same
+   edge as the tag field rows; the toggle and the select dot sit on top of the bars, and the bars keep their
+   content clear of the dot */
+.oline.wide{position:relative}
+.oline.wide>.arrowbtn{position:absolute;right:28px;top:0;z-index:1}
+.oline.wide>.seldot{position:absolute;right:2px;top:50%;transform:translateY(-50%);z-index:1}
+.oline.wide>.ofields.inrow .ofrow{padding-right:34px}
+.oline.wide .special{padding-right:34px}
+.oline.wide .recline{padding-right:30px}
+@media (min-width:900px){
+  .oline.wide>.arrowbtn{right:30px;top:1px}
+  .oline.wide>.seldot{right:4px}
+}
 .ofrow{display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer}
 .ofname{display:inline-flex;align-items:center;gap:6px;color:var(--muted);min-width:96px;flex:none}
 .ofname svg.ic{width:14px;height:14px}

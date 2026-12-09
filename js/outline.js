@@ -376,6 +376,25 @@
     if (this.sel) { var r = this.rowOf(this.sel); if (r) r.classList.add('sel'); }
   };
 
+  /* One row changed (check, fold, tag, field): rebuild only that row's subtree in place instead of the whole
+     page. The connectors are redone only when the page size actually moved. Falls back to a full draw when the
+     row is not on screen. */
+  P.redrawRow = function (id) {
+    var n = this.nodes[id], old = id ? this.host.querySelector('.oitem[data-id="' + id + '"]') : null;
+    if (!n || !old || !this.wrap || !this.wrap.isConnected) { this.draw(); return; }
+    var active = document.activeElement, spec = null;
+    if (active && old.contains(active) && active.classList && active.classList.contains('ltxt') && active.dataset.id) {
+      spec = { id: active.dataset.id, pos: active.selectionStart };
+    }
+    this.closeMenu();
+    this._kidx = this.indexKids();
+    try { old.replaceWith(this.item(n)); } finally { this._kidx = null; }
+    var wrap = this.wrap;
+    if (wrap.offsetWidth + 'x' + wrap.offsetHeight !== this._cs) this.connect();
+    if (spec) this.focusLine(spec.id, spec.pos);
+    if (this.sel) { var r = this.rowOf(this.sel); if (r) r.classList.add('sel'); }
+  };
+
   /* Thin connectors: one line leaves the bottom centre of the parent's bullet, and each child gets a rounded
      branch with an arrowhead that ends at the left side of the child's bullet. Colour = the parent's bullet colour. */
   P.connect = function () {
@@ -453,6 +472,7 @@
     /* expand / collapse toggle: left on desktop, right on phone (CSS). Always there so lines stay aligned.
        Input lines (bare field lines, voice, image/file, reference, link) never get the toggle. */
     var inputRow = bare || n.t === 'ref' || n.t === 'link' || n.t === 'img' || !!n.a;
+    if (inputRow) line.classList.add('wide');   /* boxes on these lines run to the row's right edge, under the toggle and the select dot */
     var ar = el('button', null, 'arrowbtn' + (hasBody && !inputRow ? '' : ' none'));
     ar.type = 'button';
     /* three states (down, right, up) only when the line has a sub page; otherwise just down and right */
@@ -463,7 +483,7 @@
     ar.appendChild(icon(fs === 0 ? 'chevd' : fs === 1 ? 'chevr' : 'chevu'));
     ar.addEventListener('click', function () {
       setFold(n.id, (Math.min(fold(n.id), cyc - 1) + 1) % cyc);
-      me.draw();
+      me.redrawRow(n.id);
     });
     line.appendChild(ar);
     if (U.select) line.appendChild(U.select.dot(n.id));
@@ -497,7 +517,7 @@
       cb.addEventListener('click', function () {
         n.cb = n.cb === 2 ? 1 : 2;
         Promise.resolve(me.save(n.id, ['cb'])).then(function () { if (U.alerts) U.alerts.refresh(); });
-        me.draw();
+        me.redrawRow(n.id);
       });
       line.appendChild(cb);
     }
@@ -565,7 +585,7 @@
         if (!d.tags.length) delete me.tdata[n.id];
         me.saveTags(n.id);
       }
-      me.draw();
+      me.redrawRow(n.id);
     });
     c.appendChild(x);
     var nm = el('button', '# ' + def.name, 'cname');
@@ -630,7 +650,7 @@
     if (a.dur) {
       var row = el('div', null, 'recline');
       var playing = U.record.playing() === n.id;
-      row.appendChild(iconBtn(playing ? 'stop' : 'play', playing ? 'Stop' : 'Play', function () { U.record.play(n, { redraw: function () { me.draw(); } }); }));
+      row.appendChild(iconBtn(playing ? 'stop' : 'play', playing ? 'Stop' : 'Play', function () { U.record.play(n, { redraw: function () { me.redrawRow(n.id); } }); }));
       var bar = el('div', null, 'recbar');
       bar.setAttribute('data-rb', n.id);
       bar.setAttribute('role', 'slider');
@@ -644,7 +664,7 @@
         if (getComputedStyle(bar).direction === 'rtl') f = 1 - f;
         var sec = Math.max(0, Math.min(1, f)) * a.dur;
         if (U.record.playing() === n.id) U.record.seek(n.id, sec);
-        else U.record.play(n, { redraw: function () { me.draw(); } }, sec);
+        else U.record.play(n, { redraw: function () { me.redrawRow(n.id); } }, sec);
       });
       row.appendChild(bar);
       var tt = el('span', U.record.fmt(cur) + ' / ' + U.record.fmt(a.dur), 'rectime');
@@ -874,7 +894,7 @@
       this.markPlain(n);   /* a field item lands on this line: the line becomes plain, its dot opens no page */
       n.fl = (n.fl || []).concat([{ id: U.tree.rid(), name: '', type: it.id, value: '' }]);
       this.save(id, ['title', 'fl', 'plain']);
-      this.draw();
+      this.redrawRow(id);
       var inp = this.host.querySelector('.oitem[data-id="' + id + '"] .inlinefields .fn');
       if (inp) inp.focus();
       return;
@@ -921,10 +941,10 @@
     this.markPlain(t);
     this.draw();
     U.record.start(t, {
-      redraw: function () { me.draw(); },
+      redraw: function () { me.redrawRow(t.id); },
       done: function (a) {
         t.a = { dur: a.dur };
-        me.save(t.id, ['a', 'plain']); me.draw();
+        me.save(t.id, ['a', 'plain']); me.redrawRow(t.id);
       },
       fail: function () { if (!wasPlain) delete t.plain; me.draw({ id: t.id }); }   /* no microphone or recording failed: the line stays as it was */
     });
@@ -1269,7 +1289,7 @@
       me.saveTags(n.id);
       if (U.alerts) U.alerts.refresh();
       return null;
-    }, function () { me.draw(); }, { vals: tv, done: dn, hasDate: !!td && td.fields.some(function (g) { return g.type === 'date'; }), set: function (k, val) { var d = me.tdata[n.id]; if (!d) return null; (d.values[row.tag] || (d.values[row.tag] = {}))[k] = val; me.saveTags(n.id); return null; } });
+    }, function () { me.redrawRow(n.id); }, { vals: tv, done: dn, hasDate: !!td && td.fields.some(function (g) { return g.type === 'date'; }), set: function (k, val) { var d = me.tdata[n.id]; if (!d) return null; (d.values[row.tag] || (d.values[row.tag] = {}))[k] = val; me.saveTags(n.id); return null; } });
     if (ctl) v.appendChild(ctl);
     r.appendChild(v);
     return r;
@@ -1313,7 +1333,7 @@
       inp.addEventListener('change', function () {
         f.value = f.type === 'number' && inp.value !== '' ? +inp.value : inp.value;
         me.save(n.id, ['fl']);
-        if (f.type === 'date') me.draw();
+        if (f.type === 'date') me.redrawRow(n.id);
       });
       v.appendChild(inp);
     }
