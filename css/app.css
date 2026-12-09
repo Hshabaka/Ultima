@@ -303,6 +303,9 @@ main#view{display:block;padding:0 0 calc(72px + env(safe-area-inset-bottom));hei
 .ofrow.edit.filled .fn{width:auto}
 /* A filled field row reads as one plain line of text "Label | value": no box, one space around the bar, label in the parent tag color. The fields become visible again while typing (focus outline). */
 .ofrow.edit.filled{background:transparent;border-radius:0;padding:3px 0;gap:0}
+/* In a filled plain "Label | value" row the label and the value share the same line metrics, so their first lines sit on one baseline; the label stays on the first line when the value wraps. */
+.ofrow.edit.filled{align-items:flex-start}
+.ofrow.edit.filled .fn,.ofrow.edit.filled .fv{height:auto;min-height:0;line-height:1.4}
 .ofrow.edit.filled .ofname{gap:0;color:var(--c, var(--f2))}
 .ofrow.edit.filled .fn{background:transparent;border-color:transparent;color:var(--c, var(--f2));padding:0}
 .ofrow.edit.filled .fsep{white-space:pre;color:var(--muted);flex:none}
