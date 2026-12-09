@@ -55,7 +55,7 @@
   function cur() { var o = U.outline && U.outline.current; return o && o.host.isConnected ? o : null; }
   /* selected lines in page order; a line whose parent is also selected is left out (it travels with it) and locked lines are skipped */
   function chosen(o) {
-    var order = o.host.querySelectorAll('.oitem:not(.ghostrow)'), out = [], skipped = 0;
+    var order = o.host.querySelectorAll('.oitem'), out = [], skipped = 0;
     var set = {}; ids().forEach(function (x) { set[x] = 1; });
     Array.prototype.forEach.call(order, function (it) {
       var id = it.dataset.id; if (!set[id] || !o.nodes[id]) return;
