@@ -1324,6 +1324,9 @@
     kbHeight: function () {
       var vv = window.visualViewport;
       if (!vv) return 0;
+      /* no text field has focus, so no keyboard is open: the viewport still reports the old keyboard for a moment after select mode closes it */
+      var ae = document.activeElement;
+      if (!ae || !(ae.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName))) return 0;
       var h = window.innerHeight - vv.height - vv.offsetTop;
       return h > 120 ? h : 0;
     },
