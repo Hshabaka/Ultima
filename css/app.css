@@ -470,6 +470,15 @@ textarea.vtxtarea{box-sizing:border-box;min-height:28px;padding:4px 6px}
 .ofrow .vctl:hover,.pfrow .vctl:hover,.ofrow .vin:hover,.pfrow .vin:hover,.ofrow .vctl:focus,.pfrow .vctl:focus,.ofrow .vin:focus,.pfrow .vin:focus{background:transparent;border-color:var(--line)}
 .pfrow{background:var(--fbox);border-bottom:0;padding:3px 10px;margin:2px 0;border-radius:8px}
 #savemsg{top:12px;bottom:auto;z-index:30}
+/* pull to refresh: one small circle that follows the finger, arrow flips when ready, spinner while refreshing */
+#ptr{position:fixed;top:0;left:50%;transform:translate(-50%,-56px);z-index:40;pointer-events:none;transition:transform .18s ease}
+#ptr .ptrc{width:36px;height:36px;border-radius:50%;background:var(--bg);border:1px solid var(--line);box-shadow:0 4px 14px var(--shadow);display:grid;place-items:center;color:var(--fg)}
+#ptr .ptrc svg{width:18px;height:18px;transition:transform .18s ease}
+#ptr.ready .ptrc svg{transform:rotate(180deg)}
+#ptr .ptrspin{display:none;width:16px;height:16px;border:2px solid var(--line);border-top-color:var(--fg);border-radius:50%;animation:ptrrot .8s linear infinite}
+#ptr.busy .ptrspin{display:block}
+#ptr.busy .ptrc svg{display:none}
+@keyframes ptrrot{to{transform:rotate(360deg)}}
 #sets .brow{display:flex;align-items:center;gap:8px;min-height:44px;border-bottom:1px solid var(--line)}
 #sets .btxt{flex:1;min-width:0;display:flex;flex-direction:column}
 #sets .bt{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
