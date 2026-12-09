@@ -421,6 +421,8 @@
   (function () {
     var view = document.getElementById('view');
     if (!view || !('ontouchstart' in window)) return;
+    /* Only Home and the tag pages refresh this way (his call, Dec 9); Graph, Search, Bin and item pages do not. */
+    function allowed() { var c = U.current || 'home'; return c === 'home' || c === 'tags' || c.slice(0, 2) === 't/'; }
     var THRESH = 70, MAXY = 64;
     var bar = el('div', null, ''); bar.id = 'ptr';
     bar.setAttribute('aria-live', 'polite');
@@ -433,7 +435,7 @@
     function show(y) { bar.style.transform = 'translate(-50%,' + (y - 52) + 'px)'; }
     function hide() { bar.style.transform = ''; bar.classList.remove('ready'); }
     view.addEventListener('touchstart', function (e) {
-      if (firing || e.touches.length !== 1 || view.scrollTop > 0) return;
+      if (firing || !allowed() || e.touches.length !== 1 || view.scrollTop > 0) return;
       tracking = true; startY = e.touches[0].clientY; dy = 0;
     }, { passive: true });
     view.addEventListener('touchmove', function (e) {
