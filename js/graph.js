@@ -96,7 +96,7 @@
     var G = await build();
     var N = G.nodes, E = G.edges;
     if (!N.length) { cap.textContent = 'Nothing to connect yet.'; cv.hidden = true; return; }
-    cap.textContent = N.length + ' dots, ' + E.length + ' lines' + (G.total > N.length ? ' (showing the ' + N.length + ' most connected of ' + G.total + ')' : '') + (G.hidden ? '. ' + G.hidden + ' plain lines are not drawn.' : '.');
+    cap.hidden = true;                                       /* no count strip: the map takes the space */
 
     /* start positions: spread on a ring, repeatable */
     N.forEach(function (n, i) { var a = i * 2.399963, r = 14 * Math.sqrt(i + 1); n.x = Math.cos(a) * r; n.y = Math.sin(a) * r; n.vx = 0; n.vy = 0; n.r = n.kind === 'root' ? 10 : n.kind === 'tag' ? 6 : 4 + Math.min(7, Math.sqrt(n.deg) * 2); });
