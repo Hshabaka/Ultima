@@ -182,9 +182,7 @@
       d.setAttribute('aria-label', 'Select line'); d.setAttribute('aria-pressed', sel[id] ? 'true' : 'false');
       d.addEventListener('click', function (e) { e.stopPropagation(); toggle(id); });
       return d;
-    },
-    /* a line that no longer exists is dropped from the selection (after a delete or a move) */
-    prune: function (exists) { ids().forEach(function (id) { if (!exists(id)) delete sel[id]; }); paint(); }
+    }
   };
 
   addEventListener('hashchange', clear);
