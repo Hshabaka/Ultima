@@ -226,7 +226,6 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 /* ============ Round 1-4: shell (bottom bar), outline, item page, tag views ============ */
 :root{--tint:12%;--okc:#22c55e}
 main#view{display:block;padding:0 0 96px;min-height:100vh;box-sizing:border-box}
-#bbar{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:6px;border-radius:999px;background:var(--bg);border:1px solid var(--line);box-shadow:0 6px 20px var(--shadow);z-index:30}
 #bbar .rbtn{width:42px;height:42px;border:2px solid transparent}
 #bbar .rbtn svg{width:21px;height:21px}
 #bbar #signin{border-color:var(--red)}
@@ -694,6 +693,7 @@ main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 
 /* Graph page */
 .gwrap{position:relative;height:calc(100vh - var(--hh) - env(safe-area-inset-top) - 80px);height:calc(100dvh - var(--hh) - env(safe-area-inset-top) - 80px);min-height:260px;display:flex;flex-direction:column}
+@media (min-width:900px){.gwrap{height:calc(100vh - var(--hh) - env(safe-area-inset-top) - 60px);height:calc(100dvh - var(--hh) - env(safe-area-inset-top) - 60px)}}
 .gbar{display:flex;gap:6px;padding:2px 12px 6px;flex:none}
 .gchip{height:30px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--muted);font:inherit;font-size:13px;cursor:pointer}
 .gchip.on{background:var(--chipbg);color:var(--fg);box-shadow:var(--chsh)}
@@ -756,6 +756,7 @@ body.selmode .otool{display:none !important}
 .addbar .abin{flex:1;min-width:0;height:100%;border:0;outline:0;background:transparent;color:var(--fg);font:inherit;font-size:16px}
 .addbar .abin::placeholder{color:var(--muted)}
 body.hasbar main#view{padding-bottom:170px}
+@media (min-width:900px){body.hasbar main#view{padding-bottom:128px}}
 body.selmode .addbar{display:none !important}
 
 /* Fields section under the page title: part of the page, opens by pushing the content down */
