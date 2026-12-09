@@ -125,7 +125,6 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .ititle{font-size:14px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ititle.dim{color:var(--muted)}
 .rdate{margin-left:auto;font-size:12px;color:var(--muted);flex:none}
-.dotgo .dotsvg{width:10px;height:10px}
 .isub{padding:2px 12px 8px 54px}
 .iline{font-size:12.5px;color:var(--muted);padding:3px 0}
 .iline.dim{font-style:normal}
@@ -361,7 +360,6 @@ a.ulink,.pfval a,.cline a,.ofval a{color:var(--focus)}
 /* tag page: glow rows, tint gradients, views */
 .irow{background:linear-gradient(90deg,color-mix(in srgb,var(--c,#9aa0a6) 10%,transparent),transparent 70%)}
 .irow .bul{margin-left:-2px}
-.irow .dotgo{width:22px;height:24px}
 .vx{margin-left:4px;width:16px;height:16px;border-radius:50%;display:inline-grid;place-items:center;font-size:13px;line-height:1;color:var(--muted)}
 .vx:hover{background:var(--act);color:var(--err)}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;margin-left:auto}

@@ -156,10 +156,9 @@
       drawRow();
     });
     row.appendChild(arrow);
-    var go = el('button', null, 'gbtn dotgo');
+    var go = el('button', null, 'bul');
     go.type = 'button';
     go.setAttribute('aria-label', 'Open page');
-    go.className = 'bul';
     glow(go, def0.color);
     go.addEventListener('click', function () { U.go('p/' + item.node.id); });
     row.appendChild(go);
@@ -294,8 +293,7 @@
   }
 
   function renderCalendar(host, def0, view, items) {
-    var df = null;
-    df = U.fields.dateField(def0);
+    var df = U.fields.dateField(def0);
     if (!df) {
       host.appendChild(el('p', 'Add a Date field to see items here.', 'calnone'));
       return;
@@ -479,7 +477,7 @@
 
     U.tags.used(def0.id).then(function (n) {
       var u = el('div', 'Used ' + n + (n === 1 ? ' time' : ' times'), 'usedline');
-      host.insertBefore(u, del);
+      if (del.parentNode === host) host.insertBefore(u, del);   /* the panel may have been redrawn while this was loading */
     });
     var del = el('button', null, 'dangerbtn');
     del.type = 'button';
@@ -842,10 +840,12 @@
         function up() {
           rz.removeEventListener('pointermove', mv);
           rz.removeEventListener('pointerup', up);
+          rz.removeEventListener('pointercancel', up);
           try { localStorage.setItem('ultima.panelw', String(Math.round(right.getBoundingClientRect().width))); } catch (er) { /* storage blocked */ }
         }
         rz.addEventListener('pointermove', mv);
         rz.addEventListener('pointerup', up);
+        rz.addEventListener('pointercancel', up);
       });
       right.appendChild(rz);
       if (st.panel === 'settings') renderSettings(right, def0);
