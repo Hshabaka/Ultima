@@ -611,7 +611,7 @@
       b.addEventListener('click', fn);
       return b;
     }
-    async function changed() { if (!a.dur) n.a = null; else n.a = a; await me.save(n.id, ['a']); me.draw(); }
+    async function changed() { if (!a.dur) n.a = null; else n.a = a; await me.save(n.id, ['a', 'plain']); me.draw(); }
 
     if (recId === n.id) {
       var r0 = el('div', null, 'recline');
@@ -650,19 +650,20 @@
       tt.setAttribute('data-rt', n.id);
       row.appendChild(tt);
       row.appendChild(iconBtn('trash', 'Delete audio', async function () {
-        var ans = await U.modal.ask('Delete audio', 'This recording will be deleted.',
-          [{ label: 'Cancel', value: 'cancel', primary: true }, { label: 'Delete', value: 'del' }], 'cancel');
-        if (ans !== 'del') return;
+        var c = await askRemove();
+        if (c === 'cancel') return;
+        if (c === 'line') { if (me.removeLine) me.removeLine(n.id); return; }   /* the line and its child lines go to the Recycle Bin */
+        /* only the recording: the line stays, even as an empty line. Gone from the screen at once; the cloud delete
+           runs after, and if it fails the record comes back with a short note. */
         U.record.stopPlay();
-        var blank = me.removeLine && n.title.trim() === '' && !n.t && !n.cb && !(n.fl && n.fl.length) && !me.kids(n.id).length && !(me.tdata[n.id] && me.tdata[n.id].tags.length);
-        /* Gone from the screen at once; the cloud delete runs after. If it fails, the record comes back with a short note. */
-        if (blank) me.removeLine(n.id);                     /* a line that held only the record goes to the Recycle Bin */
-        else { a.dur = 0; await changed(); }
+        var wasPlain = n.plain;
+        a.dur = 0;
+        freeDot(n);
+        await changed();
         U.audio.remove(n.id).then(function (ok) {
           if (ok) return;
           U.audio.fail(n.id, 'Not deleted: no connection to the cloud.');
-          if (blank) { n.deleted = false; me.bg(function () { return U.tree.patch(n.id, { deleted: false, dt: 0 }); }); }
-          else { a.dur = dur0; n.a = a; me.save(n.id, ['a']); }
+          a.dur = dur0; n.a = a; n.plain = wasPlain; me.save(n.id, ['a', 'plain']);
           me.draw();
         });
       }));
@@ -684,7 +685,19 @@
     x.type = 'button';
     x.setAttribute('aria-label', 'Remove line');
     x.appendChild(icon('x'));
-    x.addEventListener('click', function (e) { e.stopPropagation(); me.removeLine(n.id); });
+    x.addEventListener('click', async function (e) {
+      e.stopPropagation();
+      var c = await askRemove();
+      if (c === 'cancel') return;
+      if (c === 'line') { me.removeLine(n.id); return; }
+      /* only the input: the reference, link or image goes, the line stays as an empty line */
+      var wasImg = n.t === 'img';
+      n.t = ''; n.ref = ''; n.url = ''; n.img = '';
+      if (wasImg) n.title = '';   /* an image line's title is the file name, not user text */
+      freeDot(n);
+      me.save(n.id, ['t', 'ref', 'url', 'img', 'title', 'plain']);
+      me.draw();
+    });
     if (n.t === 'ref') {
       var t = this.nodes[n.ref];
       var a = el('button', null, 'refline');
@@ -872,6 +885,18 @@
   };
 
   P.markPlain = function (n) { if (n && !n.plain) n.plain = 1; };
+
+  /* The one question every input X on a line asks: only this input, or the whole line with everything under it.
+     Closing the popup (x, tap outside, Esc) cancels: nothing is deleted. */
+  async function askRemove() {
+    return U.modal.ask('Delete',
+      'Delete only this input, or the whole line with everything under it?',
+      [{ label: 'Only this input', value: 'input', primary: true }, { label: 'Whole line', value: 'line' }],
+      'cancel');
+  }
+
+  /* After an input is removed the dot opens the line's page again, unless other fields remain. */
+  function freeDot(n) { if (!(n.fl || []).length) n.plain = false; }
 
   P.pickMenu = function (it) {
     var me = this, m = this.menu;
@@ -1344,9 +1369,13 @@
     x.type = 'button';
     x.setAttribute('aria-label', 'Remove field');
     x.appendChild(icon('x'));
-    x.addEventListener('click', function () {
+    x.addEventListener('click', async function () {
+      var c = await askRemove();
+      if (c === 'cancel') return;
+      if (c === 'line') { me.removeLine(n.id); return; }
       n.fl = n.fl.filter(function (y) { return y.id !== fid; });
-      me.save(n.id, ['fl']);
+      freeDot(n);   /* last field gone: the dot opens the line's page again */
+      me.save(n.id, ['fl', 'plain']);
       me.draw();
     });
     row.appendChild(x);
@@ -1560,6 +1589,7 @@
       return o;
     },
     pickPage: pickPage,
-    recRow: recRow
+    recRow: recRow,
+    askRemove: askRemove
   };
 })();
