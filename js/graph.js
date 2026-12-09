@@ -61,9 +61,6 @@
       nodes.forEach(function (n) { if (n.kind === 'root') n.deg = 1e9; });
       nodes.sort(function (a, b) { return b.deg - a.deg; });
       nodes = nodes.slice(0, MAX);
-      var keep = {};
-      nodes.forEach(function (n, i) { keep[n.key] = i; });
-      var old = edges; edges = [];
     }
     /* rebuild index and edges (works for capped and uncapped) */
     var map = {}; nodes.forEach(function (n, i) { map[n.key] = i; });
@@ -104,7 +101,7 @@
     /* start positions: spread on a ring, repeatable */
     N.forEach(function (n, i) { var a = i * 2.399963, r = 14 * Math.sqrt(i + 1); n.x = Math.cos(a) * r; n.y = Math.sin(a) * r; n.vx = 0; n.vy = 0; n.r = n.kind === 'root' ? 10 : n.kind === 'tag' ? 6 : 4 + Math.min(7, Math.sqrt(n.deg) * 2); });
     var ctx = cv.getContext('2d'), W = 0, H = 0, dpr = Math.min(2, window.devicePixelRatio || 1);
-    var view = { x: 0, y: 0, k: 1 }, alpha = 1, running = false, drag = null, moved = 0, fitted = false;
+    var view = { x: 0, y: 0, k: 1 }, alpha = 1, running = false, drag = null, moved = 0;
     var pts = {}, pinch = null, sel = null, touched = false;
 
     function size() {
@@ -128,14 +125,15 @@
       }
       E.forEach(function (e) {
         a = N[e.a]; b = N[e.b]; dx = b.x - a.x; dy = b.y - a.y; d = Math.sqrt(dx * dx + dy * dy) + 0.01;
-        f = (d - (e.type === 'tag' ? 70 : 50)) * 0.04; dx = dx / d * f; dy = dy / d * f;
+        f = (d - (e.type === 'tag' ? 70 : 50)) * 0.03; dx = dx / d * f; dy = dy / d * f;
         a.vx += dx; a.vy += dy; b.vx -= dx; b.vy -= dy;
       });
       var e2 = 0;
       N.forEach(function (p) {
         p.vx -= p.x * 0.004; p.vy -= p.y * 0.004;
         if (p === (drag && drag.node)) { p.vx = 0; p.vy = 0; return; }
-        p.vx *= 0.82; p.vy *= 0.82;
+        p.vx *= 0.8; p.vy *= 0.8;
+        if (p.vx > 6) p.vx = 6; else if (p.vx < -6) p.vx = -6; if (p.vy > 6) p.vy = 6; else if (p.vy < -6) p.vy = -6;
         p.x += p.vx * alpha; p.y += p.vy * alpha; e2 += p.vx * p.vx + p.vy * p.vy;
       });
       return e2 / N.length;
@@ -172,31 +170,40 @@
         });
       }
     }
-    var calm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches), last = 0;
-    /* The map keeps moving gently while it is on screen (about 30 frames a second). It stops when the page is
-       left or hidden, and wakes again when it is shown or a dot is dragged. With reduced motion it settles and rests. */
-    function frame(ts) {
+    var calm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches), frames = 0;
+    var vel = { x: 0, y: 0 }, zt = null;
+    /* One animation loop at the screen's own rate. It draws once per frame, eases everything (dragged dot, pan, zoom)
+       and stops by itself when the map is still, the page is left or the app is hidden. Any touch wakes it again. */
+    function frame() {
       if (!cv.isConnected || document.hidden) { running = false; return; }
-      if (ts - last < 30) { requestAnimationFrame(frame); return; }
-      last = ts;
-      var e = step(); alpha = Math.max(calm ? 0.05 : 0.2, alpha * 0.985);
-      if (!calm) N.forEach(function (n) { if (!(drag && drag.node === n)) { n.vx += (Math.random() - 0.5) * 0.3; n.vy += (Math.random() - 0.5) * 0.3; } });
+      step(); var busy = !!drag || !!pinch;
+      alpha = Math.max(0.02, alpha * 0.99);
       frames++;
+      if (drag && drag.node && drag.tx != null) {                    /* the dragged dot follows the finger smoothly */
+        var dn = drag.node; dn.x += (drag.tx - dn.x) * 0.3; dn.y += (drag.ty - dn.y) * 0.3;
+      }
+      if (!drag && (Math.abs(vel.x) > 0.15 || Math.abs(vel.y) > 0.15)) {   /* the pan keeps gliding a little after release */
+        view.x += vel.x; view.y += vel.y; vel.x *= 0.92; vel.y *= 0.92; busy = true;
+      } else if (!drag) { vel.x = 0; vel.y = 0; }
+      if (zt) {
+        view.k += (zt.k - view.k) * 0.28; view.x = zt.px - zt.wx * view.k; view.y = zt.py - zt.wy * view.k;
+        if (Math.abs(zt.k - view.k) < 0.002) zt = null; else busy = true;
+      }
       draw();
-      if (calm && e < 0.0004 && !drag && frames > 60) { running = false; return; }
+      if (!busy && alpha < 0.05 && frames > 10) { running = false; return; }
       requestAnimationFrame(frame);
     }
-    var frames = 0;
-    function kick() { alpha = Math.max(alpha, 0.4); if (!running) { running = true; requestAnimationFrame(frame); } else { draw(); } }
-    document.addEventListener('visibilitychange', function () { if (!document.hidden && cv.isConnected && !running) { running = true; requestAnimationFrame(frame); } });
+    function kick() { alpha = Math.max(alpha, 0.35); wake(); }
+    function wake() { if (!running) { running = true; requestAnimationFrame(frame); } }
+    document.addEventListener('visibilitychange', function () { if (!document.hidden && cv.isConnected) wake(); });
 
     size(); fit();
     if (window.ResizeObserver) new ResizeObserver(function () { size(); if (!touched) fit(); draw(); }).observe(cv);
     setTimeout(function () { size(); if (!touched) fit(); draw(); }, 60);
     /* settle without animation first for small maps, so there is something steady to look at at once */
     for (var s = 0; s < 220; s++) { step(); alpha = Math.max(0.05, alpha * 0.985); }
-    fit(); fitted = true; alpha = 0.3; draw();
-    running = true; requestAnimationFrame(frame);
+    fit(); alpha = 0.05; draw();
+    wake();
 
     function pos(ev) { var r = cv.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; }
     function world(p) { return { x: (p.x - view.x) / view.k, y: (p.y - view.y) / view.k }; }
@@ -210,7 +217,9 @@
       var ids = Object.keys(pts);
       if (ids.length === 2) { var a = pts[ids[0]], b = pts[ids[1]]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), k: view.k }; drag = null; return; }
       var p = pos(ev), n = hit(p); moved = 0;
-      drag = { node: n, x: p.x, y: p.y, vx: view.x, vy: view.y };
+      vel.x = 0; vel.y = 0; zt = null;
+      drag = { node: n, x: p.x, y: p.y, vx: view.x, vy: view.y, lx: p.x, ly: p.y, tx: null, ty: null };
+      wake();
     });
     cv.addEventListener('pointermove', function (ev) {
       if (!pts[ev.pointerId]) return;
@@ -218,24 +227,28 @@
       if (pinch && Object.keys(pts).length === 2) {
         var ids = Object.keys(pts), a = pts[ids[0]], b = pts[ids[1]], d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
         var k = Math.max(0.15, Math.min(5, pinch.k * d / pinch.d)), w = world({ x: cx, y: cy });
-        view.k = k; view.x = cx - w.x * k; view.y = cy - w.y * k; draw(); return;
+        view.k = k; view.x = cx - w.x * k; view.y = cy - w.y * k; wake(); return;
       }
       if (!drag) return;
       var p = pos(ev); moved = Math.max(moved, Math.abs(p.x - drag.x) + Math.abs(p.y - drag.y));
-      if (drag.node && moved > 4) { var w2 = world(p); drag.node.x = w2.x; drag.node.y = w2.y; kick(); }
-      else if (!drag.node) { view.x = drag.vx + p.x - drag.x; view.y = drag.vy + p.y - drag.y; draw(); }
+      if (drag.node && moved > 4) { var w2 = world(p); drag.tx = w2.x; drag.ty = w2.y; alpha = Math.max(alpha, 0.35); wake(); }
+      else if (!drag.node) {
+        view.x = drag.vx + p.x - drag.x; view.y = drag.vy + p.y - drag.y;
+        vel.x = 0.6 * vel.x + 0.4 * (p.x - drag.lx); vel.y = 0.6 * vel.y + 0.4 * (p.y - drag.ly); drag.lx = p.x; drag.ly = p.y; wake();
+      }
     });
     function up(ev) {
       var was = drag; delete pts[ev.pointerId];
       if (Object.keys(pts).length < 2) pinch = null;
       if (was && was.node && moved <= 4) { sel = was.node; draw(); U.go(was.node.link); }
-      drag = null;
+      if (was && !was.node && moved <= 4) { vel.x = 0; vel.y = 0; }
+      drag = null; wake();
     }
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
     cv.addEventListener('wheel', function (ev) {
       ev.preventDefault(); touched = true;
-      var p = pos(ev), w = world(p), k = Math.max(0.15, Math.min(5, view.k * (ev.deltaY < 0 ? 1.12 : 1 / 1.12)));
-      view.k = k; view.x = p.x - w.x * k; view.y = p.y - w.y * k; draw();
+      var p = pos(ev), w = world(p), k0 = zt ? zt.k : view.k, k = Math.max(0.15, Math.min(5, k0 * (ev.deltaY < 0 ? 1.12 : 1 / 1.12)));
+      zt = { k: k, px: p.x, py: p.y, wx: w.x, wy: w.y }; wake();
     }, { passive: false });
   }
 
