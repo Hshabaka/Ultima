@@ -152,8 +152,6 @@
     });
   }
 
-  /* Make a small dialog with text boxes. fields = [{ key, label, value }]. Resolves with an object or null. */
-
   /* Read a file picked by the user into a JSON-safe object. Images are shrunk. */
   function readPicked(file) {
     return new Promise(function (resolve, reject) {
@@ -276,13 +274,26 @@
   P.flushAll = function () { for (var id in this.timers) this.flush(id); };
 
   /* ---------- tree reads on the in-memory nodes ---------- */
+  function byOrder(a, b) { return a.order - b.order || (a.id < b.id ? -1 : 1); }
   P.kids = function (parent) {
-    var out = [], nodes = this.nodes, p = parent || null;
+    var p = parent || null, idx = this._kidx;
+    if (idx) return (idx[p] || []).slice();   /* while a page is drawn, children come from one index built once */
+    var out = [], nodes = this.nodes;
     for (var id in nodes) {
       var n = nodes[id];
       if (n.parent === p && !n.deleted && !n._recovered) out.push(n);
     }
-    return out.sort(function (a, b) { return a.order - b.order || (a.id < b.id ? -1 : 1); });
+    return out.sort(byOrder);
+  };
+  P.indexKids = function () {
+    var idx = {}, nodes = this.nodes;
+    for (var id in nodes) {
+      var n = nodes[id];
+      if (n.deleted || n._recovered) continue;
+      (idx[n.parent || null] || (idx[n.parent || null] = [])).push(n);
+    }
+    for (var k in idx) idx[k].sort(byOrder);
+    return idx;
   };
   P.inSubtree = function (id, ancestor) {
     var n = this.nodes[id], g = 0;
@@ -343,12 +354,16 @@
     host.textContent = '';
     var wrap = el('div', null, 'outline');
     this.wrap = wrap;
-    var me = this, kids = this.kids(this.root);
-    kids.forEach(function (n) { wrap.appendChild(me.item(n)); });
+    var me = this;
+    this._kidx = this.indexKids();
+    try {
+      this.kids(this.root).forEach(function (n) { wrap.appendChild(me.item(n)); });
+    } finally { this._kidx = null; }
     host.appendChild(wrap);
     this.connect();
     if (this.ro) this.ro.disconnect();
-    if (window.ResizeObserver) { this.ro = new ResizeObserver(function () { me.connect(); }); this.ro.observe(wrap); }
+    /* the observer reports once when it starts: connect again only when the size really differs from the last connect */
+    if (window.ResizeObserver) { this.ro = new ResizeObserver(function () { if (wrap.offsetWidth + 'x' + wrap.offsetHeight !== me._cs) me.connect(); }); this.ro.observe(wrap); }
     if (spec) this.focusLine(spec.id, spec.pos);
     if (this.sel) { var r = this.rowOf(this.sel); if (r) r.classList.add('sel'); }
   };
@@ -363,6 +378,7 @@
     var svg = document.createElementNS(NS, 'svg');
     svg.setAttribute('class', 'conn');
     svg.setAttribute('aria-hidden', 'true');
+    this._cs = wrap.offsetWidth + 'x' + wrap.offsetHeight;
     var w0 = wrap.getBoundingClientRect(), any = false;
     var Z = Zf();
     function ctr(b) { var r = b.getBoundingClientRect(); return { x: (r.left + r.width / 2 - w0.left) / Z, y: (r.top + r.height / 2 - w0.top) / Z }; }
@@ -393,12 +409,8 @@
     if (any) wrap.insertBefore(svg, wrap.firstChild);
   };
 
-  /* Lock: a line is governed by the flag of the page it sits in (Home for top-level lines). */
-  P.parentLocked = function (pid) {
-    return false;   /* the page lock was removed */
-    if (!pid) return !!U.lock.home;
-    var p = this.nodes[pid];
-    return !!(p && p.lk);
+  P.parentLocked = function () {
+    return false;   /* the page lock was removed (old lk flags stay in the data and are ignored) */
   };
 
   P.rowOf = function (id) { return this.host.querySelector('.oitem[data-id="' + id + '"] > .oline'); };
@@ -703,13 +715,11 @@
 
   /* ---------- editing a line ---------- */
   P.select = function (id) {
-    var me = this;
     if (this.sel && this.sel !== id) { var o = this.rowOf(this.sel); if (o) o.classList.remove('sel'); }
     this.sel = id;
     var r = this.rowOf(id);
     if (r) r.classList.add('sel');
     if (this.pendingAct) { var a = this.pendingAct; this.pendingAct = null; U.outline.tool.setPending(null); this.act(a); }
-    void me;
   };
 
   P.bindText = function (ta, grow, item) {
@@ -774,13 +784,12 @@
     if (m.kind === 'slash') {
       return SLASH.filter(function (it) { return !q || it.label.toLowerCase().indexOf(q) >= 0; });
     }
-    var out = [], me = this;
+    var out = [];
     this.defList.forEach(function (d) {
       if (!q || d.name.toLowerCase().indexOf(q) >= 0) out.push({ id: d.id, label: d.name, color: d.color });
     });
     var exact = this.defList.some(function (d) { return d.name.toLowerCase() === q; });
     if (q && !exact) out.push({ id: '+new', label: 'Create tag "' + m.query + '"', create: true });
-    void me;
     return out;
   };
 
@@ -1008,7 +1017,7 @@
     if (!n) return;
     var ids = [];
     (function walk(x) { ids.push(x); me.kids(x).forEach(function (k) { walk(k.id); }); })(id);
-    var wasNew = !!n._new, dt = Date.now();
+    var dt = Date.now();
     ids.forEach(function (x) {
       var m = me.nodes[x];
       if (!m) return;
@@ -1019,7 +1028,6 @@
       if (!isNew) me.bg(function () { return U.tree.patch(x, { deleted: true, dt: dt }, { by: x === id ? 'parent' : 'cascade' }); });
       delete me.timers[x];
     });
-    void wasNew;
     if (this.sel === id) this.sel = null;
     this.draw(focusId ? { id: focusId } : null);
   };
@@ -1061,8 +1069,7 @@
   P.act = function (name) {
     var id = this.sel;
     if (!id || !this.nodes[id] || this.nodes[id].deleted) { this.pendingAct = name; U.outline.tool.setPending(name); return; }
-    var n = this.nodes[id], me = this;
-    if (this.parentLocked(n.parent)) return;
+    var n = this.nodes[id];
     if (name === 'chk') {
       if (this.isTask(id)) n.cb = n.cb === 2 ? 1 : 2; else n.cb = n.cb ? 0 : 1;
       Promise.resolve(this.save(id, ['cb'])).then(function () { if (U.alerts) U.alerts.refresh(); });
@@ -1082,7 +1089,6 @@
       ta.dispatchEvent(new Event('input', { bubbles: true }));
     } else if (name === 'at') this.doRef(id);
     else if (name === 'attach') this.doFile(id);
-    void me;
   };
 
   /* ---------- bullet: open page, or long press to drag ---------- */
@@ -1125,13 +1131,21 @@
     document.body.classList.add('dragmode');
     document.body.appendChild(this.drag.mark);
     if (navigator.vibrate) try { navigator.vibrate(12); } catch (e) { /* ignore */ }
-    this.dragTo(x, y);
+    this.dragNow(x, y);
   };
 
+  /* the finger can move many times per frame: the drop spot is worked out once per frame */
   P.dragTo = function (x, y) {
+    var d = this.drag, me = this;
+    if (!d) return;
+    d.px = x; d.py = y;
+    if (!d.raf) d.raf = requestAnimationFrame(function () { d.raf = 0; if (me.drag === d) me.dragNow(d.px, d.py); });
+  };
+
+  P.dragNow = function (x, y) {
     var d = this.drag;
     if (!d) return;
-    var me = this, line = d.item.firstChild;
+    var line = d.item.firstChild;
     line.style.setProperty('--dy', (y - d.y0) + 'px');
     var rows = Array.prototype.filter.call(this.host.querySelectorAll('.oitem'), function (it) {
       return !d.item.contains(it);
@@ -1144,7 +1158,7 @@
     }
     d.to = null;
     if (!hit) { d.mark.style.display = 'none'; return; }
-    var hid = hit.dataset.id, hn = this.nodes[hid], hr = hit.firstChild.getBoundingClientRect();
+    var hid = hit.dataset.id, hr = hit.firstChild.getBoundingClientRect();
     var mode = where === 'before' ? 'before' : 'after';
     if (mode === 'after' && this.kids(hid).length && fold(hid) < 2) mode = 'first';
     if (mode === 'after' && x - d.x0 > 32) mode = 'child';
@@ -1155,12 +1169,12 @@
     d.mark.style.top = top / Zd + 'px';
     d.mark.style.left = left / Zd + 'px';
     d.mark.style.width = Math.max(40, (hr.right - left) / Zd) + 'px';
-    void hn; void me;
   };
 
   P.endDrag = function (apply) {
     var d = this.drag;
     if (!d) return;
+    if (d.raf) { cancelAnimationFrame(d.raf); d.raf = 0; this.dragNow(d.px, d.py); }
     this.drag = null;
     d.mark.remove();
     document.body.classList.remove('dragmode');
@@ -1193,11 +1207,13 @@
   P.start = async function () {
     await this.load();
     this.draw();
-    var me = this;
-    this.onHide = function () { if (document.hidden) me.flushAll(); };
-    document.addEventListener('visibilitychange', this.onHide);
-    addEventListener('pagehide', function () { me.flushAll(); });
   };
+
+  /* Pending title saves are written when the page is hidden or closed: one listener for the page that is on screen
+     (each page used to add its own, and they were never removed). */
+  function flushCurrent() { var o = U.outline && U.outline.current; if (o) o.flushAll(); }
+  document.addEventListener('visibilitychange', function () { if (document.hidden) flushCurrent(); });
+  addEventListener('pagehide', flushCurrent);
 
   /* Inline fields typed on a line are edited here (name and value). */
   var base = P.item;
