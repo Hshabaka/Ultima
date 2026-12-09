@@ -363,7 +363,7 @@
     svg.setAttribute('aria-hidden', 'true');
     var w0 = wrap.getBoundingClientRect(), any = false;
     function ctr(b) { var r = b.getBoundingClientRect(); return { x: r.left + r.width / 2 - w0.left, y: r.top + r.height / 2 - w0.top }; }
-    Array.prototype.forEach.call(wrap.querySelectorAll('.oitem:not(.ghostrow)'), function (it) {
+    Array.prototype.forEach.call(wrap.querySelectorAll('.oitem'), function (it) {
       var box = it.querySelector(':scope > .ochildren');
       if (!box) return;
       var pb = it.querySelector(':scope > .oline > .bul');
@@ -407,30 +407,6 @@
     ta.focus();
     var p = pos == null ? ta.value.length : Math.min(pos, ta.value.length);
     try { ta.setSelectionRange(p, p); } catch (e) { /* not focusable */ }
-  };
-
-  P.ghost = function () {
-    var me = this, row = el('div', null, 'oitem ghostrow');
-    var line = el('div', null, 'oline');
-    line.appendChild(el('span', null, 'arrowsp'));
-    var b = el('span', null, 'bul ggray');
-    setColor(b, '#9aa0a6');
-    line.appendChild(b);
-    var w = el('div', null, 'lmain'), g = el('div', null, 'agrow');
-    var ta = el('textarea', null, 'ltxt ghost');
-    ta.rows = 1;
-    ta.placeholder = HINT;
-    ta.setAttribute('aria-label', 'New line');
-    ta.addEventListener('focus', function () {
-      var last = me.kids(me.root).pop();
-      var n = me.newNode(me.root, last ? last.id : null, '');
-      me.draw({ id: n.id, pos: 0 });
-    });
-    g.appendChild(ta);
-    w.appendChild(g);
-    line.appendChild(w);
-    row.appendChild(line);
-    return row;
   };
 
   P.newNode = function (parent, after, title, extra) {
@@ -589,7 +565,7 @@
   };
 
   /* A voice record under its line: audio row (play, bar, time, delete audio) and the note when the audio is not in the cloud yet.
-     Delete audio acts at once. */
+     Delete audio asks first (Delete / Cancel); on Delete the row goes at once and the cloud delete runs after. */
 
   function recRow(me, n, lk) {
     var w = el('div', null, 'recwrap');
@@ -605,7 +581,7 @@
       b.addEventListener('click', fn);
       return b;
     }
-    function changed() { if (!a.dur) n.a = null; else n.a = a; me.save(n.id, ['a']); me.draw(); }
+    async function changed() { if (!a.dur) n.a = null; else n.a = a; await me.save(n.id, ['a']); me.draw(); }
 
     if (recId === n.id) {
       var r0 = el('div', null, 'recline');
@@ -643,14 +619,17 @@
       var tt = el('span', U.record.fmt(cur) + ' / ' + U.record.fmt(a.dur), 'rectime');
       tt.setAttribute('data-rt', n.id);
       row.appendChild(tt);
-      if (!lk) row.appendChild(iconBtn('trash', 'Delete audio', function () {
+      if (!lk) row.appendChild(iconBtn('trash', 'Delete audio', async function () {
+        var ans = await U.modal.ask('Delete audio', 'This recording will be deleted.',
+          [{ label: 'Cancel', value: 'cancel', primary: true }, { label: 'Delete', value: 'del' }], 'cancel');
+        if (ans !== 'del') return;
         U.record.stopPlay();
         var blank = me.removeLine && n.title.trim() === '' && !n.t && !n.cb && !(n.fl && n.fl.length) && !me.kids(n.id).length && !(me.tdata[n.id] && me.tdata[n.id].tags.length);
         /* Gone from the screen at once; the cloud delete runs after. If it fails, the record comes back with a short note. */
         if (blank) me.removeLine(n.id);                     /* a line that held only the record goes to the Recycle Bin */
-        else { a.dur = 0; changed(); }
+        else { a.dur = 0; await changed(); }
         U.audio.remove(n.id).then(function (ok) {
-          if (ok) { if (blank) { n.a = null; me.save(n.id, ['a']); } return; }
+          if (ok) return;
           U.audio.fail(n.id, 'Not deleted: no connection to the cloud.');
           if (blank) { n.deleted = false; me.bg(function () { return U.tree.patch(n.id, { deleted: false, dt: 0 }, { by: 'parent' }); }); }
           else { a.dur = dur0; n.a = a; me.save(n.id, ['a']); }
@@ -1015,7 +994,7 @@
   };
 
   P.lineIds = function () {
-    return Array.prototype.map.call(this.host.querySelectorAll('.oitem:not(.ghostrow) > .oline textarea.ltxt'), function (t) { return t.dataset.id; });
+    return Array.prototype.map.call(this.host.querySelectorAll('.oitem > .oline textarea.ltxt'), function (t) { return t.dataset.id; });
   };
   P.prevLine = function (id) { var l = this.lineIds(), i = l.indexOf(id); return i > 0 ? l[i - 1] : null; };
   P.nextLine = function (id) { var l = this.lineIds(), i = l.indexOf(id); return i >= 0 && i + 1 < l.length ? l[i + 1] : null; };
@@ -1150,7 +1129,7 @@
     if (!d) return;
     var me = this, line = d.item.firstChild;
     line.style.setProperty('--dy', (y - d.y0) + 'px');
-    var rows = Array.prototype.filter.call(this.host.querySelectorAll('.oitem:not(.ghostrow)'), function (it) {
+    var rows = Array.prototype.filter.call(this.host.querySelectorAll('.oitem'), function (it) {
       return !d.item.contains(it);
     });
     var hit = null, where = 'after';
@@ -1370,7 +1349,7 @@
     document.addEventListener('focusin', function (e) {
       var o = U.outline.current;
       if (!o || !o.host.isConnected || !touchy()) return;
-      if (e.target.classList && e.target.classList.contains('ltxt') && o.host.contains(e.target) && !e.target.classList.contains('ghost') && !e.target.readOnly) tool.show();
+      if (e.target.classList && e.target.classList.contains('ltxt') && o.host.contains(e.target) && !e.target.readOnly) tool.show();
     });
     document.addEventListener('focusout', function () {
       setTimeout(function () {
@@ -1482,8 +1461,8 @@
       if (show) addbar.place();
     }
   };
-  setInterval(function () { if (U.outline.current || addbar.el) addbar.sync(); }, 300);
-  addEventListener('hashchange', function () { setTimeout(addbar.sync, 30); });
+  /* the bar follows the page: it shows on pages that have an outline and hides on the others */
+  addEventListener('hashchange', function () { [30, 300, 900].forEach(function (ms) { setTimeout(addbar.sync, ms); }); });
   document.addEventListener('focusin', function () { setTimeout(addbar.sync, 90); });
   document.addEventListener('focusout', function () { setTimeout(addbar.sync, 120); });
 
