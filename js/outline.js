@@ -1462,7 +1462,9 @@
     }
   };
   /* the bar follows the page: it shows on pages that have an outline and hides on the others */
-  addEventListener('hashchange', function () { [30, 300, 900].forEach(function (ms) { setTimeout(addbar.sync, ms); }); });
+  var syncBar = function () { [30, 300, 900].forEach(function (ms) { setTimeout(addbar.sync, ms); }); };
+  addEventListener('hashchange', syncBar);
+  syncBar();
   document.addEventListener('focusin', function () { setTimeout(addbar.sync, 90); });
   document.addEventListener('focusout', function () { setTimeout(addbar.sync, 120); });
 
