@@ -1103,8 +1103,14 @@
     if (!id || !this.nodes[id] || this.nodes[id].deleted) { this.pendingAct = name; U.outline.tool.setPending(name); return; }
     var n = this.nodes[id];
     if (name === 'chk') {
-      if (this.isTask(id)) n.cb = n.cb === 2 ? 1 : 2; else n.cb = n.cb ? 0 : 1;
-      Promise.resolve(this.save(id, ['cb'])).then(function () { if (U.alerts) U.alerts.refresh(); });
+      if (this.isTask(id)) n.cb = n.cb === 2 ? 1 : 2;
+      else {
+        n.cb = n.cb ? 0 : 1;
+        /* same rule as the slash menu and Backspace: a checkbox line's dot opens no page; taking the checkbox off frees the dot, unless the line still carries fields */
+        if (n.cb) this.markPlain(n);
+        else if (!(n.fl || []).length) n.plain = false;
+      }
+      Promise.resolve(this.save(id, ['cb', 'plain'])).then(function () { if (U.alerts) U.alerts.refresh(); });
       this.draw({ id: id });
     } else if (name === 'in') this.move(id, 'in');
     else if (name === 'out') this.move(id, 'out');
