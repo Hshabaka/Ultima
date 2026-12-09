@@ -45,6 +45,14 @@
     return (!titled && hasFl) || (!!n.plain && (titled || hasFl));
   }
 
+  /* One hidden span, shared by every field row, that measures a label's exact text width. */
+  var fnSizer = null;
+  function measureFn(text) {
+    if (!fnSizer) { fnSizer = el('span', null, 'fn'); fnSizer.style.cssText = 'position:absolute;visibility:hidden;white-space:pre;padding:0;border:0;height:auto;width:auto'; document.body.appendChild(fnSizer); }
+    fnSizer.textContent = text;
+    return Math.ceil(fnSizer.getBoundingClientRect().width);
+  }
+
   function setColor(node, color) {
     var c = /^#[0-9a-f]{6}$/i.test(color || '') ? color : '#9aa0a6';
     node.style.setProperty('--c', c);
@@ -1298,9 +1306,11 @@
   P.inlineEditor = function (n, fid) {
     var me = this, f = n.fl.filter(function (x) { return x.id === fid; })[0];
     var row = el('div', null, 'ofrow edit');
-    /* A field with a value drops its type icon and its name hugs the text, so the value sits right after the label. Empty fields keep the normal look. */
+    /* A field with a value drops its type icon and reads as one plain line "Label | value", the label in the
+       parent line's first tag color. Empty fields keep the normal boxed look. */
     var filled = f.value != null && String(f.value).trim() !== '';
     if (filled) row.classList.add('filled');
+    if (filled) { var pn = me.nodes[n.parent], pt = pn ? me.tagsOf(pn.id) : []; if (pt.length) setColor(row, pt[0].color); }
     var nm = el('span', null, 'ofname');
     nm.appendChild(icon(f.type, 'ic'));
     var fn = el('input');
@@ -1310,11 +1320,15 @@
     fn.placeholder = 'Name';
     fn.setAttribute('aria-label', 'Field name');
     fn.addEventListener('change', function () { f.name = fn.value.trim(); me.save(n.id, ['fl']); });
-    var fitName = function () { if (filled) fn.style.width = Math.max(3, (fn.value || '').length + 2) + 'ch'; };
+    /* The label hugs its text pixel-exact (measured by the shared mirror span, not guessed), so the
+       bar sits one space after it. The row is detached while it is built, so the first measure runs after it lands. */
+    var fitName = function () { if (filled) fn.style.width = measureFn(fn.value || '') + 4 + 'px'; };
+    setTimeout(fitName, 0);
     fn.addEventListener('input', fitName);
     nm.appendChild(fn);
     fitName();
     row.appendChild(nm);
+    if (filled) row.appendChild(el('span', ' | ', 'fsep'));
     var v = el('span', null, 'ofval');
     if (f.type === 'text') {
       /* Free text: a box that grows with its content, every line visible, no cropping. */
