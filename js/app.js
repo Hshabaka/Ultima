@@ -97,7 +97,7 @@
     node.appendChild(minus); node.appendChild(val); node.appendChild(plus);
     return { node: node };
   }
-  /* The settings list fades away; only the zoom control stays over the live page. A tap on an empty spot brings the list back. */
+  /* The settings list fades away; only the zoom control stays over the live page. A tap on an empty spot closes the control and stays on the page. */
   var zlayer = null;
   function enterZoom() {
     var sets = document.getElementById('sets');
@@ -113,7 +113,7 @@
       if (c.node.contains(e.target)) return;
       zlayer.remove(); zlayer = null;
       sets.classList.remove('zfade');
-      var v = sets.querySelector('.zval'); if (v) v.textContent = getZoom() + '%';
+      U.modal.close();   /* back to the page itself, not to Settings; the zoom is already saved */
     });
     document.body.appendChild(zlayer);
   }
