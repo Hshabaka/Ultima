@@ -15,7 +15,7 @@
     for (var i = 0; i < ids.length; i++) {
       var p = { deleted: false, dt: 0 };
       if (ids[i] === id) p.parent = parent;
-      await U.tree.patch(ids[i], p, { by: 'cascade' });
+      await U.tree.patch(ids[i], p);
     }
   }
 
