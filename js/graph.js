@@ -113,15 +113,21 @@
       cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
     }
     /* where the whole map sits centered: the zoom and the map point that belongs at the middle of the canvas */
+    /* the canvas runs to the bottom of the screen, under the floating icons: the map centers in the safe area above them */
+    function padBottom() {
+      var bb = document.getElementById('bbar');
+      if (!bb || !bb.offsetHeight) return 16;
+      return Math.max(16, cv.getBoundingClientRect().bottom - bb.getBoundingClientRect().top + 8);
+    }
     function fitTarget() {
-      var x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+      var x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, pad = padBottom();
       N.forEach(function (n) { x0 = Math.min(x0, n.x); x1 = Math.max(x1, n.x); y0 = Math.min(y0, n.y); y1 = Math.max(y1, n.y); });
       var w = Math.max(60, x1 - x0), h = Math.max(60, y1 - y0);
-      return { k: Math.max(0.1, Math.min(2.2, Math.min((W - 150) / w, (H - 80) / h))), cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
+      return { k: Math.max(0.1, Math.min(2.2, Math.min((W - 150) / w, (H - pad - 16) / h))), cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, px: W / 2, py: (H - pad) / 2 };
     }
     function fit() {
       var t = fitTarget();
-      view.k = t.k; view.x = W / 2 - t.cx * view.k; view.y = H / 2 - t.cy * view.k;
+      view.k = t.k; view.x = t.px - t.cx * view.k; view.y = t.py - t.cy * view.k;
     }
     function step() {
       var i, j, a, b, dx, dy, d2, d, f, n = N.length;
@@ -260,7 +266,7 @@
         vel.x = 0; vel.y = 0;
         /* a second tap on empty space soon after the first glides the whole map back to the middle */
         var now = Date.now();
-        if (lastTap && now - lastTap < 350) { var t = fitTarget(); zt = { k: t.k, px: W / 2, py: H / 2, wx: t.cx, wy: t.cy }; lastTap = 0; }
+        if (lastTap && now - lastTap < 350) { var t = fitTarget(); zt = { k: t.k, px: t.px, py: t.py, wx: t.cx, wy: t.cy }; lastTap = 0; }
         else lastTap = now;
       }
       drag = null; wake();
