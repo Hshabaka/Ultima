@@ -316,7 +316,7 @@
       st.cal[view.id] = isoOf(d);
       U.refresh();
     }
-    if (range === 'month') label = U.fields.MONTHS[ad.getMonth()] + ' ' + ad.getFullYear();
+    if (range === 'month') label = U.fields.ltr(U.fields.MONTHS[ad.getMonth()] + ' ' + String(ad.getFullYear()).slice(2));
     else if (range === 'week') {
       var w0 = monday(ad), w1 = new Date(w0.getFullYear(), w0.getMonth(), w0.getDate() + 6);
       label = U.fields.dateText(isoOf(w0)) + ' - ' + U.fields.dateText(isoOf(w1));
