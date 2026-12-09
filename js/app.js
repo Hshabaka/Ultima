@@ -25,11 +25,11 @@
   var root = document.documentElement;
   var tms = document.querySelectorAll('meta[name=theme-color]');
   function theme(t, keep) {
-    if (t === 'dark') root.setAttribute('data-theme', 'dark'); else root.removeAttribute('data-theme');
-    Array.prototype.forEach.call(tms, function (m) { m.setAttribute('content', t === 'dark' ? '#111418' : '#ffffff'); });
+    if (t === 'dark' || t === 'oled') root.setAttribute('data-theme', t); else root.removeAttribute('data-theme');
+    Array.prototype.forEach.call(tms, function (m) { m.setAttribute('content', t === 'dark' ? '#111418' : t === 'oled' ? '#000000' : '#ffffff'); });
     if (!keep) try { localStorage.setItem('ultima.theme', t); } catch (e) { /* storage blocked */ }
   }
-  theme(root.getAttribute('data-theme') === 'dark' ? 'dark' : 'light', true);
+  theme(root.getAttribute('data-theme') || 'light', true);
 
   /* ============ Wave ring (shown while a sync runs, at least 1.4 s) ============ */
   var wv = document.getElementById('wv'), raf = 0, w0 = 0, waveSince = 0, waveTimer = 0;
@@ -290,12 +290,15 @@
       var ok = U.sync.status.lastOk;
       bar.appendChild(el('span', ok ? 'last synced ' + new Date(ok).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }) : 'not synced yet', 'mlast'));
     }
-    var dark = function () { return root.getAttribute('data-theme') === 'dark'; };
-    var tb = ibtn('Theme', U.fields.svg(dark() ? 'moon' : 'sun'));
+    /* the Theme button walks light -> dark -> OLED black -> light; the icon shows the CURRENT theme */
+    var cur = function () { return root.getAttribute('data-theme') || 'light'; };
+    var ticon = function () { return cur() === 'dark' ? 'moon' : cur() === 'oled' ? 'oled' : 'sun'; };
+    var tnext = function () { return cur() === 'light' ? 'dark' : cur() === 'dark' ? 'oled' : 'light'; };
+    var tb = ibtn('Theme', U.fields.svg(ticon()));
     tb.onclick = function (e) {
       e.stopPropagation();
-      theme(dark() ? 'light' : 'dark');
-      tb.replaceChildren(U.fields.svg(dark() ? 'moon' : 'sun'));
+      theme(tnext());
+      tb.replaceChildren(U.fields.svg(ticon()));
     };
     tb.classList.add('first');
     bar.appendChild(tb);
