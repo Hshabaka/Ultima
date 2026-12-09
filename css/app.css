@@ -301,6 +301,13 @@ main#view{display:block;padding:0 0 calc(72px + env(safe-area-inset-bottom));hei
 .ofrow.edit.filled .ofname{min-width:0}
 .ofrow.edit.filled .ofname svg.ic{display:none}
 .ofrow.edit.filled .fn{width:auto}
+/* A filled field row reads as one plain line of text "Label | value": no box, one space around the bar, label in the parent tag color. The fields become visible again while typing (focus outline). */
+.ofrow.edit.filled{background:transparent;border-radius:0;padding:3px 0;gap:0}
+.ofrow.edit.filled .ofname{gap:0;color:var(--c, var(--f2))}
+.ofrow.edit.filled .fn{background:transparent;border-color:transparent;color:var(--c, var(--f2));padding:0}
+.ofrow.edit.filled .fsep{white-space:pre;color:var(--muted);flex:none}
+.ofrow.edit.filled .fv{background:transparent;border-color:transparent;color:var(--fg);padding:0}
+.ofrow.edit.filled .fn:focus,.ofrow.edit.filled .fv:focus{outline:1px solid var(--muted);outline-offset:2px;border-radius:6px;border-color:transparent}
 .fv{width:100%}
 .fvt{height:auto;min-height:26px;padding:3px 6px;line-height:1.4;resize:none;overflow:hidden;display:block;white-space:pre-wrap;word-break:break-word}
 
