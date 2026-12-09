@@ -5,8 +5,7 @@
 (function () {
   'use strict';
   var U = window.Ultima, el = U.el;
-  var MN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-    var cur = null;
+  var cur = null;
 
   function pad(n) { return ('0' + n).slice(-2); }
   function iso(y, m, d) { var x = new Date(y, m, d); return x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate()); }
@@ -55,7 +54,7 @@
       var nx = el('button', '\u203a', 'dnav'); nx.type = 'button'; nx.setAttribute('aria-label', 'Next month');
       pv.addEventListener('click', function () { vm--; if (vm < 0) { vm = 11; vy--; } draw(); });
       nx.addEventListener('click', function () { vm++; if (vm > 11) { vm = 0; vy++; } draw(); });
-      hd.appendChild(pv); hd.appendChild(el('span', MN[vm] + ' ' + vy)); hd.appendChild(nx);
+      hd.appendChild(pv); hd.appendChild(el('span', U.fields.ltr(U.fields.MONTHS[vm] + ' ' + String(vy).slice(2)))); hd.appendChild(nx);
       box.appendChild(hd);
       var wk = el('div', null, 'dwk');
       ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].forEach(function (x) { wk.appendChild(el('div', x)); });
