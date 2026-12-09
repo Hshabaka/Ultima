@@ -13,6 +13,10 @@
   var U = window.Ultima, el = U.el;
   var MAX = 300;
 
+  /* One of each for the whole app: a render replaces them, so revisiting the page never stacks them up. */
+  var liveWake = null, ro = null;
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && liveWake) liveWake(); });
+
   async function build() {
     var tree = await U.tree.load(), defs = await U.tags.list(), byTag = {};
     defs.forEach(function (d) { byTag[d.id] = d; });
@@ -200,11 +204,15 @@
       requestAnimationFrame(frame);
     }
     function kick() { alpha = Math.max(alpha, 0.35); wake(); }
-    function wake() { if (!running) { running = true; requestAnimationFrame(frame); } }
-    document.addEventListener('visibilitychange', function () { if (!document.hidden && cv.isConnected) wake(); });
+    function wake() { if (!running && cv.isConnected) { running = true; requestAnimationFrame(frame); } }
+    liveWake = wake;
 
     size(); fit();
-    if (window.ResizeObserver) new ResizeObserver(function () { size(); if (!touched) fit(); draw(); }).observe(cv);
+    if (window.ResizeObserver) {
+      if (ro) ro.disconnect();
+      ro = new ResizeObserver(function () { if (!cv.isConnected) return; size(); if (!touched) fit(); draw(); });
+      ro.observe(cv);
+    }
     setTimeout(function () { size(); if (!touched) fit(); draw(); }, 60);
     /* settle without animation first for small maps, so there is something steady to look at at once */
     for (var s = 0; s < 220; s++) { step(); alpha = Math.max(0.05, alpha * 0.985); }
