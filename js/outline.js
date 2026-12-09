@@ -1298,6 +1298,9 @@
   P.inlineEditor = function (n, fid) {
     var me = this, f = n.fl.filter(function (x) { return x.id === fid; })[0];
     var row = el('div', null, 'ofrow edit');
+    /* A field with a value drops its type icon and its name hugs the text, so the value sits right after the label. Empty fields keep the normal look. */
+    var filled = f.value != null && String(f.value).trim() !== '';
+    if (filled) row.classList.add('filled');
     var nm = el('span', null, 'ofname');
     nm.appendChild(icon(f.type, 'ic'));
     var fn = el('input');
@@ -1307,7 +1310,10 @@
     fn.placeholder = 'Name';
     fn.setAttribute('aria-label', 'Field name');
     fn.addEventListener('change', function () { f.name = fn.value.trim(); me.save(n.id, ['fl']); });
+    var fitName = function () { if (filled) fn.style.width = Math.max(3, (fn.value || '').length + 2) + 'ch'; };
+    fn.addEventListener('input', fitName);
     nm.appendChild(fn);
+    fitName();
     row.appendChild(nm);
     var v = el('span', null, 'ofval');
     if (f.type === 'text') {
@@ -1320,7 +1326,11 @@
       ta.setAttribute('aria-label', 'Field value');
       var grow = function () { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; };
       ta.addEventListener('input', grow);
-      ta.addEventListener('change', function () { f.value = ta.value; me.save(n.id, ['fl']); });
+      ta.addEventListener('change', function () {
+        f.value = ta.value;
+        me.save(n.id, ['fl']);
+        if ((f.value.trim() !== '') !== filled) me.redrawRow(n.id);
+      });
       v.appendChild(ta);
       setTimeout(grow, 0);
     } else {
@@ -1333,7 +1343,8 @@
       inp.addEventListener('change', function () {
         f.value = f.type === 'number' && inp.value !== '' ? +inp.value : inp.value;
         me.save(n.id, ['fl']);
-        if (f.type === 'date') me.redrawRow(n.id);
+        var now = f.value != null && String(f.value).trim() !== '';
+        if (f.type === 'date' || now !== filled) me.redrawRow(n.id);
       });
       v.appendChild(inp);
     }
