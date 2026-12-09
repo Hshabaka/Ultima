@@ -413,6 +413,61 @@
   document.getElementById('searchbtn').addEventListener('click', function () { U.go('search'); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') pop.hidden = true; });
 
+  /* ============ Pull to refresh (touch, at the top of the view) ============
+     The page itself never scrolls (main#view is the only scroller), so the browser's own
+     pull-to-refresh cannot work. This is ours: pull down while the view is at its top,
+     release past the line, and the app saves what is open, syncs, and redraws.
+     It never reloads the page and never throws: a failed sync still leaves local edits safe. */
+  (function () {
+    var view = document.getElementById('view');
+    if (!view || !('ontouchstart' in window)) return;
+    var THRESH = 70, MAXY = 64;
+    var bar = el('div', null, ''); bar.id = 'ptr';
+    bar.setAttribute('aria-live', 'polite');
+    var circ = el('span', null, 'ptrc');
+    circ.appendChild(U.fields.svg('down'));
+    circ.appendChild(el('span', null, 'ptrspin'));
+    bar.appendChild(circ);
+    document.body.appendChild(bar);
+    var tracking = false, startY = 0, dy = 0, firing = false;
+    function show(y) { bar.style.transform = 'translate(-50%,' + (y - 52) + 'px)'; }
+    function hide() { bar.style.transform = ''; bar.classList.remove('ready'); }
+    view.addEventListener('touchstart', function (e) {
+      if (firing || e.touches.length !== 1 || view.scrollTop > 0) return;
+      tracking = true; startY = e.touches[0].clientY; dy = 0;
+    }, { passive: true });
+    view.addEventListener('touchmove', function (e) {
+      if (!tracking || firing) return;
+      dy = e.touches[0].clientY - startY;
+      if (view.scrollTop > 0 || dy <= 0) { tracking = false; dy = 0; hide(); return; }
+      show(8 + Math.min(dy * 0.6, MAXY));
+      bar.classList.toggle('ready', dy >= THRESH);
+    }, { passive: true });
+    function end() {
+      if (!tracking) return;
+      tracking = false;
+      var go = dy >= THRESH; dy = 0;
+      if (go) fire(); else hide();
+    }
+    view.addEventListener('touchend', end, { passive: true });
+    view.addEventListener('touchcancel', function () { tracking = false; dy = 0; if (!firing) hide(); }, { passive: true });
+    async function fire() {
+      firing = true;
+      bar.classList.remove('ready'); bar.classList.add('busy');
+      show(58);
+      try {
+        var a = document.activeElement;
+        if (a && a !== document.body && a.blur) a.blur();          /* blur flushes the open edit */
+        await new Promise(function (r) { setTimeout(r, 500); });   /* let the debounced save land */
+        if (U.runSync) await U.runSync();                          /* push my edits, pull theirs */
+      } catch (e) { /* a sync problem must never break the redraw */ }
+      U.refresh();
+      bar.classList.remove('busy');
+      firing = false;
+      hide();
+    }
+  })();
+
   /* ============ Start ============ */
   async function init() {
     /* Transcription was removed: drop what it left on the device. */
