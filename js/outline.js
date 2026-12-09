@@ -37,6 +37,14 @@
     try { localStorage.setItem(CK, JSON.stringify(folds)); } catch (e) { /* storage blocked */ }
   }
 
+  /* A slash-made line: its dot opens nothing. True from the stored flag (set when any slash item is
+     picked), or derived for older data: an empty-title line holding slash fields renders plain too.
+     The flag counts only while the line has text or fields, so an emptied line becomes normal again. */
+  function isPlain(n) {
+    var titled = !!String(n.title || '').trim(), hasFl = (n.fl || []).length > 0;
+    return (!titled && hasFl) || (!!n.plain && (titled || hasFl));
+  }
+
   function setColor(node, color) {
     var c = /^#[0-9a-f]{6}$/i.test(color || '') ? color : '#9aa0a6';
     node.style.setProperty('--c', c);
@@ -254,7 +262,7 @@
     var n = this.nodes[id];
     if (!n) return;
     var patch = {};
-    if (n._new) { fields = ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'a']; delete n._new; }
+    if (n._new) { fields = ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'a', 'plain']; delete n._new; }
     fields.forEach(function (k) { patch[k] = n[k]; });
     return this.bg(function () { return U.tree.patch(id, patch); });
   };
@@ -437,6 +445,10 @@
     line.tabIndex = -1;
     var tags = this.tagsOf(n.id), rows = this.fieldRows(n), kids = this.kids(n.id);
     var hasBody = kids.length > 0 || rows.length > 0;
+    /* plain: made from the slash menu, the dot opens nothing. bare: a plain line with no title text,
+       so the field rows sit on the line itself next to the dot (no empty title row above them). */
+    var plain = isPlain(n), bare = plain && !String(n.title || '').trim() && (n.fl || []).length > 0;
+    if (bare) line.classList.add('plain');
 
     /* expand / collapse toggle: left on desktop, right on phone (CSS). Always there so lines stay aligned. */
     var ar = el('button', null, 'arrowbtn' + (hasBody ? '' : ' none'));
@@ -468,7 +480,8 @@
       bul.textContent = num + '.';
     } else if (n.t === 'ul') bul.classList.add('lit');
     setColor(bul, tags.length ? tags[0].color : '#9aa0a6');
-    this.bindBullet(bul, item);
+    if (plain) bul.classList.add('noopen');
+    this.bindBullet(bul, item, plain);
     line.appendChild(bul);
 
     /* checkbox after the bullet: tasks always, others when the line has one */
@@ -489,6 +502,7 @@
 
     var main = el('div', null, 'lmain');
     if (n.t === 'ref' || n.t === 'link' || n.t === 'img') main.appendChild(this.special(n));
+    else if (bare) { /* no title row: the fields below ARE the line */ }
     else {
       var grow = el('div', null, 'agrow');
       grow.setAttribute('data-v', n.title + ' ');
@@ -508,7 +522,12 @@
     main.addEventListener('click', function (e) {
       if (e.target === main) { var t = main.querySelector('.ltxt'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }
     });
-    line.appendChild(main);
+    if (!bare || main.childNodes.length) line.appendChild(main);   /* a bare plain line skips an empty title area so its fields take the line */
+    if (bare && fold(n.id) === 0) {
+      var infl = el('div', null, 'ofields inrow');
+      rows.forEach(function (r) { infl.appendChild(me.fieldRow(n, r)); });
+      line.appendChild(infl);
+    }
     line.addEventListener('click', function (e) {
       if (e.target.closest('button, a, textarea, input')) return;
       me.select(n.id);
@@ -517,7 +536,7 @@
 
     if (hasBody && fold(n.id) < 2) {
       var box = el('div', null, 'ochildren');
-      if (rows.length && fold(n.id) === 0) {
+      if (rows.length && fold(n.id) === 0 && !bare) {
         var fl = el('div', null, 'ofields');
         rows.forEach(function (r) { fl.appendChild(me.fieldRow(n, r)); });
         box.appendChild(fl);
@@ -571,7 +590,7 @@
       if (r.type === 'text') v.classList.add('wrap');   /* long text shows in full, wrapping over as many lines as it needs */
     }
     row.appendChild(v);
-    row.addEventListener('click', function (e) { if (!e.target.closest('a')) U.go('p/' + n.id); });
+    row.addEventListener('click', function (e) { if (!e.target.closest('a') && !isPlain(n)) U.go('p/' + n.id); });
     return row;
   };
 
@@ -852,12 +871,15 @@
     return n;
   };
 
+  P.markPlain = function (n) { if (n && !n.plain) n.plain = 1; };
+
   P.pickMenu = function (it) {
     var me = this, m = this.menu;
     var id = m.id, kind = m.kind;
     var n = this.stripTrigger();
     this.closeMenu();
-    this.save(id, ['title']);
+    if (kind === 'slash') this.markPlain(n);   /* anything picked from the slash menu makes the line plain: its dot opens no page */
+    this.save(id, kind === 'slash' ? ['title', 'plain'] : ['title']);
     if (kind === 'hash') {
       var def;
       if (it.create) {
@@ -873,7 +895,7 @@
     }
     if (it.field) {
       n.fl = (n.fl || []).concat([{ id: U.tree.rid(), name: '', type: it.id, value: '' }]);
-      this.save(id, ['title', 'fl']);
+      this.save(id, ['title', 'fl', 'plain']);
       this.draw();
       var inp = this.host.querySelector('.oitem[data-id="' + id + '"] .inlinefields .fn');
       if (inp) inp.focus();
@@ -889,7 +911,7 @@
       case 'img': this.doFile(id); return;
       case 'rec': this.doRec(id); return;
     }
-    this.save(id, ['title', 't', 'cb']);
+    this.save(id, ['title', 't', 'cb', 'plain']);
     this.draw({ id: id, pos: n.title.length });
   };
 
@@ -913,12 +935,13 @@
   P.doRec = function (id) {
     var me = this, t = this.nodes[id];
     if (!t || (t.a && t.a.dur)) { this.draw({ id: id }); return; }   /* a line holds one record; delete its audio first */
+    this.markPlain(t);
     this.draw();
     U.record.start(t, {
       redraw: function () { me.draw(); },
       done: function (a) {
         t.a = { dur: a.dur };
-        me.save(t.id, ['a']); me.draw();
+        me.save(t.id, ['a', 'plain']); me.draw();
       },
       fail: function () { me.draw({ id: t.id }); }   /* no microphone or recording failed: the line stays as it was */
     });
@@ -928,7 +951,8 @@
     var pick = await pickPage(this.tree, id);
     if (!pick) { this.draw({ id: id }); return; }
     var t = this.special_at(id, { t: 'ref', ref: pick });
-    this.save(t.id, ['title', 't', 'ref', 'parent', 'order']);
+    this.markPlain(t);
+    this.save(t.id, ['title', 't', 'ref', 'parent', 'order', 'plain']);
     this.draw();
   };
   P.doFile = function (id) {
@@ -946,7 +970,8 @@
         var mid = U.tree.rid();
         await U.data.save('/media/' + mid + '.json', JSON.stringify({ v: 1, id: mid, name: m.name, mime: m.mime, data: m.data }));
         var t = me.special_at(id, { t: 'img', img: mid, title: m.name });
-        me.save(t.id, ['title', 't', 'img', 'parent', 'order']);
+        me.markPlain(t);
+        me.save(t.id, ['title', 't', 'img', 'parent', 'order', 'plain']);
         me.draw();
       } catch (e) { me.draw({ id: id }); }
     });
@@ -1086,7 +1111,7 @@
   };
 
   /* ---------- bullet: open page, or long press to drag ---------- */
-  P.bindBullet = function (bul, item) {
+  P.bindBullet = function (bul, item, noopen) {
     var me = this, timer = 0, sx = 0, sy = 0, dragging = false, pid = null;
     function idOf() { return item.dataset.id; }
     bul.addEventListener('pointerdown', function (e) {
@@ -1108,12 +1133,12 @@
       var was = timer;
       timer = 0;
       if (dragging) { dragging = false; me.endDrag(e.type !== 'pointercancel'); return; }
-      if (e.type === 'pointerup' && was) { U.go('p/' + idOf()); }
+      if (e.type === 'pointerup' && was && !noopen) { U.go('p/' + idOf()); }
     }
     bul.addEventListener('pointerup', up);
     bul.addEventListener('pointercancel', up);
     bul.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-    bul.addEventListener('click', function (e) { if (e.detail === 0) U.go('p/' + idOf()); });   /* keyboard */
+    bul.addEventListener('click', function (e) { if (e.detail === 0 && !noopen) U.go('p/' + idOf()); });   /* keyboard */
   };
 
   P.startDrag = function (id, item, bul, x, y) {
@@ -1214,7 +1239,7 @@
     var item = base.call(this, n), me = this;
     if (fold(n.id) === 0) {
       /* every field row on the line is editable in place (tag fields with data, and fields typed on the line) */
-      var box = item.querySelector(':scope > .ochildren > .ofields');
+      var box = item.querySelector(':scope > .oline > .ofields, :scope > .ochildren > .ofields');
       if (box) {
         var tpl = me.fieldRows(n);
         Array.prototype.slice.call(box.querySelectorAll('.ofrow')).forEach(function (r, idx) {

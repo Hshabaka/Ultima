@@ -270,6 +270,9 @@ main#view{display:block;padding:0 0 calc(72px + env(safe-area-inset-bottom));hei
 .outline>svg.conn{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none}
 .conn path{fill:none;stroke-width:1.2;stroke-linecap:round;stroke-linejoin:round;opacity:.9}
 .ofields{padding:0 0 4px 46px}
+.bul.noopen{cursor:default}
+.oline.plain{align-items:center}
+.oline.plain .ofields.inrow{flex:1;min-width:0;padding:0 0 2px}
 .ofrow{display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer}
 .ofname{display:inline-flex;align-items:center;gap:6px;color:var(--muted);min-width:96px;flex:none}
 .ofname svg.ic{width:14px;height:14px}
