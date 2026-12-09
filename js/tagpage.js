@@ -633,11 +633,13 @@
 
   /* The editor that appears under "+ Add filter": field, then operator, then value.
      Choosing the value saves the filter. */
+  function phOpt(t) { var o = el('option', t); o.value = ''; return o; }
+
   function filterEditor(def0, view) {
     var box = el('div', null, 'feditor');
     var fsel = el('select');
     fsel.setAttribute('aria-label', 'Filter field');
-    var ph=el('option', 'Choose field'); ph.value=''; fsel.appendChild(ph);
+    fsel.appendChild(phOpt('Choose field'));
     var usable = def0.fields.filter(function (f) { return (U.fields.OPS[f.type] || []).length; });
     usable.forEach(function (f) { var o = el('option', f.name); o.value = f.id; fsel.appendChild(o); });
     box.appendChild(fsel);
@@ -657,7 +659,7 @@
       }
       if (f.type === 'options') {
         ctl = el('select');
-        var ph=el('option', 'Choose option'); ph.value=''; ctl.appendChild(ph);
+        ctl.appendChild(phOpt('Choose option'));
         (f.options || []).forEach(function (o) { var op = el('option', o.label); op.value = o.id; ctl.appendChild(op); });
         ctl.addEventListener('change', function () { if (ctl.value) commit(ctl.value); });
       } else if (f.type === 'date') {
@@ -669,7 +671,7 @@
         }
         function withinCtl() {
           var s = el('select');
-          var ph=el('option', 'Choose range'); ph.value=''; s.appendChild(ph);
+          s.appendChild(phOpt('Choose range'));
           [['7', 'next 7 days'], ['30', 'next 30 days']].forEach(function (p) { var o = el('option', p[1]); o.value = p[0]; s.appendChild(o); });
           s.addEventListener('change', function () { if (s.value) commit(s.value); });
           return s;
@@ -682,7 +684,7 @@
         });
       } else if (f.type === 'checkbox') {
         ctl = el('select');
-        var ph=el('option', 'Choose value'); ph.value=''; ctl.appendChild(ph);
+        ctl.appendChild(phOpt('Choose value'));
         [['checked', 'checked'], ['unchecked', 'not checked']].forEach(function (p) { var o = el('option', p[1]); o.value = p[0]; ctl.appendChild(o); });
         ctl.addEventListener('change', function () { if (ctl.value) commit(ctl.value); });
       } else {
