@@ -133,14 +133,6 @@
       });
       var nw = el('span', null, 'nlwrap');
       nw.appendChild(ctl);
-      if (v) {
-        var nx = el('button', null, 'gbtn delb nlx');
-        nx.type = 'button';
-        nx.setAttribute('aria-label', 'Remove link');
-        nx.appendChild(icon('x'));
-        nx.addEventListener('click', function () { Promise.resolve(onSet('')).then(redraw); });
-        nw.appendChild(nx);
-      }
       return nw;
     }
     if (f.type === 'file') return null;
@@ -222,9 +214,8 @@
       /* the page's own voice record: in the title row, next to the title */
       var timer = null;
       var rec = U.outline.recRow({
-        save: function () { return U.tree.patch(node.id, { a: node.a, plain: node.plain }); },
-        draw: function () { if (!timer) timer = setTimeout(function () { timer = null; redraw(); }, 250); },
-        removeLine: function () { del.click(); }   /* "whole line" on a page = the page's own delete flow */
+        save: function () { return U.tree.patch(node.id, { a: node.a }); },
+        draw: function () { if (!timer) timer = setTimeout(function () { timer = null; redraw(); }, 250); }
       }, node);
       rec.classList.add('phrec');
       trow.appendChild(rec);
@@ -333,19 +324,7 @@
           return U.tree.patch(node.id, { fl: node.fl });
         }, redraw);
       }
-      var rm = el('button', null, 'gbtn delb');
-      rm.type = 'button';
-      rm.setAttribute('aria-label', 'Remove field');
-      rm.appendChild(icon('x'));
-      rm.addEventListener('click', async function () {
-        var c = await U.outline.askRemove();
-        if (c === 'cancel') return;
-        if (c === 'line') { del.click(); return; }   /* "whole line" on a page = the page's own delete flow */
-        node.fl = node.fl.filter(function (y) { return y.id !== f.id; });
-        if (!node.fl.length) node.plain = false;   /* last field gone: the dot opens the line's page again */
-        U.tree.patch(node.id, { fl: node.fl, plain: node.plain }).then(redraw);
-      });
-      fields.appendChild(frow(f, ctl, rm));
+      fields.appendChild(frow(f, ctl));
     });
     if (fields.firstChild) {
       /* Fields hide behind a small handle under the title: tap or drag down opens them like a shade, a tap outside closes. */
