@@ -138,19 +138,20 @@
 
     function place() {
       if (mob) {
-        box.style.width = Math.min(340, window.innerWidth - 24) + 'px';
+        box.style.width = Math.min(340, window.innerWidth / (parseFloat(document.documentElement.style.zoom) || 1) - 24) + 'px';
         box.style.left = '50%';
         box.style.top = '50%';
         box.style.transform = 'translate(-50%,-50%)';
-        box.style.maxHeight = Math.max(240, window.innerHeight - 40) + 'px';
+        box.style.maxHeight = Math.max(240, window.innerHeight / (parseFloat(document.documentElement.style.zoom) || 1) - 40) + 'px';
         return;
       }
-      var r = anchor.getBoundingClientRect(), w = Math.min(360, window.innerWidth - 20);
+      var Z = parseFloat(document.documentElement.style.zoom) || 1;
+      var r = anchor.getBoundingClientRect(), iw = window.innerWidth / Z, ih = window.innerHeight / Z, w = Math.min(360, iw - 20);
       box.style.width = w + 'px';
-      box.style.left = (window.innerWidth < 600 ? 10 : Math.max(10, Math.min(r.left, window.innerWidth - w - 10))) + 'px';
-      var top = r.bottom + 6;
+      box.style.left = (iw < 600 ? 10 : Math.max(10, Math.min(r.left / Z, iw - w - 10))) + 'px';
+      var top = r.bottom / Z + 6;
       box.style.top = top + 'px';
-      box.style.maxHeight = Math.max(240, window.innerHeight - top - 84) + 'px';
+      box.style.maxHeight = Math.max(240, ih - top - 84) + 'px';
     }
 
     var back = null;
