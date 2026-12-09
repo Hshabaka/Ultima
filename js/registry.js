@@ -86,7 +86,7 @@
         if (seq !== U._renderSeq) return;
         box.textContent = '';
         while (host.firstChild) box.appendChild(host.firstChild);
-        if (U._fade) { U._fade = false; box.classList.remove('vin'); void box.offsetWidth; box.classList.add('vin'); }   /* a short fade when the page changes, not on a redraw */
+        if (U._fade) { U._fade = false; box.classList.remove('vfade'); void box.offsetWidth; box.classList.add('vfade'); }   /* a short fade when the page changes, not on a redraw (class kept apart from .vin, the value-input style) */
       };
       var fail = function () {
         if (seq !== U._renderSeq) return;
