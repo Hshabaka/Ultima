@@ -138,6 +138,8 @@
       });
       return e2 / N.length;
     }
+    /* dots grow with the zoom only up to 1.5x, so zooming in does not turn them into huge discs */
+    function rr(n) { return view.k > 1.5 ? n.r * 1.5 / view.k : n.r; }
     function draw() {
       var fg = css('--fg', '#1b1c1e'), mu = css('--muted', '#5a5d62'), ln = css('--line', '#d3d3d0'), tl = css('--teal', '#0b625b'), bg = css('--bg', '#f3f3f1');
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
@@ -150,23 +152,23 @@
         ctx.setLineDash(e.type === 'tag' ? [3 / view.k, 3 / view.k] : []);
         ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
         if (e.type === 'parent') {   /* arrow from the parent (b) to the child (a), tip at the edge of the child's dot */
-          var dx = a.x - b.x, dy = a.y - b.y, d = Math.sqrt(dx * dx + dy * dy) || 1, ux = dx / d, uy = dy / d, tx = a.x - ux * (a.r + 1), ty = a.y - uy * (a.r + 1), L = 8 / Math.max(view.k, 0.6);
+          var dx = a.x - b.x, dy = a.y - b.y, d = Math.sqrt(dx * dx + dy * dy) || 1, ux = dx / d, uy = dy / d, tx = a.x - ux * (rr(a) + 1), ty = a.y - uy * (rr(a) + 1), L = 8 / Math.max(view.k, 0.6);
           ctx.globalAlpha = 0.8; ctx.fillStyle = mu; ctx.beginPath(); ctx.moveTo(tx, ty);
           ctx.lineTo(tx - ux * L + uy * L * 0.45, ty - uy * L - ux * L * 0.45); ctx.lineTo(tx - ux * L - uy * L * 0.45, ty - uy * L + ux * L * 0.45); ctx.closePath(); ctx.fill();
         }
       });
       ctx.setLineDash([]); ctx.globalAlpha = 1;
       N.forEach(function (n) {
-        ctx.beginPath(); ctx.arc(n.x, n.y, n.r, 0, 6.2832);
-        ctx.fillStyle = n.kind === 'tag' ? n.color : n.kind === 'root' ? tl : fg; ctx.globalAlpha = n.kind === 'page' ? 0.82 : 1; ctx.fill(); ctx.globalAlpha = 1;
-        if (n === sel || (G.current && n.kind === 'page' && G.current === n.id)) { ctx.lineWidth = 2 / view.k; ctx.strokeStyle = tl; ctx.beginPath(); ctx.arc(n.x, n.y, n.r + 3, 0, 6.2832); ctx.stroke(); }
+        ctx.beginPath(); ctx.arc(n.x, n.y, rr(n), 0, 6.2832);
+        ctx.fillStyle = n.kind === 'tag' ? n.color : n.kind === 'root' ? tl : fg; ctx.globalAlpha = 1; ctx.fill();            /* opaque, so the lines never show through a dot */ ctx.globalAlpha = 1;
+        if (n === sel || (G.current && n.kind === 'page' && G.current === n.id)) { ctx.lineWidth = 2 / view.k; ctx.strokeStyle = tl; ctx.beginPath(); ctx.arc(n.x, n.y, rr(n) + 3, 0, 6.2832); ctx.stroke(); }
       });
       if (view.k > 0.7 || N.length < 40) {
         ctx.font = (11 / Math.max(view.k, 0.9)) + 'px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
         N.forEach(function (n) {
           var t = n.label.length > 22 ? n.label.slice(0, 21) + '\u2026' : n.label;
-          ctx.lineWidth = 3 / view.k; ctx.strokeStyle = bg; ctx.strokeText(t, n.x, n.y + n.r + 2);
-          ctx.fillStyle = n.kind === 'tag' ? n.color : fg; ctx.fillText(t, n.x, n.y + n.r + 2);
+          ctx.lineWidth = 3 / view.k; ctx.strokeStyle = bg; ctx.strokeText(t, n.x, n.y + rr(n) + 2);
+          ctx.fillStyle = n.kind === 'tag' ? n.color : fg; ctx.fillText(t, n.x, n.y + rr(n) + 2);
         });
       }
     }
@@ -209,7 +211,7 @@
     function world(p) { return { x: (p.x - view.x) / view.k, y: (p.y - view.y) / view.k }; }
     function hit(p) {
       var w = world(p), best = null, bd = 1e9;
-      N.forEach(function (n) { var dx = n.x - w.x, dy = n.y - w.y, d = Math.sqrt(dx * dx + dy * dy); if (d < n.r + 16 / view.k && d < bd) { bd = d; best = n; } });
+      N.forEach(function (n) { var dx = n.x - w.x, dy = n.y - w.y, d = Math.sqrt(dx * dx + dy * dy); if (d < rr(n) + 16 / view.k && d < bd) { bd = d; best = n; } });
       return best;
     }
     cv.addEventListener('pointerdown', function (ev) {
@@ -226,7 +228,7 @@
       pts[ev.pointerId] = pos(ev);
       if (pinch && Object.keys(pts).length === 2) {
         var ids = Object.keys(pts), a = pts[ids[0]], b = pts[ids[1]], d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
-        var k = Math.max(0.15, Math.min(5, pinch.k * d / pinch.d)), w = world({ x: cx, y: cy });
+        var k = Math.max(0.15, Math.min(3, pinch.k * d / pinch.d)), w = world({ x: cx, y: cy });
         view.k = k; view.x = cx - w.x * k; view.y = cy - w.y * k; wake(); return;
       }
       if (!drag) return;
@@ -247,7 +249,7 @@
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
     cv.addEventListener('wheel', function (ev) {
       ev.preventDefault(); touched = true;
-      var p = pos(ev), w = world(p), k0 = zt ? zt.k : view.k, k = Math.max(0.15, Math.min(5, k0 * (ev.deltaY < 0 ? 1.12 : 1 / 1.12)));
+      var p = pos(ev), w = world(p), k0 = zt ? zt.k : view.k, k = Math.max(0.15, Math.min(3, k0 * (ev.deltaY < 0 ? 1.12 : 1 / 1.12)));
       zt = { k: k, px: p.x, py: p.y, wx: w.x, wy: w.y }; wake();
     }, { passive: false });
   }
