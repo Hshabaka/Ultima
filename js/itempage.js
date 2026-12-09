@@ -144,11 +144,16 @@
       return nw;
     }
     if (f.type === 'file') return null;
-    ctl = el('input', null, 'vctl');
-    ctl.type = 'text';
+    /* Text: a box that grows with its content, every line visible, no cropping (same as the outline's text fields). */
+    ctl = el('textarea', null, 'vctl vtxtarea');
+    ctl.rows = 1;
     ctl.placeholder = 'Add text';
-    ctl.value = v || '';
+    ctl.value = v == null ? '' : v;
+    ctl.setAttribute('aria-label', f.name || 'Text');
+    var growT = function () { ctl.style.height = 'auto'; ctl.style.height = ctl.scrollHeight + 'px'; };
+    ctl.addEventListener('input', growT);
     ctl.addEventListener('change', function () { onSet(ctl.value); });
+    setTimeout(growT, 0);
     return ctl;
   }
 

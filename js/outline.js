@@ -911,7 +911,10 @@
       case 'img': this.doFile(id); return;
       case 'rec': this.doRec(id); return;
     }
-    this.markPlain(n);   /* block items (heading, checkbox, lists, callout) change this line itself */
+    /* Block items (heading, checkbox, lists, callout) change this line itself: the dot opens no page.
+       Taking the style off again frees the dot, unless the line still carries fields. */
+    if (n.t || n.cb) this.markPlain(n);
+    else if (!(n.fl || []).length) n.plain = false;
     this.save(id, ['title', 't', 'cb', 'plain']);
     this.draw({ id: id, pos: n.title.length });
   };
