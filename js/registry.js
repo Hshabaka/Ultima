@@ -87,11 +87,14 @@
         box.textContent = '';
         while (host.firstChild) box.appendChild(host.firstChild);
         if (U._fade) { U._fade = false; box.classList.remove('vfade'); void box.offsetWidth; box.classList.add('vfade'); }   /* a short fade when the page changes, not on a redraw (class kept apart from .vin, the value-input style) */
+        /* The add bar reads the outline host's connected state, which is only true now that the host is in the page. */
+        if (U.outline && U.outline.addbar) U.outline.addbar.sync();
       };
       var fail = function () {
         if (seq !== U._renderSeq) return;
         box.textContent = '';
         box.appendChild(el('p', 'This page could not load.', 'gate'));
+        if (U.outline && U.outline.addbar) U.outline.addbar.sync();
       };
       var r;
       if (page) { if (U.page && U.page.render) r = U.page.render(host, { id: page }); }
