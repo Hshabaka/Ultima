@@ -1331,7 +1331,7 @@
       var kb = tool.kbHeight(), bb = document.getElementById('bbar');
       document.body.classList.toggle('kbopen', kb > 0);
       if (!tool.el) return;
-      var bottom = kb > 0 ? kb / Zf() : (bb ? bb.offsetHeight : 54) + 16 + 10;
+      var bottom = kb > 0 ? kb / Zf() : ((bb && bb.offsetHeight) || 54) + 16 + 10;
       tool.el.style.setProperty('bottom', bottom + 'px');
     },
     show: function () {
@@ -1455,7 +1455,7 @@
       if (!addbar.el) return;
       var kb = tool.kbHeight(), bb = document.getElementById('bbar');
       document.body.classList.toggle('kbopen', kb > 0);
-      var bottom = kb > 0 ? kb / Zf() + 8 : (bb ? bb.offsetHeight : 54) + 14 + 10;
+      var bottom = kb > 0 ? kb / Zf() + 8 : ((bb && bb.offsetHeight) || 54) + 14 + 10;   /* the icon row is hidden while lines are selected: use its usual height then */
       addbar.el.style.setProperty('bottom', bottom + 'px');
       /* the bar is 50% wider than the row of round buttons (25% each side) (the buttons are hidden while typing, so the last width is kept) */
       if (bb && bb.offsetWidth) addbar.rowW = bb.offsetWidth;
