@@ -594,8 +594,8 @@
     return row;
   };
 
-  /* A voice record under its line: audio row (play, bar, time, delete audio) and the note when the audio is not in the cloud yet.
-     Delete audio asks first (Delete / Cancel); on Delete the row goes at once and the cloud delete runs after. */
+  /* A voice record under its line: audio row (play, bar, time) and the note when the audio is not in the cloud yet.
+     No per-row delete: the line and its record go to the Bin together from the far-right circle (select mode). */
 
   function recRow(me, n) {
     var w = el('div', null, 'recwrap');
@@ -611,7 +611,6 @@
       b.addEventListener('click', fn);
       return b;
     }
-    async function changed() { if (!a.dur) n.a = null; else n.a = a; await me.save(n.id, ['a', 'plain']); me.draw(); }
 
     if (recId === n.id) {
       var r0 = el('div', null, 'recline');
@@ -627,7 +626,7 @@
     }
 
     if (a.dur) {
-      var dur0 = a.dur, row = el('div', null, 'recline');
+      var row = el('div', null, 'recline');
       var playing = U.record.playing() === n.id;
       row.appendChild(iconBtn(playing ? 'stop' : 'play', playing ? 'Stop' : 'Play', function () { U.record.play(n, { redraw: function () { me.draw(); } }); }));
       var bar = el('div', null, 'recbar');
@@ -649,24 +648,6 @@
       var tt = el('span', U.record.fmt(cur) + ' / ' + U.record.fmt(a.dur), 'rectime');
       tt.setAttribute('data-rt', n.id);
       row.appendChild(tt);
-      row.appendChild(iconBtn('trash', 'Delete audio', async function () {
-        var c = await askRemove();
-        if (c === 'cancel') return;
-        if (c === 'line') { if (me.removeLine) me.removeLine(n.id); return; }   /* the line and its child lines go to the Recycle Bin */
-        /* only the recording: the line stays, even as an empty line. Gone from the screen at once; the cloud delete
-           runs after, and if it fails the record comes back with a short note. */
-        U.record.stopPlay();
-        var wasPlain = n.plain;
-        a.dur = 0;
-        freeDot(n);
-        await changed();
-        U.audio.remove(n.id).then(function (ok) {
-          if (ok) return;
-          U.audio.fail(n.id, 'Not deleted: no connection to the cloud.');
-          a.dur = dur0; n.a = a; n.plain = wasPlain; me.save(n.id, ['a', 'plain']);
-          me.draw();
-        });
-      }));
       w.appendChild(row);
     }
 
@@ -677,27 +658,10 @@
   }
   P.recrow = function (n) { return recRow(this, n); };
 
-  /* reference, link and image lines */
+  /* reference, link and image lines: the whole line goes to the Bin from the far-right circle (select mode); there is no per-input X */
   P.special = function (n) {
     var me = this, w = el('div', null, 'special');
     w.tabIndex = 0;
-    var x = el('button', null, 'sx show');
-    x.type = 'button';
-    x.setAttribute('aria-label', 'Remove line');
-    x.appendChild(icon('x'));
-    x.addEventListener('click', async function (e) {
-      e.stopPropagation();
-      var c = await askRemove();
-      if (c === 'cancel') return;
-      if (c === 'line') { me.removeLine(n.id); return; }
-      /* only the input: the reference, link or image goes, the line stays as an empty line */
-      var wasImg = n.t === 'img';
-      n.t = ''; n.ref = ''; n.url = ''; n.img = '';
-      if (wasImg) n.title = '';   /* an image line's title is the file name, not user text */
-      freeDot(n);
-      me.save(n.id, ['t', 'ref', 'url', 'img', 'title', 'plain']);
-      me.draw();
-    });
     if (n.t === 'ref') {
       var t = this.nodes[n.ref];
       var a = el('button', null, 'refline');
@@ -733,7 +697,6 @@
         }
       });
     }
-    w.appendChild(x);
     w.addEventListener('keydown', function (e) {
       if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); me.removeLine(n.id); }
     });
@@ -885,18 +848,6 @@
   };
 
   P.markPlain = function (n) { if (n && !n.plain) n.plain = 1; };
-
-  /* The one question every input X on a line asks: only this input, or the whole line with everything under it.
-     Closing the popup (x, tap outside, Esc) cancels: nothing is deleted. */
-  async function askRemove() {
-    return U.modal.ask('Delete',
-      'Delete only this input, or the whole line with everything under it?',
-      [{ label: 'Only this input', value: 'input', primary: true }, { label: 'Whole line', value: 'line' }],
-      'cancel');
-  }
-
-  /* After an input is removed the dot opens the line's page again, unless other fields remain. */
-  function freeDot(n) { if (!(n.fl || []).length) n.plain = false; }
 
   P.pickMenu = function (it) {
     var me = this, m = this.menu;
@@ -1365,20 +1316,6 @@
       v.appendChild(inp);
     }
     row.appendChild(v);
-    var x = el('button', null, 'sx show');
-    x.type = 'button';
-    x.setAttribute('aria-label', 'Remove field');
-    x.appendChild(icon('x'));
-    x.addEventListener('click', async function () {
-      var c = await askRemove();
-      if (c === 'cancel') return;
-      if (c === 'line') { me.removeLine(n.id); return; }
-      n.fl = n.fl.filter(function (y) { return y.id !== fid; });
-      freeDot(n);   /* last field gone: the dot opens the line's page again */
-      me.save(n.id, ['fl', 'plain']);
-      me.draw();
-    });
-    row.appendChild(x);
     return row;
   };
 
@@ -1589,7 +1526,6 @@
       return o;
     },
     pickPage: pickPage,
-    recRow: recRow,
-    askRemove: askRemove
+    recRow: recRow
   };
 })();
