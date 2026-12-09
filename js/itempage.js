@@ -308,10 +308,25 @@
     });
     /* Fields typed on the line itself */
     (node.fl || []).forEach(function (f) {
-      var ctl = editor({ type: f.type, name: f.name }, f.value, node.id, function (val) {
-        f.value = val == null ? '' : val;
-        return U.tree.patch(node.id, { fl: node.fl });
-      }, redraw);
+      var ctl;
+      if (f.type === 'text') {
+        /* Line Text fields hold multiple lines: a growing box like the outline's, never a single-line input
+           (an <input> cannot keep line breaks; editing there would silently drop them). */
+        ctl = el('textarea', null, 'vctl vtxtarea');
+        ctl.rows = 1;
+        ctl.value = f.value == null ? '' : f.value;
+        ctl.placeholder = 'Add text';
+        ctl.setAttribute('aria-label', f.name || 'Text');
+        var grow2 = function () { ctl.style.height = 'auto'; ctl.style.height = ctl.scrollHeight + 'px'; };
+        ctl.addEventListener('input', grow2);
+        ctl.addEventListener('change', function () { f.value = ctl.value; U.tree.patch(node.id, { fl: node.fl }); });
+        setTimeout(grow2, 0);
+      } else {
+        ctl = editor({ type: f.type, name: f.name }, f.value, node.id, function (val) {
+          f.value = val == null ? '' : val;
+          return U.tree.patch(node.id, { fl: node.fl });
+        }, redraw);
+      }
       var rm = el('button', null, 'gbtn delb');
       rm.type = 'button';
       rm.setAttribute('aria-label', 'Remove field');
@@ -345,6 +360,12 @@
         U.page._open = v ? node.id : null;
         shade.classList.toggle('open', v);
         handle.setAttribute('aria-expanded', v ? 'true' : 'false');
+        /* Text fields grow to fit their text; while the shade was closed their height measured 0, so re-fit them once it is open. */
+        if (v) [100, 260].forEach(function (ms) {
+          setTimeout(function () {
+            shade.querySelectorAll('textarea.vtxtarea').forEach(function (t) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; });
+          }, ms);
+        });
       };
       var y0 = null, dragged = false;
       handle.addEventListener('pointerdown', function (e) { y0 = e.clientY; dragged = false; });
