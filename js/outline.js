@@ -450,8 +450,10 @@
     var plain = isPlain(n), bare = plain && !String(n.title || '').trim() && (n.fl || []).length > 0;
     if (bare) line.classList.add('plain');
 
-    /* expand / collapse toggle: left on desktop, right on phone (CSS). Always there so lines stay aligned. */
-    var ar = el('button', null, 'arrowbtn' + (hasBody ? '' : ' none'));
+    /* expand / collapse toggle: left on desktop, right on phone (CSS). Always there so lines stay aligned.
+       Input lines (bare field lines, voice, image/file, reference, link) never get the toggle. */
+    var inputRow = bare || n.t === 'ref' || n.t === 'link' || n.t === 'img' || !!n.a;
+    var ar = el('button', null, 'arrowbtn' + (hasBody && !inputRow ? '' : ' none'));
     ar.type = 'button';
     /* three states (down, right, up) only when the line has a sub page; otherwise just down and right */
     var cyc = kids.length ? 3 : 2, fs = fold(n.id);
