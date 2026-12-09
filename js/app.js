@@ -76,6 +76,12 @@
     z = Math.max(50, Math.min(150, Math.round(z / 10) * 10));
     root.style.zoom = z === 100 ? '' : String(z / 100);
     try { localStorage.setItem('ultima.zoom', String(z)); } catch (e) { /* storage blocked */ }
+    /* the layout moved: redraw the tree connectors and re-place the bars */
+    setTimeout(function () {
+      var o = U.outline && U.outline.current;
+      if (o && o.connect) o.connect();
+      if (U.outline && U.outline.addbar && U.outline.addbar.el) U.outline.addbar.sync();
+    }, 60);
     return z;
   }
   /* A - value + control. onStep runs after each press. */
