@@ -274,10 +274,12 @@ main#view{display:block;padding:0 0 calc(72px + env(safe-area-inset-bottom));hei
 .ofname{display:inline-flex;align-items:center;gap:6px;color:var(--muted);min-width:96px;flex:none}
 .ofname svg.ic{width:14px;height:14px}
 .ofval{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ofval.wrap{white-space:pre-wrap;overflow:visible;text-overflow:clip;word-break:break-word}
 .ofrow.edit{cursor:default}
 .fn,.fv{font:inherit;font-size:13px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;height:26px;padding:0 6px;min-width:0;box-sizing:border-box}
 .fn{width:100px}
 .fv{width:100%}
+.fvt{height:auto;min-height:26px;padding:3px 6px;line-height:1.4;resize:none;overflow:hidden;display:block;white-space:pre-wrap;word-break:break-word}
 
 /* tag chips */
 .chip{position:relative;display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:999px;background:var(--cb,#9aa0a622);color:var(--c,#6b7280);font-size:12.5px;white-space:nowrap}

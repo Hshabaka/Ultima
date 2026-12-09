@@ -47,6 +47,7 @@
   /* ---------- menus (slash, hash) and the page picker ---------- */
   /* One flat list. Date, Number and Url put a field on the line; the others change the line. */
   var SLASH = [
+    { id: 'text', label: 'Text', icon: 'text', field: true },
     { id: 'date', label: 'Date', icon: 'date', field: true },
     { id: 'number', label: 'Number', icon: 'number', field: true },
     { id: 'url', label: 'Url', icon: 'url', field: true },
@@ -565,7 +566,10 @@
     else if (r.type === 'node') {
       var t = this.nodes[r.value];
       v.textContent = t && !t.deleted ? t.title || 'Untitled' : 'Missing page';
-    } else v.textContent = U.fields.text(r.def || { type: r.type }, r.value);
+    } else {
+      v.textContent = U.fields.text(r.def || { type: r.type }, r.value);
+      if (r.type === 'text') v.classList.add('wrap');   /* long text shows in full, wrapping over as many lines as it needs */
+    }
     row.appendChild(v);
     row.addEventListener('click', function (e) { if (!e.target.closest('a')) U.go('p/' + n.id); });
     return row;
@@ -1264,18 +1268,33 @@
     nm.appendChild(fn);
     row.appendChild(nm);
     var v = el('span', null, 'ofval');
-    var inp = el('input');
-    inp.type = f.type === 'date' ? 'date' : f.type === 'number' ? 'number' : 'text';
-    inp.className = 'fv';
-    inp.value = f.value == null ? '' : f.value;
-    inp.placeholder = f.type === 'url' ? 'https://' : 'Empty';
-    inp.setAttribute('aria-label', 'Field value');
-    inp.addEventListener('change', function () {
-      f.value = f.type === 'number' && inp.value !== '' ? +inp.value : inp.value;
-      me.save(n.id, ['fl']);
-      if (f.type === 'date') me.draw();
-    });
-    v.appendChild(inp);
+    if (f.type === 'text') {
+      /* Free text: a box that grows with its content, every line visible, no cropping. */
+      var ta = el('textarea');
+      ta.className = 'fv fvt';
+      ta.rows = 1;
+      ta.value = f.value == null ? '' : f.value;
+      ta.placeholder = 'Empty';
+      ta.setAttribute('aria-label', 'Field value');
+      var grow = function () { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; };
+      ta.addEventListener('input', grow);
+      ta.addEventListener('change', function () { f.value = ta.value; me.save(n.id, ['fl']); });
+      v.appendChild(ta);
+      setTimeout(grow, 0);
+    } else {
+      var inp = el('input');
+      inp.type = f.type === 'date' ? 'date' : f.type === 'number' ? 'number' : 'text';
+      inp.className = 'fv';
+      inp.value = f.value == null ? '' : f.value;
+      inp.placeholder = f.type === 'url' ? 'https://' : 'Empty';
+      inp.setAttribute('aria-label', 'Field value');
+      inp.addEventListener('change', function () {
+        f.value = f.type === 'number' && inp.value !== '' ? +inp.value : inp.value;
+        me.save(n.id, ['fl']);
+        if (f.type === 'date') me.draw();
+      });
+      v.appendChild(inp);
+    }
     row.appendChild(v);
     var x = el('button', null, 'sx show');
     x.type = 'button';
