@@ -70,6 +70,48 @@
     btn.title = on ? 'Connected' : 'Not connected';
   }
 
+  /* ============ Zoom (View tab) ============ */
+  function getZoom() { var z = parseInt(localStorage.getItem('ultima.zoom'), 10); return z >= 50 && z <= 150 ? z : 100; }
+  function setZoom(z) {
+    z = Math.max(50, Math.min(150, Math.round(z / 10) * 10));
+    root.style.zoom = z === 100 ? '' : String(z / 100);
+    try { localStorage.setItem('ultima.zoom', String(z)); } catch (e) { /* storage blocked */ }
+    return z;
+  }
+  /* A - value + control. onStep runs after each press. */
+  function zoomCtl(onStep) {
+    var node = el('span', null, 'zctl');
+    var minus = el('button', '\u2212', 'zbtn'), val = el('span', getZoom() + '%', 'zval'), plus = el('button', '+', 'zbtn');
+    minus.type = plus.type = 'button';
+    minus.setAttribute('aria-label', 'Zoom out');
+    plus.setAttribute('aria-label', 'Zoom in');
+    function step(d) { return function (e) { e.stopPropagation(); val.textContent = setZoom(getZoom() + d) + '%'; if (onStep) onStep(); }; }
+    minus.onclick = step(-10);
+    plus.onclick = step(10);
+    node.appendChild(minus); node.appendChild(val); node.appendChild(plus);
+    return { node: node };
+  }
+  /* The settings list fades away; only the zoom control stays over the live page. A tap on an empty spot brings the list back. */
+  var zlayer = null;
+  function enterZoom() {
+    var sets = document.getElementById('sets');
+    if (zlayer || !sets) return;
+    sets.classList.add('zfade');
+    zlayer = el('div', null, 'zlayer');
+    var c = zoomCtl(function () { fix(); });
+    c.node.classList.add('zfloat');
+    function fix() { c.node.style.zoom = String(100 / getZoom()); }
+    fix();
+    zlayer.appendChild(c.node);
+    zlayer.addEventListener('click', function (e) {
+      if (c.node.contains(e.target)) return;
+      zlayer.remove(); zlayer = null;
+      sets.classList.remove('zfade');
+      var v = sets.querySelector('.zval'); if (v) v.textContent = getZoom() + '%';
+    });
+    document.body.appendChild(zlayer);
+  }
+
   /* ============ Settings panel ============ */
   /* Add a new setting by adding one entry here. build(box) fills its section. */
   var stEl = null, reviewRow = null;
@@ -183,6 +225,15 @@
         vr.appendChild(vb);
         box.appendChild(vr);
       }
+    }
+  }, {
+    id: 'view', title: 'View', build: function (box) {
+      var row = el('div', null, 'row');
+      row.appendChild(el('span', 'Zoom'));
+      var ctl = zoomCtl(function () { enterZoom(); });
+      row.appendChild(ctl.node);
+      box.appendChild(row);
+      box.appendChild(el('div', 'Saved on this device only, with the theme. Tap + or - to see the page behind; tap an empty spot to go back.', 'note'));
     }
   }, {
     id: 'bin', title: 'Delete', build: function (box) { U.bin.build(box, function () { openSettings('bin'); }); }
