@@ -4,7 +4,8 @@
 :root{--fbox:#ecece9;--fbox2:#e4e4e1;--f2:#3a3c40;--f3:#5a5d62;--bg:#f3f3f1;--fg:#1b1c1e;--muted:#5a5d62;--line:#d3d3d0;--hov:#e9e9e6;--act:#dcdcd9;--ico:#1b1c1e;--shadow:rgba(27,28,30,.10);--err:#b42318;--focus:#0b625b;--red:#ef4444;--green:#86efac;--chipbg:#e4e4e1;--paper:#e9e9e6;--teal:#0b625b;color-scheme:light}
 :root[data-theme=dark]{--fbox:#1f2022;--fbox2:#26272a;--f2:#d3d4d7;--f3:#b4b6ba;--bg:#2a2b2e;--fg:#f2f2f3;--muted:#b4b6ba;--line:#3d3e41;--hov:#333437;--act:#3a3b3e;--ico:#f2f2f3;--shadow:rgba(0,0,0,.35);--err:#f97066;--focus:#5eead4;--chipbg:#1a1b1d;--paper:#1f2022;--teal:#1aa699;color-scheme:dark}
 html,html{background:var(--bg)}
-body{height:100%;margin:0}
+html,body{height:100%;overflow:hidden;overscroll-behavior:none}
+body{margin:0}
 body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .rbtn{position:relative;width:44px;height:44px;border-radius:50%;border:2px solid var(--line);background:var(--bg);color:var(--ico);display:grid;place-items:center;cursor:pointer;padding:0;transition:background .15s}
@@ -225,7 +226,7 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 
 /* ============ Round 1-4: shell (bottom bar), outline, item page, tag views ============ */
 :root{--tint:12%;--okc:#22c55e}
-main#view{display:block;padding:0 0 96px;min-height:100vh;box-sizing:border-box}
+main#view{display:block;padding:0 0 calc(72px + env(safe-area-inset-bottom));height:100vh;height:100dvh;overflow-y:auto;box-sizing:border-box}
 #bbar .rbtn{width:42px;height:42px;border:2px solid transparent}
 #bbar .rbtn svg{width:21px;height:21px}
 #bbar #signin{border-color:var(--red)}
@@ -692,8 +693,7 @@ main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 .srch mark{background:color-mix(in srgb,var(--focus) 28%,transparent);color:inherit;border-radius:3px;padding:0 1px}
 
 /* Graph page */
-.gwrap{position:relative;height:calc(100vh - var(--hh) - env(safe-area-inset-top) - 80px);height:calc(100dvh - var(--hh) - env(safe-area-inset-top) - 80px);min-height:260px;display:flex;flex-direction:column}
-@media (min-width:900px){.gwrap{height:calc(100vh - var(--hh) - env(safe-area-inset-top) - 60px);height:calc(100dvh - var(--hh) - env(safe-area-inset-top) - 60px)}}
+.gwrap{position:relative;height:calc(100vh - var(--hh) - env(safe-area-inset-top));height:calc(100dvh - var(--hh) - 2px - env(safe-area-inset-top));min-height:260px;display:flex;flex-direction:column;margin-bottom:calc(-72px - env(safe-area-inset-bottom))}
 .gbar{display:flex;gap:6px;padding:2px 12px 6px;flex:none}
 .gchip{height:30px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--muted);font:inherit;font-size:13px;cursor:pointer}
 .gchip.on{background:var(--chipbg);color:var(--fg);box-shadow:var(--chsh)}
@@ -749,13 +749,13 @@ body.selmode #bbar{display:none}
 body.selmode .otool{display:none !important}
 
 /* Add bar (fixed input above the bottom icon bar) */
-.addbar{position:fixed;left:12px;right:12px;margin:0 auto;max-width:736px;height:46px;border-radius:23px;background:var(--bg);border:1px solid var(--line);box-shadow:0 6px 18px var(--shadow);display:flex;align-items:center;gap:10px;padding:0 6px;z-index:35;box-sizing:border-box}
+.addbar{position:fixed;left:12px;right:12px;margin:0 auto;max-width:736px;height:46px;border-radius:23px;background:var(--bg);border:0;box-shadow:0 6px 18px var(--shadow),inset 0 0 0 1px var(--line);display:flex;align-items:center;gap:10px;padding:0 6px;z-index:35;box-sizing:border-box}
 .addbar[hidden]{display:none}
-.addbar .abdot{flex:none;width:34px;height:34px;border-radius:50%;background:var(--chipbg);border:1px solid var(--line);display:grid;place-items:center;box-shadow:var(--chsh);padding:0;cursor:pointer}
+.addbar .abdot{flex:none;width:36px;height:36px;border-radius:50%;background:var(--chipbg);border:0;display:grid;place-items:center;box-shadow:var(--chsh),inset 0 0 0 1px var(--line);padding:0;cursor:pointer}
 .addbar .abdot i{width:12px;height:12px;border-radius:50%;background:#9aa0a6;display:block}
 .addbar .abin{flex:1;min-width:0;height:100%;border:0;outline:0;background:transparent;color:var(--fg);font:inherit;font-size:16px}
 .addbar .abin::placeholder{color:var(--muted)}
-body.hasbar main#view{padding-bottom:170px}
+body.hasbar main#view{padding-bottom:calc(134px + env(safe-area-inset-bottom))}
 @media (min-width:900px){body.hasbar main#view{padding-bottom:128px}}
 body.selmode .addbar{display:none !important}
 
