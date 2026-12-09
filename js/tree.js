@@ -39,7 +39,7 @@
     try { n = JSON.parse(rec.content); } catch (e) { return { problem: 'unreadable ' + rec.path }; }
     if (!n || typeof n !== 'object' || Array.isArray(n)) return { problem: 'not a node ' + rec.path };
     if (!n.id) n.id = rec.path.slice(DIR.length, -'.json'.length);
-    var known = { v: 1, id: 1, parent: 1, title: 1, order: 1, deleted: 1, cb: 1, t: 1, ref: 1, url: 1, img: 1, fl: 1, lk: 1, dt: 1, a: 1 }, x = {};
+    var known = { v: 1, id: 1, parent: 1, title: 1, order: 1, deleted: 1, cb: 1, t: 1, ref: 1, url: 1, img: 1, fl: 1, lk: 1, dt: 1, a: 1, plain: 1 }, x = {};
     for (var k in n) if (!known[k]) x[k] = n[k];            // keys from a newer version are kept and written back
     return {
       node: {
@@ -58,6 +58,7 @@
           ? { dur: +n.a.dur } : null,
         _strip: !!(n.a && typeof n.a === 'object' && (n.a.tx !== undefined || n.a.hide !== undefined || !(+n.a.dur > 0))),   // saved by the removed transcription feature: rewritten below
         lk: n.lk === true,                                 // page lock: no editing of the content of this page
+        plain: n.plain === true || n.plain === 1,          // slash-made line: its dot opens no page
         fl: Array.isArray(n.fl) ? n.fl.map(function (f) {  // fields typed on the line itself: { id, name, type, value }
           return { id: String(f.id || rid()), name: String(f.name || ''), type: ['text', 'date', 'number', 'url'].indexOf(f.type) >= 0 ? f.type : 'text', value: f.value == null ? '' : f.value };
         }) : [],
@@ -174,6 +175,7 @@
     if (n.fl && n.fl.length) o.fl = n.fl;
     if (n.a) o.a = n.a;
     if (n.lk) o.lk = true;
+    if (n.plain) o.plain = true;
     if (n.deleted && n.dt) o.dt = n.dt;
     return U.data.save(nodePath(n.id), JSON.stringify(o));
   }
@@ -222,13 +224,13 @@
 
     /* Change some fields of ONE node file, starting from what is in the device store right now
        (not from a tree loaded earlier), so an edit to one field never undoes a change pulled in the meantime.
-       patch: any of title, parent, order, cb, t, ref, url, img, fl, deleted. A node not in the store is created from the patch. */
+       patch: any of title, parent, order, cb, t, ref, url, img, fl, deleted, plain. A node not in the store is created from the patch. */
     patch: async function (id, patch) {
       var rec = await U.store.get(nodePath(id)), n;
       var p = rec && !rec.deleted ? parse(rec) : null;
       if (p && p.node) n = p.node;
       else n = { id: id, parent: null, title: '', order: 0, deleted: false, cb: 0, t: '', ref: '', url: '', img: '', fl: [], _x: {} };
-      ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'deleted', 'lk', 'dt', 'a'].forEach(function (k) {
+      ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'deleted', 'lk', 'dt', 'a', 'plain'].forEach(function (k) {
         if (patch[k] !== undefined) n[k] = patch[k];
       });
       await saveNode(n);
