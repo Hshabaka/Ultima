@@ -6,6 +6,12 @@ try {
   }
 } catch (e) { /* storage blocked: stay light */ }
 
+/* The saved page zoom (50 to 150 percent, 100 by default). It is kept on this device only, so a phone and a computer can differ. */
+try {
+  var z = parseInt(localStorage.getItem('ultima.zoom'), 10);
+  if (z >= 50 && z <= 150 && z !== 100) document.documentElement.style.zoom = String(z / 100);
+} catch (e) { /* storage blocked: stay at 100 */ }
+
 /* The status area and browser bar take the page color, so the header never looks like a separate band.
    The color is read from the page itself and follows the light/dark toggle. */
 (function () {
