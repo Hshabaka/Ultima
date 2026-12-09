@@ -82,17 +82,16 @@
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-  function ord(n) {
-    var r = n % 100;
-    if (r >= 11 && r <= 13) return n + 'th';
-    return n + (['th', 'st', 'nd', 'rd'][n % 10] || 'th');
-  }
+  /* Wraps display text in Unicode LTR isolate marks so dates always read day-month-year
+     left to right, even inside RTL (Arabic) text around them. */
+  var LRI = '\u2066', PDI = '\u2069';
+  function ltr(s) { return LRI + s + PDI; }
 
-  /* '2026-12-06' -> '6th Dec 2026'. Anything else comes back as-is. */
+  /* '2026-12-06' -> '6 Dec 26'. Anything else comes back as-is. */
   function dateText(iso) {
     var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
     if (!m) return iso || '';
-    return ord(+m[3]) + ' ' + MONTHS[+m[2] - 1] + ' ' + m[1];
+    return ltr(+m[3] + ' ' + MONTHS[+m[2] - 1] + ' ' + m[1].slice(2));
   }
   /* '2026-12-10' -> 'Thursday' */
   function dayName(iso) {
@@ -261,6 +260,6 @@
     svg: svg, dot: dot,
     def: def, empty: empty, match: match, text: text,
     dpart: dpart, tpart: tpart, remKey: remKey, repKey: repKey, dateTimeText: dateTimeText, timeText: timeText, isDone: isDone, nextDay: nextDay, dateState: dateState, dateField: dateField, pickDate: pickDate,
-    dateText: dateText, dayName: dayName, link: link, today: today, addDays: addDays, MONTHS: MONTHS
+    dateText: dateText, dayName: dayName, link: link, today: today, addDays: addDays, MONTHS: MONTHS, ltr: ltr
   };
 })();
