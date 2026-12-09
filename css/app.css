@@ -790,3 +790,15 @@ body.selmode .addbar{display:none !important}
 .pkchev svg{width:16px;height:16px}
 .pkdot{flex:none;width:9px;height:9px;border-radius:50%;background:#9aa0a6}
 .pktree svg.pkhome{flex:none;width:18px;height:18px;color:var(--ico)}
+
+/* View tab: zoom control. While it is used the settings window fades and the page behind shows the zoom. */
+#sets .zctl,.zlayer .zctl{display:inline-flex;align-items:center;gap:8px}
+.zbtn{width:38px;height:38px;border-radius:50%;border:1px solid var(--line);background:var(--chipbg);box-shadow:var(--chsh);color:var(--fg);font:inherit;font-size:20px;line-height:1;padding:0;cursor:pointer}
+.zval{min-width:52px;text-align:center;font-size:15px;font-weight:600;color:var(--fg)}
+#sets{transition:opacity .22s ease}
+#sets.zfade{opacity:0;pointer-events:none}
+.zlayer{position:fixed;inset:0;z-index:60;background:transparent}
+.zlayer .zfloat{position:absolute;left:50%;bottom:calc(120px + env(safe-area-inset-bottom));transform:translateX(-50%);padding:6px 10px;border-radius:999px;background:var(--bg);border:1px solid var(--line);box-shadow:0 6px 20px var(--shadow)}
+#sets .zctl .zbtn,.zlayer .zbtn{flex:none;width:38px;min-width:38px;height:38px;padding:0;border-radius:50%}
+#sets .zctl{flex:none}
+#sets .spane{overflow-x:hidden}
