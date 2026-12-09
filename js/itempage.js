@@ -262,7 +262,7 @@
     });
     if (!lk) trow.appendChild(del);
     tin.appendChild(trow);
-    var fwrap = el('div', null, 'fwrap');
+    var fwrap = el('div', null, 'fsec');
     tin.appendChild(fwrap);
 
     /* Tag chips */
@@ -338,33 +338,30 @@
     });
     if (fields.firstChild) {
       /* Fields hide behind a small handle under the title: tap or drag down opens them like a shade, a tap outside closes. */
-      var open = U.page._open === node.id, scrim = null;
+      var open = U.page._open === node.id;
       var handle = el('button', null, 'fhandle');
       handle.type = 'button';
       handle.setAttribute('aria-label', 'Fields');
       handle.setAttribute('aria-expanded', open ? 'true' : 'false');
       handle.appendChild(el('span', null, 'fpill'));
-      var shade = el('div', null, 'fshade');
-      shade.hidden = !open;
-      shade.appendChild(fields);
+      var shade = el('div', null, 'fshade' + (open ? ' open' : ''));
+      var sin = el('div', null, 'fsin');
+      sin.appendChild(fields);
       var grip = el('button', null, 'fhandle fup');
       grip.type = 'button';
       grip.setAttribute('aria-label', 'Close fields');
       grip.appendChild(el('span', null, 'fpill'));
-      shade.appendChild(grip);
+      sin.appendChild(grip);
+      shade.appendChild(sin);
+      /* the fields are a normal section of the page: opening pushes everything below it down, and it can stay open */
       var setOpen = function (v) {
         open = v;
         U.page._open = v ? node.id : null;
-        shade.hidden = !v;
+        shade.classList.toggle('open', v);
         handle.setAttribute('aria-expanded', v ? 'true' : 'false');
-        if (v && !scrim) {
-          scrim = el('div', null, 'fscrim');
-          scrim.addEventListener('pointerdown', function () { setOpen(false); });
-          document.body.appendChild(scrim);
-        } else if (!v && scrim) { scrim.remove(); scrim = null; }
       };
       var y0 = null, dragged = false;
-      handle.addEventListener('pointerdown', function (e) { y0 = e.clientY; dragged = false; try { handle.setPointerCapture(e.pointerId); } catch (x) { /* no capture */ } });
+      handle.addEventListener('pointerdown', function (e) { y0 = e.clientY; dragged = false; });
       handle.addEventListener('pointermove', function (e) {
         if (y0 == null) return;
         if (e.clientY - y0 > 14 && !open) { dragged = true; setOpen(true); }
@@ -380,9 +377,6 @@
       fwrap.appendChild(handle);
       fwrap.appendChild(shade);
       fwrap.classList.add('has');
-      if (open) setOpen(true);
-      var gone = new MutationObserver(function () { if (!document.body.contains(fwrap)) { if (scrim) { scrim.remove(); scrim = null; } gone.disconnect(); } });
-      gone.observe(document.body, { childList: true, subtree: true });
     }
 
     wrap.appendChild(el('div', 'Sub Pages', 'plabel'));
