@@ -878,8 +878,7 @@
     var id = m.id, kind = m.kind;
     var n = this.stripTrigger();
     this.closeMenu();
-    if (kind === 'slash') this.markPlain(n);   /* anything picked from the slash menu makes the line plain: its dot opens no page */
-    this.save(id, kind === 'slash' ? ['title', 'plain'] : ['title']);
+    this.save(id, ['title']);   /* the plain flag is set per item below, on the node the item actually lands on */
     if (kind === 'hash') {
       var def;
       if (it.create) {
@@ -894,6 +893,7 @@
       return;
     }
     if (it.field) {
+      this.markPlain(n);   /* a field item lands on this line: the line becomes plain, its dot opens no page */
       n.fl = (n.fl || []).concat([{ id: U.tree.rid(), name: '', type: it.id, value: '' }]);
       this.save(id, ['title', 'fl', 'plain']);
       this.draw();
@@ -911,6 +911,7 @@
       case 'img': this.doFile(id); return;
       case 'rec': this.doRec(id); return;
     }
+    this.markPlain(n);   /* block items (heading, checkbox, lists, callout) change this line itself */
     this.save(id, ['title', 't', 'cb', 'plain']);
     this.draw({ id: id, pos: n.title.length });
   };
@@ -935,6 +936,7 @@
   P.doRec = function (id) {
     var me = this, t = this.nodes[id];
     if (!t || (t.a && t.a.dur)) { this.draw({ id: id }); return; }   /* a line holds one record; delete its audio first */
+    var wasPlain = t.plain;
     this.markPlain(t);
     this.draw();
     U.record.start(t, {
@@ -943,7 +945,7 @@
         t.a = { dur: a.dur };
         me.save(t.id, ['a', 'plain']); me.draw();
       },
-      fail: function () { me.draw({ id: t.id }); }   /* no microphone or recording failed: the line stays as it was */
+      fail: function () { if (!wasPlain) delete t.plain; me.draw({ id: t.id }); }   /* no microphone or recording failed: the line stays as it was */
     });
   };
 
