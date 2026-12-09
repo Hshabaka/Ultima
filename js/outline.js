@@ -1452,6 +1452,9 @@
       document.body.classList.toggle('kbopen', kb > 0);
       var bottom = kb > 0 ? kb + 8 : (bb ? bb.offsetHeight : 54) + 14 + 10;
       addbar.el.style.setProperty('bottom', bottom + 'px');
+      /* the bar is 15% wider than the row of round buttons (the buttons are hidden while typing, so the last width is kept) */
+      if (bb && bb.offsetWidth) addbar.rowW = bb.offsetWidth;
+      if (addbar.rowW) addbar.el.style.setProperty('max-width', Math.round(addbar.rowW * 1.15) + 'px');
     },
     sync: function () {
       if (!addbar.el) addbar.build();
@@ -1464,6 +1467,7 @@
   /* the bar follows the page: it shows on pages that have an outline and hides on the others */
   var syncBar = function () { [30, 300, 900].forEach(function (ms) { setTimeout(addbar.sync, ms); }); };
   addEventListener('hashchange', syncBar);
+  addEventListener('resize', function () { setTimeout(addbar.sync, 100); });
   syncBar();
   document.addEventListener('focusin', function () { setTimeout(addbar.sync, 90); });
   document.addEventListener('focusout', function () { setTimeout(addbar.sync, 120); });
