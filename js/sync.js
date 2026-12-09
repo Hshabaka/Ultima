@@ -339,6 +339,7 @@
       } else {
         var m = await R.api.upload(r.path, r.content, rev);
         var cur = await store.get(r.path);
+        if (!cur) return;                              /* deleted and forgotten while the upload was in flight */
         cur.revs[id] = m.rev; cur.pulled = m.modified;
         if (cur.v === v0) cur.sv[id] = v0;                  /* edited again during the upload: stays behind */
         await save(cur);

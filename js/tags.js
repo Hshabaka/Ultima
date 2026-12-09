@@ -169,7 +169,7 @@
     },
 
     /* Same as create() but the definition is returned at once (not after the save), so a screen can use it
-       in the same click and keep the keyboard open. The save goes on in the background; the promise is d.saved. */
+       in the same click and keep the keyboard open. The caller saves it in the background (saveDef). */
     build: function (opts, existing) {
       opts = opts || {};
       var d = {

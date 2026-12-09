@@ -8,8 +8,12 @@
     var wrap = el('div', null, 'home tagshome');
     wrap.appendChild(el('h1', 'Tags', 'hometitle'));
     var tags = await U.tags.list();
+    /* One pass over the tagdata counts every tag (used() per tag would scan all of it once per tag). */
     var counts = {};
-    await Promise.all(tags.map(async function (d) { counts[d.id] = await U.tags.used(d.id); }));
+    (await U.data.list(U.tags.TDIR)).forEach(function (r) {
+      if (r.deleted) return;
+      U.tags.parseData(r).tags.forEach(function (t) { counts[t] = (counts[t] || 0) + 1; });
+    });
     tags.forEach(function (d) {
       var row = el('button', null, 'hrow');
       row.type = 'button';
