@@ -1,5 +1,7 @@
 /* Ultima clock: the desktop time picker. It draws into a panel: a big clock face, hour first, then minutes on the same face.
-   U.clock.open(box, 'HH:MM', done) runs done('HH:MM') on OK and done(null) on Cancel. Phones keep their own time input. */
+   U.clock.open(box, 'HH:MM', done) runs done('HH:MM') on OK and done(null) on Cancel. Phones keep their own time input.
+   The face is built once per mode (background, ticks, numbers); while dragging, only the hand, the knob and the
+   selection move, and the moves are drawn once per frame, so a drag never rebuilds the SVG. */
 (function () {
   'use strict';
   var U = window.Ultima, el = U.el, NS = 'http://www.w3.org/2000/svg';
@@ -28,13 +30,15 @@
     read.appendChild(hb); read.appendChild(el('span', ':')); read.appendChild(mb);
     var ap = el('div', null, 'tc-ap'), am = el('button', 'AM'), pm = el('button', 'PM');
     am.type = pm.type = 'button';
-    am.onclick = function () { s.pm = false; paint(); };
-    pm.onclick = function () { s.pm = true; paint(); };
+    am.onclick = function () { s.pm = false; paintDyn(); };
+    pm.onclick = function () { s.pm = true; paintDyn(); };
     ap.appendChild(am); ap.appendChild(pm);
     head.appendChild(read); head.appendChild(ap);
     box.appendChild(head);
 
     var face = svg('svg', { viewBox: '0 0 300 300', 'class': 'tc-face', role: 'img' });
+    var gStat = svg('g', {}), gDyn = svg('g', {}), gNum = svg('g', {});
+    face.appendChild(gStat); face.appendChild(gDyn); face.appendChild(gNum);
     box.appendChild(face);
 
     var foot = el('div', null, 'tc-foot');
@@ -50,7 +54,37 @@
       return [150 + r * Math.sin(a), 150 - r * Math.cos(a)];
     }
 
-    function paint() {
+    /* Moving parts: the hand, the centre dot and the knob. Built once, repositioned per frame. */
+    var hand = svg('line', { x1: 150, y1: 150, x2: 150, y2: 46, 'class': 'tc-hand' });
+    var dot = svg('circle', { cx: 150, cy: 150, r: 5, 'class': 'tc-dot' });
+    var knob = svg('circle', { cx: 150, cy: 46, r: 21, 'class': 'tc-knob' });
+    gDyn.appendChild(hand); gDyn.appendChild(dot); gDyn.appendChild(knob);
+    var nums = [];
+
+    /* Still parts: the face, the minute ticks and the numbers. Rebuilt only when the mode changes. */
+    function paintStat() {
+      gStat.textContent = '';
+      gNum.textContent = '';
+      nums = [];
+      gStat.appendChild(svg('circle', { cx: 150, cy: 150, r: 148, 'class': 'tc-bg' }));
+      var i, p, q;
+      if (s.mode === 'm') {
+        for (i = 0; i < 60; i++) {
+          p = pos(i * 6, i % 5 ? 140 : 132);
+          q = pos(i * 6, 146);
+          gStat.appendChild(svg('line', { x1: p[0], y1: p[1], x2: q[0], y2: q[1], 'class': i % 5 ? 'tc-tk' : 'tc-tk five' }));
+        }
+      }
+      for (i = 0; i < 12; i++) {
+        p = pos(i * 30, 104);
+        var t = svg('text', { x: p[0], y: p[1], 'class': 'tc-n' }, s.mode === 'h' ? String(i || 12) : pad(i * 5));
+        gNum.appendChild(t);
+        nums.push(t);
+      }
+    }
+
+    /* Per-frame update: the header, the hand, the knob and the selected number. No nodes are added or removed. */
+    function paintDyn() {
       hb.textContent = String(s.h);
       mb.textContent = pad(s.m);
       hb.classList.toggle('on', s.mode === 'h');
@@ -59,43 +93,45 @@
       pm.classList.toggle('on', s.pm);
       am.setAttribute('aria-pressed', s.pm ? 'false' : 'true');
       pm.setAttribute('aria-pressed', s.pm ? 'true' : 'false');
-      face.textContent = '';
-      face.appendChild(svg('circle', { cx: 150, cy: 150, r: 148, 'class': 'tc-bg' }));
-      var deg = s.mode === 'h' ? (s.h % 12) * 30 : s.m * 6, i, p, q;
-      if (s.mode === 'm') {
-        for (i = 0; i < 60; i++) {
-          p = pos(i * 6, i % 5 ? 140 : 132);
-          q = pos(i * 6, 146);
-          face.appendChild(svg('line', { x1: p[0], y1: p[1], x2: q[0], y2: q[1], 'class': i % 5 ? 'tc-tk' : 'tc-tk five' }));
-        }
-      }
+      var deg = s.mode === 'h' ? (s.h % 12) * 30 : s.m * 6;
       var hp = pos(deg, 104);
-      face.appendChild(svg('line', { x1: 150, y1: 150, x2: hp[0], y2: hp[1], 'class': 'tc-hand' }));
-      face.appendChild(svg('circle', { cx: 150, cy: 150, r: 5, 'class': 'tc-dot' }));
-      face.appendChild(svg('circle', { cx: hp[0], cy: hp[1], r: 21, 'class': 'tc-knob' }));
-      for (i = 0; i < 12; i++) {
-        p = pos(i * 30, 104);
-        face.appendChild(svg('text', {
-          x: p[0], y: p[1], 'class': 'tc-n' + ((s.mode === 'h' ? (i || 12) === s.h : i * 5 === s.m) ? ' sel' : '')
-        }, s.mode === 'h' ? String(i || 12) : pad(i * 5)));
+      hand.setAttribute('x2', hp[0]); hand.setAttribute('y2', hp[1]);
+      knob.setAttribute('cx', hp[0]); knob.setAttribute('cy', hp[1]);
+      for (var i = 0; i < 12; i++) {
+        nums[i].setAttribute('class', 'tc-n' + ((s.mode === 'h' ? (i || 12) === s.h : i * 5 === s.m) ? ' sel' : ''));
       }
     }
 
-    /* Click or drag on the face: hour snaps to the nearest hour (then the face turns to minutes), minutes to the nearest minute. */
-    var down = false;
+    function paint() { paintStat(); paintDyn(); }
+
+    /* Click or drag on the face: hour snaps to the nearest hour (then the face turns to minutes), minutes to the nearest minute.
+       Moves are coalesced: at most one draw per frame, and the face box is measured once per drag. */
+    var down = false, raf = 0, rect = null;
     function pick(e, last) {
-      var r = face.getBoundingClientRect(), dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+      if (!rect) rect = face.getBoundingClientRect();
+      var dx = e.clientX - (rect.left + rect.width / 2), dy = e.clientY - (rect.top + rect.height / 2);
       var deg = (Math.atan2(dx, -dy) * 180 / Math.PI + 360) % 360;
       if (s.mode === 'h') {
         s.h = Math.round(deg / 30) % 12 || 12;
-        if (last) s.mode = 'm';
       } else {
         s.m = Math.round(deg / 6) % 60;
       }
-      paint();
+      if (last && s.mode === 'h') {
+        if (raf) { cancelAnimationFrame(raf); raf = 0; }
+        s.mode = 'm';
+        paint();
+        return;
+      }
+      if (last) {
+        if (raf) { cancelAnimationFrame(raf); raf = 0; }
+        paintDyn();
+      } else if (!raf) {
+        raf = requestAnimationFrame(function () { raf = 0; paintDyn(); });
+      }
     }
     face.addEventListener('pointerdown', function (e) {
       down = true;
+      rect = face.getBoundingClientRect();
       try { face.setPointerCapture(e.pointerId); } catch (x) { /* not capturable */ }
       pick(e, false);
     });
@@ -104,8 +140,9 @@
       if (!down) return;
       down = false;
       pick(e, true);
+      rect = null;
     });
-    face.addEventListener('pointercancel', function () { down = false; });
+    face.addEventListener('pointercancel', function () { down = false; rect = null; if (raf) { cancelAnimationFrame(raf); raf = 0; } });
     paint();
   }
 
