@@ -229,7 +229,7 @@ textarea.vtxtarea{resize:none;overflow:hidden;height:auto;min-height:32px;line-h
 
 /* ============ Round 1-4: shell (bottom bar), outline, item page, tag views ============ */
 :root{--tint:12%;--okc:#22c55e}
-main#view{display:block;padding:0 0 calc(72px + env(safe-area-inset-bottom));height:100vh;height:100dvh;overflow-y:auto;box-sizing:border-box}
+main#view{display:block;padding:0 0 calc(72px + env(safe-area-inset-bottom));height:100vh;height:100dvh;overflow-y:auto;box-sizing:border-box;font-size:13.5px}
 #bbar .rbtn{width:42px;height:42px;border:2px solid transparent}
 #bbar .rbtn svg{width:21px;height:21px}
 #bbar #signin{border-color:var(--red)}
@@ -616,9 +616,9 @@ textarea.vtxtarea{box-sizing:border-box;min-height:28px;padding:4px 6px}
 .recbar::before{content:'';position:absolute;inset:-12px 0}
 .recbar>i{position:absolute;inset-inline-start:0;top:0;bottom:0;width:0;border-radius:3px;background:var(--focus);pointer-events:none}
 .recline .rectime{white-space:nowrap}
-#view.vin{animation:vin .18s ease-out}
+#view.vfade{animation:vin .18s ease-out}
 @keyframes vin{from{opacity:0}}
-@media (prefers-reduced-motion:reduce){#view.vin{animation:none}}
+@media (prefers-reduced-motion:reduce){#view.vfade{animation:none}}
 
 /* User menu: the two cloud icons, then the bar with Settings and Theme */
 #pop .mclouds{display:flex;justify-content:center;gap:14px;margin:0 0 12px}
