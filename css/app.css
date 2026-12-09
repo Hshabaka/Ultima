@@ -409,7 +409,6 @@ a.ulink,.pfval a,.cline a,.ofval a{color:var(--focus)}
   .tintin{padding:12px 12px 10px}
   .ipbody{padding:0 12px 40px}
 }
-.arrowsp{flex:none;width:22px;order:9;margin-left:8px}
 /* toggle arrow on the right, desktop and phone */
 .oline .arrowbtn{order:9;margin-left:8px}
 @media (max-width:899px){.vtab .lbl.keep{display:none}.vtab{white-space:nowrap}}
@@ -682,8 +681,6 @@ main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 
 /* Search page */
 .srch{max-width:640px;margin:0 auto;padding:8px 12px 0}
-.srchin{width:100%;box-sizing:border-box;height:42px;padding:0 16px;border:1px solid var(--line);border-radius:999px;background:var(--chipbg);box-shadow:var(--chsh);color:var(--fg);font:inherit;font-size:16px;outline:none}
-.srchin:focus{border-color:var(--focus)}
 .srchnote{margin:14px 6px;color:var(--muted);font-size:14px}
 .srchnote[hidden]{display:none}
 .srchres{margin-top:6px;display:flex;flex-direction:column}
