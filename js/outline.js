@@ -1009,7 +1009,15 @@
     }
     if (e.key === 'Tab') { e.preventDefault(); this.move(id, e.shiftKey ? 'out' : 'in'); return; }
     if (e.key === 'Backspace' && pos === 0 && end === 0) {
-      if (n.t || n.cb) { e.preventDefault(); n.t = ''; n.cb = 0; this.save(id, ['t', 'cb']); this.draw({ id: id, pos: 0 }); return; }
+      if (n.t || n.cb) {
+        e.preventDefault();
+        n.t = ''; n.cb = 0;
+        /* same rule as the slash menu: with the style gone the line is normal text again, so the dot opens its page (unless it still carries fields) */
+        if (!(n.fl || []).length) n.plain = false;
+        this.save(id, ['t', 'cb', 'plain']);
+        this.draw({ id: id, pos: 0 });
+        return;
+      }
       if (ta.value === '' && !this.kids(id).length && !(n.fl && n.fl.length) && !n.a) {
         e.preventDefault();
         var prev = this.prevLine(id);
