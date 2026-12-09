@@ -1452,9 +1452,9 @@
       document.body.classList.toggle('kbopen', kb > 0);
       var bottom = kb > 0 ? kb + 8 : (bb ? bb.offsetHeight : 54) + 14 + 10;
       addbar.el.style.setProperty('bottom', bottom + 'px');
-      /* the bar is 15% wider than the row of round buttons (the buttons are hidden while typing, so the last width is kept) */
+      /* the bar is 50% wider than the row of round buttons (25% each side) (the buttons are hidden while typing, so the last width is kept) */
       if (bb && bb.offsetWidth) addbar.rowW = bb.offsetWidth;
-      if (addbar.rowW) addbar.el.style.setProperty('max-width', Math.round(addbar.rowW * 1.15) + 'px');
+      if (addbar.rowW) addbar.el.style.setProperty('max-width', Math.round(addbar.rowW * 1.5) + 'px');
     },
     sync: function () {
       if (!addbar.el) addbar.build();
