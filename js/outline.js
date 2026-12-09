@@ -24,6 +24,8 @@
   /* ---------- small helpers ---------- */
   function icon(n, cls) { return U.fields.svg(n, cls); }
   function isNarrow() { return window.innerWidth <= 600; }
+  /* page zoom (View tab): measured screen pixels are Z times the layout pixels, so positions are divided by Z */
+  function Zf() { return parseFloat(document.documentElement.style.zoom) || 1; }
   function touchy() { return isNarrow() || matchMedia('(pointer: coarse)').matches; }
 
   function loadCollapsed() { try { return JSON.parse(localStorage.getItem(CK)) || {}; } catch (e) { return {}; } }
@@ -362,7 +364,8 @@
     svg.setAttribute('class', 'conn');
     svg.setAttribute('aria-hidden', 'true');
     var w0 = wrap.getBoundingClientRect(), any = false;
-    function ctr(b) { var r = b.getBoundingClientRect(); return { x: r.left + r.width / 2 - w0.left, y: r.top + r.height / 2 - w0.top }; }
+    var Z = Zf();
+    function ctr(b) { var r = b.getBoundingClientRect(); return { x: (r.left + r.width / 2 - w0.left) / Z, y: (r.top + r.height / 2 - w0.top) / Z }; }
     Array.prototype.forEach.call(wrap.querySelectorAll('.oitem'), function (it) {
       var box = it.querySelector(':scope > .ochildren');
       if (!box) return;
@@ -812,11 +815,12 @@
     box.addEventListener('mousedown', function (e) { e.preventDefault(); });
     if (!box.parentNode) document.body.appendChild(box);
     var r = this.rowOf(m.id), rect = r ? r.getBoundingClientRect() : m.ta.getBoundingClientRect();
-    var left = Math.max(8, Math.min(rect.left + 28, window.innerWidth - 248));
-    var vv = window.visualViewport, lo = vv ? vv.offsetTop : 0, hi = vv ? vv.offsetTop + vv.height : window.innerHeight;
+    var Z = Zf(), rt = { left: rect.left / Z, top: rect.top / Z, bottom: rect.bottom / Z };
+    var left = Math.max(8, Math.min(rt.left + 28, window.innerWidth / Z - 248));
+    var vv = window.visualViewport, lo = (vv ? vv.offsetTop : 0) / Z, hi = (vv ? vv.offsetTop + vv.height : window.innerHeight) / Z;
     box.style.maxHeight = Math.max(120, hi - lo - 16) + 'px';
-    var top = rect.bottom + 6, h = box.offsetHeight;
-    if (top + h > hi - 8 && rect.top - h - 6 > lo + 8) top = rect.top - h - 6;
+    var top = rt.bottom + 6, h = box.offsetHeight;
+    if (top + h > hi - 8 && rt.top - h - 6 > lo + 8) top = rt.top - h - 6;
     top = Math.max(lo + 8, Math.min(top, hi - h - 8));
     box.style.left = left + 'px';
     box.style.top = top + 'px';
@@ -1147,9 +1151,10 @@
     d.to = { id: hid, mode: mode };
     var top = where === 'before' ? hr.top : hr.bottom, left = hr.left + (mode === 'child' || mode === 'first' ? 34 : 6);
     d.mark.style.display = 'block';
-    d.mark.style.top = top + 'px';
-    d.mark.style.left = left + 'px';
-    d.mark.style.width = Math.max(40, hr.right - left) + 'px';
+    var Zd = Zf();
+    d.mark.style.top = top / Zd + 'px';
+    d.mark.style.left = left / Zd + 'px';
+    d.mark.style.width = Math.max(40, (hr.right - left) / Zd) + 'px';
     void hn; void me;
   };
 
@@ -1326,7 +1331,7 @@
       var kb = tool.kbHeight(), bb = document.getElementById('bbar');
       document.body.classList.toggle('kbopen', kb > 0);
       if (!tool.el) return;
-      var bottom = kb > 0 ? kb : (bb ? bb.offsetHeight : 54) + 16 + 10;
+      var bottom = kb > 0 ? kb / Zf() : ((bb && bb.offsetHeight) || 54) + 16 + 10;
       tool.el.style.setProperty('bottom', bottom + 'px');
     },
     show: function () {
@@ -1450,7 +1455,7 @@
       if (!addbar.el) return;
       var kb = tool.kbHeight(), bb = document.getElementById('bbar');
       document.body.classList.toggle('kbopen', kb > 0);
-      var bottom = kb > 0 ? kb + 8 : (bb ? bb.offsetHeight : 54) + 14 + 10;
+      var bottom = kb > 0 ? kb / Zf() + 8 : ((bb && bb.offsetHeight) || 54) + 14 + 10;   /* the icon row is hidden while lines are selected: use its usual height then */
       addbar.el.style.setProperty('bottom', bottom + 'px');
       /* the bar is 50% wider than the row of round buttons (25% each side) (the buttons are hidden while typing, so the last width is kept) */
       if (bb && bb.offsetWidth) addbar.rowW = bb.offsetWidth;

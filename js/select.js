@@ -165,6 +165,7 @@
     });
     var n = count();
     document.body.classList.toggle('selmode', n > 0);
+    if (U.outline && U.outline.addbar) setTimeout(U.outline.addbar.sync, 0);   /* the add bar goes back to its place at once */
   }
 
   /* the keyboard never opens in select mode: a text box that has focus is released when a line is selected */
