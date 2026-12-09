@@ -255,7 +255,7 @@
     var patch = {};
     if (n._new) { fields = ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'a']; delete n._new; }
     fields.forEach(function (k) { patch[k] = n[k]; });
-    return this.bg(function () { return U.tree.patch(id, patch, { by: 'parent' }); });
+    return this.bg(function () { return U.tree.patch(id, patch); });
   };
   P.saveTags = function (nodeId) {
     var d = this.tdata[nodeId];
@@ -408,10 +408,6 @@
     if (any) wrap.insertBefore(svg, wrap.firstChild);
   };
 
-  P.parentLocked = function () {
-    return false;   /* the page lock was removed (old lk flags stay in the data and are ignored) */
-  };
-
   P.rowOf = function (id) { return this.host.querySelector('.oitem[data-id="' + id + '"] > .oline'); };
   P.taOf = function (id) { return this.host.querySelector('.oitem[data-id="' + id + '"] > .oline textarea.ltxt'); };
 
@@ -471,8 +467,7 @@
       bul.textContent = num + '.';
     } else if (n.t === 'ul') bul.classList.add('lit');
     setColor(bul, tags.length ? tags[0].color : '#9aa0a6');
-    var lk = this.parentLocked(n.parent);
-    this.bindBullet(bul, item, lk);
+    this.bindBullet(bul, item);
     line.appendChild(bul);
 
     /* checkbox after the bullet: tasks always, others when the line has one */
@@ -484,7 +479,6 @@
       cb.setAttribute('aria-label', 'Done');
       cb.appendChild(icon('check'));
       cb.addEventListener('click', function () {
-        if (lk) return;
         n.cb = n.cb === 2 ? 1 : 2;
         Promise.resolve(me.save(n.id, ['cb'])).then(function () { if (U.alerts) U.alerts.refresh(); });
         me.draw();
@@ -493,7 +487,7 @@
     }
 
     var main = el('div', null, 'lmain');
-    if (n.t === 'ref' || n.t === 'link' || n.t === 'img') main.appendChild(this.special(n, lk));
+    if (n.t === 'ref' || n.t === 'link' || n.t === 'img') main.appendChild(this.special(n));
     else {
       var grow = el('div', null, 'agrow');
       grow.setAttribute('data-v', n.title + ' ');
@@ -504,13 +498,12 @@
       ta.placeholder = n.a ? 'Untitled' : HINT;
       ta.setAttribute('aria-label', 'Line');
       ta.spellcheck = false;
-      if (lk) { ta.readOnly = true; ta.placeholder = ''; }
       this.bindText(ta, grow, item);
       grow.appendChild(ta);
       main.appendChild(grow);
     }
-    tags.forEach(function (d) { main.appendChild(me.chip(n, d, lk)); });
-    if (n.a || (U.record && U.record.recording() === n.id)) main.appendChild(this.recrow(n, lk));
+    tags.forEach(function (d) { main.appendChild(me.chip(n, d)); });
+    if (n.a || (U.record && U.record.recording() === n.id)) main.appendChild(this.recrow(n));
     main.addEventListener('click', function (e) {
       if (e.target === main) { var t = main.querySelector('.ltxt'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }
     });
@@ -534,7 +527,7 @@
     return item;
   };
 
-  P.chip = function (n, def, lk) {
+  P.chip = function (n, def) {
     var me = this, c = el('span', null, 'chip');
     setColor(c, def.color);
     c.appendChild(el('span', 'Remove tag from item', 'tip'));
@@ -552,7 +545,7 @@
       }
       me.draw();
     });
-    if (!lk) c.appendChild(x);
+    c.appendChild(x);
     var nm = el('button', '# ' + def.name, 'cname');
     nm.type = 'button';
     nm.addEventListener('click', function (e) { e.stopPropagation(); U.go('t/' + def.id); });
@@ -581,7 +574,7 @@
   /* A voice record under its line: audio row (play, bar, time, delete audio) and the note when the audio is not in the cloud yet.
      Delete audio asks first (Delete / Cancel); on Delete the row goes at once and the cloud delete runs after. */
 
-  function recRow(me, n, lk) {
+  function recRow(me, n) {
     var w = el('div', null, 'recwrap');
     var a = n.a || { dur: 0 };
     var recId = U.record.recording();
@@ -633,7 +626,7 @@
       var tt = el('span', U.record.fmt(cur) + ' / ' + U.record.fmt(a.dur), 'rectime');
       tt.setAttribute('data-rt', n.id);
       row.appendChild(tt);
-      if (!lk) row.appendChild(iconBtn('trash', 'Delete audio', async function () {
+      row.appendChild(iconBtn('trash', 'Delete audio', async function () {
         var ans = await U.modal.ask('Delete audio', 'This recording will be deleted.',
           [{ label: 'Cancel', value: 'cancel', primary: true }, { label: 'Delete', value: 'del' }], 'cancel');
         if (ans !== 'del') return;
@@ -645,7 +638,7 @@
         U.audio.remove(n.id).then(function (ok) {
           if (ok) return;
           U.audio.fail(n.id, 'Not deleted: no connection to the cloud.');
-          if (blank) { n.deleted = false; me.bg(function () { return U.tree.patch(n.id, { deleted: false, dt: 0 }, { by: 'parent' }); }); }
+          if (blank) { n.deleted = false; me.bg(function () { return U.tree.patch(n.id, { deleted: false, dt: 0 }); }); }
           else { a.dur = dur0; n.a = a; me.save(n.id, ['a']); }
           me.draw();
         });
@@ -658,10 +651,10 @@
 
     return w;
   }
-  P.recrow = function (n, lk) { return recRow(this, n, lk); };
+  P.recrow = function (n) { return recRow(this, n); };
 
   /* reference, link and image lines */
-  P.special = function (n, lk) {
+  P.special = function (n) {
     var me = this, w = el('div', null, 'special');
     w.tabIndex = 0;
     var x = el('button', null, 'sx show');
@@ -704,9 +697,8 @@
         }
       });
     }
-    if (!lk) w.appendChild(x);
+    w.appendChild(x);
     w.addEventListener('keydown', function (e) {
-      if (lk) return;
       if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); me.removeLine(n.id); }
     });
     return w;
@@ -964,7 +956,6 @@
     if (this.menu && this.menu.id === id && this.menuKey(e)) return;
     var n = this.nodes[id];
     if (!n) return;
-    if (this.parentLocked(n.parent) && (e.altKey || ['Enter', 'Tab', 'Backspace', 'Delete'].indexOf(e.key) >= 0)) { e.preventDefault(); return; }
     var pos = ta.selectionStart, end = ta.selectionEnd;
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
@@ -1024,7 +1015,7 @@
       m.deleted = true;
       /* Its tags, fields and image stay stored (hidden) until it is deleted for good from the Recycle Bin. */
       if (me.tdata[x]) delete me.tdata[x];
-      if (!isNew) me.bg(function () { return U.tree.patch(x, { deleted: true, dt: dt }, { by: x === id ? 'parent' : 'cascade' }); });
+      if (!isNew) me.bg(function () { return U.tree.patch(x, { deleted: true, dt: dt }); });
       delete me.timers[x];
     });
     if (this.sel === id) this.sel = null;
@@ -1091,14 +1082,13 @@
   };
 
   /* ---------- bullet: open page, or long press to drag ---------- */
-  P.bindBullet = function (bul, item, lk) {
+  P.bindBullet = function (bul, item) {
     var me = this, timer = 0, sx = 0, sy = 0, dragging = false, pid = null;
     function idOf() { return item.dataset.id; }
     bul.addEventListener('pointerdown', function (e) {
       if (e.button && e.button !== 0) return;
       sx = e.clientX; sy = e.clientY; dragging = false; pid = e.pointerId;
       clearTimeout(timer);
-      if (lk) { timer = -1; return; }
       timer = setTimeout(function () {
         dragging = true;
         try { bul.setPointerCapture(pid); } catch (x) { /* ignore */ }
@@ -1181,7 +1171,7 @@
     if (apply && to && n) {
       var t = this.nodes[to.id];
       var dest = to.mode === 'child' || to.mode === 'first' ? t.id : t.parent;
-      if (!this.inSubtree(to.id, d.id) && !this.parentLocked(dest)) {
+      if (!this.inSubtree(to.id, d.id)) {
         if (to.mode === 'child') { var last = this.kids(t.id).pop(); n.order = this.orderAfter(t.id, last && last.id !== d.id ? last.id : null, d.id); n.parent = t.id; if (fold(t.id) === 2) setFold(t.id, 0); }
         else if (to.mode === 'first') { n.order = this.orderAfter(t.id, null, d.id); n.parent = t.id; }
         else if (to.mode === 'after') { n.order = this.orderAfter(t.parent, t.id, d.id); n.parent = t.parent; }
@@ -1226,7 +1216,6 @@
         Array.prototype.slice.call(box.querySelectorAll('.ofrow')).forEach(function (r, idx) {
           var row = tpl[idx];
           if (!row) return;
-          if (me.parentLocked(n.parent)) return;
           if (row.inline) r.replaceWith(me.inlineEditor(n, row.inline));
           else if (row.def && row.tag && row.type !== 'file') r.replaceWith(me.tagEditor(n, row));
         });
