@@ -698,8 +698,8 @@ main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 .srch mark{background:color-mix(in srgb,var(--focus) 28%,transparent);color:inherit;border-radius:3px;padding:0 1px}
 
 /* Graph page */
-.gwrap{position:relative;height:calc(100vh - var(--hh) - 104px);height:calc(100dvh - var(--hh) - 104px);min-height:260px;display:flex;flex-direction:column}
-.gbar{display:flex;gap:6px;padding:8px 12px;flex:none}
+.gwrap{position:relative;height:calc(100vh - var(--hh) - env(safe-area-inset-top) - 80px);height:calc(100dvh - var(--hh) - env(safe-area-inset-top) - 80px);min-height:260px;display:flex;flex-direction:column}
+.gbar{display:flex;gap:6px;padding:2px 12px 6px;flex:none}
 .gchip{height:30px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--muted);font:inherit;font-size:13px;cursor:pointer}
 .gchip.on{background:var(--chipbg);color:var(--fg);box-shadow:var(--chsh)}
 .gcv{flex:1;min-height:0;width:100%;touch-action:none;display:block}
