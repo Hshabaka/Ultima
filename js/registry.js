@@ -1,4 +1,4 @@
-/* Ultima view registry and router (part 4).
+/* Ultima view registry and router.
    Rules:
    - One list of views. Every view has an id, a title, a parent and a render function.
    - "home" is the only root. Every other view must name a parent that exists (no orphans, no loops).
