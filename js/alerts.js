@@ -203,18 +203,9 @@
         try {
           var p = Notification.requestPermission(function (r) { finish(r === 'granted'); });
           if (p && p.then) p.then(function (r) { finish(r === 'granted'); }, function () { finish(false); });
-        } catch (e) { /* the push path below still runs */ }
-        /* A second prompt path: subscribing to push asks the same notification permission on Chromium browsers,
-           and can surface the prompt where a suppressed requestPermission stays silent. The subscription is never used. */
-        setTimeout(function () {
-          if (done) return;
-          try {
-            navigator.serviceWorker.ready.then(function (reg) {
-              if (done || !reg.pushManager) return;
-              reg.pushManager.subscribe({ userVisibleOnly: true }).then(function () { finish(true); }, function () { /* the first path or the timer answers */ });
-            });
-          } catch (e) { /* no push support: the timer answers */ }
-        }, 1500);
+        } catch (e) { /* the timer answers */ }
+        /* No push-subscribe fallback: that registered a real, never-used push endpoint just to surface the same
+           prompt. When requestPermission is suppressed, the timer's answer points to the site settings. */
       });
       panel.appendChild(al);
     }
