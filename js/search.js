@@ -69,10 +69,10 @@
       if (w.every(function (x) { return h.indexOf(x.replace(/^#/, '')) >= 0; })) out.push({ kind: 'tag', def: d, score: 1 });
     });
     idx.items.forEach(function (it) {
-      var inT = 0, inX = 0;
+      var inT = 0;
       var ok = w.every(function (x) {
         if (it.hay.indexOf(x) >= 0) { inT++; return true; }
-        if (it.hayX.indexOf(x) >= 0) { inX++; return true; }
+        if (it.hayX.indexOf(x) >= 0) return true;
         return false;
       });
       if (!ok) return;
