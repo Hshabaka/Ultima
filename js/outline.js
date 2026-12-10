@@ -568,7 +568,40 @@
       var box = el('div', null, 'ochildren');
       if (rows.length && fold(n.id) === 0 && !bare) {
         var fl = el('div', null, 'ofields');
-        rows.forEach(function (r) { fl.appendChild(me.fieldRow(n, r)); });
+        /* Tag-template fields collapse to one thin line "value1 | value2 | value3" under the title;
+           slash-menu (inline) fields keep their own Label | value rows. */
+        var tagVals = [], inl = [];
+        rows.forEach(function (r) { (r.tag ? tagVals : inl).push(r); });
+        if (tagVals.length) {
+          var tl = el('div', null, 'tvals'), icons = [];
+          tagVals.forEach(function (r, i) {
+            if (i) tl.appendChild(el('span', ' | ', 'tvsep'));
+            var opt = r.def && r.def.options && r.def.options.filter(function (o) { return o.id === r.value; })[0];
+            var txt = r.type === 'date' ? U.fields.dateTimeText(String(r.value)) : String(opt ? opt.label : r.value);
+            var tcls = 'tv';
+            if (r.type === 'date') {
+              var tvv = (me.tdata[n.id] && me.tdata[n.id].values[r.tag]) || {};
+              var trem = tvv[U.fields.remKey(r.def)] === 'at', trep = tvv[U.fields.repKey(r.def)] || '';
+              /* overdue red wins for the date text, like the item page */
+              var ttd = me.tagsOf(n.id).filter(function (g) { return g.id === r.tag; })[0];
+              var tsh = trem && !trep && ttd ? U.fields.dateState(U.fields.dpart(String(r.value)), U.fields.isDone(ttd, tvv, n)) : '';
+              if (tsh) tcls += ' d-' + tsh;
+              icons.push(['clock', !!U.fields.tpart(String(r.value))], ['bell', trem], ['repeat', !!trep]);
+            }
+            tl.appendChild(el('span', txt, tcls));
+          });
+          /* lit icons take the line's own first tag color (like the tag chip) */
+          var ptag = me.tagsOf(n.id);
+          if (ptag.length) setColor(tl, ptag[0].color);
+          /* date icons sit at the very end of the thin line, lit per state like the item page */
+          if (icons.length) {
+            var tic = el('span', null, 'tvicons');
+            icons.forEach(function (x) { tic.appendChild(U.fields.svg(x[0], 'tvi' + (x[1] ? ' on' : ''))); });
+            tl.appendChild(tic);
+          }
+          fl.appendChild(tl);
+        }
+        inl.forEach(function (r) { fl.appendChild(me.fieldRow(n, r)); });
         box.appendChild(fl);
       }
       kids.forEach(function (k) { box.appendChild(me.item(k)); });
