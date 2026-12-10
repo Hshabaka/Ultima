@@ -1,4 +1,4 @@
-/* Ultima device store (part 1).
+/* Ultima device store.
    Everything the app keeps on this device lives in one IndexedDB database called "ultima".
 
    files  one record per file:
