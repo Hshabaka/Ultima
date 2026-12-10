@@ -845,3 +845,35 @@ body.selmode .addbar{display:none !important}
 #sets .zctl .zbtn,.zlayer .zbtn{flex:none;width:38px;min-width:38px;height:38px;padding:0;border-radius:50%}
 #sets .zctl{flex:none}
 #sets .spane{overflow-x:hidden}
+
+/* Home: the add bar sits slightly above the middle with a round target arrow at its end, and the Home
+   tabs under it. Tabs open as real pages; Settings > View manages them (add/delete/reorder/icon/name). */
+.h6wrap{position:absolute;left:0;right:0;top:32%;padding:0 12px;box-sizing:border-box;z-index:5}
+.addbar.ab6{position:static;margin:0;left:auto;right:auto;width:auto;max-width:736px;box-shadow:inset 0 0 0 1px var(--line)}
+.addbar .abgo{flex:none;width:36px;height:36px;border-radius:50%;background:var(--chipbg);border:0;display:grid;place-items:center;box-shadow:var(--chsh),inset 0 0 0 1px var(--line);padding:0;cursor:pointer;color:var(--muted)}
+.addbar .abgo svg{width:16px;height:16px}
+.htabs{display:flex;gap:8px;padding:12px 2px 0;overflow-x:auto}
+.htab{flex:none;height:34px;padding:0 16px;border-radius:17px;border:1px solid var(--line);background:var(--chipbg);box-shadow:var(--chsh);color:var(--f2);font:inherit;font-size:14.5px;cursor:pointer;display:inline-flex;align-items:center;gap:7px}
+.htab svg{width:15px;height:15px}
+.abpick{margin-top:8px;background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px var(--shadow);padding:6px;font-size:14px}
+.abpick .abp-row{display:flex;align-items:center;gap:10px;min-height:38px;padding:0 10px;border-radius:8px;cursor:pointer;color:var(--fg)}
+.abpick .abp-row:hover{background:var(--hov)}
+.abpick .abp-dot{flex:none;width:9px;height:9px;border-radius:50%;background:var(--muted);opacity:.35}
+.abpick .abp-row.on .abp-dot{background:var(--teal);opacity:1}
+.abpick .abp-lab{flex:1}
+.abpick .abp-tag{color:var(--muted);font-size:12px}
+#sets .stsec{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);max-width:100%;overflow:hidden}
+#sets .stsechead{font-weight:600;margin-bottom:8px}
+.sttabrow{display:flex;align-items:center;gap:4px;padding:5px 0;max-width:100%}
+.sttabrow .stico{flex:none;width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:var(--chipbg);box-shadow:var(--chsh);display:grid;place-items:center;color:var(--f2);cursor:pointer;padding:0}
+.sttabrow .stico svg{width:16px;height:16px}
+.sttabrow .sttabin{flex:1;min-width:0;width:0;box-sizing:border-box;font:inherit;font-size:13.5px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;height:34px;padding:0 7px}
+.sttabrow .stmv{flex:none;width:26px;height:26px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--muted);display:grid;place-items:center;padding:0;cursor:pointer}
+.sttabrow .stmv:disabled{opacity:.35;cursor:default}
+.sttabrow .stmv svg{width:14px;height:14px}
+.stadd{margin-top:10px;height:36px;width:100%;padding:0 14px;border:1px dashed var(--line);border-radius:10px;background:transparent;color:var(--f2);font:inherit;cursor:pointer}
+.stadd:hover{background:var(--hov)}
+.icogrid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+.icocell{aspect-ratio:1;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--f2);display:grid;place-items:center;cursor:pointer;padding:0}
+.icocell svg{width:18px;height:18px}
+.icocell.on{border-color:var(--teal);background:color-mix(in srgb,var(--teal) 14%,var(--bg))}
