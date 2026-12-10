@@ -924,3 +924,8 @@ body.selmode .addbar{display:none !important}
 
 .cl-link-hint{color:var(--focus);font-size:12px;font-weight:650;flex:none;padding:5px 8px;border:1px solid var(--line);border-radius:8px}
 #sets .ubtn.ball{color:var(--err);border-color:var(--err)}
+.fpkbrand{flex:none;width:20px;height:20px;display:grid;place-items:center}
+.fpkbrand svg{width:18px;height:18px}
+.pcl .pcl-ico{flex:none;width:22px;height:22px;display:inline-grid;place-items:center;vertical-align:middle}
+.pcl .pcl-ico svg{width:20px;height:20px}
+.fpkrow .fpkbrand+.pkt{margin-right:auto}
