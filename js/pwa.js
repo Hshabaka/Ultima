@@ -30,7 +30,8 @@
     var x = el('button', '×', 'x');
     x.type = 'button';
     x.setAttribute('aria-label', 'Hide update notice');
-    x.onclick = function () { bar.remove(); };
+    /* Just hidden, not answered forever: a later update shows the notice again. */
+    x.onclick = function () { bar.remove(); shown = false; };
     bar.appendChild(go);
     bar.appendChild(x);
     document.body.appendChild(bar);
