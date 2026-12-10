@@ -545,6 +545,14 @@ textarea.vtxtarea{box-sizing:border-box;min-height:28px;padding:4px 6px}
 #sets .bdel svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #sets .bdel.sure{color:var(--err);border-color:var(--err);padding:0 10px}
 #sets .ball{width:100%;margin-top:10px;color:var(--err);border-color:var(--err)}
+#sets .blab{font-size:13px;color:var(--muted);margin:2px 0 6px}
+#sets .btabs{display:flex;gap:6px;margin-bottom:10px}
+#sets .btab{flex:1;height:38px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--muted);font:inherit;font-size:15px;font-weight:600;cursor:pointer}
+#sets .btab.on{color:var(--fg);border-color:var(--teal);box-shadow:0 2px 0 var(--teal)}
+#sets .bico{flex:none;width:26px;height:26px;display:grid;place-items:center}
+#sets .bico svg{width:22px;height:22px}
+#sets .bbody{min-height:60px}
+
 /* list lines: a plain dot (bullet list) or a number (numbering) instead of the glowing bullet */
 .bul.lit::before{background:var(--muted);box-shadow:none}
 .bul.num::before{display:none}
@@ -915,3 +923,4 @@ body.selmode .addbar{display:none !important}
 .cl-tabs{display:flex;padding:2px;gap:2px;border:1px solid var(--line);border-radius:9px;background:var(--bg);margin-bottom:7px}.cl-tabs button{flex:1;min-width:0;min-height:36px;padding:3px;border-radius:6px;font-size:13px;font-weight:550}.cl-tabs [aria-pressed=true]{background:var(--act);box-shadow:inset 0 -2px var(--teal);font-weight:650}.cl-list{max-height:min(55dvh,360px)}.cl-error{color:var(--err);font-size:13px;margin:5px 0}.cl-meter{display:block;width:100%;accent-color:var(--teal);margin:12px 0}
 
 .cl-link-hint{color:var(--focus);font-size:12px;font-weight:650;flex:none;padding:5px 8px;border:1px solid var(--line);border-radius:8px}
+#sets .ubtn.ball{color:var(--err);border-color:var(--err)}
