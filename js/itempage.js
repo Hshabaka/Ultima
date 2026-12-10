@@ -2,8 +2,7 @@
    A page is a tree node. Top: the title with a small round back button on its right, then the tags
    as chips. Then every field of its tags (filled or empty, all editable) and the fields typed on its line.
    Under ITEMS: the lines inside the page, the same outline as Home (outline.js).
-   Field editors by type: text, number, url (clickable), date, options, checkbox, link to a page.
-   "Attach file" has no editor here: it stays out of the field list on purpose. */
+   Field editors include page links and tag attachments. */
 (function () {
   'use strict';
   var U = window.Ultima, el = U.el;
@@ -14,6 +13,70 @@
     node.style.setProperty('--c', c);
     node.style.setProperty('--cb', c + '22');
     node.style.setProperty('--tintc', c);
+  }
+
+  function fileEditor(f, value, onSet, redraw) {
+    var w = el('span', null, 'pfile');
+    var action = el('button', value ? 'Replace' : 'Choose file', 'pfilebtn');
+    action.type = 'button';
+    action.setAttribute('aria-label', (value ? 'Replace file in ' : 'Choose file for ') + (f.name || 'Attach file'));
+    function showError(message) {
+      return U.modal.ask('Attachment', message, [{ label: 'OK', value: 'ok', primary: true }], 'ok');
+    }
+    if (value) {
+      var filename = el('span', 'Loading file…', 'pfilename');
+      w.appendChild(filename);
+      var remove = el('button', 'Remove', 'pfilebtn');
+      remove.type = 'button';
+      remove.setAttribute('aria-label', 'Remove file from ' + (f.name || 'Attach file'));
+      remove.addEventListener('click', async function () {
+        action.disabled = remove.disabled = true;
+        try { await onSet(null); redraw(); }
+        catch (e) { action.disabled = remove.disabled = false; await showError('The attachment could not be removed.'); }
+      });
+      w.appendChild(remove);
+      Promise.resolve().then(function () {
+        if (typeof value !== 'string' || !/^[a-z0-9_-]+$/i.test(value)) return null;
+        return U.data.read('/media/' + value + '.json');
+      }).then(function (txt) {
+        var m = JSON.parse(txt || 'null');
+        if (!m || m.id !== value || typeof m.data !== 'string' || !/^data:[^,]*;base64,[a-z0-9+/=]*$/i.test(m.data)) {
+          filename.textContent = 'File not found'; return;
+        }
+        var download = el('a', m.name || 'Download file', 'pfilename');
+        download.href = m.data;
+        download.download = m.name || 'file';
+        download.title = 'Download ' + (m.name || 'file');
+        filename.replaceWith(download);
+      }).catch(function () { filename.textContent = 'File not found'; });
+    }
+    w.appendChild(action);
+    var picker = el('input', null, 'filein');
+    picker.type = 'file';
+    picker.tabIndex = -1;
+    picker.setAttribute('aria-label', f.name || 'Attach file');
+    w.appendChild(picker);
+    action.addEventListener('click', function () { picker.click(); });
+    picker.addEventListener('change', async function () {
+      var file = picker.files && picker.files[0];
+      picker.value = '';
+      if (!file) return;
+      action.disabled = true;
+      if (remove) remove.disabled = true;
+      try {
+        var m = await U.outline.readMedia(file);
+        if (!w.isConnected) return;
+        var id = await U.outline.saveMedia(m);
+        await onSet(id);
+        redraw();
+      } catch (e) {
+        await showError(e.code === 'MEDIA_TOO_BIG' ? e.message : 'The file could not be attached.');
+      } finally {
+        action.disabled = false;
+        if (remove) remove.disabled = false;
+      }
+    });
+    return w;
   }
 
   /* One editor. onSet(value) saves it; redraw = call after a change that changes how the page looks. */
@@ -32,6 +95,7 @@
     if (f.type === 'checkbox') {
       ctl = el('input', null, 'vctl vcheck');
       ctl.type = 'checkbox';
+      ctl.setAttribute('aria-label', f.name || 'Checkbox');
       ctl.checked = !!v;
       ctl.addEventListener('change', function () {
         var p = Promise.resolve(onSet(ctl.checked));
@@ -128,14 +192,15 @@
       ctl.addEventListener('click', async function () {
         if (v) { U.go('p/' + v); return; }
         var t = await U.tree.load();
-        var pick = await U.outline.pickPage(t, nodeId);
+        var opts = ctx && ctx.pageFields ? { home: true, tabs: await U.home.load(), pagesOnly: true, groupsOnly: true, nofocus: true } : undefined;
+        var pick = await U.outline.pickPage(t, nodeId, opts);
         if (pick) { Promise.resolve(onSet(pick)).then(redraw); }
       });
       var nw = el('span', null, 'nlwrap');
       nw.appendChild(ctl);
       return nw;
     }
-    if (f.type === 'file') return null;
+    if (f.type === 'file') return ctx && ctx.pageFields ? fileEditor(f, v, onSet, redraw) : null;
     /* Text: a box that grows with its content, every line visible, no cropping (same as the outline's text fields). */
     ctl = el('textarea', null, 'vctl vtxtarea');
     ctl.rows = 1;
@@ -149,9 +214,10 @@
     return ctl;
   }
 
-  function frow(f, ctl, extra) {
+  function frow(f, ctl, extra, color) {
     var row = el('div', null, 'pfrow');
     var nm = el('span', null, 'pfname');
+    if (/^#[0-9a-f]{6}$/i.test(color || '')) nm.style.setProperty('--field-tag', color);
     nm.appendChild(icon(f.type, 'ic'));
     nm.appendChild(el('span', f.name || 'Field'));
     row.appendChild(nm);
@@ -299,12 +365,12 @@
     /* Every field of every tag: filled or empty */
     defs.forEach(function (d) {
       var vals = data.values[d.id] || {};
-      var cx = { done: U.fields.isDone(d, vals, node), hasDate: d.fields.some(function (g) { return g.type === 'date'; }), vals: vals, set: function (k, val) { return U.tags.setValue(node.id, d.id, k, val); } };
+      var cx = { pageFields: true, done: U.fields.isDone(d, vals, node), hasDate: d.fields.some(function (g) { return g.type === 'date'; }), vals: vals, set: function (k, val) { return U.tags.setValue(node.id, d.id, k, val); } };
       d.fields.forEach(function (f) {
         var ctl = editor(f, vals[f.id], node.id, function (val) { return U.tags.setValue(node.id, d.id, f.id, val); }, redraw, cx);
         /* lit date icons take the owning tag's color (the same color the field's label gets) */
         if (ctl) ctl.style.setProperty('--c', d.color);
-        if (ctl) fields.appendChild(frow(f, ctl));
+        if (ctl) fields.appendChild(frow(f, ctl, null, d.color));
       });
     });
     /* Fields typed on the line itself */
@@ -328,7 +394,7 @@
           return U.tree.patch(node.id, { fl: node.fl });
         }, redraw);
       }
-      fields.appendChild(frow(f, ctl));
+      if (ctl) fields.appendChild(frow(f, ctl));
     });
     if (fields.firstChild) {
       /* The fields shade opens from a round arrow between Back and Delete (down = closed, up = open).
