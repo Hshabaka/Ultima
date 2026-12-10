@@ -216,6 +216,8 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 textarea.vtxtarea{resize:none;overflow:hidden;height:auto;min-height:32px;line-height:1.4;padding:6px 8px;white-space:pre-wrap;word-break:break-word}
 .nlwrap{display:inline-flex;align-items:center;gap:4px;min-width:0}
 .nlwrap .pfilebtn{flex:none;min-height:32px}
+.nlwrap .pfunlink{display:inline-flex;align-items:center;justify-content:center;width:28px;padding:0}
+.nlwrap .pfunlink svg.ic{width:13px;height:13px;color:var(--muted);flex:none}
 .nlt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nodelink{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
 .nodelink svg.ic{width:14px;height:14px;flex:none;color:var(--muted)}
