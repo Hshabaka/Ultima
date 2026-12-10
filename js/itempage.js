@@ -332,9 +332,9 @@
     });
     if (fields.firstChild) {
       /* The fields shade opens from a round arrow between Back and Delete (down = closed, up = open).
-         Open/closed is remembered per device, like the theme and the zoom. */
+         Open by default. Closing it is remembered for that page on this device (key per page id), like the theme and the zoom. */
       var skey = 'ultima.fshade.' + node.id;
-      var open = localStorage.getItem(skey) === '1';
+      var open = localStorage.getItem(skey) !== '0';
       var fbtn = el('button', null, 'backbtn');
       fbtn.type = 'button';
       fbtn.title = 'Fields';
