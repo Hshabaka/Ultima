@@ -556,10 +556,10 @@ textarea.vtxtarea{box-sizing:border-box;min-height:28px;padding:4px 6px}
 
 /* Date picker */
 .vdate .vtxt{margin-right:8px}
-.vicons{display:inline-flex;gap:4px;color:var(--muted);opacity:.45}
-.vicons .vi{width:15px;height:15px}
-.vicons .vi.on{color:var(--focus);opacity:1}
-.vdate.d-overdue .vicons .vi.on,.vdate.d-today .vicons .vi.on{color:inherit}
+.vicons{display:inline-flex;gap:4px;color:var(--muted)}
+/* Unlit date icons carry the dimming themselves, so a lit icon shows at full strength in the tag's color. */
+.vicons .vi{width:15px;height:15px;opacity:.45}
+.vicons .vi.on{color:var(--c, var(--focus));opacity:1}
 .dpanel{position:fixed;z-index:50;box-sizing:border-box;overflow:auto;padding:12px;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 28px rgba(0,0,0,.25)}
 .dmh{display:flex;align-items:center;justify-content:space-between;font-weight:600;margin-bottom:8px}
 .dnav{width:34px;height:34px;border:0;border-radius:8px;background:transparent;color:var(--fg);font-size:20px;cursor:pointer}
@@ -585,7 +585,6 @@ textarea.vtxtarea{box-sizing:border-box;min-height:28px;padding:4px 6px}
 
 .alr>svg:not(.alc){width:14px;height:14px}
 .alb{overflow-x:hidden}
-@media (max-width:480px){.vicons .vi:not(.on){display:none}}
 .vdate{max-width:100%;min-width:0}
 .vdate .vtxt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .vicons{flex:none}
