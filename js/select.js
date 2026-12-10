@@ -163,6 +163,8 @@
     });
     var n = count();
     document.body.classList.toggle('selmode', n > 0);
+    /* leaving select mode also lifts the "current line" marker: the gray wash is part of picking, not of the line */
+    if (!n) { var co = cur(); if (co && co.sel) { var cr = co.rowOf(co.sel); if (cr) cr.classList.remove('sel'); co.sel = null; } }
     if (U.outline && U.outline.addbar) { U.outline.addbar.sync(); setTimeout(U.outline.addbar.sync, 0); }   /* the add bar is placed in the same frame, then once more after the redraw */
   }
 
