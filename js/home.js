@@ -12,7 +12,12 @@
   var ND = '';   /* the stored tab value of "Not defined": no field, like the lines before tabs */
 
   /* The icons the tab picker offers, in the two approved variants (dark and gray). */
-  var ICONS = ['home', 'user', 'list', 'cards', 'tiles', 'hash', 'pencil', 'clock', 'bell', 'repeat', 'attach', 'head', 'call', 'olist', 'bull', 'at'];
+  var ICONS = ['home', 'user', 'list', 'cards', 'tiles', 'hash', 'pencil', 'clock', 'bell', 'repeat', 'attach', 'head', 'call', 'olist', 'bull', 'at',
+    'briefcase', 'star', 'heart', 'book', 'bookmark', 'cart', 'bag', 'wallet', 'flag', 'tag', 'folder', 'gift', 'camera', 'music', 'plane', 'car',
+    'bulb', 'key', 'lock', 'phone', 'mail', 'chat', 'pin', 'compass', 'coffee', 'leaf', 'cloud', 'bolt', 'target', 'trophy', 'wrench', 'chart',
+    'pie', 'cap', 'shield', 'smile', 'dumbbell', 'bed', 'laptop', 'eye', 'date', 'sun', 'moon', 'url', 'img', 'checkbox', 'mic', 'text'];
+  /* The colors a tab icon can take. 'dark' and 'gray' are the two the first version stored; the rest are new. */
+  var TINTS = { dark: '', gray: 'var(--muted)', blue: '#3b82f6', teal: '#14b8a6', green: '#22c55e', yellow: '#eab308', orange: '#f97316', red: '#ef4444', pink: '#ec4899', purple: '#8b5cf6' };
 
   var cache = null;   /* parsed tabs for this session; re-read after every save */
 
@@ -21,7 +26,7 @@
       id: t && t.id != null && String(t.id) !== '' ? String(t.id) : 'nd' + i,
       name: t && t.name != null ? String(t.name) : 'Tab',
       icon: t && ICONS.indexOf(t.icon) >= 0 ? t.icon : 'hash',
-      tint: t && t.tint === 'dark' ? 'dark' : 'gray',
+      tint: t && Object.prototype.hasOwnProperty.call(TINTS, t.tint) ? t.tint : 'gray',
       order: isFinite(+((t || {}).order)) ? +t.order : i
     };
   }
@@ -49,7 +54,7 @@
 
   function ticon(t, cls) {
     var s = U.fields.svg(t.icon, cls || '');
-    if (t.tint === 'gray') s.style.color = 'var(--muted)';
+    if (TINTS[t.tint]) s.style.color = TINTS[t.tint];
     return s;
   }
 
@@ -125,27 +130,43 @@
 
       var ib = el('button', null, 'stico');
       ib.type = 'button';
-      ib.title = 'Pick another icon (dark and gray variants)';
+      ib.title = 'Pick another icon or color';
       ib.setAttribute('aria-label', 'Pick an icon for ' + t.name);
       ib.appendChild(ticon(t));
       ib.addEventListener('click', function () {
-        var grid = el('div', null, 'icogrid');
-        ICONS.forEach(function (name) {
-          ['dark', 'gray'].forEach(function (tint) {
-            var c = el('button', null, 'icocell' + (t.icon === name && t.tint === tint ? ' on' : ''));
-            c.type = 'button';
-            c.setAttribute('aria-label', name + ' (' + tint + ')');
-            var sv = U.fields.svg(name);
-            if (tint === 'gray') sv.style.color = 'var(--muted)';
-            c.appendChild(sv);
-            c.addEventListener('click', function () {
-              t.icon = name; t.tint = tint;
-              save(cache).then(function () { U.modal.close(); redraw(); });
-            });
-            grid.appendChild(c);
-          });
+        var body = el('div'), pickedTint = t.tint, cols = el('div', null, 'icocols'), grid = el('div', null, 'icogrid'), cells = [];
+        function tintCells() {
+          cells.forEach(function (c) { c.sv.style.color = TINTS[pickedTint] || ''; c.b.classList.toggle('on', t.icon === c.name && t.tint === pickedTint); });
+          Array.prototype.forEach.call(cols.children, function (b) { b.classList.toggle('on', b.dataset.tint === pickedTint); });
+        }
+        Object.keys(TINTS).forEach(function (tint) {
+          var sw = el('button', null, 'icocol');
+          sw.type = 'button';
+          sw.dataset.tint = tint;
+          sw.setAttribute('aria-label', 'Color ' + tint);
+          var dot = el('i');
+          dot.style.background = TINTS[tint] || 'var(--fg)';
+          sw.appendChild(dot);
+          sw.addEventListener('click', function () { pickedTint = tint; tintCells(); });
+          cols.appendChild(sw);
         });
-        U.modal.open('Icon for ' + t.name, grid, { cls: 'pick' });
+        ICONS.forEach(function (name) {
+          var c = el('button', null, 'icocell');
+          c.type = 'button';
+          c.setAttribute('aria-label', name);
+          var sv = U.fields.svg(name);
+          c.appendChild(sv);
+          c.addEventListener('click', function () {
+            t.icon = name; t.tint = pickedTint;
+            save(cache).then(function () { U.modal.close(); redraw(); });
+          });
+          cells.push({ b: c, sv: sv, name: name });
+          grid.appendChild(c);
+        });
+        tintCells();
+        body.appendChild(cols);
+        body.appendChild(grid);
+        U.modal.open('Icon for ' + t.name, body, { cls: 'pick' });
       });
       row.appendChild(ib);
 
@@ -208,7 +229,7 @@
       save(cache).then(redraw);
     });
     sec.appendChild(add);
-    sec.appendChild(el('div', 'Tap the round icon to pick another one (dark and gray variants). The last tab cannot be deleted.', 'note'));
+    sec.appendChild(el('div', 'Tap the round icon to pick another icon and color. The last tab cannot be deleted.', 'note'));
     box.appendChild(sec);
   }
 
