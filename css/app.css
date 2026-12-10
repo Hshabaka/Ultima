@@ -214,9 +214,11 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .vctl{flex:1;min-width:0;font:inherit;font-size:13.5px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;height:32px;padding:0 8px}
 .vctl[type=checkbox]{flex:none;width:18px;height:18px;accent-color:#22c55e}
 textarea.vtxtarea{resize:none;overflow:hidden;height:auto;min-height:32px;line-height:1.4;padding:6px 8px;white-space:pre-wrap;word-break:break-word}
-.nlwrap{display:inline-flex;align-items:center;gap:4px}
+.nlwrap{display:inline-flex;align-items:center;gap:4px;min-width:0}
+.nlwrap .pfilebtn{flex:none;min-height:32px}
+.nlt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .nodelink{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
-.nodelink svg.ic{width:14px;height:14px;color:var(--muted)}
+.nodelink svg.ic{width:14px;height:14px;flex:none;color:var(--muted)}
 .tagpick{display:flex;align-items:center;gap:10px}
 
 /* Home. */

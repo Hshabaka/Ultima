@@ -2,7 +2,7 @@
    Dots:  the root (Home), its tabs, pages (lines that hold other lines) and any line that is tagged or linked, plus every tag.
    Lines between dots:
      Parent    an arrow from a parent (Home, a tab or a page) to each of its children
-     Reference  an arrow from the containing page to the page referenced by a field or block
+     Reference  an arrow back from the referenced page to the page containing the field or block
      Tag       a tagged line and its tag
    Plain lines with nothing attached are left out and counted in the caption, so the map stays readable.
    Big trees: at most MAX dots (the most connected ones). The layout stops by itself when it settles
@@ -196,7 +196,7 @@
         if (!show[e.type]) return;
         var a = N[e.a], b = N[e.b];
         ctx.lineWidth = (e.type === 'parent' ? 1.7 : e.type === 'link' ? 1.5 : 1.1) / view.k;
-        ctx.strokeStyle = e.type === 'link' ? tl : mu; ctx.globalAlpha = e.type === 'parent' ? 0.84 : e.type === 'link' ? 0.7 : 0.34;
+        ctx.strokeStyle = mu; ctx.globalAlpha = e.type === 'parent' ? 0.84 : 0.34;
         ctx.setLineDash(e.type === 'link' ? [6 / view.k, 4 / view.k] : []);
         var curve = e.type === 'link' && structural.has(Math.min(e.a, e.b) + ':' + Math.max(e.a, e.b));
         var kx = (a.x + b.x) / 2, ky = (a.y + b.y) / 2;
@@ -208,9 +208,9 @@
         if (curve) ctx.quadraticCurveTo(kx, ky, b.x, b.y); else ctx.lineTo(b.x, b.y);
         ctx.stroke();
         if (e.type !== 'tag') {
-          var from = e.type === 'parent' ? b : a, to = e.type === 'parent' ? a : b;
+          var from = b, to = a;
           var dx = to.x - (curve ? kx : from.x), dy = to.y - (curve ? ky : from.y), d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d, tx = to.x - ux * (rr(to) + 1), ty = to.y - uy * (rr(to) + 1), L = 8 / Math.max(view.k, 0.6);
-          ctx.globalAlpha = 0.8; ctx.fillStyle = e.type === 'link' ? tl : mu; ctx.beginPath(); ctx.moveTo(tx, ty);
+          ctx.globalAlpha = e.type === 'link' ? 0.48 : 0.8; ctx.fillStyle = mu; ctx.beginPath(); ctx.moveTo(tx, ty);
           ctx.lineTo(tx - ux * L + uy * L * 0.45, ty - uy * L - ux * L * 0.45); ctx.lineTo(tx - ux * L - uy * L * 0.45, ty - uy * L + ux * L * 0.45); ctx.closePath(); ctx.fill();
         }
       });

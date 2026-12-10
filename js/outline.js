@@ -636,6 +636,10 @@
             if (i) tl.appendChild(el('span', ' | ', 'tvsep'));
             var opt = r.def && r.def.options && r.def.options.filter(function (o) { return o.id === r.value; })[0];
             var txt = r.type === 'date' ? U.fields.dateTimeText(String(r.value)) : String(opt ? opt.label : r.value);
+            if (r.type === 'node') {
+              var target = me.nodes[r.value];
+              txt = target && !target.deleted ? target.title || 'Untitled' : 'Missing page';
+            }
             var tcls = 'tv';
             if (r.type === 'date') {
               var tvv = (me.tdata[n.id] && me.tdata[n.id].values[r.tag]) || {};

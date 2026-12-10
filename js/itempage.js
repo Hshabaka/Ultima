@@ -186,7 +186,10 @@
       if (v) {
         U.tree.load().then(function (t) {
           var n = t.get(v);
-          ctl.querySelector('.nlt').textContent = n && !n.deleted ? n.title || 'Untitled' : 'Missing page';
+          var title = n && !n.deleted ? n.title || 'Untitled' : 'Missing page';
+          ctl.querySelector('.nlt').textContent = title;
+          ctl.title = title;
+          ctl.disabled = !n || n.deleted;
         });
       }
       ctl.addEventListener('click', async function () {
@@ -198,6 +201,23 @@
       });
       var nw = el('span', null, 'nlwrap');
       nw.appendChild(ctl);
+      if (v) {
+        var unlink = el('button', 'Remove', 'pfilebtn');
+        unlink.type = 'button';
+        unlink.setAttribute('aria-label', 'Remove reference from ' + (f.name || 'Link to node'));
+        unlink.addEventListener('click', async function () {
+          unlink.disabled = true;
+          var wasDisabled = ctl.disabled;
+          ctl.disabled = true;
+          try { await onSet(null); redraw(); }
+          catch (e) {
+            ctl.disabled = wasDisabled;
+            unlink.disabled = false;
+            await U.modal.ask('Reference', 'The reference could not be removed.', [{ label: 'OK', value: 'ok', primary: true }], 'ok');
+          }
+        });
+        nw.appendChild(unlink);
+      }
       return nw;
     }
     if (f.type === 'file') return ctx && ctx.pageFields ? fileEditor(f, v, onSet, redraw) : null;
