@@ -13,9 +13,40 @@
   var SY = 'ultima.sync', SS = 'ultima.sync.s';
   function syncPrefOn() { return localStorage.getItem(SY) !== '0'; }
   function secs() {
-    var n = Math.round(+localStorage.getItem(SS));
-    /* One floor: 10 seconds, so a sync cycle cannot hammer the stores. */
+    var raw = localStorage.getItem(SS);
+    /* Default 60 seconds: Dropbox changes arrive over its longpoll channel (watchDbx below), and
+       OneDrive's delta check is cheap. A saved value keeps the old floor: 10 seconds. */
+    if (raw === null) return 60;
+    var n = Math.round(+raw);
     return !isFinite(n) || n < 10 ? 10 : n;
+  }
+
+  /* Dropbox's change channel: one hanging request waits for other devices' edits instead of polling.
+     One watcher at a time (lpGen replaces it); the periodic timer above stays the fallback for OneDrive,
+     for a missing cursor, and for any longpoll failure. */
+  var lpGen = 0;
+  function sleep2(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  async function watchDbx() {
+    var g = ++lpGen;
+    for (;;) {
+      await sleep2(1500);
+      if (g !== lpGen || !syncOn() || document.hidden || !navigator.onLine) return;
+      var st = U.session.active().filter(function (r) { return r.id === 'dbx'; })[0];
+      if (!st) return;
+      var c1;
+      try { c1 = await U.store.getMeta('cursor.dbx'); } catch (e) { return; }
+      if (!c1) return;                          /* no cursor yet: the timer's cycle makes one, schedule() restarts us */
+      try {
+        var r = await st.api.longpoll(c1, 120);
+        if (g !== lpGen) return;
+        if (r && r.backoff) await sleep2(Math.min(900, r.backoff) * 1000);
+        if (r && r.changes) {
+          await U.runSync();                     /* lands the change and advances the cursor */
+          var c2 = await U.store.getMeta('cursor.dbx');
+          if (c2 === c1) { lpGen++; return; }    /* the cycle could not move the cursor: leave it to the timer */
+        }
+      } catch (e) { return; }
+    }
   }
 
   var btn = document.getElementById('signin');
@@ -392,11 +423,11 @@
 
   function schedule() {
     if (timer) { clearInterval(timer); timer = null; }
-    if (syncOn()) { timer = setInterval(tick, secs() * 1000); tick(); }
+    if (syncOn()) { timer = setInterval(tick, secs() * 1000); tick(); watchDbx(); }
   }
 
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) tick(); });
-  addEventListener('online', tick);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) { tick(); watchDbx(); } });
+  addEventListener('online', function () { tick(); watchDbx(); });
 
   /* Status changes drive the wave ring, the Settings note and the Review row. */
   U.sync.onChange(function (s) {
