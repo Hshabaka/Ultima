@@ -202,8 +202,10 @@
       var nw = el('span', null, 'nlwrap');
       nw.appendChild(ctl);
       if (v) {
-        var unlink = el('button', 'Remove', 'pfilebtn');
+        var unlink = el('button', null, 'pfilebtn pfunlink');
         unlink.type = 'button';
+        unlink.appendChild(icon('x', 'ic'));
+        unlink.title = 'Remove reference';
         unlink.setAttribute('aria-label', 'Remove reference from ' + (f.name || 'Link to node'));
         unlink.addEventListener('click', async function () {
           unlink.disabled = true;
