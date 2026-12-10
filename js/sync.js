@@ -155,7 +155,21 @@
   /* ============ Cycle ============ */
   S.run = function () {
     if (S.running) return S.running;
-    S.running = (async function () {
+    S.running = run1();
+    return S.running;
+  };
+
+  /* One tab syncs at a time: a Web Lock serializes the cycle across tabs, so two open tabs never push
+     the same files in parallel (the loser's cycle then runs right after and finds nothing to do).
+     Without Web Locks the tab just runs its own cycle, as before. */
+  function run1() {
+    var body = function () { return runBody(); };
+    if (navigator.locks && navigator.locks.request) return navigator.locks.request('ultima.sync', body);
+    return body();
+  }
+
+  function runBody() {
+    return (async function () {
       setStatus({ phase: 'syncing' });
       var err = null, failed = {};
       try {
@@ -176,8 +190,7 @@
       await recount();
       S.running = null;
     })();
-    return S.running;
-  };
+  }
 
   /* Sync soon after an edit: wait 1 s after the last edit so typing is one push, not many. */
   S.soon = function () {
