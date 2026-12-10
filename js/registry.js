@@ -110,7 +110,14 @@
       box.appendChild(el('p', 'This page could not load.', 'gate'));
     }
   };
-  addEventListener('hashchange', function () { U._fade = true; U.refresh(); });
+  /* In-app navigation marker: every address the app itself opens gets a numbered history state, so a
+     Back button can tell a real in-app step from an entry that would leave the app (see itempage.js). */
+  var navN = 0;
+  if (!history.state || !history.state.u) history.replaceState({ u: 1, n: 0 }, '');
+  addEventListener('hashchange', function () {
+    if (!history.state || !history.state.u) history.replaceState({ u: 1, n: ++navN }, '');
+    U._fade = true; U.refresh();
+  });
 
   /* The landing. Its content (the tag list) comes from U.home when signed in; blank when signed out. */
   U.register({ id: 'home', title: 'Home', parent: null, render: function (box) { if (U.home && U.home.render) return U.home.render(box); } });
