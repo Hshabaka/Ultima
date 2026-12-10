@@ -52,6 +52,8 @@
   /* Where new lines typed on Home go. "Not defined" until the arrow picks another tab; a session choice. */
   var target = ND;
 
+  function targetId(t) { return t.id === 'nd' ? ND : t.id; }
+
   function ticon(t, cls) {
     var s = U.fields.svg(t.icon, cls || '');
     if (TINTS[t.tint]) s.style.color = TINTS[t.tint];
@@ -61,6 +63,8 @@
   /* ---------- the landing (#/home): empty body, bar above the middle, tabs below ---------- */
   async function render(box) {
     var tabs = await load();
+    var selected = tabOf(target || 'nd') || tabOf('nd') || tabs[0];
+    target = targetId(selected);
     var wrap = el('div', null, 'home');
     wrap.style.display = 'none';                 /* the body stays empty; the outline only backs the add bar */
     box.appendChild(wrap);
@@ -72,9 +76,17 @@
 
     var go = el('button', null, 'abgo');
     go.type = 'button';
-    go.title = 'Choose where the line goes';
-    go.setAttribute('aria-label', 'Choose where the line goes');
-    go.appendChild(U.fields.svg('chevd'));
+    var label = el('bdi', null, 'abtarget');
+    var arrow = el('span', null, 'abarrow');
+    arrow.appendChild(U.fields.svg('chevd'));
+    go.appendChild(label);
+    go.appendChild(arrow);
+    function showTarget(t) {
+      label.textContent = t.name;
+      go.title = 'Choose where the line goes (current tab: ' + t.name + ')';
+      go.setAttribute('aria-label', go.title);
+    }
+    showTarget(selected);
     U.outline.addbar.el.appendChild(go);
 
     var pick = null;
@@ -83,13 +95,14 @@
       if (pick) { closePick(); return; }
       pick = el('div', null, 'abpick');
       tabs.forEach(function (t) {
-        var r = el('div', null, 'abp-row' + ((t.id === 'nd' ? ND : t.id) === target ? ' on' : ''));
+        var r = el('div', null, 'abp-row' + (targetId(t) === target ? ' on' : ''));
         r.appendChild(el('span', null, 'abp-dot'));
         r.appendChild(el('span', t.name, 'abp-lab'));
         if (t.id === 'nd') r.appendChild(el('span', 'default', 'abp-tag'));
         r.addEventListener('click', function () {
-          target = t.id === 'nd' ? ND : t.id;
-          if (o) o.opts = { tab: target };
+          target = targetId(t);
+          o.opts = { tab: target };
+          showTarget(t);
           closePick();
         });
         pick.appendChild(r);
