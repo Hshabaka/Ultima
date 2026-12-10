@@ -847,7 +847,9 @@ body.selmode .addbar{display:none !important}
    tabs under it. Tabs open as real pages; Settings > View manages them (add/delete/reorder/icon/name). */
 .h6wrap{position:absolute;left:0;right:0;top:32%;padding:0 12px;box-sizing:border-box;z-index:5}
 .addbar.ab6{position:static;margin:0 auto;left:auto;right:auto;width:auto;max-width:736px;box-shadow:inset 0 0 0 1px var(--line)}
-.addbar .abgo{flex:none;width:36px;height:36px;border-radius:50%;background:var(--chipbg);border:0;display:grid;place-items:center;box-shadow:var(--chsh),inset 0 0 0 1px var(--line);padding:0;cursor:pointer;color:var(--muted)}
+.addbar .abgo{flex:0 1 auto;min-width:36px;max-width:42%;display:flex;align-items:center;gap:7px;background:transparent;border:0;border-radius:18px;padding:0;cursor:pointer;color:var(--muted);font:inherit}
+.addbar .abtarget{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;font-weight:400}
+.addbar .abarrow{flex:none;width:36px;height:36px;border-radius:50%;background:var(--chipbg);display:grid;place-items:center;box-shadow:var(--chsh),inset 0 0 0 1px var(--line)}
 .addbar .abgo svg{width:16px;height:16px}
 .htabs{display:flex;gap:8px;padding:12px 2px 0;overflow-x:auto;justify-content:safe center}
 @media (min-width:760px){.htabs{max-width:736px;margin:0 auto}}
