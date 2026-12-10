@@ -268,9 +268,10 @@
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
   document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
   window.addEventListener('hashchange', function () { close(); later(); });
+  /* Recompute on data changes: every sync redraw and edit save routes through U.refresh or U.alerts.refresh,
+     and schedule() sets a timer at each reminder's own fire time. No minute poll. */
   var r0 = U.refresh;
   U.refresh = function () { r0(); later(); };
-  setInterval(refresh, 60000);
   setTimeout(refresh, 800);
 
   U.alerts = { refresh: refresh };
