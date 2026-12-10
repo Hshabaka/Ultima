@@ -173,7 +173,7 @@
           h['If-Match'] = rev;
           return fetch(itemUrl(path) + '/content?@microsoft.graph.conflictBehavior=replace', { method: 'PUT', headers: h, body: bytes });
         })).json();
-        return { rev: jr.eTag, modified: jr.lastModifiedDateTime };
+        return { rev: jr.eTag, modified: jr.lastModifiedDateTime, hash: (jr.hashes && jr.hashes.sha256Hex) || null };
       }
       var item = { '@microsoft.graph.conflictBehavior': rev ? 'replace' : 'fail' };
       var s = await (await call(function (t) {
@@ -197,7 +197,7 @@
         if (to >= total) last = await r.json();
       }
       if (!last) throw fail('server', 'OneDrive gave no answer');
-      return { rev: last.eTag, modified: last.lastModifiedDateTime };
+      return { rev: last.eTag, modified: last.lastModifiedDateTime, hash: (last.hashes && last.hashes.sha256Hex) || null };
     },
 
     /* Delete only if the file is still at rev. */
