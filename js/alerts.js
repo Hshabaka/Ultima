@@ -5,7 +5,8 @@
   'use strict';
   var U = window.Ultima, el = U.el;
   var btn = document.getElementById('bellbtn'), badge = document.getElementById('bellbadge');
-  var panel = null, rows = [], timers = [], busy = false, again = false, dirtyT = 0;
+  var panel = null, list = null, permissionButton = null, permissionNote = null;
+  var asking = false, rows = [], timers = [], busy = false, again = false, dirtyT = 0;
   var KEY = 'ultima.notified', DKEY = 'ultima.dismissed';
 
   /* Dismissed = seen on this device. Kept per device, per page + field + the exact date and time shown:
@@ -158,69 +159,97 @@
       box.appendChild(b);
     });
   }
+  function permission() {
+    if (!window.Notification || !Notification.requestPermission) return 'unsupported';
+    return Notification.permission;
+  }
+  function updatePermission() {
+    if (!permissionButton) return;
+    var state = permission();
+    var label = state === 'granted' ? 'Device notifications are on' : state === 'denied'
+      ? 'Device notifications are blocked' : state === 'unsupported'
+        ? 'Device notifications are unavailable' : 'Enable device notifications';
+    permissionButton.classList.toggle('on', state === 'granted');
+    permissionButton.setAttribute('aria-label', label);
+    permissionButton.title = label;
+    if (state === 'granted') permissionNote.textContent = '';
+  }
+  function requestPermission() {
+    var state = permission();
+    if (state === 'granted' || asking) return;
+    if (state === 'unsupported' || state === 'denied') {
+      permissionNote.textContent = state === 'unsupported' ? 'This browser does not support device notifications.'
+        : 'Notifications are blocked. Allow them in the browser or app site settings.';
+      return;
+    }
+    asking = true;
+    permissionNote.textContent = 'Waiting for browser permission…';
+    var note = permissionNote;
+    var settled = false, timer = setTimeout(function () {
+      asking = false;
+      if (permissionNote === note) note.textContent = 'No answer from the browser. Check its site settings.';
+    }, 6000);
+    function finish(result) {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      asking = false;
+      updatePermission();
+      if (result === 'granted') {
+        if (navigator.serviceWorker) navigator.serviceWorker.ready.then(function (reg) {
+          return reg.showNotification('Ultima', { body: 'Notifications are on', tag: 'welcome' });
+        }).catch(function () { /* the next reminder can still show */ });
+        refresh();
+      } else if (permissionNote === note) {
+        note.textContent = result === 'denied' ? 'Notifications are blocked. Allow them in the browser or app site settings.'
+          : 'Notifications are still off. Check the browser’s site settings.';
+      }
+    }
+    try {
+      var p = Notification.requestPermission(finish);
+      if (p && p.then) p.then(finish, function () { finish(); });
+    } catch (e) { finish(); }
+  }
   function fill() {
-    panel.textContent = '';
-    var hd = el('div', null, 'alh');
-    hd.appendChild(el('b', 'Alerts'));
-    var x = el('button', null, 'alx'); x.type = 'button'; x.setAttribute('aria-label', 'Close');
-    x.appendChild(U.fields.svg('x'));
-    x.addEventListener('click', close);
-    hd.appendChild(x);
-    panel.appendChild(hd);
+    updatePermission();
+    list.textContent = '';
     var late = rows.filter(function (r) { return r.state === 'overdue'; }).sort(function (a, b) { return b.late - a.late; });
     var td = rows.filter(function (r) { return r.state === 'today'; });
     if (!late.length && !td.length) {
       var em = el('div', null, 'ale');
       em.appendChild(U.fields.svg('bell'));
       em.appendChild(el('span', 'Nothing is due. You are all caught up.'));
-      panel.appendChild(em);
+      list.appendChild(em);
     } else {
-      var bx = el('div', null, 'alb');
-      group(bx, 'OVERDUE', 'red', late);
-      group(bx, 'DUE TODAY', 'blue', td);
-      panel.appendChild(bx);
-      panel.appendChild(el('div', 'Tap an alert to open the page. Done items are not shown.', 'alf'));
-    }
-    if (rows.some(function (r) { return r.p.rem || r.p.rep; }) && (!('Notification' in window) || Notification.permission !== 'granted')) {
-      var al = el('button', 'Allow notifications', 'alallow'); al.type = 'button';
-      al.addEventListener('click', function () {
-        /* Every tap ends with a visible answer: granted, blocked, unsupported, or no answer from the browser. */
-        function perm() { try { return Notification.permission; } catch (e) { return 'denied'; } }
-        if (!('Notification' in window)) { al.textContent = 'This browser does not support notifications'; return; }
-        if (perm() === 'denied') { al.textContent = 'Notifications are blocked. Allow them in the app or browser site settings.'; return; }
-        al.textContent = 'Asking\u2026';
-        var done = false, timer = setTimeout(function () { finish(false); }, 6000);
-        function finish(granted) {
-          if (done) return;
-          done = true;
-          clearTimeout(timer);
-          if (granted || perm() === 'granted') {
-            /* Prove the whole path with one real notification through the service worker. */
-            try { navigator.serviceWorker.ready.then(function (reg) { reg.showNotification('Ultima', { body: 'Notifications are on', tag: 'welcome' }); }); } catch (e) { /* the next reminder shows it */ }
-            refresh();
-          } else al.textContent = 'No answer from the browser. Allow notifications for this app in its site settings.';
-        }
-        try {
-          var p = Notification.requestPermission(function (r) { finish(r === 'granted'); });
-          if (p && p.then) p.then(function (r) { finish(r === 'granted'); }, function () { finish(false); });
-        } catch (e) { /* the timer answers */ }
-        /* No push-subscribe fallback: that registered a real, never-used push endpoint just to surface the same
-           prompt. When requestPermission is suppressed, the timer's answer points to the site settings. */
-      });
-      panel.appendChild(al);
+      group(list, 'OVERDUE', 'red', late);
+      group(list, 'DUE TODAY', 'blue', td);
     }
   }
-  /* Returning from the browser settings should show the new state at once. */
-  document.addEventListener('visibilitychange', function () {
-    if (!document.hidden && panel && !panel.hidden) refresh();
-  });
-
   function open() {
     if (panel) return;
     panel = el('div', null, 'alp');
     panel.id = 'alp';
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', 'Alerts');
+    var hd = el('div', null, 'alh');
+    hd.appendChild(el('b', 'Alerts'));
+    var actions = el('div', null, 'alactions');
+    permissionButton = el('button', null, 'alx alperm');
+    permissionButton.type = 'button';
+    permissionButton.appendChild(U.fields.svg('bell'));
+    permissionButton.addEventListener('click', requestPermission);
+    actions.appendChild(permissionButton);
+    var x = el('button', null, 'alx'); x.type = 'button'; x.setAttribute('aria-label', 'Close');
+    x.appendChild(U.fields.svg('x'));
+    x.addEventListener('click', close);
+    actions.appendChild(x);
+    hd.appendChild(actions);
+    panel.appendChild(hd);
+    permissionNote = el('div', null, 'alnote');
+    permissionNote.setAttribute('role', 'status');
+    panel.appendChild(permissionNote);
+    list = el('div', null, 'alb');
+    panel.appendChild(list);
     document.body.appendChild(panel);
     btn.setAttribute('aria-expanded', 'true');
     fill();
@@ -228,7 +257,7 @@
   }
   function close() {
     if (!panel) return;
-    panel.remove(); panel = null;
+    panel.remove(); panel = list = permissionButton = permissionNote = null;
     btn.setAttribute('aria-expanded', 'false');
   }
 
@@ -258,6 +287,7 @@
   document.addEventListener('mousedown', function (e) { if (panel && !panel.contains(e.target) && !btn.contains(e.target)) close(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
   document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
+  window.addEventListener('focus', updatePermission);
   window.addEventListener('hashchange', function () { close(); later(); });
   /* Recompute on data changes: every sync redraw and edit save routes through U.refresh or U.alerts.refresh,
      and schedule() sets a timer at each reminder's own fire time. No minute poll. */
