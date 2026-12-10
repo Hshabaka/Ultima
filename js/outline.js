@@ -227,6 +227,22 @@
     });
   }
 
+  function readMedia(file) {
+    return readPicked(file).then(function (m) {
+      if (m.data.length > 2800000) {
+        var e = new Error('Files up to about 2 MB can be kept. This one is bigger.');
+        e.code = 'MEDIA_TOO_BIG';
+        throw e;
+      }
+      return m;
+    });
+  }
+  async function saveMedia(m) {
+    var id = U.tree.rid();
+    await U.data.save('/media/' + id + '.json', JSON.stringify({ v: 1, id: id, name: m.name, mime: m.mime, data: m.data }));
+    return id;
+  }
+
   /* ============ The outline ============ */
   function Outline(host, rootId) {
     this.host = host;
@@ -1113,17 +1129,18 @@
       inp.remove();
       if (!f) { me.finishBlock(id, false); return; }
       try {
-        var m = await readPicked(f);
-        if (m.data.length > 2800000) { await U.modal.ask('File too big', 'Files up to about 2 MB can be kept. This one is bigger.', [{ label: 'OK', value: 'ok', primary: true }], 'ok'); me.finishBlock(id, false); return; }
+        var m = await readMedia(f);
         if (!me.nodes[id]) return;
-        var mid = U.tree.rid();
-        await U.data.save('/media/' + mid + '.json', JSON.stringify({ v: 1, id: mid, name: m.name, mime: m.mime, data: m.data }));
+        var mid = await saveMedia(m);
         var t = me.special_at(id, { t: 'img', img: mid, title: m.name });
         me.markPlain(t);
         me.finishBlock(id, true);
         me.save(t.id, ['title', 't', 'img', 'parent', 'order', 'plain']);
         me.draw();
-      } catch (e) { me.finishBlock(id, false); }
+      } catch (e) {
+        if (e.code === 'MEDIA_TOO_BIG') await U.modal.ask('File too big', e.message, [{ label: 'OK', value: 'ok', primary: true }], 'ok');
+        me.finishBlock(id, false);
+      }
     });
     inp.addEventListener('cancel', function () { inp.remove(); me.finishBlock(id, false); });
     inp.click();
@@ -1717,6 +1734,8 @@
       return o;
     },
     pickPage: pickPage,
+    readMedia: readMedia,
+    saveMedia: saveMedia,
     recRow: recRow
   };
 })();
