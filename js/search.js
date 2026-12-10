@@ -120,7 +120,7 @@
   async function render(box) {
     var wrap = el('div', null, 'srch');
     var inp = U.searchInput || el('input');
-    inp.value = '';
+    inp.value = (history.state && history.state.searchQuery) || '';
     var list = el('div', null, 'srchres');
     var note = el('p', 'Type to search titles, text, tags and Home tabs.', 'srchnote');
     wrap.appendChild(note); wrap.appendChild(list);
@@ -165,8 +165,9 @@
         list.appendChild(row);
       });
     }
-    inp.oninput = function () { clearTimeout(t); t = setTimeout(draw, 100); };
-    inp.onkeydown = function (e) { if (e.key === 'Escape') { inp.value = ''; draw(); } };
+    function saveQuery() { history.replaceState(Object.assign({}, history.state, { searchQuery: inp.value }), ''); }
+    inp.oninput = function () { saveQuery(); clearTimeout(t); t = setTimeout(draw, 100); };
+    inp.onkeydown = function (e) { if (e.key === 'Escape') { inp.value = ''; saveQuery(); draw(); } };
     draw();
     /* no auto focus: the keyboard opens only when the path bar is tapped */
   }
