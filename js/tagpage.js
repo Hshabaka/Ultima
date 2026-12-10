@@ -507,12 +507,8 @@
       if (v && v !== f.name) { f.name = v; U.tags.update(def0.id, { fields: def0.fields }).then(function () { U.refresh(); }); }
     });
     row.appendChild(nm);
-    var ts = el('select', null, 'typesel');
-    ts.setAttribute('aria-label', 'Field type');
-    U.fields.TYPES.forEach(function (t) { var o = el('option', t.label); o.value = t.id; ts.appendChild(o); });
-    ts.value = f.type;
-    ts.addEventListener('change', function () {
-      f.type = ts.value;
+    var ts = U.modal.fieldPicker('typesel', 'Field type', U.fields.TYPES, f.type, function (id) {
+      f.type = id;
       if (f.type === 'options') f.options = f.options || []; else delete f.options;
       U.tags.update(def0.id, { fields: def0.fields }).then(function () { U.refresh(); });
     });
