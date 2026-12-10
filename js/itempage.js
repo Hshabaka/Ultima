@@ -226,7 +226,9 @@
     back.setAttribute('aria-label', 'Back');
     back.appendChild(icon('chevl'));
     back.addEventListener('click', function () {
-      if (history.length > 1) history.back(); else U.go(node.parent ? 'p/' + node.parent : 'home');
+      /* back only within the app's own steps (registry marks them); anything else would leave the app */
+      var st = history.state;
+      if (st && st.u && st.n > 0) history.back(); else U.go(node.parent ? 'p/' + node.parent : 'home');
     });
     trow.appendChild(back);
     var del = el('button', null, 'backbtn delpage');
