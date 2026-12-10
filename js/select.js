@@ -95,7 +95,7 @@
       o.flush(id);
       n.order = o.orderAfter(dest, last ? last.id : null, id);
       n.parent = dest;
-      o.save(id, ['parent', 'order', 'title']);
+      o.save(id, ['parent', 'order']);
     });
     sel = {}; o.draw(); paint();
   }
