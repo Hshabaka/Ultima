@@ -383,6 +383,14 @@ body.kbopen #bbar{display:none}
 .pfname svg.ic{width:15px;height:15px;flex:none}
 .pfval{flex:1;min-width:0;display:flex}
 .pfval .vctl{flex:1}
+.pfval .vcheck{flex:0 0 18px;margin:0 0 0 6px;padding:0;align-self:center}
+.pfname[style]{color:color-mix(in srgb,var(--field-tag,var(--f2)) 36%,#17181a)}
+:root:is([data-theme=dark],[data-theme=oled]) .pfname[style]{color:color-mix(in srgb,var(--field-tag,var(--f2)) 43%,#fff)}
+.pfile{display:flex;align-items:center;gap:3px;min-width:0;width:100%;flex-wrap:wrap}
+.pfilename{min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.pfval .pfile .pfilename{color:var(--f3)}
+.pfilebtn{font:inherit;font-size:12px;min-height:26px;padding:0 5px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--f3);cursor:pointer}
+.pfilebtn:hover,.pfilebtn:focus-visible{border-color:var(--line)}
 .vdate{position:relative;display:inline-flex;align-items:center;cursor:pointer}
 .vurl{display:flex;align-items:center;gap:6px;padding:0 6px;overflow:hidden}
 .vurl a{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
