@@ -56,7 +56,10 @@
       return new Promise(function (resolve, reject) {
         var t = db.transaction(storeName, mode);
         var out = fn(t.objectStore(storeName));
-        t.oncomplete = function () { resolve(out && 'result' in out ? out.result : undefined); };
+        t.oncomplete = function () {
+          /* fn may batch several requests of one transaction into an array (store.dirty does). */
+          resolve(Array.isArray(out) ? out.map(function (r) { return r.result; }) : out && 'result' in out ? out.result : undefined);
+        };
         t.onerror = t.onabort = function () { reject(t.error); };
       });
     });
@@ -115,8 +118,10 @@
     /* The records with changes a connected store has not received (edits and deletes; a file in conflict is one of them). */
     dirty: function () {
       return dirtyKeys().then(function (set) {
-        return Promise.all(Object.keys(set).map(function (key) { return run('files', 'readonly', function (s) { return s.get(key); }); }))
-          .then(function (a) { return a.map(norm).filter(function (r) { return r && r.dirty; }); });
+        var ks = Object.keys(set);
+        /* All the waiting files in one transaction instead of one transaction per file. */
+        return run('files', 'readonly', function (s) { return ks.map(function (key) { return s.get(key); }); })
+          .then(function (a) { return (a || []).map(norm).filter(function (r) { return r && r.dirty; }); });
       });
     },
     /* { waiting, conflicts }: how many files have changes a store has not received, and how many of those are in conflict. */
