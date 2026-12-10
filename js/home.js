@@ -1,15 +1,216 @@
-/* Ultima home: the landing when signed in. It is the outline of the top-level lines (see outline.js).
-   Signed out the landing stays blank (the registry owns that rule). The list of tags lives on the Tags
-   page (#/tags, the hash icon in the bottom bar). */
+/* Ultima home: the landing when signed in.
+   The new Home is a quiet page: an add bar slightly above the middle with a round arrow at its end,
+   and the Home tabs under it. Typing files the line into the chosen tab ("Not defined" by default);
+   the arrow picks where new lines go; tapping a tab opens it as a full page (Home > tab) with the
+   usual add bar at the bottom. The tab list lives in /home-tabs.json and syncs like everything else.
+   A root line carries an optional "tab" field; lines without it belong to "Not defined", so every
+   line written before tabs existed lands there untouched. */
 (function () {
   'use strict';
   var U = window.Ultima, el = U.el;
+  var TPATH = '/home-tabs.json';
+  var ND = '';   /* the stored tab value of "Not defined": no field, like the lines before tabs */
 
-  async function render(box) {
-    var wrap = el('div', null, 'home');
-    box.appendChild(wrap);
-    await U.outline.mount(wrap, null);
+  /* The icons the tab picker offers, in the two approved variants (dark and gray). */
+  var ICONS = ['home', 'user', 'list', 'cards', 'tiles', 'hash', 'pencil', 'clock', 'bell', 'repeat', 'attach', 'head', 'call', 'olist', 'bull', 'at'];
+
+  var cache = null;   /* parsed tabs for this session; re-read after every save */
+
+  function norm(t, i) {
+    return {
+      id: t && t.id != null && String(t.id) !== '' ? String(t.id) : 'nd' + i,
+      name: t && t.name != null ? String(t.name) : 'Tab',
+      icon: t && ICONS.indexOf(t.icon) >= 0 ? t.icon : 'hash',
+      tint: t && t.tint === 'dark' ? 'dark' : 'gray',
+      order: isFinite(+((t || {}).order)) ? +t.order : i
+    };
+  }
+  async function load() {
+    var tabs = [];
+    try {
+      var txt = await U.data.read(TPATH);
+      var n = txt ? JSON.parse(txt) : null;
+      if (n && Array.isArray(n.tabs)) tabs = n.tabs.map(norm);
+    } catch (e) { /* a broken file falls back to the default below */ }
+    if (!tabs.length) tabs = [{ id: 'nd', name: 'Not defined', icon: 'hash', tint: 'gray', order: 0 }];
+    tabs.sort(function (a, b) { return a.order - b.order; });
+    cache = tabs;
+    return tabs;
+  }
+  function save(tabs) {
+    tabs.forEach(function (t, i) { t.order = i; });
+    cache = tabs;
+    return U.data.save(TPATH, JSON.stringify({ v: 1, tabs: tabs }));
+  }
+  function tabOf(id) { return (cache || []).filter(function (t) { return t.id === id; })[0] || null; }
+
+  /* Where new lines typed on Home go. "Not defined" until the arrow picks another tab; a session choice. */
+  var target = ND;
+
+  function ticon(t, cls) {
+    var s = U.fields.svg(t.icon, cls || '');
+    if (t.tint === 'gray') s.style.color = 'var(--muted)';
+    return s;
   }
 
-  U.home = { render: render };
+  /* ---------- the landing (#/home): empty body, bar above the middle, tabs below ---------- */
+  async function render(box) {
+    var tabs = await load();
+    var wrap = el('div', null, 'home');
+    wrap.style.display = 'none';                 /* the body stays empty; the outline only backs the add bar */
+    box.appendChild(wrap);
+    var o = await U.outline.mount(wrap, null, { tab: target });
+
+    var h6 = el('div', null, 'h6wrap');
+    box.appendChild(h6);
+    U.outline.addbar.park(h6);
+
+    var go = el('button', null, 'abgo');
+    go.type = 'button';
+    go.title = 'Choose where the line goes';
+    go.setAttribute('aria-label', 'Choose where the line goes');
+    go.appendChild(U.fields.svg('chevd'));
+    U.outline.addbar.el.appendChild(go);
+
+    var pick = null;
+    function closePick() { if (pick) { pick.remove(); pick = null; } }
+    go.addEventListener('click', function () {
+      if (pick) { closePick(); return; }
+      pick = el('div', null, 'abpick');
+      tabs.forEach(function (t) {
+        var r = el('div', null, 'abp-row' + ((t.id === 'nd' ? ND : t.id) === target ? ' on' : ''));
+        r.appendChild(el('span', null, 'abp-dot'));
+        r.appendChild(el('span', t.name, 'abp-lab'));
+        if (t.id === 'nd') r.appendChild(el('span', 'default', 'abp-tag'));
+        r.addEventListener('click', function () {
+          target = t.id === 'nd' ? ND : t.id;
+          if (o) o.opts = { tab: target };
+          closePick();
+        });
+        pick.appendChild(r);
+      });
+      U.outline.addbar.el.after(pick);
+    });
+
+    var hts = el('div', null, 'htabs');
+    tabs.forEach(function (t) {
+      var b = el('button', null, 'htab');
+      b.type = 'button';
+      b.appendChild(ticon(t));
+      b.appendChild(document.createTextNode(t.name));
+      b.addEventListener('click', function () { U.go('h/' + t.id); });
+      hts.appendChild(b);
+    });
+    h6.appendChild(hts);
+  }
+
+  /* ---------- a tab as a full page (#/h/<id>): the usual list, add bar at the bottom ---------- */
+  async function renderTab(box, args) {
+    var tabs = cache || await load();
+    var t = tabOf(args.id) || tabOf('nd') || tabs[0];
+    var wrap = el('div', null, 'home');
+    box.appendChild(wrap);
+    await U.outline.mount(wrap, null, { tab: t.id === 'nd' ? ND : t.id });
+  }
+
+  /* ---------- Settings > View: the "Home tabs" section ---------- */
+  function settingsBuild(box, done) {
+    var sec = el('div', null, 'stsec');
+    sec.appendChild(el('div', 'Home tabs', 'stsechead'));
+
+    function redraw() { load().then(function () { done(); }); }
+
+    (cache || []).forEach(function (t, i) {
+      var row = el('div', null, 'sttabrow');
+
+      var ib = el('button', null, 'stico');
+      ib.type = 'button';
+      ib.title = 'Pick another icon (dark and gray variants)';
+      ib.setAttribute('aria-label', 'Pick an icon for ' + t.name);
+      ib.appendChild(ticon(t));
+      ib.addEventListener('click', function () {
+        var grid = el('div', null, 'icogrid');
+        ICONS.forEach(function (name) {
+          ['dark', 'gray'].forEach(function (tint) {
+            var c = el('button', null, 'icocell' + (t.icon === name && t.tint === tint ? ' on' : ''));
+            c.type = 'button';
+            c.setAttribute('aria-label', name + ' (' + tint + ')');
+            var sv = U.fields.svg(name);
+            if (tint === 'gray') sv.style.color = 'var(--muted)';
+            c.appendChild(sv);
+            c.addEventListener('click', function () {
+              t.icon = name; t.tint = tint;
+              save(cache).then(function () { U.modal.close(); redraw(); });
+            });
+            grid.appendChild(c);
+          });
+        });
+        U.modal.open('Icon for ' + t.name, grid, { cls: 'pick' });
+      });
+      row.appendChild(ib);
+
+      var inp = el('input', null, 'sttabin');
+      inp.type = 'text';
+      inp.value = t.name;
+      inp.setAttribute('aria-label', 'Tab name');
+      inp.addEventListener('change', function () {
+        t.name = inp.value.trim() || t.name;
+        save(cache).then(redraw);
+      });
+      row.appendChild(inp);
+
+      [['up', 'chevu', -1], ['down', 'chevd', 1]].forEach(function (m) {
+        var b = el('button', null, 'stmv');
+        b.type = 'button';
+        b.title = 'Move ' + m[0];
+        b.setAttribute('aria-label', 'Move ' + t.name + ' ' + m[0]);
+        b.appendChild(U.fields.svg(m[1]));
+        b.disabled = (m[2] < 0 && i === 0) || (m[2] > 0 && i === cache.length - 1);
+        b.addEventListener('click', function () {
+          var j = i + m[2];
+          if (j < 0 || j >= cache.length) return;
+          cache.splice(i, 1); cache.splice(j, 0, t);
+          save(cache).then(redraw);
+        });
+        row.appendChild(b);
+      });
+
+      var del = el('button', null, 'stmv');
+      del.type = 'button';
+      del.title = 'Delete tab';
+      del.setAttribute('aria-label', 'Delete ' + t.name);
+      del.appendChild(U.fields.svg('trash'));
+      del.disabled = cache.length <= 1;   /* the last tab cannot be deleted */
+      del.addEventListener('click', async function () {
+        if (cache.length <= 1) return;
+        var v = await U.modal.ask('Delete tab', 'Delete "' + t.name + '"? Its lines move to ' + (cache[0] === t ? cache[1] : cache[0]).name + '.',
+          [{ label: 'Cancel', value: 'no' }, { label: 'Delete', value: 'yes', primary: true }], 'no');
+        if (v !== 'yes') return;
+        var home0 = cache.filter(function (x) { return x !== t; })[0];
+        /* zero loss: the tab's lines join the first remaining tab */
+        var tree = await U.tree.load();
+        var ids = [];
+        for (var id in tree.nodes) { var n = tree.nodes[id]; if (!n.parent && !n.deleted && (n.tab || '') === (t.id === 'nd' ? ND : t.id)) ids.push(id); }
+        for (var k = 0; k < ids.length; k++) await U.tree.patch(ids[k], { tab: home0.id === 'nd' ? '' : home0.id });
+        cache.splice(cache.indexOf(t), 1);
+        if (target === (t.id === 'nd' ? ND : t.id)) target = home0.id === 'nd' ? ND : home0.id;
+        save(cache).then(redraw);
+      });
+      row.appendChild(del);
+
+      sec.appendChild(row);
+    });
+
+    var add = el('button', '+ Add a tab', 'stadd');
+    add.type = 'button';
+    add.addEventListener('click', function () {
+      cache.push({ id: 'tab' + Date.now().toString(36), name: 'New tab', icon: 'list', tint: 'gray', order: cache.length });
+      save(cache).then(redraw);
+    });
+    sec.appendChild(add);
+    sec.appendChild(el('div', 'Tap the round icon to pick another one (dark and gray variants). The last tab cannot be deleted.', 'note'));
+    box.appendChild(sec);
+  }
+
+  U.home = { render: render, renderTab: renderTab, settingsBuild: settingsBuild, load: load, tabOf: function (id) { return tabOf(id); } };
 })();

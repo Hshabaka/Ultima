@@ -240,6 +240,8 @@
       row.appendChild(ctl.node);
       box.appendChild(row);
       box.appendChild(el('div', 'Saved on this device only, with the theme. Tap + or - to see the page behind; tap an empty spot to go back.', 'note'));
+      /* Home tabs: icon, name, order, delete, add. Kept in /home-tabs.json so every device sees the same tabs. */
+      if (U.home && U.home.settingsBuild) U.home.load().then(function () { U.home.settingsBuild(box, function () { openSettings('view'); }); });
     }
   }, {
     id: 'bin', title: 'Delete', build: function (box) { U.bin.build(box, function () { openSettings('bin'); }); }
