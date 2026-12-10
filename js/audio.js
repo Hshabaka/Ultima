@@ -1,5 +1,5 @@
 /* Voice audio lives in the cloud only (Dropbox or OneDrive), never in the app's own storage.
-   save    on stop: upload to every connected store and read it back to check. Not connected or the upload fails:
+   save    on stop: upload to every connected store and check the copy (by the store's hash, else a read-back). Not connected or the upload fails:
            the audio waits on this device (the 'queue' store) and is uploaded later by flush; it is only removed after the check passes.
    url     play: the audio is fetched into memory as a blob URL (the caller revokes it); nothing is kept.
    remove  delete from the stores and from the waiting list.
@@ -17,15 +17,36 @@
     return true;
   }
 
-  /* Write to one store and read it back. */
+  function hex(buf) { return Array.prototype.map.call(new Uint8Array(buf), function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); }
+
+  /* The upload answer can prove the stored copy itself: Dropbox's content_hash (SHA-256 over the SHA-256 of
+     each 4 MB piece, one piece for a memo) and OneDrive's sha256Hex. -> true/false, or null when no hash
+     came back and the copy still needs the read-back check. */
+  async function hashMatch(R, m, data) {
+    if (!m || !m.hash || !window.crypto || !crypto.subtle) return null;
+    var bytes = U.blob.toBytes(data), h;
+    if (R.id === 'dbx') {
+      var BS = 4 * 1024 * 1024, n = Math.max(1, Math.ceil(bytes.length / BS)), cat = new Uint8Array(32 * n);
+      for (var i = 0; i < n; i++) cat.set(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes.slice(i * BS, (i + 1) * BS))), i * 32);
+      h = hex(await crypto.subtle.digest('SHA-256', cat));
+    } else {
+      h = hex(await crypto.subtle.digest('SHA-256', bytes));
+    }
+    return h === String(m.hash).toLowerCase();
+  }
+
+  /* Write to one store and check the copy: by hash when the upload answer carries one (no download), else by reading it back. */
   async function put(R, id, data) {
-    var p = path(id);
-    try { await R.api.upload(p, data, null); }
+    var p = path(id), m;
+    try { m = await R.api.upload(p, data, null); }
     catch (e) {
       if (e.kind !== 'conflict') throw e;                    /* already there: replace it */
-      var m = await R.api.meta(p);
-      await R.api.upload(p, data, m && m.rev);
+      var mm = await R.api.meta(p);
+      m = await R.api.upload(p, data, mm && mm.rev);
     }
+    var hm = await hashMatch(R, m, data);
+    if (hm === true) return;
+    if (hm === false) throw new Error('Upload check failed');
     var back = await R.api.download(p);
     if (!same(back.text, data)) throw new Error('Upload check failed');
   }
