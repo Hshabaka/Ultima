@@ -329,28 +329,28 @@
       fields.appendChild(frow(f, ctl));
     });
     if (fields.firstChild) {
-      /* Fields hide behind a small handle under the title: tap or drag down opens them like a shade, a tap outside closes. */
-      var open = U.page._open === node.id;
-      var handle = el('button', null, 'fhandle');
-      handle.type = 'button';
-      handle.setAttribute('aria-label', 'Fields');
-      handle.setAttribute('aria-expanded', open ? 'true' : 'false');
-      handle.appendChild(el('span', null, 'fpill'));
+      /* The fields shade opens from a round arrow between Back and Delete (down = closed, up = open).
+         Open/closed is remembered per device, like the theme and the zoom. */
+      var skey = 'ultima.fshade.' + node.id;
+      var open = localStorage.getItem(skey) === '1';
+      var fbtn = el('button', null, 'backbtn');
+      fbtn.type = 'button';
+      fbtn.title = 'Fields';
+      fbtn.setAttribute('aria-label', 'Fields');
+      fbtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      var paintF = function () { fbtn.textContent = ''; fbtn.appendChild(icon(open ? 'chevu' : 'chevd')); };
+      paintF();
       var shade = el('div', null, 'fshade' + (open ? ' open' : ''));
       var sin = el('div', null, 'fsin');
       sin.appendChild(fields);
-      var grip = el('button', null, 'fhandle fup');
-      grip.type = 'button';
-      grip.setAttribute('aria-label', 'Close fields');
-      grip.appendChild(el('span', null, 'fpill'));
-      sin.appendChild(grip);
       shade.appendChild(sin);
       /* the fields are a normal section of the page: opening pushes everything below it down, and it can stay open */
       var setOpen = function (v) {
         open = v;
-        U.page._open = v ? node.id : null;
+        localStorage.setItem(skey, v ? '1' : '0');
         shade.classList.toggle('open', v);
-        handle.setAttribute('aria-expanded', v ? 'true' : 'false');
+        fbtn.setAttribute('aria-expanded', v ? 'true' : 'false');
+        paintF();
         /* Text fields grow to fit their text; while the shade was closed their height measured 0, so re-fit them once it is open. */
         if (v) [100, 260].forEach(function (ms) {
           setTimeout(function () {
@@ -358,21 +358,8 @@
           }, ms);
         });
       };
-      var y0 = null, dragged = false;
-      handle.addEventListener('pointerdown', function (e) { y0 = e.clientY; dragged = false; });
-      handle.addEventListener('pointermove', function (e) {
-        if (y0 == null) return;
-        if (e.clientY - y0 > 14 && !open) { dragged = true; setOpen(true); }
-      });
-      handle.addEventListener('pointerup', function () { y0 = null; });
-      handle.addEventListener('pointercancel', function () { y0 = null; });
-      handle.addEventListener('click', function () { if (dragged) { dragged = false; return; } setOpen(!open); });
-      var yu = null;
-      grip.addEventListener('pointerdown', function (e) { yu = e.clientY; });
-      grip.addEventListener('pointermove', function (e) { if (yu != null && yu - e.clientY > 14) { yu = null; setOpen(false); } });
-      grip.addEventListener('pointerup', function () { yu = null; });
-      grip.addEventListener('click', function () { setOpen(false); });
-      fwrap.appendChild(handle);
+      fbtn.addEventListener('click', function () { setOpen(!open); });
+      trow.insertBefore(fbtn, del);
       fwrap.appendChild(shade);
       fwrap.classList.add('has');
     }
