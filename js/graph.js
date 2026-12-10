@@ -235,7 +235,7 @@
     cv.addEventListener('pointerdown', function (ev) {
       touched = true; cv.setPointerCapture(ev.pointerId); pts[ev.pointerId] = pos(ev);
       var ids = Object.keys(pts);
-      if (ids.length === 2) { var a = pts[ids[0]], b = pts[ids[1]]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), k: view.k }; drag = null; return; }
+      if (ids.length === 2) { var a = pts[ids[0]], b = pts[ids[1]]; var pd = Math.hypot(a.x - b.x, a.y - b.y); pinch = pd > 0 ? { d: pd, k: view.k } : null; drag = null; return; } /* d=0 would divide by zero below */
       var p = pos(ev), n = hit(p); moved = 0;
       vel.x = 0; vel.y = 0; zt = null;
       drag = { node: n, x: p.x, y: p.y, vx: view.x, vy: view.y, lx: p.x, ly: p.y, tx: null, ty: null };
@@ -246,6 +246,7 @@
       pts[ev.pointerId] = pos(ev);
       if (pinch && Object.keys(pts).length === 2) {
         var ids = Object.keys(pts), a = pts[ids[0]], b = pts[ids[1]], d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+        if (!d || !pinch.d) return; /* both fingers on one point: no scale, and NaN would stick in view.k */
         var k = Math.max(0.15, Math.min(3, pinch.k * d / pinch.d)), w = world({ x: cx, y: cy });
         view.k = k; view.x = cx - w.x * k; view.y = cy - w.y * k; wake(); return;
       }
