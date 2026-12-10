@@ -15,7 +15,7 @@
 
   function fail(kind, msg) { var e = new Error(msg || kind); e.kind = kind; return e; }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
-  function isSynced(path) { return /\.json$/i.test(path); }
+  function isSynced(path) { return !/^\/cloud files(?:\/|$)/i.test(path) && /\.json$/i.test(path); }
   function isBin(path) { return /\.webm$/i.test(path); }
 
   /* The Dropbox-API-Arg header must be plain ASCII: escape everything else. */
@@ -95,6 +95,7 @@
       var entries = [];
       all.forEach(function (e) {
         var path = e.path_display || e.path_lower;
+        if (!path || /^\/cloud files(?:\/|$)/i.test(path)) return;
         if (e['.tag'] === 'file' && isSynced(path)) entries.push({ path: path, tag: 'file', rev: e.rev, modified: e.server_modified });
         else if (e['.tag'] === 'deleted') entries.push({ path: path, tag: 'deleted', folder: !isSynced(path) });
       });

@@ -21,7 +21,7 @@
 
   function fail(kind, msg) { var e = new Error(msg || kind); e.kind = kind; return e; }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
-  function isSynced(path) { return /\.json$/i.test(path); }
+  function isSynced(path) { return !/^\/cloud files(?:\/|$)/i.test(path) && /\.json$/i.test(path); }
   function isBin(path) { return /\.webm$/i.test(path); }
 
   /* path <-> the one flat name used in OneDrive */
@@ -80,6 +80,9 @@
     while (url && guard++ < 500) {
       var j = await (await get(url)).json();
       (j.value || []).forEach(function (it) {
+        /* Notes live directly under approot. A subfolder's files are never notes. */
+        var parentPath = it.parentReference && it.parentReference.path;
+        if (parentPath && /(?:^|\/)(?:cloud%20files|cloud files)(?:\/|$)/i.test(parentPath)) return;
         if (it.deleted) {
           var dp = it.name ? dec(it.name) : null;
           if (dp && isSynced(dp)) entries.push({ path: dp, tag: 'deleted', folder: false });
