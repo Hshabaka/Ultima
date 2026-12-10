@@ -55,13 +55,16 @@
     return o;
   }
 
-  /* A valid access token, refreshed when it is about to expire. force = true refreshes now. */
+  /* A valid access token, refreshed when it is about to expire. force = true refreshes now.
+     Parallel callers (the push workers) share one in-flight refresh instead of each starting their own. */
+  var refreshing = null;
   async function access(force) {
     var t = jget(TK);
     if (!t) return null;
     if (!force && Date.now() < t.exp) return t.access;
     if (!t.refresh) return null;
-    return save(await tokenCall({ grant_type: 'refresh_token', refresh_token: t.refresh, client_id: CID, scope: SCOPE }), t).access;
+    if (!refreshing) refreshing = tokenCall({ grant_type: 'refresh_token', refresh_token: t.refresh, client_id: CID, scope: SCOPE }).then(function (j) { var o = save(j, t); refreshing = null; return o; }, function (e) { refreshing = null; throw e; });
+    return (await refreshing).access;
   }
 
   U.odAuth = {
