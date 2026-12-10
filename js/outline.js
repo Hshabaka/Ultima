@@ -367,9 +367,6 @@
   };
 
   /* ---------- drawing ---------- */
-  P.visible = function (n) {
-    return fold(n.id) < 2;
-  };
 
   P.draw = function (focus) {
     var host = this.host, active = document.activeElement, spec = focus;
@@ -1287,10 +1284,6 @@
   };
 
   /* ---------- lifecycle ---------- */
-  P.busy = function () {
-    var a = document.activeElement;
-    return !!(this.drag || this.menu || (a && this.host.contains(a) && /^(TEXTAREA|INPUT)$/.test(a.tagName)) || Object.keys(this.timers).length);
-  };
 
   P.start = async function () {
     await this.load();
