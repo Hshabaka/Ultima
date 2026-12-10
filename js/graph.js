@@ -2,7 +2,7 @@
    Dots:  the root (Home), its tabs, pages (lines that hold other lines) and any line that is tagged or linked, plus every tag.
    Lines between dots:
      Parent    an arrow from a parent (Home, a tab or a page) to each of its children
-     Link      a link line that points to another page (page reference)
+     Reference  an arrow from the containing page to the page referenced by a field or block
      Tag       a tagged line and its tag
    Plain lines with nothing attached are left out and counted in the caption, so the map stays readable.
    Big trees: at most MAX dots (the most connected ones). The layout stops by itself when it settles
@@ -32,24 +32,40 @@
       live[id] = n; live_n++;
       if (n.parent) kids[n.parent] = (kids[n.parent] || 0) + 1;
     });
-    var need = {}, links = [], tagEdges = [];
-    Object.keys(live).forEach(function (id) {
-      var n = live[id];
-      if (kids[id]) need[id] = 1;
-      if (n.t === 'ref' && n.ref && live[n.ref]) {
-        var from = n.parent && live[n.parent] ? n.parent : null;
-        if (from) { links.push([from, n.ref]); need[from] = 1; need[n.ref] = 1; }
-      }
-      var td = tdata[id];
-      if (td) td.tags.forEach(function (t) { if (byTag[t]) { tagEdges.push([id, t]); need[id] = 1; } });
-    });
-    /* Home tabs are the first level under Home: top-level pages hang on their tab (no tab field = Not defined) */
+    /* Home tabs are the first level under Home: top-level pages hang on their tab (no tab field = Not defined). */
     var tabs = U.home && U.home.load ? await U.home.load() : [];
     function topKey(n) {
       if (!tabs.length) return 'root';
       var k = n.tab ? n.tab : 'nd';
       return 'h/' + (tabs.some(function (t) { return t.id === k; }) ? k : tabs[0].id);
     }
+    var need = {}, links = [], tagEdges = [], seen = new Set();
+    function refEdge(from, to) {
+      var key = JSON.stringify([from, to]);
+      if (from === 'n' + to || seen.has(key)) return;
+      seen.add(key);
+      links.push([from, 'n' + to]);
+      need[to] = 1;
+    }
+    Object.keys(live).forEach(function (id) {
+      var n = live[id];
+      if (kids[id]) need[id] = 1;
+      if (n.t === 'ref' && n.ref && live[n.ref]) {
+        if (n.parent && live[n.parent]) { refEdge('n' + n.parent, n.ref); need[n.parent] = 1; }
+        else if (!n.parent) refEdge(topKey(n), n.ref);
+      }
+      var td = tdata[id];
+      if (td) td.tags.forEach(function (t) {
+        var def = byTag[t];
+        if (!def) return;
+        tagEdges.push([id, t]); need[id] = 1;
+        var vals = td.values[t] || {};
+        def.fields.forEach(function (f) {
+          var target = vals[f.id];
+          if (f.type === 'node' && typeof target === 'string' && live[target]) refEdge('n' + id, target);
+        });
+      });
+    });
     var nodes = [], idx = {};
     function add(o) { idx[o.key] = nodes.length; o.deg = 0; nodes.push(o); }
     add({ key: 'root', id: 'home', kind: 'root', label: 'Home', link: 'home' });   /* the root is always there */
@@ -66,7 +82,7 @@
       else if (!p) edges.push({ a: idx['n' + id], b: idx[topKey(live[id])], type: 'parent' });
     });
     tabs.forEach(function (t) { edges.push({ a: idx['h/' + t.id], b: idx['root'], type: 'parent' }); });
-    links.forEach(function (l) { edges.push({ a: idx['n' + l[0]], b: idx['n' + l[1]], type: 'link' }); });
+    links.forEach(function (l) { edges.push({ a: idx[l[0]], b: idx[l[1]], type: 'link' }); });
     tagEdges.forEach(function (e) { edges.push({ a: idx['n' + e[0]], b: idx['t' + e[1]], type: 'tag' }); });
     edges.forEach(function (e) { nodes[e.a].deg++; nodes[e.b].deg++; });
     var total = nodes.length;
@@ -84,7 +100,7 @@
       else if (!p && map['n' + id] != null && map[topKey(live[id])] != null) E.push({ a: map['n' + id], b: map[topKey(live[id])], type: 'parent' });
     });
     tabs.forEach(function (t) { if (map['h/' + t.id] != null) E.push({ a: map['h/' + t.id], b: map['root'], type: 'parent' }); });
-    links.forEach(function (l) { if (map['n' + l[0]] != null && map['n' + l[1]] != null) E.push({ a: map['n' + l[0]], b: map['n' + l[1]], type: 'link' }); });
+    links.forEach(function (l) { if (map[l[0]] != null && map[l[1]] != null) E.push({ a: map[l[0]], b: map[l[1]], type: 'link' }); });
     tagEdges.forEach(function (e) { if (map['n' + e[0]] != null && map['t' + e[1]] != null) E.push({ a: map['n' + e[0]], b: map['t' + e[1]], type: 'tag' }); });
     nodes.forEach(function (n) { n.deg = 0; });
     E.forEach(function (e) { nodes[e.a].deg++; nodes[e.b].deg++; });
@@ -98,9 +114,10 @@
     var wrap = el('div', null, 'gwrap');
     var bar = el('div', null, 'gbar');
     var show = { parent: true, link: true, tag: true }, chips = {};
-    [['parent', 'Parent'], ['link', 'Links'], ['tag', 'Tags']].forEach(function (p) {
-      var b = el('button', p[1], 'gchip on'); b.type = 'button'; chips[p[0]] = b;
-      b.addEventListener('click', function () { show[p[0]] = !show[p[0]]; b.classList.toggle('on', show[p[0]]); kick(); });
+    [['parent', 'Parent'], ['link', 'Reference'], ['tag', 'Tags']].forEach(function (p) {
+      var b = el('button', p[1], 'gchip on'); b.type = 'button'; b.disabled = true; chips[p[0]] = b;
+      b.setAttribute('aria-pressed', 'true');
+      b.addEventListener('click', function () { show[p[0]] = !show[p[0]]; b.classList.toggle('on', show[p[0]]); b.setAttribute('aria-pressed', String(show[p[0]])); draw(); });
       bar.appendChild(b);
     });
     var cv = el('canvas', null, 'gcv');
@@ -109,6 +126,9 @@
     box.appendChild(wrap);
     var G = await build();
     var N = G.nodes, E = G.edges;
+    var structural = new Set(E.filter(function (e) { return e.type === 'parent'; }).map(function (e) {
+      return Math.min(e.a, e.b) + ':' + Math.max(e.a, e.b);
+    }));
     if (!N.length) { cap.textContent = 'Nothing to connect yet.'; cv.hidden = true; return; }
     cap.hidden = true;                                       /* no count strip: the map takes the space */
 
@@ -172,16 +192,25 @@
       var tabFill = 'color-mix(in srgb, ' + tl + ' 76%, ' + bg + ')';
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
       ctx.translate(view.x, view.y); ctx.scale(view.k, view.k);
-      ctx.lineWidth = 1.2 / view.k;
       E.forEach(function (e) {
         if (!show[e.type]) return;
         var a = N[e.a], b = N[e.b];
-        ctx.strokeStyle = e.type === 'link' ? tl : mu; ctx.globalAlpha = e.type === 'parent' ? 0.45 : 0.7;
-        ctx.setLineDash(e.type === 'tag' ? [3 / view.k, 3 / view.k] : []);
-        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-        if (e.type === 'parent') {   /* arrow from the parent (b) to the child (a), tip at the edge of the child's dot */
-          var dx = a.x - b.x, dy = a.y - b.y, d = Math.sqrt(dx * dx + dy * dy) || 1, ux = dx / d, uy = dy / d, tx = a.x - ux * (rr(a) + 1), ty = a.y - uy * (rr(a) + 1), L = 8 / Math.max(view.k, 0.6);
-          ctx.globalAlpha = 0.8; ctx.fillStyle = mu; ctx.beginPath(); ctx.moveTo(tx, ty);
+        ctx.lineWidth = (e.type === 'parent' ? 1.7 : e.type === 'link' ? 1.5 : 1.1) / view.k;
+        ctx.strokeStyle = e.type === 'link' ? tl : mu; ctx.globalAlpha = e.type === 'parent' ? 0.84 : e.type === 'link' ? 0.7 : 0.34;
+        ctx.setLineDash(e.type === 'link' ? [6 / view.k, 4 / view.k] : []);
+        var curve = e.type === 'link' && structural.has(Math.min(e.a, e.b) + ':' + Math.max(e.a, e.b));
+        var kx = (a.x + b.x) / 2, ky = (a.y + b.y) / 2;
+        if (curve) {
+          var ed = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+          kx -= (b.y - a.y) * 18 / ed; ky += (b.x - a.x) * 18 / ed;
+        }
+        ctx.beginPath(); ctx.moveTo(a.x, a.y);
+        if (curve) ctx.quadraticCurveTo(kx, ky, b.x, b.y); else ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        if (e.type !== 'tag') {
+          var from = e.type === 'parent' ? b : a, to = e.type === 'parent' ? a : b;
+          var dx = to.x - (curve ? kx : from.x), dy = to.y - (curve ? ky : from.y), d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d, tx = to.x - ux * (rr(to) + 1), ty = to.y - uy * (rr(to) + 1), L = 8 / Math.max(view.k, 0.6);
+          ctx.globalAlpha = 0.8; ctx.fillStyle = e.type === 'link' ? tl : mu; ctx.beginPath(); ctx.moveTo(tx, ty);
           ctx.lineTo(tx - ux * L + uy * L * 0.45, ty - uy * L - ux * L * 0.45); ctx.lineTo(tx - ux * L - uy * L * 0.45, ty - uy * L + ux * L * 0.45); ctx.closePath(); ctx.fill();
         }
       });
@@ -225,7 +254,6 @@
       if (!busy && alpha < 0.05 && frames > 10) { running = false; return; }
       requestAnimationFrame(frame);
     }
-    function kick() { alpha = Math.max(alpha, 0.35); wake(); }
     function wake() { if (!running && cv.isConnected) { running = true; requestAnimationFrame(frame); } }
     liveWake = wake;
 
@@ -239,6 +267,7 @@
     /* settle without animation first for small maps, so there is something steady to look at at once */
     for (var s = 0; s < 220; s++) { step(); alpha = Math.max(0.05, alpha * 0.985); }
     fit(); alpha = 0.05; draw();
+    Object.keys(chips).forEach(function (key) { chips[key].disabled = false; });
     wake();
 
     function pos(ev) { var r = cv.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; }
