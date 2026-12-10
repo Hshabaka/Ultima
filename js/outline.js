@@ -922,7 +922,7 @@
   P.markPlain = function (n) { if (n && !n.plain) n.plain = 1; };
 
   P.pickMenu = function (it) {
-    var me = this, m = this.menu;
+    var m = this.menu;
     var id = m.id, kind = m.kind;
     var n = this.stripTrigger();
     this.closeMenu();
@@ -1266,7 +1266,6 @@
     var n = this.nodes[d.id], to = d.to;
     if (apply && to && n) {
       var t = this.nodes[to.id];
-      var dest = to.mode === 'child' || to.mode === 'first' ? t.id : t.parent;
       if (!this.inSubtree(to.id, d.id)) {
         if (to.mode === 'child') { var last = this.kids(t.id).pop(); n.order = this.orderAfter(t.id, last && last.id !== d.id ? last.id : null, d.id); n.parent = t.id; if (fold(t.id) === 2) setFold(t.id, 0); }
         else if (to.mode === 'first') { n.order = this.orderAfter(t.id, null, d.id); n.parent = t.id; }
