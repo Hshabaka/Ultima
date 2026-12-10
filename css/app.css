@@ -232,9 +232,6 @@ textarea.vtxtarea{resize:none;overflow:hidden;height:auto;min-height:32px;line-h
 main#view{display:block;padding:0 0 calc(72px + env(safe-area-inset-bottom));height:100vh;height:100dvh;overflow-y:auto;box-sizing:border-box;font-size:13.5px}
 #bbar .rbtn{width:42px;height:42px;border:2px solid transparent}
 #bbar .rbtn svg{width:21px;height:21px}
-#bbar #signin{border-color:var(--red)}
-#bbar #signin.on{border-color:var(--ring)}
-#bbar #signin.sync{border-color:transparent}
 #bbar #spin{inset:-2px;width:42px;height:42px}
 #pop{position:fixed;top:auto;right:auto;left:50%;bottom:calc(82px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;z-index:35}
 .dim{color:var(--muted)}
@@ -332,10 +329,6 @@ main#view{display:block;padding:0 0 calc(72px + env(safe-area-inset-bottom));hei
 /* special lines */
 .special{position:relative;display:flex;align-items:center;gap:6px;flex:1;min-width:0;padding:3px 10px;margin:2px 0;border-radius:8px;outline:0;background:var(--fbox)}
 .special:focus{box-shadow:0 0 0 2px var(--focus)}
-.sx{display:none;margin-left:auto;width:22px;height:22px;border:0;background:transparent;color:var(--muted);border-radius:6px;padding:0;cursor:pointer;place-items:center}
-.sx svg{width:14px;height:14px}
-.special:hover .sx,.special:focus .sx,.sx.show{display:grid}
-.sx:hover{background:var(--act)}
 .refline{border:0;background:transparent;color:var(--focus);font:inherit;font-size:15px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;padding:2px 0;min-width:0}
 .refline svg.ic{width:15px;height:15px;flex:none}
 .imgline img{max-width:100%;max-height:280px;border-radius:8px;display:block}
@@ -348,7 +341,6 @@ main#view{display:block;padding:0 0 calc(72px + env(safe-area-inset-bottom));hei
 .omenu .mi{display:flex;align-items:center;gap:10px;width:100%;height:36px;padding:0 8px;border:0;border-radius:8px;background:transparent;color:var(--fg);font:inherit;font-size:14px;cursor:pointer;text-align:left}
 .omenu .mi.hot,.omenu .mi:hover{background:var(--act)}
 .omenu .ml{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.omenu .mk{color:var(--muted)}
 .omenu .mi svg.ic{width:16px;height:16px;color:var(--muted);flex:none}
 .mdot{width:10px;height:10px;border-radius:50%;background:var(--c);flex:none;margin:0 3px}
 
@@ -722,9 +714,6 @@ main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 #pop .av{border-width:2px}
 #sets .ubtn.pri{border-color:var(--teal)}
 .upd{top:calc(var(--hh) + 8px + env(safe-area-inset-top))}
-.soon{padding:24px 16px;color:var(--muted)}
-.soon h2{margin:0 0 6px;color:var(--fg);font-size:20px}
-.soon p{margin:0}
 /* Checkbox outline and toggle arrow keep their exact old tone (the rows are not part of the theme change). */
 .cbx{border-color:#6b7280}
 :root[data-theme=dark] .cbx,:root[data-theme=oled] .cbx{border-color:#9aa0a6}

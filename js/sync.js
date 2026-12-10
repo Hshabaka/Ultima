@@ -1,4 +1,4 @@
-/* Ultima sync engine (part 3), data API for views, and status (part 6).
+/* Ultima sync engine, data API for views, and status.
 
    Approved strategy:
    1. The stores (Dropbox, OneDrive) are the source. Every file remembers, per store, the "rev" it was last based on.
@@ -127,7 +127,7 @@
 
   /* ============ Data API: what views use to read and write content ============ */
   /* Paths are relative to the app folder, one folder per page, one small JSON file per item:
-     "/lists/groceries.json". Views never talk to a store; they call these and sync does the rest. */
+     "/nodes/<id>.json". Views never talk to a store; they call these and sync does the rest. */
   function isSynced(path) { return /\.json$/i.test(path); }
 
   U.data = {

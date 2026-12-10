@@ -1,4 +1,4 @@
-/* Ultima Dropbox file layer (part 2). One of the stores (see remotes.js).
+/* Ultima Dropbox file layer. One of the stores (see remotes.js).
    Small functions over the Dropbox HTTP API. No library. Used only by sync.js.
    Paths are relative to the app folder ("/lists/groceries.json"). The Dropbox key is app-folder only,
    so the app folder is Dropbox's root for us.
