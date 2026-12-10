@@ -140,7 +140,7 @@
         });
       });
       var m = await r.json();
-      return { rev: m.rev, modified: m.server_modified };
+      return { rev: m.rev, modified: m.server_modified, hash: m.content_hash || null };   /* hash: proves the stored bytes, no read-back needed */
     },
 
     /* Delete only if the file is still at rev. */
