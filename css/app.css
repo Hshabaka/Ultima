@@ -273,6 +273,13 @@ main#view{display:block;padding:0 0 calc(72px + env(safe-area-inset-bottom));hei
 .outline>svg.conn{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none}
 .conn path{fill:none;stroke-width:1.2;stroke-linecap:round;stroke-linejoin:round;opacity:.9}
 .ofields{padding:0 0 4px 46px}
+/* Tag fields under a title read as one thin values line; it sits dimmer until the line is hovered or current, and is not tappable. */
+.tvals{font-size:12.5px;line-height:1.6;color:var(--f3);opacity:.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:default}
+.tvals .tvicons{display:inline-flex;gap:7px;margin-left:9px;position:relative;top:2px}
+.tvals .tvi{width:13px;height:13px;color:var(--muted);opacity:.35}
+.tvals .tvi.on{color:var(--c, var(--f2));opacity:1}
+.tvals .tvsep{color:var(--muted)}
+.oline:hover ~ .ochildren .tvals,.oline.sel ~ .ochildren .tvals{opacity:1;color:var(--f2)}
 .bul.noopen{cursor:default}
 .oline.plain{align-items:center}
 .oline.plain .ofields.inrow{flex:1;min-width:0;padding:0 0 2px}
