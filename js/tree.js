@@ -39,7 +39,7 @@
     try { n = JSON.parse(rec.content); } catch (e) { return { problem: 'unreadable ' + rec.path }; }
     if (!n || typeof n !== 'object' || Array.isArray(n)) return { problem: 'not a node ' + rec.path };
     if (!n.id) n.id = rec.path.slice(DIR.length, -'.json'.length);
-    var known = { v: 1, id: 1, parent: 1, title: 1, order: 1, deleted: 1, cb: 1, t: 1, ref: 1, url: 1, img: 1, fl: 1, lk: 1, dt: 1, a: 1, plain: 1, tab: 1 }, x = {};
+    var known = { v: 1, id: 1, parent: 1, title: 1, order: 1, deleted: 1, cb: 1, t: 1, ref: 1, url: 1, img: 1, fl: 1, lk: 1, dt: 1, a: 1, cloud: 1, plain: 1, tab: 1 }, x = {};
     for (var k in n) if (!known[k]) x[k] = n[k];            // keys from a newer version are kept and written back
     return {
       node: {
@@ -53,6 +53,7 @@
         ref: n.ref ? String(n.ref) : '',                  // ref lines: the page they point to
         url: n.url ? String(n.url) : '',                  // link lines: the address
         img: n.img ? String(n.img) : '',                  // img lines: id of the file in /media/
+        cloud: n.cloud || null,
         dt: isFinite(+n.dt) ? +n.dt : 0,                    // when it was deleted (ms); pages deleted together share it
         a: n.a && typeof n.a === 'object' && !Array.isArray(n.a) && +n.a.dur > 0      // voice record on the line: { dur seconds }; audio is in the cloud (audio.js)
           ? { dur: +n.a.dur } : null,
@@ -173,6 +174,7 @@
     if (n.ref) o.ref = n.ref;
     if (n.url) o.url = n.url;
     if (n.img) o.img = n.img;
+    if (n.cloud) o.cloud = n.cloud;
     if (n.fl && n.fl.length) o.fl = n.fl;
     if (n.a) o.a = n.a;
     if (n.lk) o.lk = true;
@@ -232,7 +234,7 @@
       var p = rec && !rec.deleted ? parse(rec) : null;
       if (p && p.node) n = p.node;
       else n = { id: id, parent: null, title: '', order: 0, deleted: false, cb: 0, t: '', ref: '', url: '', img: '', fl: [], tab: '', _x: {} };
-      ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'deleted', 'lk', 'dt', 'a', 'plain', 'tab'].forEach(function (k) {
+      ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'deleted', 'lk', 'dt', 'a', 'cloud', 'plain', 'tab'].forEach(function (k) {
         if (patch[k] !== undefined) n[k] = patch[k];
       });
       await saveNode(n);

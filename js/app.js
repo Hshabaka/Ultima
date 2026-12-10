@@ -377,6 +377,7 @@
   /* ============ Log out (warns when edits have not reached a store) ============ */
   async function doLogout() {
     pop.hidden = true;
+    await U.cloudUI.clear().catch(function () {});
     await U.store.clear();          /* the device copy goes; the stores keep everything that synced */
     U.sync.stop();
     await U.session.logout();
@@ -389,6 +390,7 @@
      The last store goes through the normal log out (it clears this device after a warning). */
   async function disconnect(r) {
     if (U.session.active().length <= 1) { U.modal.close(); logout(); return; }
+    await U.cloudUI.clear(r.id).catch(function () {});
     await U.session.logout(r.id);
     await U.sync.forget(r.id);
     paint();
