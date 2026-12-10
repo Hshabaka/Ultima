@@ -101,6 +101,11 @@
 
   /* svg('date') -> an <svg> element. svg('date','ic') adds a class. Icons only; never user text. */
   function svg(name, cls) {
+    if ((name === 'od' || name === 'dbx') && U.cloudUI) {   /* the brand marks are multi-color fills, owned by cloud-ui.js */
+      var b = U.cloudUI.icon(name);
+      if (cls) b.setAttribute('class', cls);
+      return b;
+    }
     var s = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (I[name] || '') + '</svg>';
     var d = document.createElement('span');
     d.innerHTML = s;
@@ -175,7 +180,9 @@
     { id: 'checkbox', label: 'Checkbox' },
     { id: 'node', label: 'Link to node' },
     { id: 'url', label: 'URL' },
-    { id: 'file', label: 'Attach file' }
+    { id: 'file', label: 'Attach file' },
+    { id: 'od', label: 'OneDrive' },
+    { id: 'dbx', label: 'Dropbox' }
   ];
 
   function def(type) {
@@ -185,7 +192,7 @@
 
   /* The empty value a field starts with (the template default applied when a tag is added). */
   function empty(type) {
-    return type === 'checkbox' ? false : type === 'number' ? null : type === 'options' || type === 'node' || type === 'file' ? null : '';
+    return type === 'checkbox' ? false : type === 'number' ? null : type === 'options' || type === 'node' || type === 'file' || type === 'od' || type === 'dbx' ? null : '';
   }
 
   /* Filter operators per type. node and file fields cannot be filtered yet. */
@@ -197,7 +204,9 @@
     options: [{ id: 'is', label: 'is' }],
     checkbox: [{ id: 'is', label: 'is' }],
     node: [],
-    file: []
+    file: [],
+    od: [],
+    dbx: []
   };
 
   /* Does a stored value pass one filter? filter = { field, op, value }. fieldDef = the tag's field. */
@@ -234,6 +243,7 @@
       return '';
     }
     if (t === 'node') return nodeTitle || '';
+    if (t === 'od' || t === 'dbx') return value && typeof value === 'object' ? String(value.name || '') : '';
     return String(value);
   }
 
