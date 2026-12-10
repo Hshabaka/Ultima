@@ -23,10 +23,9 @@
 
   /* ============ Theme ============ */
   var root = document.documentElement;
-  var tms = document.querySelectorAll('meta[name=theme-color]');
   function theme(t, keep) {
+    /* Only the attribute and the saved choice: theme.js's observer repaints the theme-color meta from --bg. */
     if (t === 'dark' || t === 'oled') root.setAttribute('data-theme', t); else root.removeAttribute('data-theme');
-    Array.prototype.forEach.call(tms, function (m) { m.setAttribute('content', t === 'dark' ? '#111418' : t === 'oled' ? '#000000' : '#ffffff'); });
     if (!keep) try { localStorage.setItem('ultima.theme', t); } catch (e) { /* storage blocked */ }
   }
   theme(root.getAttribute('data-theme') || 'light', true);
