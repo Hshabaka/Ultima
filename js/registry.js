@@ -121,6 +121,19 @@
     U._fade = true; U.refresh();
   });
 
+  /* A normal tap on a link to an Ultima page stays in this app's history, even if
+     the link is rendered with target=_blank. Modified clicks still open a new tab. */
+  document.addEventListener('click', function (e) {
+    if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    var a = e.target.closest && e.target.closest('a[href]');
+    if (!a || a.target !== '_blank' || a.hasAttribute('download')) return;
+    var dest = new URL(a.href);
+    if (dest.origin !== location.origin || dest.pathname !== location.pathname || dest.search !== location.search) return;
+    if (!/^#\/p\/[\w-]+$/.test(dest.hash)) return;
+    e.preventDefault();
+    U.go(dest.hash.slice(2));
+  }, true);
+
   /* The landing. Its content (the tag list) comes from U.home when signed in; blank when signed out. */
   U.register({ id: 'home', title: 'Home', parent: null, render: function (box) { if (U.home && U.home.render) return U.home.render(box); } });
 })();
