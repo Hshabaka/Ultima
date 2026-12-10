@@ -113,7 +113,7 @@ self.addEventListener('fetch', function (e) {
     try {
       var res = await fetch(req);
       // anything else from this site that was loaded is kept too
-      if (res.ok && cache && res.type === 'basic') cache.put(req, res.clone());
+      if (res.ok && cache && res.type === 'basic') cache.put(req, res.clone()).catch(function () {}); /* a full/blocked cache must never break the response */
       return res;
     } catch (err) {
       if (req.mode === 'navigate' && cache) {
