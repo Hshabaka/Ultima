@@ -402,7 +402,11 @@ a.ulink,.pfval a,.cline a,.ofval a{color:var(--focus)}
 /* tag page: glow rows, tint gradients, views */
 .irow{background:linear-gradient(90deg,color-mix(in srgb,var(--c,#9aa0a6) 10%,transparent),transparent 70%)}
 .irow .bul{margin-left:-2px}
-.vx{margin-left:4px;width:16px;height:16px;border-radius:50%;display:inline-grid;place-items:center;font-size:13px;line-height:1;color:var(--muted)}
+.vtabwrap{position:relative;display:inline-flex;flex:none}
+.vtabwrap.sel{top:1px}
+.vtabwrap .vtab.sel{top:0}   /* the wrap carries the selected offset so the delete button moves with its tab */
+.vtabwrap .vtab.hasx{padding-right:40px}   /* 11 (flex gap + old margin) + 16 for the delete button + 13 padding: same width and gaps as before */
+.vx{position:absolute;right:13px;top:50%;margin-top:-8px;width:16px;height:16px;border-radius:50%;display:inline-grid;place-items:center;font-size:13px;line-height:1;color:var(--muted);background:transparent;border:0;padding:0;cursor:pointer;font-family:inherit}
 .vx:hover{background:var(--act);color:var(--err)}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;margin-left:auto}
 .segb{border:0;background:transparent;color:var(--muted);font:inherit;font-size:12.5px;height:28px;padding:0 10px;cursor:pointer}

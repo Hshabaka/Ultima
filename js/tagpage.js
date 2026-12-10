@@ -765,11 +765,13 @@
       t.appendChild(el('span', w.name, 'lbl'));
       t.addEventListener('click', function () { st.viewId = w.id; U.refresh(); });
       if (w.id === view.id && def0.views.length > 1) {
-        var xv = el('span', '\u00d7', 'vx');
-        xv.setAttribute('role', 'button');
+        t.classList.add('hasx');
+        var tw = el('div', null, 'vtabwrap sel');
+        var xv = el('button', '\u00d7', 'vx');
+        xv.type = 'button';
+        xv.title = 'Delete view';
         xv.setAttribute('aria-label', 'Delete view');
-        xv.addEventListener('click', async function (e) {
-          e.stopPropagation();
+        xv.addEventListener('click', async function () {
           var ans = await U.modal.ask('Delete view', 'Delete the view "' + w.name + '"? Items are not deleted.',
             [{ label: 'Cancel', value: 'cancel', primary: true }, { label: 'Delete view', value: 'del' }], 'cancel');
           if (ans !== 'del') return;
@@ -777,9 +779,12 @@
           st.viewId = null;
           saveView(def0);
         });
-        t.appendChild(xv);
+        tw.appendChild(t);
+        tw.appendChild(xv);
+        tabs.appendChild(tw);
+      } else {
+        tabs.appendChild(t);
       }
-      tabs.appendChild(t);
     });
     var av = el('button', null, 'vtab add');
     av.type = 'button';
