@@ -149,7 +149,10 @@
       }
       E.forEach(function (e) {
         a = N[e.a]; b = N[e.b]; dx = b.x - a.x; dy = b.y - a.y; d = Math.sqrt(dx * dx + dy * dy) + 0.01;
-        f = (d - (e.type === 'tag' ? 70 : 50)) * 0.03; dx = dx / d * f; dy = dy / d * f;
+        /* Tighten only the stretched springs attached to the dot being dragged. */
+        f = (d - (e.type === 'tag' ? 70 : 50)) * 0.03;
+        if (f > 0 && drag && drag.tx != null && (a === drag.node || b === drag.node)) f *= 1.15;
+        dx = dx / d * f; dy = dy / d * f;
         a.vx += dx; a.vy += dy; b.vx -= dx; b.vy -= dy;
       });
       var e2 = 0;
