@@ -640,6 +640,20 @@
               var target = me.nodes[r.value];
               txt = target && !target.deleted ? target.title || 'Untitled' : 'Missing page';
             }
+            if (r.type === 'url') {
+              /* a URL field shows as its field name plus a small link icon, never the raw address;
+                 tapping it opens the link */
+              var uv = String(r.value || '').trim();
+              if (!/^https?:\/\//i.test(uv)) uv = /^[\w-]+(\.[\w-]+)+/.test(uv) ? 'https://' + uv : '';
+              var ua = document.createElement('a');
+              ua.className = 'tv tvurl';
+              if (uv) { ua.href = uv; ua.target = '_blank'; ua.rel = 'noopener noreferrer'; ua.title = String(r.value); }
+              ua.appendChild(el('span', r.name || 'Link'));
+              ua.appendChild(U.fields.svg('node', 'tvli'));
+              ua.addEventListener('click', function (e) { e.stopPropagation(); });
+              tl.appendChild(ua);
+              return;
+            }
             var tcls = 'tv';
             if (r.type === 'date') {
               var tvv = (me.tdata[n.id] && me.tdata[n.id].values[r.tag]) || {};

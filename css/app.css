@@ -280,6 +280,9 @@ main#view{display:block;padding:0 0 calc(72px + env(safe-area-inset-bottom));hei
 .tvals .tvi{width:13px;height:13px;color:var(--muted);opacity:.35}
 .tvals .tvi.on{color:var(--c, var(--f2));opacity:1}
 .tvals .tvsep{color:var(--muted)}
+.tvals .tvurl{display:inline-flex;align-items:center;gap:4px;color:var(--focus);text-decoration:none;cursor:pointer;vertical-align:-2px}
+.tvals .tvurl:hover{text-decoration:underline}
+.tvals .tvli{width:12px;height:12px;flex:none}
 .oline:hover ~ .ochildren .tvals,.oline.sel ~ .ochildren .tvals{opacity:1;color:var(--f2)}
 .bul.noopen{cursor:default}
 .oline.plain{align-items:center}
