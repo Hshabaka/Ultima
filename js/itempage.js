@@ -79,6 +79,50 @@
     return w;
   }
 
+  /* OneDrive / Dropbox field: the value is the picked cloud item {provider, id, name, rev, size}.
+     Choose and Replace open that provider's own Link existing / Upload new sheet; Remove only clears the field. */
+  function cloudEditor(f, value, onSet, redraw) {
+    var provider = f.type, w = el('span', null, 'pfile pcl');
+    var item = U.cloudUI && U.cloudUI.valid(value);
+    function pick(btn) {
+      if (!U.cloudUI) return;
+      btn.disabled = true;
+      U.cloudUI.choose(provider).then(function (picked) {
+        btn.disabled = false;
+        if (!picked) return;
+        Promise.resolve(onSet(picked)).then(redraw);
+      });
+    }
+    if (item) {
+      var ico = el('span', null, 'pcl-ico');
+      ico.appendChild(U.cloudUI.icon(provider));
+      w.appendChild(ico);
+      w.appendChild(el('span', item.name, 'pfilename'));
+      var remove = el('button', 'Remove', 'pfilebtn');
+      remove.type = 'button';
+      remove.setAttribute('aria-label', 'Remove ' + item.name + ' from ' + (f.name || U.cloudUI.names[provider]));
+      remove.addEventListener('click', async function () {
+        remove.disabled = true;
+        try { await onSet(null); redraw(); }
+        catch (e) { remove.disabled = false; }
+      });
+      w.appendChild(remove);
+      var replace = el('button', 'Replace', 'pfilebtn');
+      replace.type = 'button';
+      replace.setAttribute('aria-label', 'Replace file in ' + (f.name || U.cloudUI.names[provider]));
+      replace.addEventListener('click', function () { pick(replace); });
+      w.appendChild(replace);
+      return w;
+    }
+    var action = el('button', 'Choose file', 'pfilebtn');
+    action.type = 'button';
+    action.setAttribute('aria-label', 'Choose file for ' + (f.name || (U.cloudUI ? U.cloudUI.names[provider] : 'cloud file')));
+    if (!U.cloudUI) action.disabled = true;
+    action.addEventListener('click', function () { pick(action); });
+    w.appendChild(action);
+    return w;
+  }
+
   /* One editor. onSet(value) saves it; redraw = call after a change that changes how the page looks. */
   function editor(f, value, nodeId, onSet, redraw, ctx) {
     var ctl, v = value;
@@ -219,6 +263,7 @@
       return nw;
     }
     if (f.type === 'file') return ctx && ctx.pageFields ? fileEditor(f, v, onSet, redraw) : null;
+    if (f.type === 'od' || f.type === 'dbx') return cloudEditor(f, v, onSet, redraw);
     /* Text: a box that grows with its content, every line visible, no cropping (same as the outline's text fields). */
     ctl = el('textarea', null, 'vctl vtxtarea');
     ctl.rows = 1;

@@ -70,6 +70,11 @@
       choices.forEach(function (o) {
         var row = el('button', null, 'pkrow fpkrow');
         row.type = 'button';
+        if ((o.id === 'od' || o.id === 'dbx') && U.cloudUI) {   /* brand mark beside the cloud field types */
+          var bd = el('span', null, 'fpkbrand');
+          bd.appendChild(U.cloudUI.icon(o.id));
+          row.appendChild(bd);
+        }
         row.appendChild(el('span', o.label, 'pkt'));
         if (o === current) {
           row.setAttribute('aria-current', 'true');
