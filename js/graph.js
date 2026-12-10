@@ -155,7 +155,7 @@
     /* dots grow with the zoom only up to 1.5x, so zooming in does not turn them into huge discs */
     function rr(n) { return view.k > 1.5 ? n.r * 1.5 / view.k : n.r; }
     function draw() {
-      var fg = css('--fg', '#1b1c1e'), mu = css('--muted', '#5a5d62'), ln = css('--line', '#d3d3d0'), tl = css('--teal', '#0b625b'), bg = css('--bg', '#f3f3f1');
+      var fg = css('--fg', '#1b1c1e'), mu = css('--muted', '#5a5d62'), tl = css('--teal', '#0b625b'), bg = css('--bg', '#f3f3f1');
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
       ctx.translate(view.x, view.y); ctx.scale(view.k, view.k);
       ctx.lineWidth = 1.2 / view.k;
@@ -186,7 +186,7 @@
         });
       }
     }
-    var calm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches), frames = 0;
+    var frames = 0;
     var vel = { x: 0, y: 0 }, zt = null;
     /* One animation loop at the screen's own rate. It draws once per frame, eases everything (dragged dot, pan, zoom)
        and stops by itself when the map is still, the page is left or the app is hidden. Any touch wakes it again. */
