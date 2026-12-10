@@ -870,4 +870,8 @@ body.selmode .addbar{display:none !important}
 .icogrid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
 .icocell{aspect-ratio:1;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--f2);display:grid;place-items:center;cursor:pointer;padding:0}
 .icocell svg{width:18px;height:18px}
+.icocols{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.icocol{width:28px;height:28px;border-radius:50%;border:1px solid var(--line);background:var(--bg);display:grid;place-items:center;padding:0;cursor:pointer}
+.icocol i{width:16px;height:16px;border-radius:50%;display:block}
+.icocol.on{border-color:var(--teal);box-shadow:0 0 0 1px var(--teal)}
 .icocell.on{border-color:var(--teal);background:color-mix(in srgb,var(--teal) 14%,var(--bg))}
