@@ -31,55 +31,92 @@
     var n;
     try { n = JSON.parse(rec.content); } catch (e) { return null; }
     if (!n || typeof n !== 'object' || Array.isArray(n) || !n.id) return null;
+    var dknown = { v: 1, id: 1, name: 1, color: 1, fields: 1, views: 1, order: 1, task: 1, deleted: 1 }, dx = {};
+    for (var dk in n) if (!dknown[dk]) dx[dk] = n[dk];   // keys from a newer version are kept and written back (same policy as tree.js)
     return {
       id: String(n.id),
       name: n.name != null ? String(n.name) : '',
       color: hex(n.color),
       fields: Array.isArray(n.fields) ? n.fields.map(function (f) {
+        var fknown = { id: 1, name: 1, type: 1, options: 1 }, fx = {};
+        for (var fk in f) if (!fknown[fk]) fx[fk] = f[fk];
         return {
           id: String(f.id || rid()),
           name: String(f.name || ''),
           type: U.fields.def(f.type).id,
           options: Array.isArray(f.options) ? f.options.map(function (o) {
-            return { id: String(o.id || rid()), label: String(o.label || ''), color: hex(o.color) };
-          }) : undefined
+            var oknown = { id: 1, label: 1, color: 1 }, ox = {};
+            for (var ok in o) if (!oknown[ok]) ox[ok] = o[ok];
+            return { id: String(o.id || rid()), label: String(o.label || ''), color: hex(o.color), _x: ox };
+          }) : undefined,
+          _x: fx
         };
       }) : [],
       views: Array.isArray(n.views) ? n.views.map(function (w) {
+        var wknown = { id: 1, type: 1, name: 1, range: 1, groupBy: 1, filters: 1 }, wx = {};
+        for (var wk in w) if (!wknown[wk]) wx[wk] = w[wk];
         return {
           id: String(w.id || rid()),
           type: ['calendar', 'cards', 'tiles'].indexOf(w.type) >= 0 ? w.type : 'list',
           name: String(w.name || VNAME[w.type] || 'List'),
           range: ['agenda', 'week', 'month'].indexOf(w.range) >= 0 ? w.range : 'agenda',
           groupBy: w.groupBy != null ? String(w.groupBy) : null,
-          filters: Array.isArray(w.filters) ? w.filters : []
+          filters: Array.isArray(w.filters) ? w.filters : [],
+          _x: wx
         };
       }) : [],
       order: isFinite(+n.order) ? +n.order : 0,
       task: !!n.task,
-      deleted: !!n.deleted
+      deleted: !!n.deleted,
+      _x: dx
     };
   }
 
   function saveDef(d) {
-    return U.data.save(path(d.id), JSON.stringify({
-      v: FMT, id: d.id, name: d.name, color: d.color, fields: d.fields, views: d.views, order: d.order, task: !!d.task, deleted: !!d.deleted
-    }));
+    var o = {};
+    for (var k in (d._x || {})) o[k] = d._x[k];
+    o.v = FMT; o.id = d.id; o.name = d.name; o.color = d.color;
+    o.fields = (d.fields || []).map(function (f) {
+      var fo = {};
+      for (var fk in (f._x || {})) fo[fk] = f._x[fk];
+      fo.id = f.id; fo.name = f.name; fo.type = f.type;
+      if (f.options) fo.options = f.options.map(function (op) {
+        var oo = {};
+        for (var ok in (op._x || {})) oo[ok] = op._x[ok];
+        oo.id = op.id; oo.label = op.label; oo.color = op.color;
+        return oo;
+      });
+      return fo;
+    });
+    o.views = (d.views || []).map(function (w) {
+      var wo = {};
+      for (var wk in (w._x || {})) wo[wk] = w._x[wk];
+      wo.id = w.id; wo.type = w.type; wo.name = w.name; wo.range = w.range; wo.groupBy = w.groupBy; wo.filters = w.filters;
+      return wo;
+    });
+    o.order = d.order; o.task = !!d.task; o.deleted = !!d.deleted;
+    return U.data.save(path(d.id), JSON.stringify(o));
   }
 
   function parseData(rec) {
     var n = null;
     try { n = JSON.parse(rec.content); } catch (e) { /* fall through */ }
     if (!n || typeof n !== 'object' || Array.isArray(n)) n = {};
+    var known = { v: 1, id: 1, tags: 1, values: 1 }, x = {};
+    for (var k in n) if (!known[k]) x[k] = n[k];   // keys from a newer version are kept and written back
     return {
       id: String(n.id || rec.path.slice(TDIR.length, -'.json'.length)),
       tags: Array.isArray(n.tags) ? n.tags.map(String) : [],
-      values: n.values && typeof n.values === 'object' ? n.values : {}
+      values: n.values && typeof n.values === 'object' ? n.values : {},
+      _x: x
     };
   }
 
   function saveData(d) {
-    return U.data.save(tpath(d.id), JSON.stringify({ v: FMT, id: d.id, tags: d.tags, values: d.values }));
+    var o = {};
+    for (var k in (d._x || {})) o[k] = d._x[k];
+    o.v = FMT; o.id = d.id; o.tags = d.tags; o.values = d.values;
+    return U.data.save(tpath(d.id), JSON.stringify(o));
   }
 
   async function list() {
