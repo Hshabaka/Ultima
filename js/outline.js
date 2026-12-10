@@ -653,6 +653,8 @@
               var target = me.nodes[r.value];
               txt = target && !target.deleted ? target.title || 'Untitled' : 'Missing page';
             }
+            /* a cloud tag shows the linked file name, never the stored reference object */
+            if ((r.type === 'od' || r.type === 'dbx') && r.value && typeof r.value === 'object') txt = String(r.value.name || '');
             if (r.type === 'url') {
               /* a URL field shows as its field name plus a small link icon, never the raw address;
                  tapping it opens the link */
