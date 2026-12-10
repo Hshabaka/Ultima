@@ -1289,6 +1289,8 @@
     var v = el('span', null, 'ofval');
     var tv = (me.tdata[n.id] && me.tdata[n.id].values[row.tag]) || {};
     var td = me.tagsOf(n.id).filter(function (g) { return g.id === row.tag; })[0];
+    /* lit date icons take the owning tag's color */
+    if (td && td.color) setColor(r, td.color);
     var dn = !!td && U.fields.isDone(td, tv, n);
     var ctl = U.page.editor(row.def, row.value, n.id, function (val) {
       var d = me.tdata[n.id];
