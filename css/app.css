@@ -539,7 +539,13 @@ textarea.vtxtarea{box-sizing:border-box;min-height:28px;padding:4px 6px}
 .alp{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(380px,94vw);max-height:min(70vh,520px);display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 28px rgba(0,0,0,.25);z-index:40;overflow:hidden}
 .alh{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid var(--line)}
 .alx{width:30px;height:30px;border:0;background:transparent;color:var(--muted);border-radius:8px;display:grid;place-items:center;cursor:pointer}
+.alactions{display:flex;align-items:center;gap:2px}
 .alx svg{width:18px;height:18px}
+.alperm{position:relative}
+.alperm::after{content:"";position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--red);box-shadow:0 0 0 1.5px var(--paper);pointer-events:none}
+.alperm.on::after{background:#16a34a}
+:root[data-theme=dark] .alperm.on::after,:root[data-theme=oled] .alperm.on::after{background:#4ade80}
+.alnote:not(:empty){padding:8px 14px;border-bottom:1px solid var(--line);color:var(--muted);font-size:12px}
 .alx:hover{background:var(--hov)}
 .alb{overflow:auto;padding:4px 0}
 .alg{padding:10px 14px 4px;font-size:11.5px;font-weight:700;letter-spacing:.04em}
@@ -552,10 +558,8 @@ textarea.vtxtarea{box-sizing:border-box;min-height:28px;padding:4px 6px}
 .alr i{display:block;font-style:normal;font-size:12px;color:var(--muted)}
 .alr .alc{width:16px;height:16px;color:var(--muted);flex:none}
 .alr svg{flex:none}
-.alf{padding:10px 14px;font-size:12px;color:var(--muted);border-top:1px solid var(--line)}
 .ale{display:flex;flex-direction:column;align-items:center;gap:10px;padding:30px 20px;color:var(--muted);text-align:center}
 .ale svg{width:34px;height:34px}
-.alallow{margin:0 14px 12px;min-height:34px;height:auto;white-space:normal;line-height:1.3;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;cursor:pointer}
 
 /* Date picker */
 .vdate .vtxt{margin-right:8px}
