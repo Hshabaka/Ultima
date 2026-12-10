@@ -45,6 +45,11 @@
     return (!titled && hasFl) || (!!n.plain && (titled || hasFl));
   }
 
+  /* A real page: a line whose dot opens a page. Slash-made lines (fields, voice, url, reference, image) are not. */
+  function isRealPage(n) {
+    return !isPlain(n) && n.t !== 'ref' && n.t !== 'link' && n.t !== 'img' && !n.a;
+  }
+
   /* One hidden span, shared by every field row, that measures a label's exact text width. */
   var fnSizer = null;
   function measureFn(text) {
@@ -97,6 +102,7 @@
       (function walk(parent, trail) {
         tree.children(parent).forEach(function (n) {
           if (opts.block && opts.block.indexOf(n.id) >= 0) return;   /* a blocked page hides with everything under it */
+          if (opts.pagesOnly && !isRealPage(n)) return;               /* slash-made lines are not pages */
           var t = n.title || 'Untitled';
           if (n.id !== excludeId) all.push({ id: n.id, title: t, trail: trail, label: trail + ' ' + t });
           walk(n.id, trail ? trail + ' \u203a ' + t : t);
@@ -105,15 +111,22 @@
       /* With nothing typed the list is the real page tree: indent per level, chevrons to open and close.
          Blocked pages and the page being moved (with everything under them) are not shown. */
       var openIds = {}, total = 0;
-      function kidsOf(parent) {
+      function kidsOf(parent, tabId) {
         return tree.children(parent).filter(function (n) {
-          return !(opts.block && opts.block.indexOf(n.id) >= 0) && n.id !== excludeId;
-        });
+          return !(opts.block && opts.block.indexOf(n.id) >= 0) && n.id !== excludeId && !(opts.pagesOnly && !isRealPage(n));
+        }).filter(function (n) { return tabId == null || tabKey(n) === tabId; });
+      }
+      /* which Home tab a top-level page belongs to: its tab field ('' = Not defined), or the first tab if that tab is gone */
+      function tabKey(n) {
+        var k = n.tab ? n.tab : 'nd';
+        return opts.tabs.some(function (t) { return t.id === k; }) ? k : opts.tabs[0].id;
       }
       (function count(parent) { kidsOf(parent).forEach(function (n) { total++; count(n.id); }); })(null);
       (function expand(parent, depth) {
         kidsOf(parent).forEach(function (n) { if (total <= 60 || depth < 1) openIds[n.id] = true; expand(n.id, depth + 1); });
       })(null, 0);
+      openIds.__home = true;
+      if (opts.tabs) opts.tabs.forEach(function (t) { openIds['__tab:' + t.id] = true; });
       function treeRow(id, title, depth, isHome, hasKids, tab) {
         var b = el('div', null, 'pkrow pktree');
         b.setAttribute('role', 'button');
@@ -137,16 +150,26 @@
         b.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(); } });
         return b;
       }
+      function addPages(parent, depth, tabId) {
+        kidsOf(parent, tabId).forEach(function (n) {
+          var kids = kidsOf(n.id);
+          list.appendChild(treeRow(n.id, n.title || 'Untitled', depth, false, kids.length > 0));
+          if (kids.length && openIds[n.id]) addPages(n.id, depth + 1);
+        });
+      }
       function drawTree() {
-        if (opts.home) list.appendChild(treeRow('__home', 'Home', 0, true, false));
-        if (opts.home && opts.tabs) opts.tabs.forEach(function (t) { list.appendChild(treeRow('__tab:' + t.id, t.name, 1, false, false, t)); });
-        (function walk(parent, depth) {
-          kidsOf(parent).forEach(function (n) {
-            var kids = kidsOf(n.id), base = opts.home ? 1 : 0;
-            list.appendChild(treeRow(n.id, n.title || 'Untitled', depth + base, false, kids.length > 0));
-            if (kids.length && openIds[n.id]) walk(n.id, depth + 1);
+        if (opts.home && opts.tabs) {
+          /* Home > its tabs > each tab's pages > their sub pages */
+          list.appendChild(treeRow('__home', 'Home', 0, true, true));
+          if (openIds.__home) opts.tabs.forEach(function (t) {
+            var key = '__tab:' + t.id, has = kidsOf(null, t.id).length > 0;
+            list.appendChild(treeRow(key, t.name, 1, false, has, t));
+            if (has && openIds[key]) addPages(null, 2, t.id);
           });
-        })(null, 0);
+        } else {
+          if (opts.home) list.appendChild(treeRow('__home', 'Home', 0, true, false));
+          addPages(null, opts.home ? 1 : 0);
+        }
         if (!list.firstChild) list.appendChild(el('p', 'No pages found.', 'ptext'));
       }
       function draw() {
