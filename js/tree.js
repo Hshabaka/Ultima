@@ -1,4 +1,4 @@
-/* Ultima tree module: the structure of the pages and folders the user creates (no screens yet).
+/* Ultima tree module: the structure of the pages and folders the user creates.
 
    Decision (owner-approved): flat, id-based. Every page or folder is one small JSON file,
    /nodes/<id>.json, and the tree is built on the device from those files. The names of files
