@@ -56,8 +56,9 @@
     if (!box) return;
     var page = (location.hash.match(/^#\/p\/([\w-]+)$/) || [])[1];
     var tag = (location.hash.match(/^#\/t\/([\w-]+)$/) || [])[1];
-    var id = page ? 'p/' + page : tag ? 't/' + tag : (location.hash.match(/^#\/([\w-]+)$/) || [])[1] || 'home';
-    if (!page && !tag && (!U.views[id] || U.check().length)) id = 'home';
+    var htab = (location.hash.match(/^#\/h\/([\w-]+)$/) || [])[1];
+    var id = page ? 'p/' + page : tag ? 't/' + tag : htab ? 'h/' + htab : (location.hash.match(/^#\/([\w-]+)$/) || [])[1] || 'home';
+    if (!page && !tag && !htab && (!U.views[id] || U.check().length)) id = 'home';
     var v = U.views[id];
     U.current = id;
     var signedIn = U.session.signedIn();
@@ -81,6 +82,8 @@
       /* Views render asynchronously. Render into a detached box and swap in only if this is still
          the latest render, so two quick renders (address change + refresh) never double the page. */
       var seq = ++U._renderSeq;
+      /* Free a bar parked by the previous view before its box is cleared; the new view re-parks it if it wants it. */
+      if (U.outline && U.outline.addbar) U.outline.addbar.unpark();
       var host = document.createElement('div');
       var swap = function () {
         if (seq !== U._renderSeq) return;
@@ -99,6 +102,7 @@
       var r;
       if (page) { if (U.page && U.page.render) r = U.page.render(host, { id: page }); }
       else if (tag) { if (U.tagpage && U.tagpage.render) r = U.tagpage.render(host, { id: tag }); }
+      else if (htab) { if (U.home && U.home.renderTab) r = U.home.renderTab(host, { id: htab }); }
       else r = v.render(host, { id: id });
       if (r && typeof r.then === 'function') r.then(swap, fail); else swap();
     } catch (e) {
