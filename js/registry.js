@@ -65,6 +65,8 @@
     document.title = id === 'home' || !signedIn ? 'Ultima' : (v ? 'Ultima \u00b7 ' + v.title : 'Ultima');
     if (!signedIn) {
       box.textContent = '';
+      /* The cleared view no longer backs the add bar: free it and hide it, or it floats over the sign-in card */
+      if (U.outline && U.outline.addbar) { U.outline.addbar.unpark(); U.outline.addbar.sync(); }
       if (id !== 'home') {
         var gate = el('div', null, 'gate');
         gate.appendChild(el('p', 'Sign in to see this page.'));
