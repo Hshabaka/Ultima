@@ -19,7 +19,7 @@ async function listing() {
 async function refresh() {
   var list = await listing();
   var name = PREFIX + list.v;
-  if (await caches.has(name)) return { v: list.v, replaced: false };
+  if (await caches.has(name)) { currentName = name; return { v: list.v, replaced: false }; }
   var old = (await caches.keys()).filter(function (k) { return k.indexOf(PREFIX) === 0; });
   var cache = await caches.open(name);
   try {
@@ -32,6 +32,7 @@ async function refresh() {
     await caches.delete(name);
     throw e;
   }
+  currentName = name;   /* only after the full set is stored: a failed download keeps the old cache current */
   await Promise.all(old.filter(function (k) { return k !== name; }).map(function (k) { return caches.delete(k); }));
   return { v: list.v, replaced: old.length > 0 };
 }
@@ -50,9 +51,22 @@ async function check() {
 // A version downloaded while this worker was installing is announced on activate.
 var pending = null;
 
+// The cache the app is served from: the one matching the version in the live files.json. Resolved once
+// per worker run (a worker can be killed between steps of refresh, leaving two caches: a lexical sort
+// of the random version names could then pick the older app). Offline, the newest cache is the fallback.
+var currentName = null;
 async function current() {
-  var keys = (await caches.keys()).filter(function (k) { return k.indexOf(PREFIX) === 0; }).sort();
-  return keys.length ? caches.open(keys[keys.length - 1]) : null;
+  if (!currentName) {
+    try {
+      var list = await listing();
+      if (await caches.has(PREFIX + list.v)) currentName = PREFIX + list.v;
+    } catch (e) { /* offline: fall back below */ }
+    if (!currentName) {
+      var keys = (await caches.keys()).filter(function (k) { return k.indexOf(PREFIX) === 0; }).sort();
+      currentName = keys.length ? keys[keys.length - 1] : null;
+    }
+  }
+  return currentName ? caches.open(currentName) : null;
 }
 
 self.addEventListener('install', function (e) {
