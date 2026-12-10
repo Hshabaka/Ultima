@@ -101,6 +101,21 @@
       return { entries: entries, cursor: j.cursor, full: !cursor };
     },
 
+    /* Dropbox's change channel: one hanging request that answers the moment something under the root
+       changes (or after `timeout` seconds). The documented replacement for rapid polling, and the only
+       call that takes no token. -> { changes: bool, backoff?: seconds } */
+    longpoll: async function (cursor, timeout) {
+      var r;
+      try {
+        r = await fetch('https://notify.dropboxapi.com/2/files/list_folder/longpoll', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ cursor: cursor, timeout: timeout || 120 })
+        });
+      } catch (e) { throw fail('network', 'No connection'); }
+      if (!r.ok) throw fail(r.status === 429 ? 'limit' : 'server', 'longpoll failed: ' + r.status);
+      return r.json();
+    },
+
     /* -> { text, rev, modified } */
     download: async function (path) {
       var r = await call(function (t) {
