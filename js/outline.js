@@ -270,7 +270,7 @@
     var n = this.nodes[id];
     if (!n) return;
     var patch = {};
-    if (n._new) { fields = ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'a', 'plain']; delete n._new; }
+    if (n._new) { fields = ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'a', 'plain', 'tab']; delete n._new; }
     fields.forEach(function (k) { patch[k] = n[k]; });
     return this.bg(function () { return U.tree.patch(id, patch); });
   };
@@ -293,13 +293,23 @@
   function byOrder(a, b) { return a.order - b.order || (a.id < b.id ? -1 : 1); }
   P.kids = function (parent) {
     var p = parent || null, idx = this._kidx;
-    if (idx) return (idx[p] || []).slice();   /* while a page is drawn, children come from one index built once */
-    var out = [], nodes = this.nodes;
-    for (var id in nodes) {
-      var n = nodes[id];
-      if (n.parent === p && !n.deleted && !n._recovered) out.push(n);
+    var out;
+    if (idx) out = (idx[p] || []).slice();   /* while a page is drawn, children come from one index built once */
+    else {
+      out = [];
+      var nodes = this.nodes;
+      for (var id in nodes) {
+        var n = nodes[id];
+        if (n.parent === p && !n.deleted && !n._recovered) out.push(n);
+      }
+      out.sort(byOrder);
     }
-    return out.sort(byOrder);
+    /* a Home tab page shows only the root lines that belong to its tab ('' belongs to Not defined) */
+    if (p === null && this.opts && this.opts.tab != null) {
+      var tid = this.opts.tab;
+      out = out.filter(function (n) { return (n.tab || '') === tid; });
+    }
+    return out;
   };
   P.indexKids = function () {
     var idx = {}, nodes = this.nodes;
@@ -460,6 +470,8 @@
       id: U.tree.rid(), parent: parent || null, title: title || '', order: this.orderAfter(parent || null, after, null),
       deleted: false, cb: 0, t: '', ref: '', url: '', img: '', fl: [], _x: {}, _new: true
     };
+    /* a root line typed under a Home tab belongs to that tab ('' = Not defined) */
+    if (!n.parent && this.opts && this.opts.tab != null) n.tab = this.opts.tab || '';
     if (extra) for (var k in extra) n[k] = extra[k];
     this.nodes[n.id] = n;
     return n;
@@ -1570,7 +1582,7 @@
       }
     },
     place: function () {
-      if (!addbar.el) return;
+      if (!addbar.el || addbar.parked) return;
       var kb = tool.kbHeight(), bb = document.getElementById('bbar');
       document.body.classList.toggle('kbopen', kb > 0);
       var bottom = kb > 0 ? kb / Zf() + 8 : ((bb && bb.offsetHeight) || 54) + 14 + 10;   /* the icon row is hidden while lines are selected: use its usual height then */
@@ -1578,6 +1590,25 @@
       /* the bar is 50% wider than the row of round buttons (25% each side) (the buttons are hidden while typing, so the last width is kept) */
       if (bb && bb.offsetWidth) addbar.rowW = bb.offsetWidth;
       if (addbar.rowW) addbar.el.style.setProperty('max-width', Math.round(addbar.rowW * 1.5) + 'px');
+    },
+    /* the new Home parks the bar inside its own block, slightly above the middle; unpark puts it back at the bottom */
+    park: function (host) {
+      if (!addbar.el) addbar.build();
+      addbar.unpark();
+      addbar.parked = true;
+      addbar.el.classList.add('ab6');
+      addbar.el.style.removeProperty('bottom');
+      addbar.el.style.removeProperty('max-width');
+      host.appendChild(addbar.el);
+      addbar.el.hidden = !addbar.cur();
+    },
+    unpark: function () {
+      if (!addbar.el || !addbar.parked) return;
+      addbar.parked = false;
+      addbar.el.classList.remove('ab6');
+      var go = addbar.el.querySelector('.abgo'); if (go) go.remove();
+      document.body.appendChild(addbar.el);
+      addbar.place();
     },
     sync: function () {
       if (!addbar.el) addbar.build();
@@ -1599,8 +1630,9 @@
     current: null,
     addbar: addbar,
     tool: tool,
-    mount: async function (host, rootId) {
+    mount: async function (host, rootId, opts) {
       var o = new Outline(host, rootId);
+      o.opts = opts || null;
       U.outline.current = o;
       tool.hide();
       await o.start();
