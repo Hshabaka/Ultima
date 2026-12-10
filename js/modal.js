@@ -54,7 +54,52 @@
     });
   }
 
-  U.modal = { open: open, close: close, ask: ask, isOpen: function () { return !box.hidden; } };
+  /* A field value or type picker, using the same card and rows as Move. */
+  function fieldPicker(cls, title, choices, value, onPick) {
+    var trigger = el('button', null, cls + ' fieldpickbtn');
+    trigger.type = 'button';
+    trigger.setAttribute('aria-haspopup', 'dialog');
+    trigger.setAttribute('aria-expanded', 'false');
+    var current = choices.find(function (o) { return o.id === value; });
+    var text = current ? current.label : '';
+    trigger.setAttribute('aria-label', text ? title + ': ' + text : title);
+    trigger.appendChild(el('span', text, 'pkt'));
+    trigger.appendChild(U.fields.svg('chevd', 'fpkicon'));
+    trigger.addEventListener('click', function () {
+      var list = el('div', null, 'picklist fpklist'), active;
+      choices.forEach(function (o) {
+        var row = el('button', null, 'pkrow fpkrow');
+        row.type = 'button';
+        row.appendChild(el('span', o.label, 'pkt'));
+        if (o === current) {
+          row.setAttribute('aria-current', 'true');
+          row.appendChild(U.fields.svg('check', 'fpkicon'));
+          active = row;
+        }
+        row.addEventListener('click', function () {
+          close();
+          if (trigger.isConnected && o.id !== value) onPick(o.id);
+        });
+        list.appendChild(row);
+      });
+      open(title, list, { cls: 'pick', onClose: function () {
+        trigger.setAttribute('aria-expanded', 'false');
+        if (trigger.isConnected) trigger.focus({ preventScroll: true });
+      } });
+      trigger.setAttribute('aria-expanded', 'true');
+      var first = box.querySelector('.x'), last = list.lastElementChild || first;
+      box.firstElementChild.addEventListener('keydown', function (e) {
+        if (e.key === 'Tab' && ((!e.shiftKey && e.target === last) || (e.shiftKey && e.target === first))) {
+          e.preventDefault();
+          (e.shiftKey ? last : first).focus();
+        }
+      });
+      if (active) active.focus();
+    });
+    return trigger;
+  }
+
+  U.modal = { open: open, close: close, ask: ask, fieldPicker: fieldPicker, isOpen: function () { return !box.hidden; } };
   box.addEventListener('click', function (e) { if (e.target === box) close(); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
 })();

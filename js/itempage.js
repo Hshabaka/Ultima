@@ -83,14 +83,10 @@
   function editor(f, value, nodeId, onSet, redraw, ctx) {
     var ctl, v = value;
     if (f.type === 'options') {
-      ctl = el('select', null, 'vctl');
-      var ph = el('option', 'Not set');
-      ph.value = '';
-      ctl.appendChild(ph);
-      (f.options || []).forEach(function (o) { var op = el('option', o.label); op.value = o.id; ctl.appendChild(op); });
-      ctl.value = v || '';
-      ctl.addEventListener('change', function () { Promise.resolve(onSet(ctl.value || null)).then(redraw); });
-      return ctl;
+      var choices = [{ id: '', label: 'Not set' }].concat(f.options || []);
+      return U.modal.fieldPicker('vctl', f.name || 'Options', choices, v || '', function (id) {
+        Promise.resolve(onSet(id || null)).then(redraw);
+      });
     }
     if (f.type === 'checkbox') {
       ctl = el('input', null, 'vctl vcheck');
