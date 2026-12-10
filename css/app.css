@@ -805,9 +805,6 @@ body.selmode .addbar{display:none !important}
 /* Fields section under the page title: part of the page, opens by pushing the content down */
 .fsec{position:relative}
 .fsec.has{height:auto}
-.fhandle{display:grid;place-items:center;width:100%;height:20px;padding:0;border:0;background:transparent;cursor:pointer;touch-action:none}
-.fhandle .fpill{display:block;width:44px;height:5px;border-radius:3px;background:var(--muted);opacity:.45}
-.fhandle:hover .fpill{opacity:.7}
 .fshade{display:grid;grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows .22s ease,visibility 0s linear .22s}
 .fshade.open{grid-template-rows:1fr;visibility:visible;transition:grid-template-rows .22s ease,visibility 0s}
 .fsin{min-height:0;overflow:hidden}
