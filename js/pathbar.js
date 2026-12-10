@@ -28,10 +28,18 @@
 
   /* The parts of the path for the current address: [{ t: text, go: view or page address or null }]. */
   async function parts() {
-    var h = location.hash, page = (h.match(/^#\/p\/([\w-]+)$/) || [])[1], tag = (h.match(/^#\/t\/([\w-]+)$/) || [])[1];
+    var h = location.hash, page = (h.match(/^#\/p\/([\w-]+)$/) || [])[1], tag = (h.match(/^#\/t\/([\w-]+)$/) || [])[1], htab = (h.match(/^#\/h\/([\w-]+)$/) || [])[1];
     var out = [{ t: 'Home', go: 'home' }];
     if (!U.session.signedIn()) return out;
-    if (page) {
+    if (htab) {
+      var tname = 'Not defined';
+      if (U.home && U.home.load) {
+        var tabs = await U.home.load();
+        var td = tabs.filter(function (t) { return t.id === htab; })[0];
+        if (td) tname = td.name;
+      }
+      out.push({ t: tname, go: 'h/' + htab });
+    } else if (page) {
       var tree = await U.tree.load(), ids = tree.path(page);
       if (!ids.length) { out.push({ t: 'Missing page', go: null }); return out; }
       ids.forEach(function (id) { var n = tree.nodes[id]; out.push({ t: (n && n.title) || 'Untitled', go: 'p/' + id }); });
