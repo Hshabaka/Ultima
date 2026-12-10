@@ -39,10 +39,10 @@
 
   /* A slash-made line: its dot opens nothing. True from the stored flag (set when any slash item is
      picked), or derived for older data: an empty-title line holding slash fields renders plain too.
-     The flag counts only while the line has text or fields, so an emptied line becomes normal again. */
+     A line with an active style or recording stays plain even before it has text. */
   function isPlain(n) {
     var titled = !!String(n.title || '').trim(), hasFl = (n.fl || []).length > 0;
-    return (!titled && hasFl) || (!!n.plain && (titled || hasFl));
+    return (!titled && hasFl) || !!n.a || (!!n.plain && (titled || hasFl || n.t || n.cb));
   }
 
   /* A real page: a line whose dot opens a page. Slash-made lines (fields, voice, url, reference, image) are not. */
@@ -97,12 +97,12 @@
       body.appendChild(q);
       body.appendChild(list);
       var all = [];
-      if (opts.home) all.push({ id: '__home', title: 'Home', trail: '', label: 'Home' });
-      if (opts.home && opts.tabs) opts.tabs.forEach(function (t) { all.push({ id: '__tab:' + t.id, title: t.name, trail: 'Home', label: 'Home ' + t.name }); });
+      if (opts.home && !opts.groupsOnly) all.push({ id: '__home', title: 'Home', trail: '', label: 'Home' });
+      if (opts.home && opts.tabs && !opts.groupsOnly) opts.tabs.forEach(function (t) { all.push({ id: '__tab:' + t.id, title: t.name, trail: 'Home', label: 'Home ' + t.name }); });
       (function walk(parent, trail) {
         tree.children(parent).forEach(function (n) {
           if (opts.block && opts.block.indexOf(n.id) >= 0) return;   /* a blocked page hides with everything under it */
-          if (opts.pagesOnly && !isRealPage(n)) return;               /* slash-made lines are not pages */
+          if (opts.pagesOnly && (!isRealPage(n) || n._new)) return;               /* slash-made lines are not pages */
           var t = n.title || 'Untitled';
           if (n.id !== excludeId) all.push({ id: n.id, title: t, trail: trail, label: trail + ' ' + t });
           walk(n.id, trail ? trail + ' \u203a ' + t : t);
@@ -113,7 +113,8 @@
       var openIds = {}, total = 0;
       function kidsOf(parent, tabId) {
         return tree.children(parent).filter(function (n) {
-          return !(opts.block && opts.block.indexOf(n.id) >= 0) && n.id !== excludeId && !(opts.pagesOnly && !isRealPage(n));
+          return !(opts.block && opts.block.indexOf(n.id) >= 0) && (opts.groupsOnly || n.id !== excludeId) &&
+            !(opts.pagesOnly && (!isRealPage(n) || n._new));
         }).filter(function (n) { return tabId == null || tabKey(n) === tabId; });
       }
       /* which Home tab a top-level page belongs to: its tab field ('' = Not defined), or the first tab if that tab is gone */
@@ -129,8 +130,8 @@
       if (opts.tabs) opts.tabs.forEach(function (t) { openIds['__tab:' + t.id] = true; });
       function treeRow(id, title, depth, isHome, hasKids, tab) {
         var b = el('div', null, 'pkrow pktree');
-        b.setAttribute('role', 'button');
-        b.tabIndex = 0;
+        var canPick = id !== excludeId && (!opts.groupsOnly || !isHome && !tab);
+        if (canPick) { b.setAttribute('role', 'button'); b.tabIndex = 0; }
         b.dataset.depth = String(depth);
         b.classList.add('d' + Math.min(depth, 8));
         var ch = el('button', null, 'pkchev' + (hasKids ? '' : ' none'));
@@ -145,14 +146,19 @@
         else if (tab) b.appendChild(U.home.ticon(tab, 'pkhome'));
         else b.appendChild(el('span', null, 'pkdot'));
         b.appendChild(el('span', title, 'pkt'));
-        var go = function () { finish(id); U.modal.close(); };
-        b.addEventListener('click', go);
-        b.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+        if (canPick) {
+          var go = function () { finish(id); U.modal.close(); };
+          b.addEventListener('click', go);
+          b.addEventListener('keydown', function (e) { if (e.target === b && e.key === 'Enter') { e.preventDefault(); go(); } });
+        } else if (hasKids) {
+          b.addEventListener('click', function () { ch.click(); });
+        }
         return b;
       }
       function addPages(parent, depth, tabId) {
         kidsOf(parent, tabId).forEach(function (n) {
           var kids = kidsOf(n.id);
+          if (n.id === excludeId && !kids.length) return;
           list.appendChild(treeRow(n.id, n.title || 'Untitled', depth, false, kids.length > 0));
           if (kids.length && openIds[n.id]) addPages(n.id, depth + 1);
         });
@@ -311,7 +317,7 @@
       clearTimeout(this.timers[id]);
       delete this.timers[id];
       var n = this.nodes[id];
-      if (n && (n.title !== '' || !n._new)) this.save(id, ['title']);
+      if (n && !n._pendingBlock && !(this.menu && this.menu.kind === 'slash' && this.menu.id === id) && (n.title !== '' || !n._new)) this.save(id, ['title']);
     }
   };
   P.flushAll = function () { for (var id in this.timers) this.flush(id); };
@@ -821,14 +827,13 @@
       var id = idOf();
       me.flush(id);
       var n = me.nodes[id];
-      if (n && n._new && n.title === '' && !n.fl.length && !n.a) {
+      if (n && me.emptyDraft(n) && !n._fromBar) {
         setTimeout(function () {
           var cur = me.nodes[id];
-          if (!cur || !cur._new || cur.title !== '' || cur.a || !me.host.isConnected) return;
+          if (!cur || !me.emptyDraft(cur) || cur._fromBar || !me.host.isConnected) return;
           if (document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('ltxt') && me.host.contains(document.activeElement)) {
             if (document.activeElement.dataset.id === id) return;
           }
-          if (me.kids(id).length) return;
           delete me.nodes[id];
           me.draw();
         }, 400);
@@ -841,8 +846,8 @@
       grow.setAttribute('data-v', ta.value + ' ');
       clearTimeout(me.timers[id]);
       me.timers[id] = setTimeout(function () { me.flush(id); }, 400);
-      if (n._new && n.title !== '') me.save(id, ['title']);
       me.checkTrigger(ta, n);
+      if (n._new && n.title !== '' && !(me.menu && me.menu.kind === 'slash' && me.menu.id === id)) me.save(id, ['title']);
     });
     ta.addEventListener('keydown', function (e) { me.onKey(e, ta, idOf()); });
   };
@@ -928,7 +933,7 @@
     var m = this.menu, items = this.menuItems();
     if (e.key === 'ArrowDown') { e.preventDefault(); m.index = (m.index + 1) % items.length; this.renderMenu(); return true; }
     if (e.key === 'ArrowUp') { e.preventDefault(); m.index = (m.index + items.length - 1) % items.length; this.renderMenu(); return true; }
-    if (e.key === 'Escape') { e.preventDefault(); this.closeMenu(); return true; }
+    if (e.key === 'Escape') { e.preventDefault(); this.dismissMenu(); return true; }
     if (e.key === 'Enter' || e.key === 'Tab') {
       e.preventDefault();
       if (items[m.index]) this.pickMenu(items[m.index]);
@@ -946,6 +951,46 @@
     return n;
   };
 
+  P.dismissMenu = function () {
+    var m = this.menu;
+    if (!m) return;
+    if (m.kind === 'slash') this.stripTrigger()._hadTrigger = true;
+    this.closeMenu();
+    if (m.kind === 'slash') this.finishBlock(m.id, false);
+  };
+
+  P.emptyDraft = function (n) {
+    return n._new && !n._pendingBlock && !n.title.trim() && !n.t && !n.cb && !n.ref && !n.url && !n.img && !n.a &&
+      !(n.fl && n.fl.length) && !this.tagsOf(n.id).length && !this.kids(n.id).length;
+  };
+
+  /* A picker opens on a draft, not on a saved blank page. Keep existing lines and restore add-bar input on cancel. */
+  P.finishBlock = function (id, picked) {
+    var n = this.nodes[id];
+    if (!n) return;
+    var fromBar = n._fromBar, hadTrigger = n._hadTrigger;
+    delete n._fromBar;
+    delete n._pendingBlock;
+    delete n._hadTrigger;
+    if (picked) return;
+    if ((fromBar && n._new) || this.emptyDraft(n)) {
+      if (fromBar && this.host.isConnected && !addbar.inp.value) addbar.inp.value = n.title;
+      delete this.nodes[id];
+      var row = this.rowOf(id);
+      if (row) row.parentNode.remove();
+      if (this.sel === id) this.sel = null;
+      this.connect();
+      return;
+    }
+    if (hadTrigger && !fromBar) this.save(id, ['title']);
+    var ta = this.taOf(id);
+    if (ta && ta.value !== n.title) {
+      ta.value = n.title;
+      ta.parentNode.setAttribute('data-v', n.title + ' ');
+    }
+    if (this.host.isConnected && !touchy() && !fromBar && !U.modal.isOpen()) this.focusLine(id);
+  };
+
   P.markPlain = function (n) { if (n && !n.plain) n.plain = 1; };
 
   P.pickMenu = function (it) {
@@ -953,8 +998,8 @@
     var id = m.id, kind = m.kind;
     var n = this.stripTrigger();
     this.closeMenu();
-    this.save(id, ['title']);   /* the plain flag is set per item below, on the node the item actually lands on */
     if (kind === 'hash') {
+      this.save(id, ['title']);
       var def;
       if (it.create) {
         var q = m.query.trim();
@@ -967,6 +1012,14 @@
       this.draw({ id: id, pos: n.title.length });
       return;
     }
+    if (it.id === 'ref' || it.id === 'img' || it.id === 'rec') {
+      n._hadTrigger = true;
+      if (it.id === 'ref') this.doRef(id);
+      else if (it.id === 'img') this.doFile(id);
+      else this.doRec(id);
+      return;
+    }
+    this.finishBlock(id, true);
     if (it.field) {
       this.markPlain(n);   /* a field item lands on this line: the line becomes plain, its dot opens no page */
       n.fl = (n.fl || []).concat([{ id: U.tree.rid(), name: '', type: it.id, value: '' }]);
@@ -982,9 +1035,6 @@
       case 'cb': n.cb = n.cb ? 0 : 1; break;
       case 'bl': n.t = n.t === 'ul' ? '' : 'ul'; break;
       case 'ol': n.t = n.t === 'ol' ? '' : 'ol'; break;
-      case 'ref': this.doRef(id); return;
-      case 'img': this.doFile(id); return;
-      case 'rec': this.doRec(id); return;
     }
     /* Block items (heading, checkbox, lists, callout) change this line itself: the dot opens no page.
        Taking the style off again frees the dot, unless the line still carries fields. */
@@ -1005,7 +1055,10 @@
   /* Make a special line (reference, image) in place when the line is empty, else right after it. */
   P.special_at = function (id, fields) {
     var n = this.nodes[id], target = n;
-    if (n.title.trim() !== '' || n.t || n.cb) target = this.newNode(n.parent, id, '');
+    if (n.title.trim() !== '' || n.t || n.cb || n.a || (n.fl || []).length || this.tagsOf(id).length || this.kids(id).length) {
+      if (n._hadTrigger || n._new) this.save(id, ['title']);
+      target = this.newNode(n.parent, id, '');
+    }
     for (var k in fields) target[k] = fields[k];
     return target;
   };
@@ -1013,49 +1066,66 @@
   /* A voice record line: start recording right away; the audio file is saved when recording stops. */
   P.doRec = function (id) {
     var me = this, t = this.nodes[id];
-    if (!t || (t.a && t.a.dur)) { this.draw({ id: id }); return; }   /* a line holds one record; delete its audio first */
-    var wasPlain = t.plain;
-    this.markPlain(t);
+    if (!t) return;
+    if (t.a && t.a.dur) { this.finishBlock(id, false); return; }   /* a line holds one record; delete its audio first */
+    t._pendingBlock = true;
     this.draw();
     U.record.start(t, {
       redraw: function () { me.redrawRow(t.id); },
       done: function (a) {
         t.a = { dur: a.dur };
-        me.save(t.id, ['a', 'plain']); me.redrawRow(t.id);
+        me.markPlain(t);
+        me.finishBlock(id, true);
+        me.save(t.id, ['title', 'a', 'plain']);
+        if (me.host.isConnected) me.redrawRow(t.id);
       },
-      fail: function () { if (!wasPlain) delete t.plain; me.draw({ id: t.id }); }   /* no microphone or recording failed: the line stays as it was */
+      fail: function () {
+        me.finishBlock(id, false);
+        if (me.nodes[id] && me.host.isConnected) me.redrawRow(id);
+      }   /* no microphone or recording failed: the line stays as it was */
     });
   };
 
   P.doRef = async function (id) {
-    var pick = await pickPage(this.tree, id);
-    if (!pick) { this.draw({ id: id }); return; }
+    var n = this.nodes[id];
+    if (!n) return;
+    n._pendingBlock = true;
+    var tabs = await U.home.load();
+    if (!this.host.isConnected) { this.finishBlock(id, false); return; }
+    var pick = await pickPage(this.tree, id, { home: true, tabs: tabs, pagesOnly: true, groupsOnly: true, nofocus: true });
+    if (!pick || !this.nodes[id]) { this.finishBlock(id, false); return; }
     var t = this.special_at(id, { t: 'ref', ref: pick });
+    this.finishBlock(id, true);
     this.markPlain(t);
     this.save(t.id, ['title', 't', 'ref', 'parent', 'order', 'plain']);
     this.draw();
   };
   P.doFile = function (id) {
-    var me = this, inp = document.createElement('input');
+    var me = this, n = this.nodes[id];
+    if (!n) return;
+    n._pendingBlock = true;
+    var inp = document.createElement('input');
     inp.type = 'file';
     inp.className = 'filein';
     document.body.appendChild(inp);
     inp.addEventListener('change', async function () {
       var f = inp.files && inp.files[0];
       inp.remove();
-      if (!f) { me.draw({ id: id }); return; }
+      if (!f) { me.finishBlock(id, false); return; }
       try {
         var m = await readPicked(f);
-        if (m.data.length > 2800000) { await U.modal.ask('File too big', 'Files up to about 2 MB can be kept. This one is bigger.', [{ label: 'OK', value: 'ok', primary: true }], 'ok'); me.draw({ id: id }); return; }
+        if (m.data.length > 2800000) { await U.modal.ask('File too big', 'Files up to about 2 MB can be kept. This one is bigger.', [{ label: 'OK', value: 'ok', primary: true }], 'ok'); me.finishBlock(id, false); return; }
+        if (!me.nodes[id]) return;
         var mid = U.tree.rid();
         await U.data.save('/media/' + mid + '.json', JSON.stringify({ v: 1, id: mid, name: m.name, mime: m.mime, data: m.data }));
         var t = me.special_at(id, { t: 'img', img: mid, title: m.name });
         me.markPlain(t);
+        me.finishBlock(id, true);
         me.save(t.id, ['title', 't', 'img', 'parent', 'order', 'plain']);
         me.draw();
-      } catch (e) { me.draw({ id: id }); }
+      } catch (e) { me.finishBlock(id, false); }
     });
-    inp.addEventListener('cancel', function () { inp.remove(); me.draw({ id: id }); });
+    inp.addEventListener('cancel', function () { inp.remove(); me.finishBlock(id, false); });
     inp.click();
   };
 
@@ -1522,7 +1592,7 @@
   });
   document.addEventListener('pointerdown', function (e) {
     var o = U.outline.current;
-    if (o && o.menu && o.menu.el && !o.menu.el.contains(e.target)) { o.closeMenu(); addbar.cleanup(o); }
+    if (o && o.menu && o.menu.el && !o.menu.el.contains(e.target)) { o.dismissMenu(); }
   }, true);
 
 
@@ -1580,25 +1650,13 @@
       var v = addbar.inp.value;
       addbar.inp.value = '';
       addbar.inp.blur();
-      var n = o.newNode(o.root, addbar.last(o), v);
-      o.barNode = n.id;
+      var n = o.newNode(o.root, addbar.last(o), v, { _fromBar: true });
       o.draw();
       var r = o.rowOf(n.id), ta = o.taOf(n.id);
       if (!ta) return;
       if (r && r.scrollIntoView) r.scrollIntoView({ block: 'center' });
       ta.value = v + '/';
       o.openMenu('slash', n.id, ta, v.length, '');
-    },
-    /* A menu closed without a pick leaves no empty line behind. */
-    cleanup: function (o) {
-      var id = o.barNode;
-      if (!id) return;
-      o.barNode = null;
-      var n = o.nodes[id];
-      if (n && n._new && n.title === '' && !n.t && !n.cb && !n.ref && !n.url && !n.img && !n.a && !(n.fl && n.fl.length) && !o.kids(id).length) {
-        delete o.nodes[id];
-        o.draw();
-      }
     },
     place: function () {
       if (!addbar.el || addbar.parked) return;
