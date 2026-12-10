@@ -212,5 +212,5 @@
     box.appendChild(sec);
   }
 
-  U.home = { render: render, renderTab: renderTab, settingsBuild: settingsBuild, load: load };
+  U.home = { ticon: ticon, render: render, renderTab: renderTab, settingsBuild: settingsBuild, load: load };
 })();
