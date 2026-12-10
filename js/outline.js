@@ -47,7 +47,7 @@
 
   /* A real page: a line whose dot opens a page. Slash-made lines (fields, voice, url, reference, image) are not. */
   function isRealPage(n) {
-    return !isPlain(n) && n.t !== 'ref' && n.t !== 'link' && n.t !== 'img' && !n.a;
+    return !isPlain(n) && n.t !== 'ref' && n.t !== 'link' && n.t !== 'img' && n.t !== 'cloud' && !n.a;
   }
 
   /* One hidden span, shared by every field row, that measures a label's exact text width. */
@@ -79,7 +79,9 @@
     { id: 'cb', label: 'Checkbox', icon: 'checkbox' },
     { id: 'bl', label: 'Bullet list', icon: 'bull' },
     { id: 'c', label: 'Callout', icon: 'call' },
-    { id: 'ol', label: 'Numbering', icon: 'olist' }
+    { id: 'ol', label: 'Numbering', icon: 'olist' },
+    { id: 'od', label: 'OneDrive', provider: 'od' },
+    { id: 'dbx', label: 'Dropbox', provider: 'dbx' }
   ];
 
   /* Choose one page from a list (search box on top). Resolves with the node id, or null. */
@@ -319,7 +321,7 @@
     var n = this.nodes[id];
     if (!n) return;
     var patch = {};
-    if (n._new) { fields = ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'a', 'plain', 'tab']; delete n._new; }
+    if (n._new) { fields = ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'a', 'cloud', 'plain', 'tab']; delete n._new; }
     fields.forEach(function (k) { patch[k] = n[k]; });
     return this.bg(function () { return U.tree.patch(id, patch); });
   };
@@ -537,7 +539,7 @@
 
     /* expand / collapse toggle: left on desktop, right on phone (CSS). Always there so lines stay aligned.
        Input lines (bare field lines, voice, image/file, reference, link) never get the toggle. */
-    var inputRow = bare || n.t === 'ref' || n.t === 'link' || n.t === 'img' || !!n.a;
+    var inputRow = bare || n.t === 'ref' || n.t === 'link' || n.t === 'img' || n.t === 'cloud' || !!n.a;
     if (inputRow) line.classList.add('wide');   /* boxes on these lines run to the row's right edge, under the toggle and the select dot */
     var ar = el('button', null, 'arrowbtn' + (hasBody && !inputRow ? '' : ' none'));
     ar.type = 'button';
@@ -589,7 +591,18 @@
     }
 
     var main = el('div', null, 'lmain');
-    if (n.t === 'ref' || n.t === 'link' || n.t === 'img') main.appendChild(this.special(n));
+    if (n.t === 'cloud') {
+      var place = ['Home'].concat(this.tree.path(n.parent || '').map(function (id) { return me.nodes[id] && me.nodes[id].title || 'Untitled'; })).join(' › ');
+      if (!n.parent && n.tab && me.opts && me.opts.tabName) place += ' › ' + me.opts.tabName;
+      main.appendChild(U.cloudUI.line(n.cloud, place, async function () {
+        await U.tree.patch(n.id, { deleted: true, dt: Date.now() });
+        n.deleted = true; me.draw();
+      }, async function () {
+        /* Check the saved tree before any file action, so X never hides a child page. */
+        var latest = await U.tree.load();
+        if (latest.children(n.id).length) { var e = new Error('Move the child pages out of this line first.'); e.kind = 'blocked'; throw e; }
+      }));
+    } else if (n.t === 'ref' || n.t === 'link' || n.t === 'img') main.appendChild(this.special(n));
     else if (bare) { /* no title row: the fields below ARE the line */ }
     else {
       var grow = el('div', null, 'agrow');
@@ -944,6 +957,7 @@
       b.setAttribute('role', 'option');
       if (it.color) { var d = el('span', null, 'mdot'); setColor(d, it.color); b.appendChild(d); }
       else if (it.create) b.appendChild(icon('plus', 'ic'));
+      else if (it.provider) b.appendChild(U.cloudUI.icon(it.provider));
       else b.appendChild(icon(it.icon || 'text', 'ic'));
       b.appendChild(el('span', it.label, 'ml'));
       b.addEventListener('click', function () { m.index = i; me.pickMenu(it); });
@@ -953,7 +967,7 @@
     if (!box.parentNode) document.body.appendChild(box);
     var r = this.rowOf(m.id), rect = r ? r.getBoundingClientRect() : m.ta.getBoundingClientRect();
     var Z = Zf(), rt = { left: rect.left / Z, top: rect.top / Z, bottom: rect.bottom / Z };
-    var left = Math.max(8, Math.min(rt.left + 28, window.innerWidth / Z - 248));
+    var left = Math.max(8, Math.min(rt.left + 28, window.innerWidth / Z - box.offsetWidth - 8));
     var vv = window.visualViewport, lo = (vv ? vv.offsetTop : 0) / Z, hi = (vv ? vv.offsetTop + vv.height : window.innerHeight) / Z;
     box.style.maxHeight = Math.max(120, hi - lo - 16) + 'px';
     var top = rt.bottom + 6, h = box.offsetHeight;
@@ -1046,10 +1060,11 @@
       this.draw({ id: id, pos: n.title.length });
       return;
     }
-    if (it.id === 'ref' || it.id === 'img' || it.id === 'rec') {
+    if (it.id === 'ref' || it.id === 'img' || it.id === 'rec' || it.provider) {
       n._hadTrigger = true;
       if (it.id === 'ref') this.doRef(id);
       else if (it.id === 'img') this.doFile(id);
+      else if (it.provider) this.doCloud(id, it.provider);
       else this.doRec(id);
       return;
     }
@@ -1162,6 +1177,18 @@
     });
     inp.addEventListener('cancel', function () { inp.remove(); me.finishBlock(id, false); });
     inp.click();
+  };
+
+  P.doCloud = async function (id, provider) {
+    var n = this.nodes[id];
+    if (!n) return;
+    n._pendingBlock = true;
+    var value = await U.cloudUI.choose(provider);
+    if (!value || !this.host.isConnected || !this.nodes[id] || this.nodes[id].deleted) { this.finishBlock(id, false); return; }
+    var t = this.special_at(id, { t: 'cloud', cloud: value, title: value.name });
+    this.markPlain(t); this.finishBlock(id, true);
+    await this.save(t.id, ['title', 't', 'cloud', 'parent', 'order', 'plain']);
+    this.draw();
   };
 
   /* ---------- keyboard ---------- */
