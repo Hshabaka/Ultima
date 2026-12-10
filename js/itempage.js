@@ -300,6 +300,8 @@
       var cx = { done: U.fields.isDone(d, vals, node), hasDate: d.fields.some(function (g) { return g.type === 'date'; }), vals: vals, set: function (k, val) { return U.tags.setValue(node.id, d.id, k, val); } };
       d.fields.forEach(function (f) {
         var ctl = editor(f, vals[f.id], node.id, function (val) { return U.tags.setValue(node.id, d.id, f.id, val); }, redraw, cx);
+        /* lit date icons take the owning tag's color (the same color the field's label gets) */
+        if (ctl) ctl.style.setProperty('--c', d.color);
         if (ctl) fields.appendChild(frow(f, ctl));
       });
     });
