@@ -169,6 +169,7 @@
     function rr(n) { return view.k > 1.5 ? n.r * 1.5 / view.k : n.r; }
     function draw() {
       var fg = css('--fg', '#1b1c1e'), mu = css('--muted', '#5a5d62'), tl = css('--teal', '#0b625b'), bg = css('--bg', '#f3f3f1');
+      var tabFill = 'color-mix(in srgb, ' + tl + ' 76%, ' + bg + ')';
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
       ctx.translate(view.x, view.y); ctx.scale(view.k, view.k);
       ctx.lineWidth = 1.2 / view.k;
@@ -187,7 +188,9 @@
       ctx.setLineDash([]); ctx.globalAlpha = 1;
       N.forEach(function (n) {
         ctx.beginPath(); ctx.arc(n.x, n.y, rr(n), 0, 6.2832);
-        ctx.fillStyle = n.kind === 'tag' ? n.color : n.kind === 'root' ? tl : fg; ctx.globalAlpha = 1; ctx.fill();            /* opaque, so the lines never show through a dot */ ctx.globalAlpha = 1;
+        ctx.fillStyle = n.kind === 'tag' ? n.color : n.kind === 'root' || n.kind === 'tab' ? tl : fg;
+        if (n.kind === 'tab') ctx.fillStyle = tabFill;  /* shade of Home, opaque so lines do not show through */
+        ctx.fill();
         if (n === sel || (G.current && n.kind === 'page' && G.current === n.id)) { ctx.lineWidth = 2 / view.k; ctx.strokeStyle = tl; ctx.beginPath(); ctx.arc(n.x, n.y, rr(n) + 3, 0, 6.2832); ctx.stroke(); }
       });
       if (view.k > 0.7 || N.length < 40) {
