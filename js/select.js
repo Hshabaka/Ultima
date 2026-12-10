@@ -86,8 +86,10 @@
     var o = cur(); if (!o) return;
     var c = chosen(o); if (!c.ids.length) return;
     /* a page cannot go into itself or anything under it: those pages are not offered */
-    var pick = await U.outline.pickPage(o.tree, null, { block: c.ids, home: true, nofocus: true });
+    var tabs = U.home && U.home.load ? await U.home.load() : [];
+    var pick = await U.outline.pickPage(o.tree, null, { block: c.ids, home: true, tabs: tabs, nofocus: true });
     if (!pick) return;
+    if (pick.indexOf('__tab:') === 0) { moveToTab(o, c.ids, pick.slice(6) === 'nd' ? '' : pick.slice(6)); return; }
     var dest = pick === '__home' ? null : pick;
     if (c.ids.some(function (id) { return dest && o.inSubtree(dest, id); })) { note('Not possible', 'A page cannot move into itself or into a page under it.'); return; }
     c.ids.forEach(function (id) {
@@ -96,6 +98,20 @@
       n.order = o.orderAfter(dest, last ? last.id : null, id);
       n.parent = dest;
       o.save(id, ['parent', 'order']);
+    });
+    sel = {}; o.draw(); paint();
+  }
+
+  /* A Home tab as the destination: the lines become root lines of that tab ('' = Not defined), at its end. */
+  function moveToTab(o, ids, tab) {
+    var last = -Infinity;
+    for (var k in o.nodes) { var x = o.nodes[k]; if (!x.parent && !x.deleted && (x.tab || '') === tab && ids.indexOf(x.id) < 0 && x.order > last) last = x.order; }
+    ids.forEach(function (id) {
+      var n = o.nodes[id];
+      o.flush(id);
+      last = last === -Infinity ? 0 : last + 1;
+      n.order = last; n.parent = null; n.tab = tab;
+      o.save(id, ['parent', 'order', 'tab']);
     });
     sel = {}; o.draw(); paint();
   }

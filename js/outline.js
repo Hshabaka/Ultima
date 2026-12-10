@@ -93,6 +93,7 @@
       body.appendChild(list);
       var all = [];
       if (opts.home) all.push({ id: '__home', title: 'Home', trail: '', label: 'Home' });
+      if (opts.home && opts.tabs) opts.tabs.forEach(function (t) { all.push({ id: '__tab:' + t.id, title: t.name, trail: 'Home', label: 'Home ' + t.name }); });
       (function walk(parent, trail) {
         tree.children(parent).forEach(function (n) {
           if (opts.block && opts.block.indexOf(n.id) >= 0) return;   /* a blocked page hides with everything under it */
@@ -113,7 +114,7 @@
       (function expand(parent, depth) {
         kidsOf(parent).forEach(function (n) { if (total <= 60 || depth < 1) openIds[n.id] = true; expand(n.id, depth + 1); });
       })(null, 0);
-      function treeRow(id, title, depth, isHome, hasKids) {
+      function treeRow(id, title, depth, isHome, hasKids, tab) {
         var b = el('div', null, 'pkrow pktree');
         b.setAttribute('role', 'button');
         b.tabIndex = 0;
@@ -127,7 +128,9 @@
           ch.addEventListener('click', function (e) { e.stopPropagation(); openIds[id] = !openIds[id]; draw(); });
         } else ch.disabled = true;
         b.appendChild(ch);
-        if (isHome) b.appendChild(icon('home', 'pkhome')); else b.appendChild(el('span', null, 'pkdot'));
+        if (isHome) b.appendChild(icon('home', 'pkhome'));
+        else if (tab) b.appendChild(U.home.ticon(tab, 'pkhome'));
+        else b.appendChild(el('span', null, 'pkdot'));
         b.appendChild(el('span', title, 'pkt'));
         var go = function () { finish(id); U.modal.close(); };
         b.addEventListener('click', go);
@@ -136,6 +139,7 @@
       }
       function drawTree() {
         if (opts.home) list.appendChild(treeRow('__home', 'Home', 0, true, false));
+        if (opts.home && opts.tabs) opts.tabs.forEach(function (t) { list.appendChild(treeRow('__tab:' + t.id, t.name, 1, false, false, t)); });
         (function walk(parent, depth) {
           kidsOf(parent).forEach(function (n) {
             var kids = kidsOf(n.id), base = opts.home ? 1 : 0;
