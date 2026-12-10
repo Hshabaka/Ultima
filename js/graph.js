@@ -1,13 +1,13 @@
 /* Ultima Graph: a map of how things connect. Read only, nothing is written.
-   Dots:  the root (Home, always shown), pages (lines that hold other lines) and any line that is tagged or linked, plus every tag.
+   Dots:  the root (Home), its tabs, pages (lines that hold other lines) and any line that is tagged or linked, plus every tag.
    Lines between dots:
-     Parent    an arrow from a parent (the root or a page) to each of its children
+     Parent    an arrow from a parent (Home, a tab or a page) to each of its children
      Link      a link line that points to another page (page reference)
      Tag       a tagged line and its tag
    Plain lines with nothing attached are left out and counted in the caption, so the map stays readable.
    Big trees: at most MAX dots (the most connected ones). The layout stops by itself when it settles
    (and when the page is left or hidden), so it does not drain the battery.
-   Tap a dot: opens that page or tag. Drag a dot to move it, drag the background to pan, pinch or wheel to zoom. */
+   Tap a dot: opens that tab, page or tag. Drag a dot to move it, drag the background to pan, pinch or wheel to zoom. */
 (function () {
   'use strict';
   var U = window.Ultima, el = U.el;
@@ -43,9 +43,17 @@
       var td = tdata[id];
       if (td) td.tags.forEach(function (t) { if (byTag[t]) { tagEdges.push([id, t]); need[id] = 1; } });
     });
+    /* Home tabs are the first level under Home: top-level pages hang on their tab (no tab field = Not defined) */
+    var tabs = U.home && U.home.load ? await U.home.load() : [];
+    function topKey(n) {
+      if (!tabs.length) return 'root';
+      var k = n.tab ? n.tab : 'nd';
+      return 'h/' + (tabs.some(function (t) { return t.id === k; }) ? k : tabs[0].id);
+    }
     var nodes = [], idx = {};
     function add(o) { idx[o.key] = nodes.length; o.deg = 0; nodes.push(o); }
     add({ key: 'root', id: 'home', kind: 'root', label: 'Home', link: 'home' });   /* the root is always there */
+    tabs.forEach(function (t) { add({ key: 'h/' + t.id, id: t.id, kind: 'tab', label: t.name, link: 'h/' + t.id }); });
     Object.keys(need).forEach(function (id) {
       var n = live[id];
       add({ key: 'n' + id, id: id, kind: 'page', label: n.title || 'Untitled', link: 'p/' + id });
@@ -55,14 +63,15 @@
     Object.keys(need).forEach(function (id) {
       var p = live[id].parent;
       if (p && need[p]) edges.push({ a: idx['n' + id], b: idx['n' + p], type: 'parent' });
-      else if (!p) edges.push({ a: idx['n' + id], b: idx['root'], type: 'parent' });
+      else if (!p) edges.push({ a: idx['n' + id], b: idx[topKey(live[id])], type: 'parent' });
     });
+    tabs.forEach(function (t) { edges.push({ a: idx['h/' + t.id], b: idx['root'], type: 'parent' }); });
     links.forEach(function (l) { edges.push({ a: idx['n' + l[0]], b: idx['n' + l[1]], type: 'link' }); });
     tagEdges.forEach(function (e) { edges.push({ a: idx['n' + e[0]], b: idx['t' + e[1]], type: 'tag' }); });
     edges.forEach(function (e) { nodes[e.a].deg++; nodes[e.b].deg++; });
     var total = nodes.length;
     if (total > MAX) {
-      nodes.forEach(function (n) { if (n.kind === 'root') n.deg = 1e9; });
+      nodes.forEach(function (n) { if (n.kind === 'root' || n.kind === 'tab') n.deg = 1e9; });
       nodes.sort(function (a, b) { return b.deg - a.deg; });
       nodes = nodes.slice(0, MAX);
     }
@@ -72,8 +81,9 @@
     Object.keys(need).forEach(function (id) {
       var p = live[id].parent;
       if (p && map['n' + id] != null && map['n' + p] != null) E.push({ a: map['n' + id], b: map['n' + p], type: 'parent' });
-      else if (!p && map['n' + id] != null) E.push({ a: map['n' + id], b: map['root'], type: 'parent' });
+      else if (!p && map['n' + id] != null && map[topKey(live[id])] != null) E.push({ a: map['n' + id], b: map[topKey(live[id])], type: 'parent' });
     });
+    tabs.forEach(function (t) { if (map['h/' + t.id] != null) E.push({ a: map['h/' + t.id], b: map['root'], type: 'parent' }); });
     links.forEach(function (l) { if (map['n' + l[0]] != null && map['n' + l[1]] != null) E.push({ a: map['n' + l[0]], b: map['n' + l[1]], type: 'link' }); });
     tagEdges.forEach(function (e) { if (map['n' + e[0]] != null && map['t' + e[1]] != null) E.push({ a: map['n' + e[0]], b: map['t' + e[1]], type: 'tag' }); });
     nodes.forEach(function (n) { n.deg = 0; });
@@ -103,7 +113,7 @@
     cap.hidden = true;                                       /* no count strip: the map takes the space */
 
     /* start positions: spread on a ring, repeatable */
-    N.forEach(function (n, i) { var a = i * 2.399963, r = 14 * Math.sqrt(i + 1); n.x = Math.cos(a) * r; n.y = Math.sin(a) * r; n.vx = 0; n.vy = 0; n.r = n.kind === 'root' ? 10 : n.kind === 'tag' ? 6 : 4 + Math.min(7, Math.sqrt(n.deg) * 2); });
+    N.forEach(function (n, i) { var a = i * 2.399963, r = 14 * Math.sqrt(i + 1); n.x = Math.cos(a) * r; n.y = Math.sin(a) * r; n.vx = 0; n.vy = 0; n.r = n.kind === 'root' ? 10 : n.kind === 'tab' ? 8 : n.kind === 'tag' ? 6 : 4 + Math.min(7, Math.sqrt(n.deg) * 2); });
     var ctx = cv.getContext('2d'), W = 0, H = 0, dpr = Math.min(2, window.devicePixelRatio || 1);
     var view = { x: 0, y: 0, k: 1 }, alpha = 1, running = false, drag = null, moved = 0;
     var pts = {}, pinch = null, sel = null, touched = false;
