@@ -933,9 +933,9 @@
     return out;
   };
 
-  P.openMenu = function (kind, id, ta, start, query) {
+  P.openMenu = function (kind, id, ta, start, query, anchor) {
     this.closeMenu();
-    this.menu = { kind: kind, id: id, ta: ta, start: start, query: query, index: 0, el: null };
+    this.menu = { kind: kind, id: id, ta: ta, start: start, query: query, index: 0, el: null, anchor: anchor || null };
     this.renderMenu();
     /* On a phone the blocks menu needs the whole screen: close the keyboard; picking a block brings it back. */
     if (kind === 'slash' && touchy()) ta.blur();
@@ -962,11 +962,21 @@
       b.addEventListener('click', function () { m.index = i; me.pickMenu(it); });
       box.appendChild(b);
     });
-    box.addEventListener('mousedown', function (e) { e.preventDefault(); });
-    if (!box.parentNode) document.body.appendChild(box);
-    var r = this.rowOf(m.id), rect = r ? r.getBoundingClientRect() : m.ta.getBoundingClientRect();
+    if (!box.parentNode) {
+      box.addEventListener('mousedown', function (e) { e.preventDefault(); });
+      document.body.appendChild(box);
+    }
+    this.placeMenu();
+  };
+
+  P.placeMenu = function () {
+    var m = this.menu;
+    if (!m || !m.el || !m.el.isConnected) return;
+    var box = m.el, r = m.anchor || this.rowOf(m.id) || m.ta;
+    if (!r.isConnected) return;
+    var rect = r.getBoundingClientRect();
     var Z = Zf(), rt = { left: rect.left / Z, top: rect.top / Z, bottom: rect.bottom / Z };
-    var left = Math.max(8, Math.min(rt.left + 28, window.innerWidth / Z - box.offsetWidth - 8));
+    var left = Math.max(8, Math.min(rt.left + (m.anchor ? 0 : 28), window.innerWidth / Z - box.offsetWidth - 8));
     var vv = window.visualViewport, lo = (vv ? vv.offsetTop : 0) / Z, hi = (vv ? vv.offsetTop + vv.height : window.innerHeight) / Z;
     box.style.maxHeight = Math.max(120, hi - lo - 16) + 'px';
     var top = rt.bottom + 6, h = box.offsetHeight;
@@ -1650,8 +1660,16 @@
   /* The menu follows the visible area when the keyboard opens or closes, and a tap outside it closes it. */
   if (window.visualViewport) visualViewport.addEventListener('resize', function () {
     var o = U.outline.current;
-    if (o && o.menu && o.host.isConnected) o.renderMenu();
+    if (o && o.menu && o.host.isConnected) o.placeMenu();
   });
+  addEventListener('resize', function () {
+    var o = U.outline.current;
+    if (o && o.host.isConnected) o.placeMenu();
+  });
+  document.addEventListener('keydown', function (e) {
+    var o = U.outline.current;
+    if (o && o.menu && o.menu.anchor && (document.activeElement === document.body || e.target === o.menu.anchor)) o.menuKey(e);
+  }, true);
   document.addEventListener('pointerdown', function (e) {
     var o = U.outline.current;
     if (o && o.menu && o.menu.el && !o.menu.el.contains(e.target)) { o.dismissMenu(); }
@@ -1677,7 +1695,10 @@
       inp.autocomplete = 'off';
       inp.enterKeyHint = 'done';
       inp.addEventListener('keydown', function (e) {
-        if (e.key === 'Enter') { e.preventDefault(); addbar.add(); }
+        if (!e.defaultPrevented && e.key === 'Enter') { e.preventDefault(); addbar.add(); }
+      });
+      inp.addEventListener('input', function (e) {
+        if (!e.isComposing && inp.value.trim() === '/') { inp.value = ''; addbar.blocks(); }
       });
       bar.appendChild(dot);
       bar.appendChild(inp);
@@ -1714,11 +1735,10 @@
       addbar.inp.blur();
       var n = o.newNode(o.root, addbar.last(o), v, { _fromBar: true });
       o.draw();
-      var r = o.rowOf(n.id), ta = o.taOf(n.id);
+      var ta = o.taOf(n.id);
       if (!ta) return;
-      if (r && r.scrollIntoView) r.scrollIntoView({ block: 'center' });
       ta.value = v + '/';
-      o.openMenu('slash', n.id, ta, v.length, '');
+      o.openMenu('slash', n.id, ta, v.length, '', addbar.inp);
     },
     place: function () {
       if (!addbar.el || addbar.parked) return;
@@ -1729,6 +1749,8 @@
       /* the bar is 50% wider than the row of round buttons (25% each side) (the buttons are hidden while typing, so the last width is kept) */
       if (bb && bb.offsetWidth) addbar.rowW = bb.offsetWidth;
       if (addbar.rowW) addbar.el.style.setProperty('max-width', Math.round(addbar.rowW * 1.5) + 'px');
+      var o = addbar.cur();
+      if (o && o.menu && o.menu.anchor === addbar.inp) o.placeMenu();
     },
     /* the new Home parks the bar inside its own block, slightly above the middle; unpark puts it back at the bottom */
     park: function (host) {
