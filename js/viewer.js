@@ -53,8 +53,14 @@
     s.onload = function () {
       var lib = window.pdfjsLib;
       if (!lib) { pdfFallback(); return; }
-      lib.GlobalWorkerOptions.workerSrc = 'js/vendor/pdf.worker.min.js';
-      fetch(src).then(function (r) { return r.arrayBuffer(); }).then(function (buf) {
+      /* The pdf.js worker ships as text parts joined here into a blob: worker, because the
+         app must stay fully offline: every part is precached by the service worker. */
+      Promise.all([1, 2, 3].map(function (i) {
+        return fetch('js/vendor/pdf.worker.part' + i + '.txt').then(function (r) { return r.text(); });
+      })).then(function (parts) {
+        lib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob(parts, { type: 'text/javascript' }));
+        return fetch(src);
+      }).then(function (r) { return r.arrayBuffer(); }).then(function (buf) {
         return lib.getDocument({ data: buf }).promise;
       }).then(async function (pdf) {
         var m = document.getElementById('m');
