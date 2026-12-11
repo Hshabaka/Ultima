@@ -1,11 +1,13 @@
 {
- "v": "4825d18b5a",
+ "v": "fccfd6cd49",
  "files": [
   "./",
   "index.html",
   "manifest.webmanifest",
   "sw.js",
+  "viewer.html",
   "css/app.css",
+  "css/viewer.css",
   "js/alerts.js",
   "js/app.js",
   "js/audio.js",
@@ -37,6 +39,7 @@
   "js/tags.js",
   "js/tagslist.js",
   "js/theme.js",
-  "js/tree.js"
+  "js/tree.js",
+  "js/viewer.js"
  ]
 }
