@@ -15,6 +15,7 @@
   } catch (e) { ok = false; }
   if (name) document.title = name;
   if (!ok) { document.getElementById('bad').hidden = false; return; }
+  if (type === 'application/pdf') { renderPdf(); return; }
   var n;
   if (type.indexOf('image/') === 0) { n = document.createElement('img'); n.alt = name; }
   else if (type.indexOf('video/') === 0) { n = document.createElement('video'); n.controls = true; }
@@ -23,4 +24,67 @@
   n.className = 'view';
   n.src = src;
   document.getElementById('m').appendChild(n);
+
+  /* PDFs: Chrome and other browsers refuse to render blob: PDFs in subframes, and the
+     native full-tab viewer showed quarter-height on the user's phone. So the viewer renders
+     the document itself with pdf.js onto full-width canvases that fill the window. If that
+     is impossible (very old browser, corrupt file), show a message with a download button. */
+  function pdfFallback() {
+    var m = document.getElementById('m');
+    if (m.querySelector('.pdfalt')) return;
+    m.textContent = '';
+    var fb = document.createElement('div');
+    fb.className = 'pdfalt';
+    var msg = document.createElement('p');
+    msg.textContent = 'This PDF cannot be shown here.';
+    var dl = document.createElement('a');
+    dl.className = 'dl';
+    dl.href = src;
+    dl.setAttribute('download', name);
+    dl.textContent = 'Download ' + name;
+    fb.appendChild(msg);
+    fb.appendChild(dl);
+    m.appendChild(fb);
+  }
+
+  function renderPdf() {
+    var s = document.createElement('script');
+    s.src = 'js/vendor/pdf.min.js';
+    s.onload = function () {
+      var lib = window.pdfjsLib;
+      if (!lib) { pdfFallback(); return; }
+      /* The pdf.js worker ships as text parts joined here into a blob: worker, because the
+         app must stay fully offline: every part is precached by the service worker. */
+      Promise.all([1, 2, 3].map(function (i) {
+        return fetch('js/vendor/pdf.worker.part' + i + '.txt').then(function (r) { return r.text(); });
+      })).then(function (parts) {
+        lib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob(parts, { type: 'text/javascript' }));
+        return fetch(src);
+      }).then(function (r) { return r.arrayBuffer(); }).then(function (buf) {
+        return lib.getDocument({ data: buf }).promise;
+      }).then(async function (pdf) {
+        var m = document.getElementById('m');
+        var wrap = document.createElement('div');
+        wrap.className = 'pdfwrap';
+        m.appendChild(wrap);
+        var dpr = window.devicePixelRatio || 1;
+        for (var i = 1; i <= pdf.numPages; i++) {
+          var page = await pdf.getPage(i);
+          var vp1 = page.getViewport({ scale: 1 });
+          var vp = page.getViewport({ scale: (wrap.clientWidth || window.innerWidth) / vp1.width });
+          var canvas = document.createElement('canvas');
+          canvas.width = Math.round(vp.width * dpr);
+          canvas.height = Math.round(vp.height * dpr);
+          canvas.style.width = vp.width + 'px';
+          canvas.style.height = vp.height + 'px';
+          wrap.appendChild(canvas);
+          var params = { canvasContext: canvas.getContext('2d'), viewport: vp };
+          if (dpr !== 1) params.transform = [dpr, 0, 0, dpr, 0, 0];
+          await page.render(params).promise;
+        }
+      }).catch(function () { pdfFallback(); });
+    };
+    s.onerror = function () { pdfFallback(); };
+    document.head.appendChild(s);
+  }
 })();
