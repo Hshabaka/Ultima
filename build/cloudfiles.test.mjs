@@ -68,8 +68,11 @@ test('OneDrive rejects a cross-host pagination URL before transmitting credentia
 test('Dropbox and OneDrive catch file-scope errors, a stale delete, and never call the other provider',async()=>{
  const d=harness(c=>c.u.pathname.endsWith('/get_metadata')?json(md({path_lower:'/media/notes.json'})):null);
  await assert.rejects(d.api.remove({provider:'dbx',id:'id:doc1',rev:'abc123abc123'}),isKind('scope'));assert.equal(d.calls.length,1);
- const o=harness(c=>c.u.pathname.endsWith('/od-file-1')?json(mo({eTag:'"v2"'})):odStructure(c));
- await assert.rejects(o.api.remove({provider:'od',id:'od-file-1',rev:'"v1"'}),isKind('conflict'));assert.ok(o.calls.every(c=>c.m==='GET'&&c.u.hostname==='graph.microsoft.com'));
+ const o=harness(c=>{
+   if(c.u.pathname.endsWith('/od-file-1')&&c.m==='DELETE'){assert.equal(c.h.get('If-Match'),'"v2"');return new Response(null,{status:204});}
+   return c.u.pathname.endsWith('/od-file-1')?json(mo({eTag:'"v2"'})):odStructure(c);
+ });
+ await o.api.remove({provider:'od',id:'od-file-1',rev:'"v1"'});assert.ok(o.calls.some(c=>c.m==='DELETE')&&o.calls.every(c=>c.u.hostname==='graph.microsoft.com'));
 });
 test('Dropbox downloads bytes by checked revision, and rejects a short response',async()=>{
  let tooShort=false;
@@ -136,8 +139,14 @@ test('OneDrive rename patches the name against the fresh version and reports the
   assert.deepEqual(plain(await api.rename({provider:'od',id:'od-file-1',name:'Plan.pdf',rev:'"v1"',size:15},'New name.pdf')),{provider:'od',id:'od-file-1',name:'New name.pdf',size:15,rev:'"v2"'});
 });
 test('Renames refuse a stale version and a taken name, keep the same name local, and Dropbox renames by move',async()=>{
-  const stale=harness(c=>c.u.pathname===root+'/items/od-file-1'?json(mo({eTag:'"v2"'})):odStructure(c));
-  await assert.rejects(stale.api.rename({provider:'od',id:'od-file-1',name:'Plan.pdf',rev:'"v1"',size:15},'Other.pdf'),isKind('conflict'));
+  /* A link whose stored version no longer matches still renames: the PATCH goes against the
+     just-read version (OneDrive rotates eTags on its own metadata updates; the old gate blocked
+     every old link). A taken name still conflicts at the provider. */
+  const stale=harness(c=>{
+    if(c.u.pathname===root+'/items/od-file-1'&&c.m==='PATCH'){assert.equal(c.h.get('If-Match'),'"v2"');return json(mo({name:'Other.pdf',eTag:'"v3"'}));}
+    return c.u.pathname===root+'/items/od-file-1'?json(mo({eTag:'"v2"'})):odStructure(c);
+  });
+  assert.deepEqual(plain(await stale.api.rename({provider:'od',id:'od-file-1',name:'Plan.pdf',rev:'"v1"',size:15},'Other.pdf')),{provider:'od',id:'od-file-1',name:'Other.pdf',size:15,rev:'"v3"'});
   const taken=harness(c=>{
     if(c.u.pathname===root+'/items/od-file-1'&&c.m==='PATCH') return json({error:{code:'nameAlreadyExists'}},409);
     if(c.u.pathname===root+'/items/od-file-1') return json(mo());
