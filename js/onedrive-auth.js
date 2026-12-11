@@ -59,12 +59,16 @@
      Parallel callers (the push workers) share one in-flight refresh instead of each starting their own. */
   var refreshing = null;
   async function access(force) {
-    var t = jget(TK);
+    var savedToken = localStorage.getItem(TK), t = jget(TK);
     if (!t) return null;
     if (!force && Date.now() < t.exp) return t.access;
     if (!t.refresh) return null;
-    if (!refreshing) refreshing = tokenCall({ grant_type: 'refresh_token', refresh_token: t.refresh, client_id: CID, scope: SCOPE }).then(function (j) { var o = save(j, t); refreshing = null; return o; }, function (e) { refreshing = null; throw e; });
-    return (await refreshing).access;
+    if (!refreshing) refreshing = tokenCall({ grant_type: 'refresh_token', refresh_token: t.refresh, client_id: CID, scope: SCOPE }).then(function (j) {
+      if (localStorage.getItem(TK) !== savedToken) return jget(TK);
+      return save(j, t);
+    }).finally(function () { refreshing = null; });
+    var renewed = await refreshing;
+    return renewed ? renewed.access : null;
   }
 
   U.odAuth = {
