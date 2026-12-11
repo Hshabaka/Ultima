@@ -5,6 +5,7 @@
   var U = window.Ultima;
 
   /* ============ Recording ============ */
+  var acquiring = false, writing = false;
   var rec = null;   /* { id, mr, stream, chunks, t0, hooks, timer } */
 
   function fmt(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
@@ -23,9 +24,11 @@
 
   /* Start recording into line node. hooks: { redraw, done(a), fail() } */
   function start(node, hooks) {
-    if (rec) return hooks.fail();
+    if (rec || acquiring || U.session.changing) return hooks.fail();
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') return hooks.fail();
+    acquiring = true;
     navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } }).then(function (stream) {
+      acquiring = false;
       var mr;
       try {
         mr = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 24000 });
@@ -35,10 +38,10 @@
       rec = { id: node.id, mr: mr, stream: stream, chunks: [], t0: Date.now(), hooks: hooks };
       mr.ondataavailable = function (e) { if (e.data && e.data.size) rec.chunks.push(e.data); };
       mr.onstop = finish;
-      mr.start(1000);
+      try { mr.start(1000); } catch (e) { cleanup(); hooks.fail(); return; }
       rec.timer = setInterval(tick, 500);
       hooks.redraw();
-    }, function () { hooks.fail(); });
+    }, function () { acquiring = false; hooks.fail(); });
   }
 
   function finish() {
@@ -49,9 +52,11 @@
     var hooks = r.hooks, id = r.id;
     cleanup();
     if (!blob.size || dur < 1) return hooks.fail();
+    writing = true;
     U.blob.fromBlob(blob).then(function (dataUrl) {
-      return U.audio.save(id, dataUrl).then(function () { hooks.done({ dur: dur }); });
-    }, function () { hooks.fail(); });
+      return U.audio.save(id, dataUrl);
+    }).then(function () { return hooks.done({ dur: dur }); })
+      .catch(function () { hooks.fail(); }).finally(function () { writing = false; });
   }
 
   function stop() { if (rec) { try { rec.mr.stop(); } catch (e) { var h = rec.hooks; cleanup(); h.fail(); } } }
@@ -95,6 +100,7 @@
   function position(id) { return play && play.id === id ? play.audio.currentTime : 0; }
 
   U.record = {
+    isBusy: function () { return acquiring || !!rec || writing; },
     recording: function () { return rec ? rec.id : null; },
     start: start,
     stop: stop,
