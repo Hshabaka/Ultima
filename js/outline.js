@@ -12,7 +12,7 @@
    - on a phone, the actions bar shows while a line is edited: above the keyboard when the keyboard is
      open, above the bottom icon bar when it is closed.
    How it works: the screen keeps the nodes in memory and draws from them at once (so the keyboard never
-   closes), then saves the changed fields in the background through U.tree.patch / U.tags.saveData.
+   closes), then saves the changed fields in the background through U.tree.patch / U.tags.setValue.
    Fields of a tag template show under the line only when they have a value. */
 (function () {
   'use strict';
@@ -259,7 +259,6 @@
     this.menu = null;
     this.drag = null;
     this.media = {};
-    this.q = Promise.resolve();
   }
   var P = Outline.prototype;
 
@@ -276,44 +275,76 @@
     this.defList = list;
   };
 
-  /* The one small line shown while a save keeps failing. It goes away when a save works. */
-  var failed = 0;
-  function saveMsg(show, retry) {
+  /* Failed saves are kept per lane. Unrelated saves can go on; later changes to the
+     same record wait, so retrying an older edit cannot overwrite a newer one. */
+  var queue = Promise.resolve(), failures = new Map();
+  function saveMsg() {
     var m = document.getElementById('savemsg');
-    if (!show) { if (m) m.remove(); return; }
+    if (!failures.size) { if (m) m.remove(); return; }
     if (!m) {
       m = U.el('div', null, 'upd');
       m.id = 'savemsg';
+      m.setAttribute('role', 'status');
       document.body.appendChild(m);
     }
+    var count = 0, ready = false;
+    failures.forEach(function (lane) { count += lane.jobs.length; ready = ready || !lane.running; });
     m.textContent = '';
-    m.appendChild(U.el('span', retry ? 'Not saved.' : 'Not saved, retrying'));
-    if (retry) {
+    m.appendChild(U.el('span', count + (count === 1 ? ' change not saved.' : ' changes not saved.')));
+    if (ready) {
       var b = U.el('button', 'Retry');
-      b.addEventListener('click', retry);
+      b.type = 'button';
+      b.addEventListener('click', function () {
+        failures.forEach(function (lane, key) {
+          if (!lane.running) {
+            lane.running = true;
+            append(async function () {
+              try {
+                while (lane.jobs.length && await trySave(lane.jobs[0])) lane.jobs.shift();
+                if (!lane.jobs.length) { failures.delete(key);
+                  if (!failures.size && !document.activeElement?.matches('input, textarea, [contenteditable=true]')) U.refresh();
+                }
+              } finally { lane.running = false; saveMsg(); }
+            });
+          }
+        });
+        saveMsg();
+      });
       m.appendChild(b);
     }
   }
 
-  /* Run something in the background in order. A failed save is tried again (3 times); if it still fails the
-     line "Not saved" stays with a Retry button, so a lost save is never silent. */
-  P.bg = function (fn) {
-    var me = this;
-    function attempt(n) {
-      return Promise.resolve().then(fn).then(function () {
-        if (failed) { failed = 0; saveMsg(false); }
-      }, function (e) {
-        if (window.console) console.error(e);
-        if (n < 3) {
-          failed = 1; saveMsg(true);
-          return new Promise(function (r) { setTimeout(r, 800 * n); }).then(function () { return attempt(n + 1); });
-        }
-        failed = 1;
-        saveMsg(true, function () { saveMsg(true); me.bg(fn); });
-      });
+  function append(fn) {
+    var work = queue.then(fn);
+    queue = work.catch(function (e) { console.error(e); });
+    return work;
+  }
+  async function trySave(fn) {
+    for (var i = 1; i <= 3; i++) {
+      try { await fn(); return true; }
+      catch (e) { console.error(e); }
+      if (i < 3) await new Promise(function (r) { setTimeout(r, 800 * i); });
     }
-    this.q = this.q.then(function () { return attempt(1); });
-    return this.q;
+    return false;
+  }
+  function saveTask(key, fn) {
+    return append(async function () {
+      var lane = failures.get(key);
+      if (!lane && await trySave(fn)) return true;
+      if (!lane) { lane = { jobs: [], running: false }; failures.set(key, lane); }
+      lane.jobs.push(fn);
+      saveMsg();
+      return false;
+    });
+  }
+  async function flushAndCheck() {
+    flushCurrent();
+    var last;
+    do { last = queue; await last; } while (last !== queue);
+    return failures.size === 0;
+  }
+  P.bg = function (fn, key) {
+    return saveTask(key === undefined ? this : key, fn);
   };
 
   /* Save some fields of a line. A line that was never saved is written in full the first time. */
@@ -322,14 +353,10 @@
     if (!n) return;
     var patch = {};
     if (n._new) { fields = ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'a', 'cloud', 'plain', 'tab']; delete n._new; }
-    fields.forEach(function (k) { patch[k] = n[k]; });
-    return this.bg(function () { return U.tree.patch(id, patch); });
+    fields.forEach(function (k) { if (n[k] !== undefined) patch[k] = structuredClone(n[k]); });
+    return this.bg(function () { return U.tree.patch(id, patch); }, id);
   };
-  P.saveTags = function (nodeId) {
-    var d = this.tdata[nodeId];
-    if (!d || !d.tags.length) { this.bg(function () { return U.data.remove(U.tags.tpath(nodeId)); }); return; }
-    this.bg(function () { return U.tags.saveData(d); });
-  };
+
   P.flush = function (id) {
     if (this.timers[id]) {
       clearTimeout(this.timers[id]);
@@ -357,8 +384,11 @@
     }
     /* a Home tab page shows only the root lines that belong to its tab ('' belongs to Not defined) */
     if (p === null && this.opts && this.opts.tab != null) {
-      var tid = this.opts.tab;
-      out = out.filter(function (n) { return (n.tab || '') === tid; });
+      var tid = this.opts.tab, tabs = this.opts.homeTabs;
+      out = out.filter(function (n) {
+        var tab = tabs && U.home.effectiveTab(tabs, n.tab);
+        return (tab ? tab.id === 'nd' ? '' : tab.id : n.tab || '') === tid;
+      });
     }
     return out;
   };
@@ -712,7 +742,7 @@
         d.tags = d.tags.filter(function (t) { return t !== def.id; });
         delete d.values[def.id];
         if (!d.tags.length) delete me.tdata[n.id];
-        me.saveTags(n.id);
+        me.bg(function () { return U.tags.untag(n.id, def.id); }, n.id);
       }
       me.redrawRow(n.id);
     });
@@ -1063,7 +1093,7 @@
         def = U.tags.build({ name: q, color: ['#34a46c', '#d6455b', '#e5603b', '#e0a526', '#3fbf9a', '#5b8def', '#a35bdc', '#d65bb0'][this.defList.length % 8], task: q.toLowerCase() === 'task' }, this.defList);
         this.defs[def.id] = def;
         this.defList.push(def);
-        this.bg(function () { return U.tags.saveDef(def); });
+        this.bg(function () { return U.tags.saveDef(def); }, id);
       } else def = this.defs[it.id];
       this.addTag(id, def);
       this.draw({ id: id, pos: n.title.length });
@@ -1107,7 +1137,7 @@
     if (d.tags.indexOf(def.id) < 0) d.tags.push(def.id);
     if (!d.values[def.id]) d.values[def.id] = {};
     def.fields.forEach(function (f) { if (d.values[def.id][f.id] === undefined) d.values[def.id][f.id] = U.fields.empty(f.type); });
-    this.saveTags(nodeId);
+    this.bg(function () { return U.tags.tag(nodeId, def.id); }, nodeId);
   };
 
   /* Make a special line (reference, image) in place when the line is empty, else right after it. */
@@ -1274,7 +1304,7 @@
       m.deleted = true;
       /* Its tags, fields and image stay stored (hidden) until it is deleted for good from the Recycle Bin. */
       if (me.tdata[x]) delete me.tdata[x];
-      if (!isNew) me.bg(function () { return U.tree.patch(x, { deleted: true, dt: dt }); });
+      if (!isNew) me.bg(function () { return U.tree.patch(x, { deleted: true, dt: dt }); }, x);
       delete me.timers[x];
     });
     if (this.sel === id) this.sel = null;
@@ -1498,14 +1528,18 @@
     /* lit date icons take the owning tag's color */
     if (td && td.color) setColor(r, td.color);
     var dn = !!td && U.fields.isDone(td, tv, n);
-    var ctl = U.page.editor(row.def, row.value, n.id, function (val) {
+    function set(k, val) {
       var d = me.tdata[n.id];
-      if (!d) return null;
-      (d.values[row.tag] || (d.values[row.tag] = {}))[row.def.id] = val;
-      me.saveTags(n.id);
-      if (U.alerts) U.alerts.refresh();
-      return null;
-    }, function () { me.redrawRow(n.id); }, { vals: tv, done: dn, hasDate: !!td && td.fields.some(function (g) { return g.type === 'date'; }), set: function (k, val) { var d = me.tdata[n.id]; if (!d) return null; (d.values[row.tag] || (d.values[row.tag] = {}))[k] = val; me.saveTags(n.id); return null; } });
+      if (!d || d.tags.indexOf(row.tag) < 0) return;
+      (d.values[row.tag] || (d.values[row.tag] = {}))[k] = val;
+      var snapshot = structuredClone(val);
+      return me.bg(async function () {
+        await U.tags.setValue(n.id, row.tag, k, snapshot);
+        if (U.alerts) U.alerts.refresh();
+      }, n.id);
+    }
+    var ctl = U.page.editor(row.def, row.value, n.id, function (val) { return set(row.def.id, val); },
+      function () { me.redrawRow(n.id); }, { vals: tv, done: dn, hasDate: !!td && td.fields.some(function (g) { return g.type === 'date'; }), set: set });
     if (ctl) v.appendChild(ctl);
     r.appendChild(v);
     return r;
@@ -1789,6 +1823,8 @@
 
   U.outline = {
     current: null,
+    saveTask: saveTask,
+    flushAndCheck: flushAndCheck,
     addbar: addbar,
     tool: tool,
     mount: async function (host, rootId, opts) {
