@@ -112,22 +112,48 @@
   }
   /* Types a tab can show safely. Anything that could run script (HTML, SVG, ...) downloads instead. */
   var OPENABLE = /^(?:image\/(?!svg\+xml)[\w.+-]+|video\/[\w.+-]+|audio\/[\w.+-]+|application\/pdf|text\/plain)$/i;
+  /* Dropbox always answers octet-stream, so the reported type alone cannot decide view vs download:
+     a missing or generic type falls back to the file extension, keeping to the same safe families.
+     That gives both providers the same behavior; an unknown extension still downloads. */
+  var TYPE_BY_EXT = Object.assign(Object.create(null), {
+    jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', avif: 'image/avif', ico: 'image/x-icon',
+    mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime',
+    mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', wav: 'audio/wav', ogg: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac',
+    pdf: 'application/pdf', txt: 'text/plain'
+  });
+  function fileType(name, reported) {
+    if (reported && !/^application\/octet-stream$/i.test(reported)) return reported;
+    var m = /\.([a-z0-9]{1,8})$/i.exec(name || '');
+    return (m && TYPE_BY_EXT[m[1].toLowerCase()]) || reported || '';
+  }
   /* Viewable types open in the app's own viewer page, which frames the blob at the full window size on
      every browser and is kept on the device by the service worker, so a downloaded copy also opens
      with no connection. Anything that could run script (HTML, SVG, ...) still downloads instead. */
   async function openFile(item) {
-    var r = await lookup(item), d = r ? { item: item, blob: await r.blob() } : await U.cloudFiles.download(item);
-    var url = URL.createObjectURL(d.blob), win = null, type = d.blob.type || '';
-    if (OPENABLE.test(type)) {
-      var view = 'viewer.html?src=' + encodeURIComponent(url) + '&name=' + encodeURIComponent(d.item.name) + '&type=' + encodeURIComponent(type);
-      try { win = window.open(view, '_blank'); } catch (e) { /* popup blocked: download instead */ }
-      /* The viewer keeps showing what it already loaded; the address is dropped after ten minutes. */
-      if (win) { setTimeout(function () { URL.revokeObjectURL(url); }, 600000); return; }
-    }
-    /* Never navigate to a same-origin blob supplied by the cloud (e.g. HTML or SVG). Download it safely instead. */
-    var a = el('a');
-    a.href = url; a.download = d.item.name; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+    /* Reserve the tab on the click, before the browser loses the user gesture during fetch. */
+    var win = null;
+    try { win = window.open('', '_blank'); } catch (e) { /* popup blocked */ }
+    try {
+      var r = await lookup(item), d = r ? { item: item, blob: await r.blob() } : await U.cloudFiles.download(item);
+      var type = fileType(d.item.name, d.blob.type), preview = OPENABLE.test(type);
+      if (preview && (!win || win.closed)) {
+        var e = new Error('Allow pop-ups for Ultima to open the file viewer.'); e.kind = 'viewer'; throw e;
+      }
+      var blob = preview && type !== d.blob.type ? d.blob.slice(0, d.blob.size, type) : d.blob;
+      var url = URL.createObjectURL(blob);
+      if (preview) {
+        var view = new URL('viewer.html', location.href);
+        view.search = new URLSearchParams({ src: url, name: d.item.name, type: type }).toString();
+        win.location.replace(view.href);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 600000);
+        return;
+      }
+      if (win) win.close();
+      /* Never navigate to a same-origin blob supplied by the cloud (e.g. HTML or SVG). */
+      var a = el('a');
+      a.href = url; a.download = d.item.name; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+    } catch (e) { if (win) win.close(); throw e; }
   }
   function choose(provider) {
     return new Promise(function (resolve) {
@@ -330,7 +356,10 @@
         finally { w.classList.remove('cl-dling'); }
       }, 'Download did not finish', 'Could not save this download. Check your connection and device space.');
     };
-    open.onclick = function () { return busy(open, function () { return openFile(item); }, 'Could not open file', 'This file is not available.'); };
+    open.onclick = function () {
+      open.disabled = true;
+      return openFile(item).catch(function (e) { return warn('Could not open file', reason(e, 'This file is not available.')); }).finally(function () { open.disabled = false; });
+    };
     rn.onclick = function () {
       return busy(rn, async function () {
         var fresh = await renameAsk(item);
