@@ -923,6 +923,9 @@ body.selmode .addbar{display:none !important}
 .cl-tabs{display:flex;padding:2px;gap:2px;border:1px solid var(--line);border-radius:9px;background:var(--bg);margin-bottom:7px}.cl-tabs button{flex:1;min-width:0;min-height:36px;padding:3px;border-radius:6px;font-size:13px;font-weight:550}.cl-tabs [aria-pressed=true]{background:var(--act);box-shadow:inset 0 -2px var(--teal);font-weight:650}.cl-list{max-height:min(55dvh,360px)}.cl-error{color:var(--err);font-size:13px;margin:5px 0}.cl-meter{display:block;width:100%;accent-color:var(--teal);margin:12px 0}
 
 .cl-link-hint{color:var(--focus);font-size:12px;font-weight:650;flex:none;padding:5px 8px;border:1px solid var(--line);border-radius:8px}
+#sets .cl-headbtn{margin-left:auto;width:36px;height:36px;flex:none;border-radius:50%;border:0;background:transparent;color:var(--ico);cursor:pointer;display:grid;place-items:center;padding:0}
+#sets .cl-headbtn:hover{background:var(--hov)}
+.cl-rename{width:100%;box-sizing:border-box;font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;height:38px;padding:0 10px;margin:2px 0 4px}
 #sets .ubtn.ball{color:var(--err);border-color:var(--err)}
 .fpkbrand{flex:none;width:20px;height:20px;display:grid;place-items:center}
 .fpkbrand svg{width:18px;height:18px}
