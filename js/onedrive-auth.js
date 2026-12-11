@@ -13,6 +13,7 @@
   var BASE = 'https://login.microsoftonline.com/common/oauth2/v2.0';
   var SCOPE = 'openid profile email offline_access Files.ReadWrite.AppFolder';
   var TK = 'ultima.od.token', AC = 'ultima.od.account', PV = 'ultima.od.pkce';
+  var SPA_LIFETIME = 24 * 60 * 60 * 1000;
   var redirect = location.origin + location.pathname;
 
   function jget(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
@@ -49,7 +50,10 @@
     return r.json();
   }
   function save(t, old) {
-    var o = { access: t.access_token, refresh: t.refresh_token || (old && old.refresh), exp: Date.now() + (t.expires_in || 3600) * 1000 - 60000 };
+    var now = Date.now();
+    var o = { access: t.access_token, refresh: t.refresh_token || (old && old.refresh), exp: now + (t.expires_in || 3600) * 1000 - 60000 };
+    /* Microsoft keeps the original refresh-token deadline on renewal. Legacy sessions have no known start. */
+    if (o.refresh && (!old || Number.isFinite(old.signedInAt))) o.signedInAt = old ? old.signedInAt : now;
     localStorage.setItem(TK, JSON.stringify(o));
     if (t.id_token) { var c = claims(t.id_token); if (c) localStorage.setItem(AC, JSON.stringify(c)); }
     return o;
@@ -66,6 +70,9 @@
     if (!refreshing) refreshing = tokenCall({ grant_type: 'refresh_token', refresh_token: t.refresh, client_id: CID, scope: SCOPE }).then(function (j) {
       if (localStorage.getItem(TK) !== savedToken) return jget(TK);
       return save(j, t);
+    }, function (e) {
+      if (localStorage.getItem(TK) !== savedToken) return jget(TK);
+      throw e;
     }).finally(function () { refreshing = null; });
     var renewed = await refreshing;
     return renewed ? renewed.access : null;
@@ -74,6 +81,12 @@
   U.odAuth = {
     signedIn: function () { return !!jget(TK); },
     token: access,
+    /* Not a provider-supplied expiry or a promise the sign-in will last. Never use this to block access. */
+    renewalEstimate: function () {
+      var t = jget(TK);
+      if (!t || !t.refresh || !Number.isFinite(t.signedInAt) || t.signedInAt <= 0) return null;
+      return { start: t.signedInAt, end: t.signedInAt + SPA_LIFETIME };
+    },
     account: function () { return jget(AC); },
     /* Go to Microsoft to sign in. */
     login: async function () {
@@ -105,8 +118,7 @@
         }));
         return 'ok';
       } catch (e) {
-        localStorage.removeItem(TK);
-        localStorage.removeItem(AC);
+        /* A cancelled or failed renewal must not discard a still usable existing session. */
         return 'failed';
       }
     },

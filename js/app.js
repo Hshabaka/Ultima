@@ -92,12 +92,95 @@
     wstop();
   }
 
+  /* ============ OneDrive sign-in estimate (this browser only) ============ */
+  var odArc = document.querySelector('#od-clock-ring .remaining');
+  var odClock = 0, odNote, odNoteText, odSignIn, odBadge, odRenewMessage = '';
+  var MINUTE = 60000, OD_WARNING = 5 * MINUTE;
+  var odDate = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: '2-digit' });
+  var odTime = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+
+  function updateOneDrive() {
+    clearTimeout(odClock);
+    var signedIn = U.odAuth.signedIn(), guess = signedIn ? U.odAuth.renewalEstimate() : null;
+    var denied = signedIn && U.sync.status.kind === 'auth' && U.sync.status.store === 'OneDrive';
+    var left = guess ? guess.end - Date.now() : Infinity;
+    /* If the local clock jumped backwards, don't show a countdown from a future sign-in. */
+    if (guess && left > guess.end - guess.start) { guess = null; left = Infinity; }
+    var due = !denied && left <= 0, soon = !denied && left > 0 && left <= OD_WARNING;
+    var warning = denied || due || soon;
+    btn.classList.toggle('od-timed', !!guess || denied);
+    btn.classList.toggle('od-warning', warning);
+    btn.classList.toggle('od-soon', soon);
+    if (guess && !warning) {
+      odArc.setAttribute('stroke-dasharray', (left * 100 / (guess.end - guess.start)).toFixed(3) + ' 100');
+    }
+    var label = denied ? 'OneDrive needs sign-in' : due ? 'Estimated OneDrive renewal time reached' : soon ? 'OneDrive renewal estimated within 5 minutes' : '';
+    btn.setAttribute('aria-label', label ? 'Account: ' + label : btn.classList.contains('on') ? 'Account, connected' : 'Sign in, not connected');
+    btn.title = label || (btn.classList.contains('on') ? 'Connected' : 'Not connected');
+
+    if (odBadge && odBadge.isConnected) {
+      odBadge.classList.toggle('needs-signin', denied);
+      odBadge.title = 'OneDrive: ' + (denied ? 'needs sign-in' : signedIn ? 'connected' : 'not connected');
+      odBadge.setAttribute('aria-label', odBadge.title);
+    }
+    if (odNote && odNote.isConnected) {
+      var msg = '';
+      if (denied) msg = 'OneDrive needs sign-in again.';
+      else if (guess) {
+        var when = odDate.format(guess.end) + ', ' + odTime.format(guess.end);
+        if (due) msg = 'OneDrive: you may need to sign in again. Estimated renewal time was ' + when + '.';
+        else msg = 'OneDrive: you may need to sign in again around ' + when + ' (' + leftText(left) + ').';
+      } else if (signedIn) msg = 'No OneDrive estimate yet. It starts after your next OneDrive sign-in here.';
+      odNote.hidden = !msg;
+      odNote.classList.toggle('od-warning', warning);
+      var text = odRenewMessage || msg;
+      if (odNoteText.textContent !== text) odNoteText.textContent = text;
+      odSignIn.hidden = !signedIn || (!!guess && !warning);
+    }
+    if (signedIn && !document.hidden && left > 0 && Number.isFinite(left)) {
+      /* Wake on the next displayed minute or state boundary, independently of sync. */
+      odClock = setTimeout(updateOneDrive, left % MINUTE || MINUTE);
+    }
+  }
+  function leftText(ms) {
+    var minutes = Math.ceil(ms / MINUTE), h = Math.floor(minutes / 60), m = minutes % 60;
+    return (h ? h + 'h' + (m ? ' ' : '') : '') + (m ? m + 'm' : '') + ' left';
+  }
+  function makeOdNote() {
+    odRenewMessage = '';
+    odNote = el('div', null, 'od-renewal');
+    odNoteText = el('span');
+    odSignIn = el('button', 'Sign in to OneDrive again');
+    odSignIn.type = 'button';
+    odSignIn.onclick = async function () {
+      var b = this;
+      odRenewMessage = '';
+      if (U.session.changing) return;
+      b.disabled = true;
+      try {
+        if (U.record.isBusy()) { odRenewMessage = 'Stop the recording and wait for it to save before signing in again.'; return; }
+        var a = document.activeElement;
+        if (a && a !== b && a.blur) a.blur();
+        var outline = U.outline.current;
+        if (outline) { outline.flushAll(); await outline.q; }
+        if (document.getElementById('savemsg')) { odRenewMessage = 'An edit is still not saved. Retry the edit before signing in again.'; return; }
+        if (U.record.isBusy()) { odRenewMessage = 'Stop the recording and wait for it to save before signing in again.'; return; }
+        if (!U.session.changing) await U.session.login('od');
+      } catch (e) {
+        odRenewMessage = 'Could not start OneDrive sign-in. Try again.';
+      } finally {
+        if (b.isConnected) { b.disabled = false; updateOneDrive(); }
+      }
+    };
+    odNote.append(odNoteText, odSignIn);
+    return odNote;
+  }
+
   /* ============ Sign-in button state ============ */
   function paint() {
     var on = U.session.signedIn();
     btn.classList.toggle('on', on);
-    btn.setAttribute('aria-label', on ? 'Account, connected' : 'Sign in, not connected');
-    btn.title = on ? 'Connected' : 'Not connected';
+    updateOneDrive();
   }
 
   /* ============ Zoom (View tab) ============ */
@@ -348,6 +431,11 @@
   function openPop(err) {
     pop.textContent = '';
     var act = U.session.active();
+    if (err) {
+      var m = el('span', err);
+      m.id = 'msg';
+      pop.appendChild(m);
+    }
     if (act.length) {
       var cl = el('div', null, 'mclouds');
       U.remotes.forEach(function (r) {
@@ -356,17 +444,14 @@
         av.setAttribute('role', 'img');
         av.setAttribute('aria-label', r.name + (on ? ': connected' : ': not connected'));
         av.title = av.getAttribute('aria-label');
+        if (r.id === 'od') odBadge = av;
         cl.appendChild(av);
       });
       pop.appendChild(cl);
+      if (U.odAuth.signedIn()) pop.appendChild(makeOdNote());
       pop.appendChild(menuBar(true));
     } else {
       pop.appendChild(menuBar(false));
-      if (err) {
-        var m = el('span', err);
-        m.id = 'msg';
-        pop.appendChild(m);
-      }
       U.remotes.forEach(function (r) {
         var c = el('button', 'Continue with ' + r.name);
         c.type = 'button';
@@ -375,6 +460,7 @@
       });
     }
     pop.hidden = false;
+    updateOneDrive();
   }
 
   /* ============ Log out (warns when edits have not reached a store) ============ */
@@ -467,14 +553,19 @@
 
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { tick(); watchDbx(); } });
   addEventListener('online', function () { tick(); watchDbx(); });
+  document.addEventListener('visibilitychange', updateOneDrive);
+  addEventListener('pageshow', paint);
   addEventListener('storage', function (e) {
-    if (e.key !== 'ultima.dbx.token' && e.key !== 'ultima.od.token') return;
-    if (!e.newValue) { paint(); schedule(); U.refresh(); }
+    if (e.storageArea !== localStorage || (e.key && e.key !== 'ultima.dbx.token' && e.key !== 'ultima.od.token')) return;
+    paint();
+    if (!pop.hidden && (!e.key || !e.oldValue || !e.newValue)) openPop();
+    if (!e.newValue) { schedule(); U.refresh(); }
   });
 
   /* Status changes drive the wave ring, the Settings note and the Review row. */
   U.sync.onChange(function (s) {
     if (s.phase === 'syncing') waveStart(); else waveStop();
+    updateOneDrive();
     if (stEl) stEl.textContent = U.sync.text();
     if (reviewRow) reviewRow.hidden = !s.conflicts;
   });
@@ -555,7 +646,7 @@
     localStorage.removeItem('ultima-txq'); localStorage.removeItem('ultima-txlog');
     localStorage.removeItem('ultima.dbx.cursor');   /* old version kept it in localStorage; sync now keeps it in the store */
     var fin = await U.session.finishLogin();
-    if (fin === 'failed') { openPop('Sign-in did not finish. Try again.'); paint(); U.refresh(); return; }
+    if (fin === 'failed') openPop('Sign-in did not finish. Try again.');
     paint();
     schedule();
     U.refresh();
