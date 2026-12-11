@@ -229,22 +229,36 @@
   /* After a rename every stored copy of the reference (lines, tag fields, the saved link, this device's download) follows the new name and version. */
   async function relink(oldItem, newItem) {
     var jobs = [], t = await U.tree.load();
-    Object.keys(t.nodes).forEach(function (id) { if (same(t.nodes[id].cloud, oldItem)) jobs.push(U.tree.patch(id, { cloud: newItem, title: newItem.name })); });
+    Object.keys(t.nodes).forEach(function (id) {
+      if (!same(t.nodes[id].cloud, oldItem)) return;
+      jobs.push(U.tree.change(id, function (n) {
+        if (same(n.cloud, oldItem)) return { cloud: newItem, title: n.title === oldItem.name ? newItem.name : n.title };
+      }));
+    });
+    function replaceLinks(j, apply) {
+      var values = j.values || {}, hit = false;
+      Object.keys(values).forEach(function (tg) {
+        Object.keys(values[tg] || {}).forEach(function (f) {
+          if (same(values[tg][f], oldItem)) { if (apply) values[tg][f] = newItem; hit = true; }
+        });
+      });
+      return hit;
+    }
+    function parse(text) { try { return JSON.parse(text); } catch (e) { return null; } }
     var rows = await U.data.list('/tagdata/');
     rows.forEach(function (r) {
-      try {
-        var j = JSON.parse(r.content), values = j.values || {}, hit = false;
-        Object.keys(values).forEach(function (tg) { Object.keys(values[tg] || {}).forEach(function (f) { if (same(values[tg][f], oldItem)) { values[tg][f] = newItem; hit = true; } }); });
-        if (hit) jobs.push(U.data.save(r.path, JSON.stringify(j)));
-      } catch (e) { /* invalid tag row */ }
+      var snapshot = parse(r.content);
+      if (!snapshot || !replaceLinks(snapshot, false)) return;
+      jobs.push(U.data.change(r.path, function (text) {
+        var current = parse(text);
+        if (current && replaceLinks(current, true)) return JSON.stringify(current);
+      }));
     });
     await Promise.all(jobs);
-    var kept = await U.data.list(await linkPath(oldItem));
-    if (kept.length) {
-      var place = 'Home';
-      try { place = String(JSON.parse(kept[0].content).place || 'Home'); } catch (e) { /* default place */ }
-      await U.data.save(kept[0].path, JSON.stringify({ item: newItem, place: place }));
-    }
+    await U.data.change(await linkPath(oldItem), function (text) {
+      var current = parse(text);
+      if (current && same(current.item, oldItem)) { current.item = newItem; return JSON.stringify(current); }
+    });
     var local = await lookup(oldItem);
     if (local) {
       var who = account(oldItem.provider);
