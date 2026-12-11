@@ -61,7 +61,7 @@
         lib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob(parts, { type: 'text/javascript' }));
         return fetch(src);
       }).then(function (r) { return r.arrayBuffer(); }).then(function (buf) {
-        return lib.getDocument({ data: buf }).promise;
+        return lib.getDocument({ data: buf, isEvalSupported: false }).promise;
       }).then(async function (pdf) {
         var m = document.getElementById('m');
         var wrap = document.createElement('div');

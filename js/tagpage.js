@@ -97,13 +97,10 @@
 
   /* tagdata for every item, read once per render. */
   async function allData() {
-    var recs = await U.data.list(U.tags.TDIR), map = {};
+    var recs = await U.data.list(U.tags.TDIR), map = Object.create(null);
     recs.forEach(function (r) {
-      if (r.deleted) return;
-      try {
-        var n = JSON.parse(r.content);
-        if (n && n.id) map[String(n.id)] = { tags: Array.isArray(n.tags) ? n.tags.map(String) : [], values: n.values || {} };
-      } catch (e) { /* unreadable file never breaks the page */ }
+      var data = U.tags.parseData(r);
+      map[data.id] = data;
     });
     return map;
   }
@@ -802,7 +799,9 @@
     var dmap = await allData();
     var tree = await U.tree.load();
     var items = [];
-    (await U.tags.items(def0.id)).forEach(function (nid) {
+    Object.keys(dmap).filter(function (nid) {
+      return dmap[nid].tags.indexOf(def0.id) >= 0;
+    }).forEach(function (nid) {
       var node = tree.get(nid);
       if (!node || node.deleted) return;
       items.push({ node: node, vals: (dmap[nid] && dmap[nid].values[def0.id]) || {} });

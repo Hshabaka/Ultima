@@ -324,7 +324,10 @@
         await remoteDeleted(R, l);
       }
     }
-    if (res.cursor) await store.setMeta(ck, res.cursor);
+    if (res.cursor) {
+      await store.setMeta(ck, res.cursor);
+      if (id === 'dbx' && !cursor && U.onDropboxCursorReady) U.onDropboxCursorReady();
+    }
     if (res.sig) await store.setMeta('sig.' + id, res.sig);
   }
 

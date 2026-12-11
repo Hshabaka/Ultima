@@ -21,10 +21,15 @@ def collect():
 def build():
     files = collect()
     h = hashlib.sha256()
+    digests = {}
     for f in files:
+        with open(os.path.join(ROOT, f), 'rb') as served:
+            digest = hashlib.sha256(served.read()).digest()
         h.update(f.encode() + b'\0')
-        h.update(hashlib.sha256(open(os.path.join(ROOT, f), 'rb').read()).digest())
-    return {'v': h.hexdigest()[:10], 'files': ['./'] + files}
+        h.update(digest)
+        digests[f] = digest.hex()
+    digests['./'] = digests['index.html']
+    return {'v': h.hexdigest()[:10], 'files': ['./'] + files, 'sha256': digests}
 
 if __name__ == '__main__':
     data = build()
