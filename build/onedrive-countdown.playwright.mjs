@@ -131,7 +131,7 @@ try {
     assert.equal(await p.locator(clock).evaluate(n => getComputedStyle(n).animationName), 'none');
     await click(p, '#signin');
     if (shots) await p.screenshot({ path: shots + '/ultima-onedrive-warning-oled.png' });
-    await p.evaluate(() => window.Ultima.runSync());
+    await p.evaluate(() => window.Ultima.runSync(true));
     assert.match(await text(p), /OneDrive needs sign-in again/);
     await visible(p, '#pop [aria-label="OneDrive: needs sign-in"]');
     assert.equal(await p.locator('#signin').getAttribute('aria-label'), 'Account: OneDrive needs sign-in');
