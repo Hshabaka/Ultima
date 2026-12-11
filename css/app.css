@@ -953,3 +953,7 @@ body.selmode .addbar{display:none !important}
 /* Align the home outline controls on the bullet centre across text, task, and cloud-file rows. */
 .oline{align-items:center}
 .oline>.cbx{margin-top:0}
+
+
+/* Keep Dropbox and OneDrive file rows centered with the outline dot. */
+.oline .cl-line{margin-top:0}
