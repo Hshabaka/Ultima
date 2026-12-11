@@ -378,49 +378,83 @@
   }
 
   /* ============ Log out (warns when edits have not reached a store) ============ */
-  async function doLogout() {
-    pop.hidden = true;
-    await U.cloudUI.clear().catch(function () {});
-    await U.store.clear();          /* the device copy goes; the stores keep everything that synced */
-    U.sync.stop();
-    await U.session.logout();
-    paint();
-    schedule();
-    U.refresh();
+  function withSyncLock(fn) {
+    return navigator.locks && navigator.locks.request ? navigator.locks.request('ultima.sync', fn) : fn();
   }
 
-  /* Disconnect one store. The data stays on this device and keeps syncing with the other store.
-     The last store goes through the normal log out (it clears this device after a warning). */
+  /* Disconnect a provider without clearing device data or racing a sync acknowledgement. */
   async function disconnect(r) {
     if (U.session.active().length <= 1) { U.modal.close(); logout(); return; }
-    await U.cloudUI.clear(r.id).catch(function () {});
-    await U.session.logout(r.id);
-    await U.sync.forget(r.id);
-    paint();
-    U.sync.recount();
-    openSettings();
+    if (U.session.changing) return;
+    U.session.changing = true;
+    try {
+      await U.sync.running;
+      await U.audio.idle();
+      await withSyncLock(async function () {
+        await U.cloudUI.clear(r.id).catch(function () {});
+        await U.session.logout(r.id);
+        await U.sync.forget(r.id);
+      });
+      paint(); openSettings();
+    } catch (e) {
+      paint(); U.refresh();
+      await U.modal.ask('Could not finish disconnecting', 'Check which accounts are connected in Settings.', [{ label: 'OK', value: true }], true);
+    } finally { U.session.changing = false; schedule(); }
   }
 
   async function logout() {
-    var n = 0;
-    try { n = await U.store.dirtyCount(); } catch (e) { /* store broken: still allow log out */ }
-    if (!n) { doLogout(); return; }
+    if (U.session.changing) return;
+    U.session.changing = true;
     pop.hidden = true;
-    var answer = await U.modal.ask('Log out',
-      n + (n === 1 ? ' edit has' : ' edits have') + ' not synced yet. ' +
-      'Logging out removes the copy on this device, so ' + (n === 1 ? 'that edit is' : 'those edits are') + ' lost.',
-      [{ label: 'Stay logged in', value: 'stay', primary: true }, { label: 'Log out anyway', value: 'out' }],
-      'stay');
-    if (answer === 'out') doLogout();
+    try {
+      var rootView = document.getElementById('view');
+      var active = document.activeElement;
+      if (active && active.blur) active.blur();
+      if (rootView) rootView.inert = true;
+      var outline = U.outline && U.outline.current;
+      if (outline) { outline.flushAll(); await outline.q; }
+      if (U.record.isBusy()) {
+        await U.modal.ask('Finish your recording first', 'Stop the recording before you log out.', [{ label: 'OK', value: true }], true);
+        return;
+      }
+      await U.sync.running;
+      await U.audio.idle();
+      var state = await U.store.logoutState();
+      for (;;) {
+        if (state.edits || state.recordings) {
+          var answer = await U.modal.ask('Log out',
+            'Waiting to sync: ' + state.edits + ' edit(s) and ' + state.recordings + ' recording(s). Logging out removes the local copies.',
+            [{ label: 'Stay logged in', value: 'stay', primary: true }, { label: 'Log out anyway', value: 'out' }], 'stay');
+          if (answer !== 'out') return;
+        }
+        state = await withSyncLock(async function () {
+          var result = await U.store.logoutState(state.key);
+          if (result.cleared) {
+            U.sync.stop(); U.record.stopPlay();
+            await U.session.logout();
+            await U.cloudUI.clear();
+          }
+          return result;
+        });
+        if (state.cleared) { paint(); U.refresh(); return; }
+      }
+    } catch (e) {
+      paint(); U.refresh();
+      await U.modal.ask('Could not finish logging out', 'Check your sign-in and try again. Ultima cannot confirm that local storage was cleared.', [{ label: 'OK', value: true }], true);
+    } finally {
+      if (rootView) rootView.inert = false;
+      U.session.changing = false;
+      schedule();
+    }
   }
 
   /* ============ Sync timer ============ */
   var timer = null;
-  function syncOn() { return syncPrefOn() && U.session.signedIn(); }
+  function syncOn() { return !U.session.changing && syncPrefOn() && U.session.signedIn(); }
 
   /* The one entry point used by the timer, by edits, and by the conflict dialog. */
   U.runSync = function () {
-    if (document.hidden || !navigator.onLine) return Promise.resolve();
+    if (U.session.changing || !U.session.signedIn() || document.hidden || !navigator.onLine) return Promise.resolve();
     return U.sync.run().then(function () { return U.audio.flush(); });
   };
 
@@ -433,6 +467,10 @@
 
   document.addEventListener('visibilitychange', function () { if (!document.hidden) { tick(); watchDbx(); } });
   addEventListener('online', function () { tick(); watchDbx(); });
+  addEventListener('storage', function (e) {
+    if (e.key !== 'ultima.dbx.token' && e.key !== 'ultima.od.token') return;
+    if (!e.newValue) { paint(); schedule(); U.refresh(); }
+  });
 
   /* Status changes drive the wave ring, the Settings note and the Review row. */
   U.sync.onChange(function (s) {
