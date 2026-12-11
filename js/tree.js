@@ -165,7 +165,7 @@
   }
 
   /* Serialize and save through the data API (sync does the rest). */
-  function saveNode(n) {
+  function encodeNode(n) {
     var o = {};
     for (var k in (n._x || {})) o[k] = n._x[k];
     o.v = FMT; o.id = n.id; o.parent = n.parent; o.title = n.title; o.order = n.order; o.deleted = !!n.deleted;
@@ -181,7 +181,11 @@
     if (n.plain) o.plain = true;
     if (n.deleted && n.dt) o.dt = n.dt;
     if (n.tab) o.tab = n.tab;
-    return U.data.save(nodePath(n.id), JSON.stringify(o));
+    return JSON.stringify(o);
+  }
+
+  function saveNode(n) {
+    return U.data.save(nodePath(n.id), encodeNode(n));
   }
 
   U.tree = {
@@ -222,22 +226,27 @@
       }
       if (patch.title !== undefined) n.title = String(patch.title);
       if (patch.order !== undefined) n.order = +patch.order || 0;
-      await saveNode(n);
-      return n;
+      var fields = {};
+      if (patch.parent !== undefined) fields.parent = n.parent;
+      if (patch.title !== undefined) fields.title = n.title;
+      if (patch.order !== undefined) fields.order = n.order;
+      return U.tree.patch(id, fields);
     },
 
     /* Change some fields of ONE node file, starting from what is in the device store right now
        (not from a tree loaded earlier), so an edit to one field never undoes a change pulled in the meantime.
        patch: any of title, parent, order, cb, t, ref, url, img, fl, deleted, plain. A node not in the store is created from the patch. */
     patch: async function (id, patch) {
-      var rec = await U.store.get(nodePath(id)), n;
-      var p = rec && !rec.deleted ? parse(rec) : null;
-      if (p && p.node) n = p.node;
-      else n = { id: id, parent: null, title: '', order: 0, deleted: false, cb: 0, t: '', ref: '', url: '', img: '', fl: [], tab: '', _x: {} };
-      ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'deleted', 'lk', 'dt', 'a', 'cloud', 'plain', 'tab'].forEach(function (k) {
-        if (patch[k] !== undefined) n[k] = patch[k];
+      var path = nodePath(id), n;
+      await U.data.change(path, function (text) {
+        var p = text !== null ? parse({ path: path, content: text }) : null;
+        if (p && p.problem) throw new Error(p.problem);
+        n = p ? p.node : { id: id, parent: null, title: '', order: 0, deleted: false, cb: 0, t: '', ref: '', url: '', img: '', fl: [], tab: '', _x: {} };
+        ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'deleted', 'lk', 'dt', 'a', 'cloud', 'plain', 'tab'].forEach(function (k) {
+          if (patch[k] !== undefined) n[k] = patch[k];
+        });
+        return encodeNode(n);
       });
-      await saveNode(n);
       return n;
     },
 
@@ -249,7 +258,7 @@
         var cur = t.get(stack.pop());
         if (!cur || cur.deleted) continue;
         cur.deleted = true; cur.dt = dt;
-        await saveNode(cur);
+        await U.tree.patch(cur.id, { deleted: true, dt: dt });
         done++;
         t.children(cur.id).forEach(function (c) { stack.push(c.id); });
       }
