@@ -10,8 +10,8 @@
    - turns failures into an Error with a .kind: network, auth, scope, limit, conflict, notfound, reset, api, server.
 
    A file's version (rev) is its eTag. Writes send it back (If-Match), so Microsoft refuses instead of overwriting.
-   Speed: a small file is one PUT (not an upload session); a pull that already knows the version reads only the content;
-   the listing asks Microsoft for changes only (delta), with the full listing as the fallback. */
+   Small existing files use a single PUT. Pulls confirm that a downloaded file still matches its listed version.
+   Listing uses delta with a full-list fallback. */
 (function () {
   'use strict';
   var U = window.Ultima;
@@ -70,51 +70,69 @@
     throw fail('limit', 'OneDrive asked to slow down');
   }
 
-  function get(url) {
-    return call(function (t) { return fetch(url, { headers: { Authorization: 'Bearer ' + t }, cache: 'no-store' }); });
+  function graphUrl(value) {
+    var u;
+    try { u = new URL(value); } catch (e) { throw fail('server', 'Invalid OneDrive API URL'); }
+    if (u.origin !== 'https://graph.microsoft.com' || u.username || u.password) throw fail('server', 'Unexpected OneDrive API host');
+    return u.href;
+  }
+
+  function signedFileUrl(value) {
+    var u;
+    try { u = new URL(value); } catch (e) { throw fail('server', 'Invalid OneDrive upload URL'); }
+    if (u.protocol !== 'https:' || u.username || u.password || u.port || !/(?:^|\.)(?:1drv\.com|sharepoint\.com|microsoftpersonalcontent\.com)$/.test(u.hostname)) {
+      throw fail('server', 'Unexpected OneDrive file host');
+    }
+    return u.href;
+  }
+
+  function get(url, allowRedirect) {
+    var target = graphUrl(url);
+    return call(function (t) { return fetch(target, { headers: { Authorization: 'Bearer ' + t }, cache: 'no-store', redirect: allowRedirect ? 'follow' : 'error' }); });
   }
 
   /* Read a delta answer to its end. -> { entries, link, unnamed } */
   async function deltaRead(url) {
-    var entries = [], link = null, unnamed = false, guard = 0;
+    var items = new Map(), entries = [], link = null, unnamed = false, guard = 0;
     while (url && guard++ < 500) {
       var j = await (await get(url)).json();
       (j.value || []).forEach(function (it) {
-        /* Notes live directly under approot. A subfolder's files are never notes. */
-        var parentPath = it.parentReference && it.parentReference.path;
-        if (parentPath && /(?:^|\/)(?:cloud%20files|cloud files)(?:\/|$)/i.test(parentPath)) return;
-        if (it.deleted) {
-          var dp = it.name ? dec(it.name) : null;
-          if (dp && isSynced(dp)) entries.push({ path: dp, tag: 'deleted', folder: false });
-          else if (!it.name) unnamed = true;
-          return;
-        }
-        if (!it.file) return;
-        var p = dec(it.name);
-        if (p && isSynced(p)) entries.push({ path: p, tag: 'file', rev: it.eTag, modified: it.lastModifiedDateTime });
+        var key = it.id || (it.name && it.name.toLowerCase());
+        if (!key) { if (it.deleted) unnamed = true; return; }
+        items.delete(key);
+        items.set(key, it);
       });
       link = j['@odata.deltaLink'] || link;
       url = j['@odata.nextLink'] || null;
     }
+    if (url || !link) throw fail('server', 'Incomplete OneDrive change listing');
+    link = graphUrl(link);
+    items.forEach(function (it) {
+      var parentPath = it.parentReference && it.parentReference.path;
+      if (parentPath && /(?:^|\/)(?:cloud%20files|cloud files)(?:\/|$)/i.test(parentPath)) return;
+      if (it.deleted && !it.name) { unnamed = true; return; }
+      if (!it.name || (!it.file && !it.deleted)) return;
+      var p = dec(it.name);
+      if (p && isSynced(p)) entries.push(it.deleted ? { path: p, tag: 'deleted', folder: false }
+        : { path: p, tag: 'file', rev: it.eTag, modified: it.lastModifiedDateTime });
+    });
     return { entries: entries, link: link, unnamed: unnamed };
   }
 
   /* The whole folder in one pass; the signature lets sync skip a listing that is the same as the last one. */
   async function plainList() {
     var url = API + '/children?$select=name,eTag,lastModifiedDateTime,file&$top=200', entries = [];
-    try {
-      while (url) {
-        var j = await (await get(url)).json();
-        (j.value || []).forEach(function (it) {
-          if (!it.file) return;
-          var p = dec(it.name);
-          if (p && isSynced(p)) entries.push({ path: p, tag: 'file', rev: it.eTag, modified: it.lastModifiedDateTime });
-        });
-        url = j['@odata.nextLink'] || null;
-      }
-    } catch (e) {
-      if (e.kind !== 'notfound') throw e;
-      entries = [];
+    var visited = new Set();
+    while (url) {
+      if (visited.has(url)) throw fail('server', 'OneDrive repeated a listing page');
+      visited.add(url);
+      var j = await (await get(url)).json();
+      (j.value || []).forEach(function (it) {
+        if (!it.file || !it.name) return;
+        var p = dec(it.name);
+        if (p && isSynced(p)) entries.push({ path: p, tag: 'file', rev: it.eTag, modified: it.lastModifiedDateTime });
+      });
+      url = j['@odata.nextLink'] || null;
     }
     var sig = entries.map(function (e) { return e.path.toLowerCase() + '@' + e.rev; }).sort().join('|') || 'empty';
     return { entries: entries, cursor: 'ls', full: true, sig: sig };
@@ -155,14 +173,15 @@
       }
     },
 
-    /* -> { text, rev, modified }. known = { rev, modified } from the listing: then it is one request.
-       If the file changed in between, the text is newer than the rev, and the next pull reads it again. Without known, the version is read first. */
+    /* Bind returned bytes to a stable revision across metadata and content reads. */
     download: async function (path, known) {
       var m = known && known.rev ? known : await U.od.meta(path);
       if (!m) throw fail('notfound', 'not found');
-      var r = await get(itemUrl(path) + '/content');
-      if (isBin(path)) return { text: await U.blob.fromBlob(new Blob([await r.arrayBuffer()], { type: 'audio/webm' })), rev: m.rev, modified: m.modified };
-      return { text: await r.text(), rev: m.rev, modified: m.modified };
+      var r = await get(itemUrl(path) + '/content', true);
+      var text = isBin(path) ? await U.blob.fromBlob(new Blob([await r.arrayBuffer()], { type: 'audio/webm' })) : await r.text();
+      var after = await U.od.meta(path);
+      if (!after || after.rev !== m.rev) throw fail('conflict', 'OneDrive file changed while reading');
+      return { text: text, rev: m.rev, modified: m.modified };
     },
 
     /* Write only if the file is still at rev (rev empty = only if it does not exist yet).
@@ -184,13 +203,14 @@
         if (rev) h['If-Match'] = rev;
         return fetch(itemUrl(path) + '/createUploadSession', { method: 'POST', headers: h, body: JSON.stringify({ item: item }) });
       })).json();
+      var uploadUrl = signedFileUrl(s.uploadUrl);
       for (var from = 0; from < total; from += CHUNK) {
         var to = Math.min(from + CHUNK, total);
         var r;
         try {
           /* the upload address is already signed: no Authorization header here */
-          r = await fetch(s.uploadUrl, {
-            method: 'PUT', headers: { 'Content-Range': 'bytes ' + from + '-' + (to - 1) + '/' + total }, body: bytes.slice(from, to)
+          r = await fetch(uploadUrl, {
+            method: 'PUT', redirect: 'error', credentials: 'omit', headers: { 'Content-Range': 'bytes ' + from + '-' + (to - 1) + '/' + total }, body: bytes.slice(from, to)
           });
         } catch (e) { throw fail('network', 'No connection'); }
         if (r.status === 412 || r.status === 409) throw fail('conflict', 'changed');
