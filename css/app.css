@@ -740,6 +740,24 @@ main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 #hbar #signin.on{border-color:var(--ring)}
 #hbar #signin.sync{border-color:transparent}
 #hbar #spin{inset:-2px;width:36px;height:36px}
+/* OneDrive uses the normal teal ring for time left, and a distinct warning ring near renewal. */
+#hbar #signin.on.od-timed{border-color:transparent}
+#hbar #od-clock-ring{position:absolute;inset:-2px;width:36px;height:36px;display:none;pointer-events:none}
+#hbar #od-clock-ring circle{fill:none;stroke-width:2.5;stroke:var(--ring)}
+#hbar #od-clock-ring .track{opacity:.25}
+#hbar #od-clock-ring .remaining{transform:rotate(-90deg);transform-origin:center}
+#hbar #signin.od-timed:not(.sync) #od-clock-ring,#hbar #signin.od-warning #od-clock-ring{display:block}
+#hbar #signin.od-warning #od-clock-ring .remaining{stroke:var(--err);stroke-dasharray:none}
+#hbar #signin.od-warning.sync #od-clock-ring{transform:scale(.79)}
+#hbar #signin.od-soon #od-clock-ring{animation:od-renew-pulse 1.8s ease-in-out infinite}
+@keyframes od-renew-pulse{50%{opacity:.48}}
+@media (prefers-reduced-motion:reduce){#hbar #signin.od-soon #od-clock-ring{animation:none}}
+#pop:has(.od-renewal){width:270px}
+#pop .od-renewal{margin:0 0 10px;padding:0 1px;font-size:12.5px;line-height:1.35}
+#pop .od-renewal[hidden],#pop .od-renewal button[hidden]{display:none}
+#pop .od-renewal.od-warning span{color:var(--err)}
+#pop .od-renewal button{margin-top:6px;border-radius:999px}
+
 #bbar{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:0;border:0;border-radius:0;background:transparent;box-shadow:none;z-index:30}
 #bbar .rbtn{width:40px;height:40px}
 #bbar .rbtn.cur{border-color:var(--teal);box-shadow:0 0 0 1px var(--teal),var(--chsh)}
@@ -799,6 +817,7 @@ main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 /* Cloud state in the user menu: ring color for connected, quiet gray for not connected */
 #pop .av{border:2px solid var(--ring);box-shadow:var(--chsh);color:var(--fg)}
 #pop .av.off{border-color:var(--line);color:var(--muted);opacity:.6}
+#pop .av.needs-signin{border-color:var(--err)}
 /* Header: no separate strip. The page color runs from the very top; rows that scroll under the icons fade out instead of being cut off */
 #hbar::after{content:'';position:absolute;left:0;right:0;top:100%;height:16px;background:linear-gradient(to bottom,var(--bg),transparent);pointer-events:none}
 
