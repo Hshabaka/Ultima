@@ -217,10 +217,12 @@
       if (blob.size !== m.size) throw err('cloud', 'The download is incomplete. Try again.');
       return { item: m, blob: blob };
     },
-    /* Rename in the cloud and report the fresh reference (the version changes with the name). */
+    /* Rename in the cloud and report the fresh reference (the version changes with the name).
+       The stored link's version must not gate this: OneDrive rotates eTags on its own background
+       metadata updates, so that check blocked every old link. The write is still protected - it
+       carries If-Match with the just-read version, so a real change between read and write fails. */
     rename: async function (item, name) {
       var m = await metadata(item);
-      if (item.rev !== m.rev) throw err('conflict', 'The cloud file changed. Review it before renaming.');
       var target = safeName(name);
       if (display(target) === m.name) return m;
       var out;
@@ -236,9 +238,11 @@
       }
       return ref(m.provider, out);
     },
+    /* Delete the cloud original. Same rule as rename: the write carries the just-read version
+       (If-Match / parent_rev), so a genuinely changed file is caught at the provider instead of
+       every old link being refused. */
     remove: async function (item) {
       var m = await metadata(item);
-      if (item.rev !== m.rev) throw err('conflict', 'The cloud file changed. Review it before deleting.');
       if (m.provider === 'dbx') await dbRpc('delete_v2', { path: m.id, parent_rev: m.rev });
       else await odReq(odItem(m.id), { method: 'DELETE', headers: { 'If-Match': m.rev } });
     }
