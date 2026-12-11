@@ -61,6 +61,7 @@
     if (!page && !tag && !htab && (!U.views[id] || U.check().length)) id = 'home';
     var v = U.views[id];
     U.current = id;
+    var seq = ++U._renderSeq;
     var signedIn = U.session.signedIn();
     document.title = id === 'home' || !signedIn ? 'Ultima' : (v ? 'Ultima \u00b7 ' + v.title : 'Ultima');
     if (!signedIn) {
@@ -83,7 +84,6 @@
     try {
       /* Views render asynchronously. Render into a detached box and swap in only if this is still
          the latest render, so two quick renders (address change + refresh) never double the page. */
-      var seq = ++U._renderSeq;
       /* Free a bar parked by the previous view before its box is cleared; the new view re-parks it if it wants it. */
       if (U.outline && U.outline.addbar) U.outline.addbar.unpark();
       var host = document.createElement('div');
