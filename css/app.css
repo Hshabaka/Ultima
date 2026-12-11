@@ -948,3 +948,8 @@ body.selmode .addbar{display:none !important}
 .pcl .pcl-ico{flex:none;width:22px;height:22px;display:inline-grid;place-items:center;vertical-align:middle}
 .pcl .pcl-ico svg{width:20px;height:20px}
 .fpkrow .fpkbrand+.pkt{margin-right:auto}
+
+
+/* Align the home outline controls on the bullet centre across text, task, and cloud-file rows. */
+.oline{align-items:center}
+.oline>.cbx{margin-top:0}
