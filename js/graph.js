@@ -1,11 +1,11 @@
 /* Ultima Graph: a map of how things connect. Read only, nothing is written.
-   Dots:  the root (Home), its tabs, pages (lines that hold other lines) and any line that is tagged or linked, plus every tag.
+   Dots:  the root (Home), its tabs, all pages and any line that is tagged or linked, plus every tag.
    Lines between dots:
      Parent    an arrow from a parent (Home, a tab or a page) to each of its children
      Reference  an arrow back from the referenced page to the page containing the field or block
      Tag       a tagged line and its tag
-   Plain lines with nothing attached are left out and counted in the caption, so the map stays readable.
-   Big trees: at most MAX dots (the most connected ones). The layout stops by itself when it settles
+   Slash blocks without children, tags or links are left out.
+   Big trees: only optional dots can be trimmed. The layout stops by itself when it settles
    (and when the page is left or hidden), so it does not drain the battery.
    Tap a dot: opens that tab, page or tag. Drag a dot to move it, drag the background to pan, pinch or wheel to zoom. */
 (function () {
@@ -22,14 +22,14 @@
     defs.forEach(function (d) { byTag[d.id] = d; });
     var recs = await U.data.list(U.tags.TDIR), tdata = {};
     recs.forEach(function (r) { var d = U.tags.parseData(r); tdata[d.id] = d; });
-    var live = {}, kids = {}, live_n = 0;
+    var live = {}, kids = {};
     Object.keys(tree.nodes).forEach(function (id) {
       var n = tree.nodes[id];
       if (n.deleted || n._recovered) return;
       var ok = true, p = n, g = 0;
       while (p && p.parent && g++ < 1000) { p = tree.nodes[p.parent]; if (!p || p.deleted) { ok = false; break; } }
       if (!ok) return;
-      live[id] = n; live_n++;
+      live[id] = n;
       if (n.parent) kids[n.parent] = (kids[n.parent] || 0) + 1;
     });
     /* Home tabs are the first level under Home: top-level pages hang on their tab (no tab field = Not defined). */
@@ -49,7 +49,7 @@
     }
     Object.keys(live).forEach(function (id) {
       var n = live[id];
-      if (kids[id]) need[id] = 1;
+      if (kids[id] || U.outline.isRealPage(n)) need[id] = 1;
       if (n.t === 'ref' && n.ref && live[n.ref]) {
         if (n.parent && live[n.parent]) { refEdge('n' + n.parent, n.ref); need[n.parent] = 1; }
         else if (!n.parent) refEdge(topKey(n), n.ref);
@@ -72,7 +72,7 @@
     tabs.forEach(function (t) { add({ key: 'h/' + t.id, id: t.id, kind: 'tab', label: t.name, link: 'h/' + t.id }); });
     Object.keys(need).forEach(function (id) {
       var n = live[id];
-      add({ key: 'n' + id, id: id, kind: 'page', label: n.title || 'Untitled', link: 'p/' + id });
+      add({ key: 'n' + id, id: id, kind: 'page', required: U.outline.isRealPage(n), label: n.title || 'Untitled', link: 'p/' + id });
     });
     defs.forEach(function (d) { add({ key: 't' + d.id, id: d.id, kind: 'tag', label: '#' + d.name, color: d.color, link: 't/' + d.id }); });
     var edges = [];
@@ -85,11 +85,11 @@
     links.forEach(function (l) { edges.push({ a: idx[l[0]], b: idx[l[1]], type: 'link' }); });
     tagEdges.forEach(function (e) { edges.push({ a: idx['n' + e[0]], b: idx['t' + e[1]], type: 'tag' }); });
     edges.forEach(function (e) { nodes[e.a].deg++; nodes[e.b].deg++; });
-    var total = nodes.length;
-    if (total > MAX) {
-      nodes.forEach(function (n) { if (n.kind === 'root' || n.kind === 'tab') n.deg = 1e9; });
-      nodes.sort(function (a, b) { return b.deg - a.deg; });
-      nodes = nodes.slice(0, MAX);
+    if (nodes.length > MAX) {
+      var keep = [], optional = [];
+      nodes.forEach(function (n) { (n.required || n.kind === 'root' || n.kind === 'tab' ? keep : optional).push(n); });
+      optional.sort(function (a, b) { return b.deg - a.deg; });
+      nodes = keep.concat(optional.slice(0, Math.max(0, MAX - keep.length)));
     }
     /* rebuild index and edges (works for capped and uncapped) */
     var map = {}; nodes.forEach(function (n, i) { map[n.key] = i; });
@@ -104,8 +104,7 @@
     tagEdges.forEach(function (e) { if (map['n' + e[0]] != null && map['t' + e[1]] != null) E.push({ a: map['n' + e[0]], b: map['t' + e[1]], type: 'tag' }); });
     nodes.forEach(function (n) { n.deg = 0; });
     E.forEach(function (e) { nodes[e.a].deg++; nodes[e.b].deg++; });
-    var hidden = Math.max(0, live_n - Object.keys(need).length);
-    return { nodes: nodes, edges: E, total: total, hidden: hidden, current: null };
+    return { nodes: nodes, edges: E, current: null };
   }
 
   function css(name, fb) { var v = getComputedStyle(document.documentElement).getPropertyValue(name).trim(); return v || fb; }
@@ -160,12 +159,27 @@
       view.k = t.k; view.x = t.px - t.cx * view.k; view.y = t.py - t.cy * view.k;
     }
     function step() {
-      var i, j, a, b, dx, dy, d2, d, f, n = N.length;
-      for (i = 0; i < n; i++) for (j = i + 1; j < n; j++) {
-        a = N[i]; b = N[j]; dx = b.x - a.x; dy = b.y - a.y; d2 = dx * dx + dy * dy + 0.01;
-        if (d2 > 90000) continue;
-        f = 1400 / d2; d = Math.sqrt(d2); dx = dx / d * f; dy = dy / d * f;
+      var i, j, a, b, dx, dy, d, f, n = N.length;
+      function repel(a, b) {
+        var dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy + 0.01;
+        if (d2 > 90000) return;
+        var f = 1400 / (d2 * Math.sqrt(d2)); dx *= f; dy *= f;
         a.vx -= dx; a.vy -= dy; b.vx += dx; b.vy += dy;
+      }
+      if (n <= MAX) {
+        for (i = 0; i < n; i++) for (j = i + 1; j < n; j++) repel(N[i], N[j]);
+      } else {
+        /* Forces beyond 300 px are zero. Compare only points in neighboring grid cells. */
+        var cells = new Map();
+        N.forEach(function (p) {
+          var x = Math.floor(p.x / 300), y = Math.floor(p.y / 300);
+          for (var ox = -1; ox <= 1; ox++) for (var oy = -1; oy <= 1; oy++) {
+            var near = cells.get((x + ox) + ':' + (y + oy));
+            if (near) near.forEach(function (q) { repel(q, p); });
+          }
+          var key = x + ':' + y, cell = cells.get(key);
+          if (cell) cell.push(p); else cells.set(key, [p]);
+        });
       }
       E.forEach(function (e) {
         a = N[e.a]; b = N[e.b]; dx = b.x - a.x; dy = b.y - a.y; d = Math.sqrt(dx * dx + dy * dy) + 0.01;
@@ -265,7 +279,7 @@
     }
     setTimeout(function () { size(); if (!touched) fit(); draw(); }, 60);
     /* settle without animation first for small maps, so there is something steady to look at at once */
-    for (var s = 0; s < 220; s++) { step(); alpha = Math.max(0.05, alpha * 0.985); }
+    for (var s = 0, warm = N.length > MAX ? 4 : 220; s < warm; s++) { step(); alpha = Math.max(0.05, alpha * 0.985); }
     fit(); alpha = 0.05; draw();
     Object.keys(chips).forEach(function (key) { chips[key].disabled = false; });
     wake();

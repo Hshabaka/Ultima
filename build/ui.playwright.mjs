@@ -189,7 +189,7 @@ const PDFLEN = PDF.length, PNGLEN = files['od-file-2'].size;
     console.log('S2 DEBUG', JSON.stringify(st), 'pages:', ctx.pages().length, 'calls:', calls.filter(c => c.includes('od-file-1') || c.includes('1drv')).join(' | '));
     throw new Error('no viewer page');
   }
-  await pdfPage.waitForLoadState('domcontentloaded');
+  await pdfPage.waitForURL('**/viewer.html?*', { waitUntil: 'domcontentloaded' });
   assert.ok(pdfPage.url().startsWith(BASE + '/viewer.html?src=blob%3A'), 'viewer page with blob: ' + pdfPage.url());
   assert.ok(decodeURIComponent(pdfPage.url()).includes('type=application/pdf'));
   await pdfPage.waitForSelector('.pdfwrap canvas', { timeout: 15000 });
@@ -215,7 +215,7 @@ const PDFLEN = PDF.length, PNGLEN = files['od-file-2'].size;
     ctx.waitForEvent('page'),
     page.click('.oitem[data-id="' + ids.n2 + '"] .cl-open')
   ]);
-  await imgPage.waitForLoadState('domcontentloaded');
+  await imgPage.waitForURL('**/viewer.html?*', { waitUntil: 'domcontentloaded' });
   await imgPage.waitForSelector('img.view', { timeout: 10000 });
   const im = await imgPage.evaluate(async () => {
     var i = document.querySelector('img.view');
@@ -269,7 +269,7 @@ const PDFLEN = PDF.length, PNGLEN = files['od-file-2'].size;
     ctx.waitForEvent('page'),
     page.click('.oitem[data-id="' + ids.n2 + '"] .cl-open')
   ]);
-  await offPage.waitForLoadState('domcontentloaded');
+  await offPage.waitForURL('**/viewer.html?*', { waitUntil: 'domcontentloaded' });
   await offPage.waitForSelector('img.view', { timeout: 15000 });
   const off = await offPage.evaluate(async () => {
     var i = document.querySelector('img.view');
@@ -350,7 +350,9 @@ const PDFLEN = PDF.length, PNGLEN = files['od-file-2'].size;
     const hdr = route.request().headers()['dropbox-api-arg'];
     if (u.pathname.endsWith('/files/download')) {
       assert.equal(JSON.parse(hdr).path, 'rev:abc123abc123', 'download pins the known rev');
-      return route.fulfill({ status: 200, contentType: 'application/pdf', body: PDF });
+      /* Real Dropbox always answers octet-stream; the app must still open the PDF in the viewer
+         from its extension, exactly like OneDrive, instead of downloading it to the phone. */
+      return route.fulfill({ status: 200, contentType: 'application/octet-stream', body: PDF });
     }
     return route.fulfill({ status: 500, body: 'unmocked content' });
   });
@@ -400,6 +402,21 @@ const PDFLEN = PDF.length, PNGLEN = files['od-file-2'].size;
   await page.screenshot({ path: shotPath('12-dbx-row-phone') });
   console.log('S7a ok: identical rows for OneDrive and Dropbox', JSON.stringify(rowInfo));
 
+  /* online open: Dropbox answers octet-stream, but the extension routes to the viewer exactly like
+     OneDrive, and nothing is pushed to the browser's downloads (the phone's Download folder) */
+  const dlEvents = [];
+  page.on('download', d => dlEvents.push(d.suggestedFilename()));
+  const [viewPage] = await Promise.all([
+    ctx.waitForEvent('page'),
+    page.click('.oitem[data-id="' + ids.dbx + '"] .cl-open')
+  ]);
+  await viewPage.waitForURL('**/viewer.html?*', { waitUntil: 'domcontentloaded' });
+  await viewPage.waitForSelector('.pdfwrap canvas', { timeout: 20000 });
+  assert.deepEqual(dlEvents, [], 'no browser download fired');
+  await viewPage.screenshot({ path: shotPath('12b-dbx-online-viewer-phone') });
+  await viewPage.close();
+  console.log('S7a2 ok: Dropbox PDF opens in the viewer online, nothing downloaded to the phone');
+
   /* download for offline, badge flips to computer */
   await page.click('.oitem[data-id="' + ids.dbx + '"] .cl-ibtn[aria-label="Download for offline use"]');
   await page.waitForSelector('.oitem[data-id="' + ids.dbx + '"] .cl-status.local', { timeout: 15000 });
@@ -412,7 +429,7 @@ const PDFLEN = PDF.length, PNGLEN = files['od-file-2'].size;
     ctx.waitForEvent('page'),
     page.click('.oitem[data-id="' + ids.dbx + '"] .cl-open')
   ]);
-  await offPage.waitForLoadState('domcontentloaded');
+  await offPage.waitForURL('**/viewer.html?*', { waitUntil: 'domcontentloaded' });
   await offPage.waitForSelector('.pdfwrap canvas', { timeout: 20000 });
   const offD = await offPage.evaluate(() => {
     var c = document.querySelector('.pdfwrap canvas');
@@ -465,6 +482,7 @@ const PDFLEN = PDF.length, PNGLEN = files['od-file-2'].size;
   assert.equal(afterD.nodeRecord, null, 'dbx line fully purged');
   assert.equal(afterD.inDom, false, 'dbx line removed from the page');
   assert.equal(afterD.cacheLeft, 0, 'dbx device copy removed');
+  assert.deepEqual(dlEvents, [], 'still no browser download after the whole Dropbox flow');
   console.log('S7d ok: instant Dropbox delete purges everything', JSON.stringify(afterD));
   await ctx.close();
 }
@@ -494,7 +512,7 @@ const PDFLEN = PDF.length, PNGLEN = files['od-file-2'].size;
     ctx.waitForEvent('page'),
     page.click('.oitem[data-id="' + ids.n1 + '"] .cl-open')
   ]);
-  await pdfPage.waitForLoadState('domcontentloaded');
+  await pdfPage.waitForURL('**/viewer.html?*', { waitUntil: 'domcontentloaded' });
   await pdfPage.waitForSelector('.pdfwrap canvas', { timeout: 15000 });
   await pdfPage.waitForTimeout(1500);
   const v = await pdfPage.evaluate(() => {
@@ -515,7 +533,7 @@ const PDFLEN = PDF.length, PNGLEN = files['od-file-2'].size;
     ctx.waitForEvent('page'),
     page.click('.oitem[data-id="' + ids.n2 + '"] .cl-open')
   ]);
-  await imgPage.waitForLoadState('domcontentloaded');
+  await imgPage.waitForURL('**/viewer.html?*', { waitUntil: 'domcontentloaded' });
   await imgPage.waitForSelector('img.view', { timeout: 10000 });
   const im = await imgPage.evaluate(async () => {
     var i = document.querySelector('img.view');
@@ -534,6 +552,53 @@ const PDFLEN = PDF.length, PNGLEN = files['od-file-2'].size;
   await page.waitForSelector('.cl-renrow', { timeout: 10000 });
   await page.screenshot({ path: shotPath('12-rename-desktop') });
   await page.click('#sets .ubtn:not(.pri)'); /* cancel */
+  await ctx.close();
+}
+
+/* A page with no children, tags or slash blocks must appear at any depth. */
+{
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 760 } });
+  await routeAll(ctx);
+  const page = await boot(ctx);
+  await page.evaluate(async () => {
+    var U = window.Ultima;
+    var top = await U.tree.create({ title: 'Empty top page' });
+    var parent = await U.tree.create({ title: 'Parent page' });
+    await U.tree.create({ title: 'Empty nested page', parent: parent.id });
+    var input = await U.tree.create({ title: 'Slash block' });
+    await U.tree.patch(input.id, { plain: true, t: 'h' });
+    var removed = await U.tree.create({ title: 'Deleted page' });
+    await U.tree.patch(removed.id, { deleted: true });
+    window.graphDraw = { arcs: 0, labels: [] };
+    var proto = CanvasRenderingContext2D.prototype;
+    ['clearRect', 'arc', 'fillText'].forEach(function (name) {
+      var original = proto[name];
+      proto[name] = function (...args) {
+        if (this.canvas.classList.contains('gcv')) {
+          if (name === 'clearRect') window.graphDraw = { arcs: 0, labels: [] };
+          if (name === 'arc') window.graphDraw.arcs++;
+          if (name === 'fillText') window.graphDraw.labels.push(args[0]);
+        }
+        return original.apply(this, args);
+      };
+    });
+    U.go('graph');
+  });
+  await page.waitForSelector('.gchip:enabled');
+  const labels = await page.evaluate(() => window.graphDraw.labels);
+  for (const k of ['Empty top page', 'Empty nested page', 'Parent page']) assert.ok(labels.includes(k), k + ' missing');
+  for (const k of ['Slash block', 'Deleted page']) assert.ok(!labels.includes(k), k + ' should not be drawn');
+  await page.screenshot({ path: shotPath('16-graph-all-pages-phone') });
+  const expected = await page.evaluate(async () => {
+    var U = window.Ultima;
+    var tree = await U.tree.load();
+    for (var j = 0; j < 325; j++) tree.nodes['fixture' + j] = { title: 'Fixture ' + j, tab: 'nd' };
+    U.tree.load = async () => tree;
+    U.refresh();
+    return 325 + 3 + (await U.home.load()).length + 1;
+  });
+  await page.waitForFunction(n => window.graphDraw.arcs === n, expected);
+  console.log('GRAPH ok: empty top-level and nested pages appear; ' + expected + ' dots drawn without capping pages');
   await ctx.close();
 }
 

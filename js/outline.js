@@ -1777,6 +1777,7 @@
       addbar.sync();
       return o;
     },
+    isRealPage: isRealPage,
     pickPage: pickPage,
     readMedia: readMedia,
     saveMedia: saveMedia,
