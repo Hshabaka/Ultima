@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>File</title>
+<!-- Viewer lock-down: no network and no storage. The page only frames the same-origin blob it was handed. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src blob: data:; media-src blob:; frame-src blob:; child-src blob:; base-uri 'none'; form-action 'none'">
+<link rel="stylesheet" href="css/viewer.css">
+</head>
+<body>
+<main id="m"></main>
+<p id="bad" hidden>This file cannot be shown here. Open it from the app again.</p>
+<script src="js/viewer.js"></script>
+</body>
+</html>
