@@ -200,13 +200,6 @@
       browser(f);
     });
   }
-  async function references(item) {
-    var t = await U.tree.load(), count = 0;
-    Object.keys(t.nodes).forEach(function (id) { if (!t.nodes[id].deleted && same(t.nodes[id].cloud, item)) count++; });
-    var rows = await U.data.list('/tagdata/');
-    rows.forEach(function (r) { try { var values = JSON.parse(r.content).values || {}; Object.keys(values).forEach(function (t) { Object.keys(values[t] || {}).forEach(function (f) { if (same(values[t][f], item)) count++; }); }); } catch (e) { /* invalid tag row */ } });
-    return count;
-  }
   /* After a rename every stored copy of the reference (lines, tag fields, the saved link, this device's download) follows the new name and version. */
   async function relink(oldItem, newItem) {
     var jobs = [], t = await U.tree.load();
@@ -295,25 +288,17 @@
       heading('Delete cloud file' + (one ? '' : 's'), provs.length === 1 ? provs[0] : null, body, function () { finish(null); });
     });
     if (!pick || pick.scope !== 'cloud') return pick;
-    /* cloud delete: re-read every file and confirm once, so a stale or shared link never deletes quietly.
-       A file already gone from the cloud (null entry) is skipped; its line and download are still removed. */
-    var fresh = [], shared = 0, gone = 0;
+    /* cloud delete: re-read every file first, so a stale link never deletes blindly. A file already
+       gone from the cloud (null entry) is skipped; its line and download are still removed. No second
+       confirmation: he chose Delete from OneDrive, so it happens at once. */
+    var fresh = [];
     for (var i = 0; i < entries.length; i++) {
       var m = null;
-      try { m = await U.cloudFiles.metadata(entries[i].item); } catch (e) { if (!e || e.kind !== 'notfound') throw e; gone++; }
+      try { m = await U.cloudFiles.metadata(entries[i].item); } catch (e) { if (!e || e.kind !== 'notfound') throw e; }
       fresh.push(m);
-      if (m && (await references(m)) > 1) shared++;
     }
-    var msg;
-    if (gone === entries.length) msg = (one ? '"' + first.name + '" is' : 'All ' + entries.length + ' files are') + ' already gone from ' + pname + '. Remove the download and the line for good?';
-    else {
-      msg = one ? 'Delete "' + fresh[0].name + '" from ' + pname + '?' : 'Delete these ' + (entries.length - gone) + ' files from ' + pname + '?';
-      msg += ' This also removes the download on this device and the line, for good.';
-      if (gone) msg += gone === 1 ? ' One is already gone from ' + pname + '.' : ' ' + gone + ' are already gone from ' + pname + '.';
-      if (shared) msg += (one ? ' It is' : ' ' + shared + ' of them are') + ' linked in other places too; those links will stop working.';
-    }
-    var yes = await U.modal.ask('Delete from ' + pname + '?', msg, [{ label: 'Cancel', value: false, primary: true }, { label: 'Delete from ' + pname, value: true }], false);
-    if (!yes) return null;
+    /* He asked for no second confirmation: choosing Delete from OneDrive deletes at once.
+       The re-read above still guards against stale links (fresh metadata feeds the version check). */
     return { scope: 'cloud', items: fresh };
   }
   function line(raw, place, renamed) {
