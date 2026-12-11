@@ -953,3 +953,6 @@ body.selmode .addbar{display:none !important}
 /* Align the home outline controls on the bullet centre across text, task, and cloud-file rows. */
 .oline{align-items:center}
 .oline>.cbx{margin-top:0}
+
+/* Center cloud-file controls with their outline bullet. */
+.oline .cl-line{margin-top:0}
