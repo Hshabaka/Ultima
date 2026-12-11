@@ -26,7 +26,18 @@
     bar.appendChild(el('span', 'Update ready'));
     var go = el('button', 'Refresh');
     go.type = 'button';
-    go.onclick = function () { location.reload(); };
+    go.onclick = async function () {
+      go.disabled = true;
+      var a = document.activeElement;
+      if (a && a !== go && a.blur) a.blur();
+      try {
+        if (U.session.changing || U.record.isBusy() || !await U.outline.flushAndCheck() || U.session.changing || U.record.isBusy()) {
+          bar.firstChild.textContent = 'Finish saving before refresh';
+          return;
+        }
+        location.reload();
+      } finally { go.disabled = false; }
+    };
     var x = el('button', '×', 'x');
     x.type = 'button';
     x.setAttribute('aria-label', 'Hide update notice');
