@@ -152,3 +152,13 @@ test('Renames refuse a stale version and a taken name, keep the same name local,
   });
   assert.deepEqual(plain(await d.api.rename({provider:'dbx',id:'id:doc1',name:'Plan.pdf',rev:'abc123abc123',size:15},'Better.pdf')),{provider:'dbx',id:'id:doc1',name:'Better.pdf',size:15,rev:'def456def456'});
 });
+test('Rename splits the editable base from the extension, keeping dot edge cases whole',()=>{
+  const {api}=harness(()=>null);
+  const split=x=>plain(api.splitName(x));
+  assert.deepEqual(split('Plan.pdf'),{base:'Plan',ext:'pdf'});
+  assert.deepEqual(split('archive.tar.gz'),{base:'archive.tar',ext:'gz'});
+  assert.deepEqual(split('README'),{base:'README',ext:''});
+  assert.deepEqual(split('.gitignore'),{base:'.gitignore',ext:''});
+  assert.deepEqual(split('notes.'),{base:'notes.',ext:''});
+  assert.deepEqual(split('a.b.c'),{base:'a.b',ext:'c'});
+});

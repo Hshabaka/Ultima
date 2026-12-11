@@ -16,6 +16,13 @@
     return /\.json$/i.test(n) || n.endsWith(MARKER) ? n + MARKER : n;
   }
   function display(n) { return n.endsWith(MARKER) ? n.slice(0, -MARKER.length) : n; }
+  /* Split a display name for the rename dialog: the editable base and the extension beside it.
+     A leading dot (".gitignore") or a trailing one ("notes.") stays part of the base. */
+  function splitName(name) {
+    var n = String(name || ''), dot = n.lastIndexOf('.');
+    if (dot <= 0 || dot === n.length - 1) return { base: n, ext: '' };
+    return { base: n.slice(0, dot), ext: n.slice(dot + 1) };
+  }
   function encoded(x) { return encodeURIComponent(x); }
   function dbArg(x) { return JSON.stringify(x).replace(/[\u007f-\uffff]/g, function (c) { return '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'); }); }
 
@@ -177,6 +184,7 @@
     return ref('od', m);
   }
   U.cloudFiles = {
+    splitName: splitName,
     list: function (provider) {
       if (provider === 'dbx') return listDropbox();
       if (provider === 'od') return listOneDrive();

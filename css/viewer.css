@@ -1,0 +1,10 @@
+/* The file viewer page: content always fills the window. Images and video fit the screen as they
+   are (contain: the whole picture stays visible, never cropped, never stretched). */
+html,body{height:100%;margin:0}
+body{display:flex;background:#202124;color:#e8e8e8;font:14px/1.45 system-ui,sans-serif}
+#m{flex:1;min-height:0;display:flex}
+.view{flex:1;min-height:0;min-width:0;width:100%;border:0}
+img.view,video.view{object-fit:contain;background:#202124}
+audio.view{margin:auto}
+iframe.view{background:#fff}
+#bad{margin:auto;padding:24px;text-align:center}

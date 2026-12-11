@@ -8,7 +8,9 @@
     dbx: '<path class="cl-dbmark" fill="#0061ff" d="m6 3 6 3.8L6 10.6 0 6.8zm12 0 6 3.8-6 3.8-6-3.8zM6 10.6l6 3.8-6 3.8-6-3.8zm12 0 6 3.8-6 3.8-6-3.8zm-6 5 6 3.8-6 3.8-6-3.8z"/>',
     dl: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
     upload: '<path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/>',
-    edit: '<path d="M4 16.5V20h3.5L18.6 8.9l-3.5-3.5L4 16.5z"/><path d="m13.8 6.7 3.5 3.5"/>'
+    edit: '<path d="M4 16.5V20h3.5L18.6 8.9l-3.5-3.5L4 16.5z"/><path d="m13.8 6.7 3.5 3.5"/>',
+    cloud: '<path d="M6.6 19a4.4 4.4 0 0 1-.9-8.7 6 6 0 0 1 11.6-1.5A3.8 3.8 0 0 1 17.8 19z"/>',
+    pc: '<rect x="3" y="4.5" width="18" height="12" rx="1.6"/><path d="M9 20.5h6m-3-4v4"/>'
   };
   function branded(name) {
     var w = el('span'), mark = name === 'od' || name === 'dbx';
@@ -110,15 +112,21 @@
   }
   /* Types a tab can show safely. Anything that could run script (HTML, SVG, ...) downloads instead. */
   var OPENABLE = /^(?:image\/(?!svg\+xml)[\w.+-]+|video\/[\w.+-]+|audio\/[\w.+-]+|application\/pdf|text\/plain)$/i;
+  /* Viewable types open in the app's own viewer page, which frames the blob at the full window size on
+     every browser and is kept on the device by the service worker, so a downloaded copy also opens
+     with no connection. Anything that could run script (HTML, SVG, ...) still downloads instead. */
   async function openFile(item) {
     var r = await lookup(item), d = r ? { item: item, blob: await r.blob() } : await U.cloudFiles.download(item);
-    var url = URL.createObjectURL(d.blob), win = null;
-    if (OPENABLE.test(d.blob.type || '')) { try { win = window.open(url, '_blank'); } catch (e) { /* popup blocked: download instead */ } }
-    /* Never navigate to a same-origin blob supplied by the cloud (e.g. HTML or SVG). Download it safely instead. */
-    if (!win) {
-      var a = el('a');
-      a.href = url; a.download = d.item.name; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
+    var url = URL.createObjectURL(d.blob), win = null, type = d.blob.type || '';
+    if (OPENABLE.test(type)) {
+      var view = 'viewer.html?src=' + encodeURIComponent(url) + '&name=' + encodeURIComponent(d.item.name) + '&type=' + encodeURIComponent(type);
+      try { win = window.open(view, '_blank'); } catch (e) { /* popup blocked: download instead */ }
+      /* The viewer keeps showing what it already loaded; the address is dropped after ten minutes. */
+      if (win) { setTimeout(function () { URL.revokeObjectURL(url); }, 600000); return; }
     }
+    /* Never navigate to a same-origin blob supplied by the cloud (e.g. HTML or SVG). Download it safely instead. */
+    var a = el('a');
+    a.href = url; a.download = d.item.name; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
   }
   function choose(provider) {
@@ -227,25 +235,31 @@
       });
     }
   }
-  /* Rename dialog: one text field, the new name goes to the cloud and to every link. -> fresh reference or null */
+  /* Rename dialog: a wide field for the name and a narrow one beside it for the extension. The
+     extension stays as it is unless it is edited on purpose. -> fresh reference or null */
   function renameAsk(item) {
     return new Promise(function (resolve) {
       var body = el('div'), done = false;
       function finish(v) { if (done) return; done = true; resolve(v || null); }
-      body.appendChild(el('p', 'The file is renamed in ' + names[item.provider] + ' too, and every link to it follows.', 'cl-current'));
+      body.appendChild(el('p', 'The file is renamed in ' + names[item.provider] + ' too, and every link to it follows. The extension stays unless you change it.', 'cl-current'));
+      var parts = U.cloudFiles.splitName(item.name);
+      var row = el('div', null, 'cl-renrow');
       var input = el('input', null, 'cl-rename');
-      input.type = 'text'; input.value = item.name; input.maxLength = 180; input.spellcheck = false;
+      input.type = 'text'; input.value = parts.base; input.maxLength = 160; input.spellcheck = false;
       input.setAttribute('aria-label', 'File name');
-      body.appendChild(input);
+      var ext = el('input', null, 'cl-rename cl-renext');
+      ext.type = 'text'; ext.value = parts.ext; ext.maxLength = 20; ext.spellcheck = false;
+      ext.setAttribute('aria-label', 'File extension');
+      row.appendChild(input); row.appendChild(ext); body.appendChild(row);
       var msg = el('p', null, 'cl-error'); msg.hidden = true; body.appendChild(msg);
       var bar = el('div', null, 'bar');
       var cancel = button('Cancel', 'ubtn'); cancel.onclick = function () { U.modal.close(); };
       var save = button('Rename', 'ubtn pri');
       save.onclick = function () {
-        var name = input.value.trim();
-        if (!name) { msg.textContent = 'Enter a file name.'; msg.hidden = false; return; }
+        var base = input.value.trim(), suffix = ext.value.trim().replace(/^\.+/, '').replace(/\s+/g, '');
+        if (!base) { msg.textContent = 'Enter a file name.'; msg.hidden = false; return; }
         save.disabled = true; cancel.disabled = true; msg.hidden = true;
-        U.cloudFiles.rename(item, name).then(async function (fresh) {
+        U.cloudFiles.rename(item, suffix ? base + '.' + suffix : base).then(async function (fresh) {
           await relink(item, fresh);
           finish(fresh); U.modal.close();
         }).catch(function (e) {
@@ -306,14 +320,31 @@
     var item = valid(raw), w = el('div', null, 'cl-line');
     if (!item) { w.textContent = 'Missing cloud file link'; return w; }
     w.appendChild(branded(item.provider));
-    var open = button('', 'cl-open'), status = el('span', '', 'cl-detail'), label = el('span', item.name, 'cl-label');
-    open.setAttribute('aria-label', 'Open ' + item.name); open.appendChild(label); open.appendChild(status); w.appendChild(open);
+    var open = button('', 'cl-open'), label = el('span', item.name, 'cl-label');
+    open.setAttribute('aria-label', 'Open ' + item.name); open.appendChild(label); w.appendChild(open);
     var dl = ibtn('Download for offline use', 'dl'), rn = ibtn('Rename ' + item.name, 'edit');
-    w.appendChild(dl); w.appendChild(rn); var local = false;
-    function show(isLocal) { local = isLocal; status.textContent = local ? 'Available offline' : 'Cloud only'; dl.hidden = local; }
+    /* The rename pencil carries the state: a ring around it with a small cloud while the file is
+       cloud-only, a small computer once a copy is on this device. No status text on the row. */
+    var stat = el('span', null, 'cl-status'), badge = el('span', null, 'cl-badge');
+    badge.setAttribute('role', 'img');
+    stat.appendChild(badge); stat.appendChild(rn);
+    w.appendChild(dl); w.appendChild(stat); var local = false;
+    function show(isLocal) {
+      local = isLocal; dl.hidden = local;
+      stat.classList.toggle('local', local);
+      var text = local ? 'On this device' : 'Cloud only';
+      stat.title = text; badge.setAttribute('aria-label', text);
+      badge.replaceChildren(branded(local ? 'pc' : 'cloud'));
+    }
     show(false);
     lookup(item).then(function (r) { show(!!r); }).catch(function () {});
-    dl.onclick = function () { return busy(dl, async function () { status.textContent = 'Downloading…'; try { await cacheFile(item); show(true); } catch (e) { show(false); throw e; } }, 'Download did not finish', 'Could not save this download. Check your connection and device space.'); };
+    dl.onclick = function () {
+      return busy(dl, async function () {
+        w.classList.add('cl-dling');
+        try { await cacheFile(item); show(true); } catch (e) { show(false); throw e; }
+        finally { w.classList.remove('cl-dling'); }
+      }, 'Download did not finish', 'Could not save this download. Check your connection and device space.');
+    };
     open.onclick = function () { return busy(open, function () { return openFile(item); }, 'Could not open file', 'This file is not available.'); };
     rn.onclick = function () {
       return busy(rn, async function () {

@@ -917,8 +917,8 @@ body.selmode .addbar{display:none !important}
 
 /* Cloud files: the existing rounded popups, with separate provider marks. */
 .cl-icon{display:block;width:18px;height:18px;flex:none}.cl-icon.cl-mark{width:20px;height:20px}.omenu .mi .cl-mark{width:16px;height:16px}:root:is([data-theme=dark],[data-theme=oled]) .cl-dbmark{fill:#679fff}
-.cl-line{width:100%;min-width:0;display:flex;align-items:center;gap:8px;min-height:46px;padding:1px 14px 1px 9px;border:1px solid var(--line);border-radius:10px;background:var(--fbox);box-sizing:border-box}
-.cl-open,.cl-ibtn,.cl-action,.cl-tabs button{font:inherit;color:var(--fg);border:0;background:none;cursor:pointer}.cl-open{flex:1;min-width:0;padding:3px 0;text-align:left}.cl-open:hover .cl-label{text-decoration:underline}.cl-label,.cl-detail{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cl-label{font-size:14px;font-weight:600}.cl-detail{font-size:12px;color:var(--muted);margin-top:2px;line-height:1.32}.cl-open[disabled]{opacity:.65}.cl-ibtn{width:40px;height:40px;flex:none;padding:0;display:grid;place-items:center;border-radius:8px;color:var(--muted)}.cl-ibtn:hover,.cl-action:hover,.cl-tabs button:hover{background:var(--hov)}.cl-ibtn[hidden]{display:none}.cl-ibtn[disabled],.cl-action[disabled]{opacity:.6}.cl-current{overflow-wrap:anywhere;margin:3px 0 8px;color:var(--muted);font-size:13px}
+.cl-line{width:100%;min-width:0;display:flex;align-items:center;gap:4px;min-height:38px;padding:1px 28px 1px 9px;border:1px solid var(--line);border-radius:10px;background:var(--fbox);box-sizing:border-box}
+.cl-open,.cl-ibtn,.cl-action,.cl-tabs button{font:inherit;color:var(--fg);border:0;background:none;cursor:pointer}.cl-open{flex:1;min-width:0;padding:3px 0;text-align:left}.cl-open:hover .cl-label{text-decoration:underline}.cl-label,.cl-detail{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cl-label{font-size:14px;font-weight:600}.cl-detail{font-size:12px;color:var(--muted);margin-top:2px;line-height:1.32}.cl-open[disabled]{opacity:.65}.cl-ibtn{width:34px;height:34px;flex:none;padding:0;display:grid;place-items:center;border-radius:8px;color:var(--muted)}.cl-ibtn:hover,.cl-action:hover,.cl-tabs button:hover{background:var(--hov)}.cl-ibtn[hidden]{display:none}.cl-ibtn[disabled],.cl-action[disabled]{opacity:.6}.cl-current{overflow-wrap:anywhere;margin:3px 0 8px;color:var(--muted);font-size:13px}
 #sets.cloud-panel .top h2{display:flex;align-items:center;gap:8px}.cl-words{flex:1;min-width:0}.cl-action{display:flex;gap:11px;align-items:center;min-height:48px;width:100%;text-align:left;padding:6px 4px}.cl-action+.cl-action{border-top:1px solid var(--line)}.cl-action>.cl-icon:not(.cl-mark){color:var(--muted)}.cl-action .cl-detail{white-space:normal}.cl-action.cl-danger .cl-label,.cl-action.cl-danger .cl-icon{color:var(--err)}.cl-action:focus-visible,.cl-ibtn:focus-visible,.cl-open:focus-visible,.cl-tabs button:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
 .cl-tabs{display:flex;padding:2px;gap:2px;border:1px solid var(--line);border-radius:9px;background:var(--bg);margin-bottom:7px}.cl-tabs button{flex:1;min-width:0;min-height:36px;padding:3px;border-radius:6px;font-size:13px;font-weight:550}.cl-tabs [aria-pressed=true]{background:var(--act);box-shadow:inset 0 -2px var(--teal);font-weight:650}.cl-list{max-height:min(55dvh,360px)}.cl-error{color:var(--err);font-size:13px;margin:5px 0}.cl-meter{display:block;width:100%;accent-color:var(--teal);margin:12px 0}
 
@@ -926,6 +926,16 @@ body.selmode .addbar{display:none !important}
 #sets .cl-headbtn{margin-left:auto;width:36px;height:36px;flex:none;border-radius:50%;border:0;background:transparent;color:var(--ico);cursor:pointer;display:grid;place-items:center;padding:0}
 #sets .cl-headbtn:hover{background:var(--hov)}
 .cl-rename{width:100%;box-sizing:border-box;font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;height:38px;padding:0 10px;margin:2px 0 4px}
+.cl-renrow{display:flex;gap:8px;align-items:center;margin:2px 0 4px}
+.cl-renrow .cl-rename{margin:0}
+.cl-rename.cl-renext{width:84px;flex:none}
+.cl-status{position:relative;flex:none;display:grid;place-items:center;border:1.5px solid var(--line);border-radius:9px;color:var(--muted)}
+.cl-status.local{border-color:var(--teal);color:var(--teal)}
+.cl-status .cl-ibtn{width:30px;height:30px;color:inherit}
+.cl-badge{position:absolute;top:-6px;right:-6px;width:15px;height:15px;display:grid;place-items:center;background:var(--fbox);border-radius:50%;color:inherit}
+.cl-badge .cl-icon{width:12px;height:12px}
+.cl-dling .cl-badge{animation:clpulse 1s ease-in-out infinite}
+@keyframes clpulse{50%{opacity:.25}}
 #sets .ubtn.ball{color:var(--err);border-color:var(--err)}
 .fpkbrand{flex:none;width:20px;height:20px;display:grid;place-items:center}
 .fpkbrand svg{width:18px;height:18px}
