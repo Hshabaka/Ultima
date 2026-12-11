@@ -252,5 +252,11 @@
   };
 
   addEventListener('hashchange', clear);
+  document.addEventListener('click', function (e) {
+    if (!count()) return;
+    var t = e.target;
+    if (t && t.closest && t.closest('.oitem, .seldot, #selbar, #bbar, #hbar, #sets, #pop, button, a, input, textarea, select, [contenteditable=true]')) return;
+    clear();
+  });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && count() && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) clear(); });
 })();
