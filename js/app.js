@@ -24,10 +24,15 @@
   /* Dropbox's change channel: one hanging request waits for other devices' edits instead of polling.
      One watcher at a time (lpGen replaces it); the periodic timer above stays the fallback for OneDrive,
      for a missing cursor, and for any longpoll failure. */
-  var lpGen = 0;
+  var lpGen = 0, longpoll = null;
+  function stopWatcher() {
+    ++lpGen;
+    if (longpoll) { longpoll.abort(); longpoll = null; }
+  }
   function sleep2(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   async function watchDbx() {
-    var g = ++lpGen;
+    stopWatcher();
+    var g = lpGen;
     for (;;) {
       await sleep2(1500);
       if (g !== lpGen || !syncOn() || document.hidden || !navigator.onLine) return;
@@ -37,17 +42,22 @@
       try { c1 = await U.store.getMeta('cursor.dbx'); } catch (e) { return; }
       if (!c1) return;                          /* no cursor yet: the timer's cycle makes one, schedule() restarts us */
       try {
-        var r = await st.api.longpoll(c1, 120);
+        var request = new AbortController();
+        longpoll = request;
+        var r;
+        try { r = await st.api.longpoll(c1, 120, request.signal); }
+        finally { if (longpoll === request) longpoll = null; }
         if (g !== lpGen) return;
-        if (r && r.backoff) await sleep2(Math.min(900, r.backoff) * 1000);
         if (r && r.changes) {
           await U.runSync();                     /* lands the change and advances the cursor */
           var c2 = await U.store.getMeta('cursor.dbx');
-          if (c2 === c1) { lpGen++; return; }    /* the cycle could not move the cursor: leave it to the timer */
+          if (c2 === c1) { if (g === lpGen) stopWatcher(); return; }    /* the cycle could not move the cursor: leave it to the timer */
         }
+        if (r && r.backoff) await sleep2(r.backoff * 1000);
       } catch (e) { return; }
     }
   }
+  U.onDropboxCursorReady = watchDbx;
 
   var btn = document.getElementById('signin');
   var pop = document.getElementById('pop');
@@ -473,6 +483,7 @@
     if (U.session.active().length <= 1) { U.modal.close(); logout(); return; }
     if (U.session.changing) return;
     U.session.changing = true;
+    stopWatcher();
     try {
       await U.sync.running;
       await U.audio.idle();
@@ -491,6 +502,7 @@
   async function logout() {
     if (U.session.changing) return;
     U.session.changing = true;
+    stopWatcher();
     pop.hidden = true;
     try {
       var rootView = document.getElementById('view');
@@ -548,10 +560,12 @@
 
   function schedule() {
     if (timer) { clearInterval(timer); timer = null; }
+    stopWatcher();
     if (syncOn()) { timer = setInterval(tick, secs() * 1000); tick(); watchDbx(); }
   }
 
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) { tick(); watchDbx(); } });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) stopWatcher(); else { tick(); watchDbx(); } });
+  addEventListener('offline', stopWatcher);
   addEventListener('online', function () { tick(); watchDbx(); });
   document.addEventListener('visibilitychange', updateOneDrive);
   addEventListener('pageshow', paint);
