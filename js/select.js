@@ -71,6 +71,9 @@
   async function doDelete() {
     var o = cur(); if (!o) return;
     var c = chosen(o); if (!c.ids.length) return;
+    /* Cloud file lines in the selection: Delete first asks what happens to their files. */
+    var cloudIds = U.cloudUI ? c.ids.filter(function (id) { return o.nodes[id].t === 'cloud' && U.cloudUI.valid(o.nodes[id].cloud); }) : [];
+    if (cloudIds.length) return doDeleteCloud(o, c, cloudIds);
     var n = c.ids.length;
     var kids = 0; c.ids.forEach(function (id) { (function w(x) { o.kids(x).forEach(function (k) { kids++; w(k.id); }); })(id); });
     var txt = n === 1 ? 'Delete this line' : 'Delete these ' + n + ' lines';
@@ -79,6 +82,51 @@
     var v = await U.modal.ask('Delete lines', txt, [{ label: 'Cancel', value: 'no' }, { label: 'Delete', value: 'yes', primary: true }], 'no');
     if (v !== 'yes') return;
     c.ids.forEach(function (id) { o.removeLine(id); });
+    sel = {}; paint();
+  }
+
+  /* The selection holds cloud file lines: pick a scope (line only / this device / the cloud), then delete.
+     Only "from the cloud" is final: the file is gone, so the line does not go to Deleted pages - it is removed for good. */
+  async function doDeleteCloud(o, c, cloudIds) {
+    var plainIds = c.ids.filter(function (id) { return cloudIds.indexOf(id) < 0; });
+    var i;
+    for (i = 0; i < cloudIds.length; i++) {
+      if (o.kids(cloudIds[i]).length) { note('Not yet', 'Move the child pages out of the file line first.'); return; }
+    }
+    function placeOf(id) {
+      var n = o.nodes[id];
+      var p = ['Home'].concat(o.tree.path(n.parent || '').map(function (x) { return (o.nodes[x] && o.nodes[x].title) || 'Untitled'; })).join(' › ');
+      if (!n.parent && n.tab && o.opts && o.opts.tabName) p += ' › ' + o.opts.tabName;
+      return p;
+    }
+    var entries = cloudIds.map(function (id) { return { id: id, item: U.cloudUI.valid(o.nodes[id].cloud), place: placeOf(id) }; });
+    var pick;
+    try { pick = await U.cloudUI.deleteScope(entries, plainIds.length); }
+    catch (e) { note('Could not delete', (e && e.message) || 'Try again.'); return; }
+    if (!pick) return;
+    var fresh = {};
+    if (pick.scope === 'cloud') entries.forEach(function (e, idx) { fresh[e.item.id] = (pick.items || [])[idx] || null; });
+    for (i = 0; i < entries.length; i++) {
+      var e2 = entries[i];
+      try {
+        if (pick.scope === 'line') await U.cloudUI.remember(e2.item, e2.place);
+        else if (pick.scope === 'device') await U.cloudUI.delLocal(e2.item);
+        else if (pick.scope === 'cloud') {
+          if (fresh[e2.item.id]) await U.cloudFiles.remove(fresh[e2.item.id]);   /* null: already gone from the cloud */
+          await U.cloudUI.delLocal(e2.item);
+          await U.cloudUI.forget(e2.item);
+        }
+      } catch (x) { note('Could not delete', (x && x.message) || 'Some files were not deleted. Try again.'); return; }
+    }
+    plainIds.forEach(function (id) { o.removeLine(id); });
+    if (pick.scope === 'cloud') {
+      for (i = 0; i < cloudIds.length; i++) {
+        var id = cloudIds[i], n2 = o.nodes[id];
+        try { await U.tree.patch(id, { deleted: true, dt: Date.now() }); await U.bin.purge(id); } catch (x2) { /* stays restorable in Deleted pages */ }
+        if (n2) { n2.deleted = true; if (o.tdata && o.tdata[id]) delete o.tdata[id]; }
+      }
+      o.draw();
+    } else cloudIds.forEach(function (id) { o.removeLine(id); });
     sel = {}; paint();
   }
 
