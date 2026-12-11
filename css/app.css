@@ -786,6 +786,12 @@ main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 #hbar #signin.on{border-color:var(--ring)}
 #bbar .rbtn.cur{border-color:var(--ring);box-shadow:0 0 0 1px var(--ring),var(--chsh)}
 /* Settings buttons (Connect, Disconnect, Check, Review): same round chip look as the other Jarvis buttons */
+#sets .provider-row{justify-content:flex-start;align-items:center;gap:10px}
+#sets .provider-mark{flex:none;width:34px;height:34px;box-sizing:border-box;border:1px solid var(--line);border-radius:50%;display:grid;place-items:center;color:var(--muted);background:var(--chipbg)}
+#sets .provider-mark svg{width:19px;height:19px;display:block}
+#sets .provider-info{flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;line-height:1.25}
+#sets .provider-info .note{margin-top:3px}
+#sets .provider-row button{margin-left:auto}
 #sets .row button{flex:none;height:34px;min-width:84px;padding:0 16px;border:1px solid var(--line);border-radius:999px;background:var(--chipbg);box-shadow:var(--chsh);color:var(--fg);font:inherit;font-size:14px;cursor:pointer}
 #sets .row button:hover{background:var(--act)}
 #sets .row button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
