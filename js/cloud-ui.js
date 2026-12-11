@@ -7,7 +7,8 @@
     od: '<path fill="#0364b8" d="M8 7a5.4 5.4 0 0 1 10.3 1.3l-5.2 6L8 7Z"/><path fill="#0078d4" d="M5.1 9.4a4.1 4.1 0 0 1 4.8-2.7l5.9 5 4-1.4A4.6 4.6 0 0 1 19.5 19H6z"/><path fill="#28a8ea" d="M4.8 8.9c2.3 0 4 1.1 5.3 2l4.2 3.2L7 19H5a5 5 0 1 1-.2-10.1Z"/><path fill="#50c9f5" d="M9.9 13.9 16.6 9a4.9 4.9 0 1 1 2.7 10H5z"/>',
     dbx: '<path class="cl-dbmark" fill="#0061ff" d="m6 3 6 3.8L6 10.6 0 6.8zm12 0 6 3.8-6 3.8-6-3.8zM6 10.6l6 3.8-6 3.8-6-3.8zm12 0 6 3.8-6 3.8-6-3.8zm-6 5 6 3.8-6 3.8-6-3.8z"/>',
     dl: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
-    upload: '<path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/>'
+    upload: '<path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/>',
+    edit: '<path d="M4 16.5V20h3.5L18.6 8.9l-3.5-3.5L4 16.5z"/><path d="m13.8 6.7 3.5 3.5"/>'
   };
   function branded(name) {
     var w = el('span'), mark = name === 'od' || name === 'dbx';
@@ -28,9 +29,12 @@
     b.appendChild(icons[icon] ? branded(icon) : U.fields.svg(icon, 'ic cl-icon'));
     b.appendChild(words(label, sub)); b.onclick = fn; return b;
   }
-  function heading(title, provider, body, close) {
+  function heading(title, provider, body, close, extra) {
     U.modal.open(title, body, { cls: 'cloud-panel', onClose: close });
-    if (provider) { var h = document.querySelector('#sets .top h2'); if (h) h.prepend(branded(provider)); }
+    var top = document.querySelector('#sets .top');
+    if (!top) return;
+    if (provider) { var h = top.querySelector('h2'); if (h) h.prepend(branded(provider)); }
+    if (extra) top.insertBefore(extra, top.lastElementChild);   /* sits beside the close X */
   }
   function reason(e, fallback) { return e && (e.kind || e.name === 'QuotaExceededError') ? (e.name === 'QuotaExceededError' ? 'Not enough space on this device.' : e.message) : fallback; }
   function warn(title, message) { return U.modal.ask(title, message, [{ label: 'OK', value: true, primary: true }], false); }
@@ -45,6 +49,9 @@
     return SAVED + item.provider + '-' + Array.from(hash).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('') + '.json';
   }
   async function remember(item, place) { await U.data.save(await linkPath(item), JSON.stringify({ item: item, place: String(place || 'Home').slice(0, 280) })); }
+  async function forget(item) {
+    try { await U.data.remove(await linkPath(item)); } catch (e) { /* no saved link */ }
+  }
   async function saved(provider) {
     var records = await U.data.list(SAVED + provider + '-'), rows = [];
     records.forEach(function (r) { try { var j = JSON.parse(r.content), v = valid(j.item); if (v && v.provider === provider) rows.push({ item: v, place: String(j.place || 'Home') }); } catch (e) { /* invalid record */ } });
@@ -101,18 +108,24 @@
     }
     return rows.sort(function (a, b) { return a.name.localeCompare(b.name); });
   }
+  /* Types a tab can show safely. Anything that could run script (HTML, SVG, ...) downloads instead. */
+  var OPENABLE = /^(?:image\/(?!svg\+xml)[\w.+-]+|video\/[\w.+-]+|audio\/[\w.+-]+|application\/pdf|text\/plain)$/i;
   async function openFile(item) {
     var r = await lookup(item), d = r ? { item: item, blob: await r.blob() } : await U.cloudFiles.download(item);
+    var url = URL.createObjectURL(d.blob), win = null;
+    if (OPENABLE.test(d.blob.type || '')) { try { win = window.open(url, '_blank'); } catch (e) { /* popup blocked: download instead */ } }
     /* Never navigate to a same-origin blob supplied by the cloud (e.g. HTML or SVG). Download it safely instead. */
-    var url = URL.createObjectURL(d.blob), a = el('a');
-    a.href = url; a.download = d.item.name; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
+    if (!win) {
+      var a = el('a');
+      a.href = url; a.download = d.item.name; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
+    }
     setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
   }
   function choose(provider) {
     return new Promise(function (resolve) {
       var flow = 0, done = false;
       function finish(item) { if (done) return; done = true; resolve(item || null); }
-      function screen(title, body, onCancel) { var f = ++flow; heading(title, provider, body, function () { if (flow === f) { if (onCancel) onCancel(); finish(); } }); }
+      function screen(title, body, onCancel, extra) { var f = ++flow; heading(title, provider, body, function () { if (flow === f) { if (onCancel) onCancel(); finish(); } }, extra); }
       function picked(item) { if (done) return; finish(item); ++flow; U.modal.close(); }
       function startUpload(file) {
         if (done || !file) return;
@@ -127,11 +140,15 @@
             ++flow; U.modal.close(); finish(); warn('Upload did not finish', reason(e, 'The file was not linked. Check the app folder before trying again.'));
           });
       }
-      function browser() {
+      /* The provider window: the app's cloud folder and the saved links, with Upload file beside the close X. */
+      function browser(f) {
         var body = el('div'), tabs = el('div', null, 'cl-tabs'), list = el('div', null, 'picklist cl-list'), serialId = 0;
         var folder = button('App folder'), remembered = button('Saved links');
         tabs.appendChild(folder); tabs.appendChild(remembered); body.appendChild(tabs); body.appendChild(list);
-        screen('Link existing', body);
+        body.appendChild(f);
+        var up = ibtn('Upload file', 'upload'); up.classList.add('cl-headbtn');
+        up.onclick = function () { f.click(); };
+        screen(names[provider], body, null, up);
         async function load(showSaved) {
           var id = ++serialId;
           folder.setAttribute('aria-pressed', showSaved ? 'false' : 'true'); remembered.setAttribute('aria-pressed', showSaved ? 'true' : 'false');
@@ -146,8 +163,18 @@
               var link = option(r.item.name, showSaved ? 'Last linked in ' + r.place : 'Link file', provider, function () {
                 if (!showSaved) { picked(r.item); return; }
                 link.disabled = true;
-                U.cloudFiles.metadata(r.item).then(picked).catch(function (e) {
-                  link.disabled = false; if (!done && id === serialId) list.appendChild(el('p', reason(e, 'Could not link this file.'), 'cl-error'));
+                U.cloudFiles.metadata(r.item).then(picked).catch(async function (e) {
+                  link.disabled = false; if (done || id !== serialId) return;
+                  var old = list.querySelector('.cl-error'); if (old) old.remove();   /* one notice at a time */
+                  if (e && e.kind === 'notfound') {
+                    /* the file is gone for good: the saved link goes with it */
+                    await forget(r.item);
+                    link.remove();
+                    if (!list.querySelector('.cl-action')) list.appendChild(el('p', 'No saved links.', 'cl-current'));
+                    list.appendChild(el('p', 'Cloud file not found. The saved link was removed.', 'cl-error'));
+                  } else {
+                    list.appendChild(el('p', reason(e, 'Could not link this file.'), 'cl-error'));
+                  }
                 });
               });
               link.appendChild(el('span', 'Link', 'cl-link-hint'));
@@ -158,14 +185,11 @@
         }
         folder.onclick = function () { load(false); }; remembered.onclick = function () { load(true); }; load(false);
       }
-      var r = U.session.get(provider), body = el('div'), f = document.createElement('input');
-      if (!r || !r.auth.signedIn()) { body.appendChild(el('p', 'Connect ' + names[provider] + ' in Settings first.', 'cl-current')); screen(names[provider], body); return; }
+      var r = U.session.get(provider), f = document.createElement('input');
+      if (!r || !r.auth.signedIn()) { var b0 = el('div'); b0.appendChild(el('p', 'Connect ' + names[provider] + ' in Settings first.', 'cl-current')); screen(names[provider], b0); return; }
       f.type = 'file'; f.className = 'filein'; f.tabIndex = -1; f.setAttribute('aria-label', 'File or photo to upload');
       f.onchange = function () { startUpload(f.files && f.files[0]); };
-      body.appendChild(f);
-      body.appendChild(option('Link existing', 'Choose from the Ultima app folder', 'node', browser));
-      body.appendChild(option('Upload new', 'Choose a file or photo from this device', 'upload', function () { f.click(); }));
-      screen(names[provider], body);
+      browser(f);
     });
   }
   async function references(item) {
@@ -175,47 +199,135 @@
     rows.forEach(function (r) { try { var values = JSON.parse(r.content).values || {}; Object.keys(values).forEach(function (t) { Object.keys(values[t] || {}).forEach(function (f) { if (same(values[t][f], item)) count++; }); }); } catch (e) { /* invalid tag row */ } });
     return count;
   }
-  function xMenu(item, has, place, clearLine, guard) {
-    var body = el('div'); body.appendChild(el('p', item.name, 'cl-current'));
-    function add(label, detail, iconName, task, danger) {
-      var b = option(label, detail, iconName, function () { return busy(b, task, 'Could not remove file', 'Nothing was removed. Try again.'); }, danger);
-      body.appendChild(b);
+  /* After a rename every stored copy of the reference (lines, tag fields, the saved link, this device's download) follows the new name and version. */
+  async function relink(oldItem, newItem) {
+    var jobs = [], t = await U.tree.load();
+    Object.keys(t.nodes).forEach(function (id) { if (same(t.nodes[id].cloud, oldItem)) jobs.push(U.tree.patch(id, { cloud: newItem, title: newItem.name })); });
+    var rows = await U.data.list('/tagdata/');
+    rows.forEach(function (r) {
+      try {
+        var j = JSON.parse(r.content), values = j.values || {}, hit = false;
+        Object.keys(values).forEach(function (tg) { Object.keys(values[tg] || {}).forEach(function (f) { if (same(values[tg][f], oldItem)) { values[tg][f] = newItem; hit = true; } }); });
+        if (hit) jobs.push(U.data.save(r.path, JSON.stringify(j)));
+      } catch (e) { /* invalid tag row */ }
+    });
+    await Promise.all(jobs);
+    var kept = await U.data.list(await linkPath(oldItem));
+    if (kept.length) {
+      var place = 'Home';
+      try { place = String(JSON.parse(kept[0].content).place || 'Home'); } catch (e) { /* default place */ }
+      await U.data.save(kept[0].path, JSON.stringify({ item: newItem, place: place }));
     }
-    add('Remove line only', 'Keep the cloud file and any download. Save the link.', 'node', async function () {
-      if (guard) await guard(); await remember(item, place); await clearLine(); U.modal.close();
-    });
-    if (has) add('Delete from this device', 'Remove the download and this line. Keep the cloud file.', 'dl', async function () {
-      if (guard) await guard(); await delLocal(item); await clearLine(); U.modal.close();
-    });
-    add('Delete from ' + names[item.provider], 'Delete the cloud original, this line, and this device’s download.', 'trash', async function () {
-      if (guard) await guard();
-      var fresh = await U.cloudFiles.metadata(item), count = await references(item);
-      var msg = 'Delete "' + fresh.name + '" from ' + names[item.provider] + '? This will also remove the download on this device and this entry.';
-      if (count > 1) msg += ' There are ' + (count - 1) + ' other linked entries here. Their cloud links will stop working.';
-      var yes = await U.modal.ask('Delete cloud original?', msg, [{ label: 'Cancel', value: false, primary: true }, { label: 'Delete from ' + names[item.provider], value: true }], false);
-      if (!yes) return;
-      if (guard) await guard();
-      await U.cloudFiles.remove(fresh);
-      var cleanup = await Promise.allSettled([Promise.resolve().then(clearLine), delLocal(item), linkPath(item).then(function (p) { return U.data.remove(p); })]);
-      if (cleanup.some(function (x) { return x.status === 'rejected'; })) await warn('Cloud file deleted', 'The cloud file was deleted, but some local cleanup failed. Check the local download and this entry.');
-    }, true);
-    heading('File actions', item.provider, body);
+    var local = await lookup(oldItem);
+    if (local) {
+      var who = account(oldItem.provider);
+      await serial(async function () {
+        var c = await caches.open(CACHE);
+        await c.put(cacheKey(newItem, who), new Response(await local.blob(), { headers: { 'X-Ultima-File': encodeURIComponent(JSON.stringify(newItem)), 'Content-Type': local.headers.get('Content-Type') || 'application/octet-stream' } }));
+      });
+    }
   }
-  function line(raw, place, clearLine, guard) {
+  /* Rename dialog: one text field, the new name goes to the cloud and to every link. -> fresh reference or null */
+  function renameAsk(item) {
+    return new Promise(function (resolve) {
+      var body = el('div'), done = false;
+      function finish(v) { if (done) return; done = true; resolve(v || null); }
+      body.appendChild(el('p', 'The file is renamed in ' + names[item.provider] + ' too, and every link to it follows.', 'cl-current'));
+      var input = el('input', null, 'cl-rename');
+      input.type = 'text'; input.value = item.name; input.maxLength = 180; input.spellcheck = false;
+      input.setAttribute('aria-label', 'File name');
+      body.appendChild(input);
+      var msg = el('p', null, 'cl-error'); msg.hidden = true; body.appendChild(msg);
+      var bar = el('div', null, 'bar');
+      var cancel = button('Cancel', 'ubtn'); cancel.onclick = function () { U.modal.close(); };
+      var save = button('Rename', 'ubtn pri');
+      save.onclick = function () {
+        var name = input.value.trim();
+        if (!name) { msg.textContent = 'Enter a file name.'; msg.hidden = false; return; }
+        save.disabled = true; cancel.disabled = true; msg.hidden = true;
+        U.cloudFiles.rename(item, name).then(async function (fresh) {
+          await relink(item, fresh);
+          finish(fresh); U.modal.close();
+        }).catch(function (e) {
+          save.disabled = false; cancel.disabled = false;
+          msg.textContent = reason(e, 'Could not rename this file. Try again.'); msg.hidden = false;
+        });
+      };
+      bar.appendChild(cancel); bar.appendChild(save); body.appendChild(bar);
+      U.modal.open('Rename file', body, { cls: 'cloud-panel', onClose: function () { finish(null); } });
+      input.focus(); input.select();
+    });
+  }
+  /* The delete choices for selected cloud lines (the selection bar's Delete opens these).
+     -> null (cancelled), { scope: 'line' } or { scope: 'device' }, or { scope: 'cloud', items } where items
+     parallels entries: a fresh reference, or null when the file is already gone from the cloud. */
+  async function deleteScope(entries, others) {
+    var one = entries.length === 1, first = entries[0].item;
+    var provs = []; entries.forEach(function (e) { if (provs.indexOf(e.item.provider) < 0) provs.push(e.item.provider); });
+    var pname = provs.length === 1 ? names[provs[0]] : 'the cloud';
+    var cached = await Promise.all(entries.map(function (e) { return lookup(e.item); }));
+    var has = cached.some(function (r) { return !!r; });
+    var pick = await new Promise(function (resolve) {
+      var body = el('div'), done = false;
+      function finish(v) { if (done) return; done = true; resolve(v || null); }
+      body.appendChild(el('p', one ? first.name : entries.length + ' cloud files', 'cl-current'));
+      if (others) body.appendChild(el('p', 'The other selected line' + (others === 1 ? ' goes' : 's go') + ' to Deleted pages.', 'cl-current'));
+      function add(label, detail, iconName, value, danger) {
+        body.appendChild(option(label, detail, iconName, function () { finish(value); U.modal.close(); }, danger));
+      }
+      add('Remove line only', 'Keep the cloud file and any download. Save the link.', 'node', { scope: 'line' });
+      if (has) add('Delete from this device', 'Remove the download and the line. Keep the cloud file.', 'dl', { scope: 'device' });
+      add('Delete from ' + pname, 'Delete the cloud original, the download and the line, for good. The line does not go to Deleted pages.', 'trash', { scope: 'cloud' }, true);
+      heading('Delete cloud file' + (one ? '' : 's'), provs.length === 1 ? provs[0] : null, body, function () { finish(null); });
+    });
+    if (!pick || pick.scope !== 'cloud') return pick;
+    /* cloud delete: re-read every file and confirm once, so a stale or shared link never deletes quietly.
+       A file already gone from the cloud (null entry) is skipped; its line and download are still removed. */
+    var fresh = [], shared = 0, gone = 0;
+    for (var i = 0; i < entries.length; i++) {
+      var m = null;
+      try { m = await U.cloudFiles.metadata(entries[i].item); } catch (e) { if (!e || e.kind !== 'notfound') throw e; gone++; }
+      fresh.push(m);
+      if (m && (await references(m)) > 1) shared++;
+    }
+    var msg;
+    if (gone === entries.length) msg = (one ? '"' + first.name + '" is' : 'All ' + entries.length + ' files are') + ' already gone from ' + pname + '. Remove the download and the line for good?';
+    else {
+      msg = one ? 'Delete "' + fresh[0].name + '" from ' + pname + '?' : 'Delete these ' + (entries.length - gone) + ' files from ' + pname + '?';
+      msg += ' This also removes the download on this device and the line, for good.';
+      if (gone) msg += gone === 1 ? ' One is already gone from ' + pname + '.' : ' ' + gone + ' are already gone from ' + pname + '.';
+      if (shared) msg += (one ? ' It is' : ' ' + shared + ' of them are') + ' linked in other places too; those links will stop working.';
+    }
+    var yes = await U.modal.ask('Delete from ' + pname + '?', msg, [{ label: 'Cancel', value: false, primary: true }, { label: 'Delete from ' + pname, value: true }], false);
+    if (!yes) return null;
+    return { scope: 'cloud', items: fresh };
+  }
+  function line(raw, place, renamed) {
     var item = valid(raw), w = el('div', null, 'cl-line');
     if (!item) { w.textContent = 'Missing cloud file link'; return w; }
     w.appendChild(branded(item.provider));
     var open = button('', 'cl-open'), status = el('span', '', 'cl-detail'), label = el('span', item.name, 'cl-label');
     open.setAttribute('aria-label', 'Open ' + item.name); open.appendChild(label); open.appendChild(status); w.appendChild(open);
-    var dl = ibtn('Download for offline use', 'dl'), x = ibtn('File actions', 'x');
-    w.appendChild(dl); w.appendChild(x); var local = false;
+    var dl = ibtn('Download for offline use', 'dl'), rn = ibtn('Rename ' + item.name, 'edit');
+    w.appendChild(dl); w.appendChild(rn); var local = false;
     function show(isLocal) { local = isLocal; status.textContent = local ? 'Available offline' : 'Cloud only'; dl.hidden = local; }
     show(false);
     lookup(item).then(function (r) { show(!!r); }).catch(function () {});
     dl.onclick = function () { return busy(dl, async function () { status.textContent = 'Downloading…'; try { await cacheFile(item); show(true); } catch (e) { show(false); throw e; } }, 'Download did not finish', 'Could not save this download. Check your connection and device space.'); };
     open.onclick = function () { return busy(open, function () { return openFile(item); }, 'Could not open file', 'This file is not available.'); };
-    x.onclick = function () { return busy(x, async function () { var has = await lookup(item); show(!!has); xMenu(item, local, place, clearLine, guard); }, 'File actions', 'Could not check this download.'); };
+    rn.onclick = function () {
+      return busy(rn, async function () {
+        var fresh = await renameAsk(item);
+        if (!fresh) return;
+        item = fresh;
+        label.textContent = fresh.name;
+        open.setAttribute('aria-label', 'Open ' + fresh.name);
+        rn.setAttribute('aria-label', 'Rename ' + fresh.name);
+        rn.title = 'Rename ' + fresh.name;
+        if (renamed) await renamed(fresh);
+      }, 'Could not rename file', 'Try again.');
+    };
     return w;
   }
-  U.cloudUI = { choose: choose, line: line, icon: branded, valid: valid, names: names, downloads: downloads, delLocal: delLocal, clear: clearDevice };
+  U.cloudUI = { choose: choose, line: line, icon: branded, valid: valid, names: names, downloads: downloads, delLocal: delLocal, clear: clearDevice, remember: remember, forget: forget, deleteScope: deleteScope };
 })();
