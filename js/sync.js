@@ -77,12 +77,9 @@
     return rec;
   }
 
-  /* Write a record. A delete that every connected store has seen is forgotten. */
-  async function save(rec) {
+  function finishRecord(rec) {
     settle(rec);
-    if (rec.deleted && !rec.dirty) { await store.remove(rec.path); return null; }
-    await store.put(rec);
-    return rec;
+    return rec.deleted && !rec.dirty && !rec.uploading ? null : rec;
   }
 
   /* The connected stores that still hold this file. */
@@ -92,10 +89,11 @@
   }
 
   /* A store no longer has this file and this device has no edits for it: the delete wins, and goes on to the other stores. */
-  async function dropHere(id, rec) {
+  function dropHere(id, rec) {
     delete rec.revs[id];
-    if (holders(rec).length) { rec.deleted = true; rec.v = (rec.v || 0) + 1; rec.sv[id] = rec.v; await save(rec); }
-    else await store.remove(rec.path);
+    if (!holders(rec).length && !rec.uploading) return null;
+    rec.deleted = true; rec.v = (rec.v || 0) + 1; rec.sv[id] = rec.v;
+    return finishRecord(rec);
   }
 
   /* A store connected or disconnected: every file is checked again for what each connected store still needs. */
@@ -104,9 +102,7 @@
     if (was === now) return;
     var all = await store.list('');
     for (var i = 0; i < all.length; i++) {
-      var r = settle(all[i]);
-      if (r.deleted && !r.dirty) await store.remove(r.path);
-      else await store.put(r);                              /* also writes records still in the first version's shape */
+      await store.mutateFile(all[i].path, function (r) { if (r) return finishRecord(r); });
     }
     await store.setMeta('active', now);
     await recount();
@@ -116,9 +112,12 @@
   S.forget = async function (id) {
     var all = await store.list('');
     for (var i = 0; i < all.length; i++) {
-      var r = all[i];
-      delete r.revs[id]; delete r.sv[id]; dropConflict(r, id);
-      await save(r);
+      await store.mutateFile(all[i].path, function (r) {
+        if (!r) return;
+        delete r.revs[id]; delete r.sv[id]; dropConflict(r, id);
+        if (r.uploading === id) delete r.uploading;
+        return finishRecord(r);
+      });
     }
     await store.setMeta('cursor.' + id, null);
     await store.setMeta('sig.' + id, null);
@@ -130,32 +129,43 @@
      "/nodes/<id>.json". Views never talk to a store; they call these and sync does the rest. */
   function isSynced(path) { return /\.json$/i.test(path); }
 
+  async function changeFile(path, edit) {
+    if (!isSynced(path)) throw new Error('only .json files are synced');
+    var result = await store.mutateFile(path, function (r) {
+      if (!U.session.signedIn()) throw new Error('Sign in before editing');
+      var next = edit(r && !r.deleted ? r.content : null);
+      if (next === undefined || (next === null && (!r || r.deleted))) return;
+      if (next === null && !r.uploading && !Object.values(r.revs).some(Boolean)) return null;
+      r = r || { path: path, revs: {}, sv: {}, pulled: null, v: 0 };
+      r.deleted = next === null;
+      if (next !== null) r.content = next;
+      r.v = (r.v || 0) + 1;
+      return finishRecord(r);
+    });
+    if (result !== undefined) { S.soon(); scheduleCounts(); }
+    return result;
+  }
+
+  var countTimer;
+  function scheduleCounts() {
+    clearTimeout(countTimer);
+    countTimer = setTimeout(function () { recount().catch(function () {}); }, 100);
+  }
+
   U.data = {
     read: function (path) { return store.get(path).then(function (r) { return r && !r.deleted ? r.content : null; }); },
     list: function (prefix) { return store.list(prefix).then(function (a) { return a.filter(function (r) { return !r.deleted; }); }); },
-    save: async function (path, text) {
-      if (!isSynced(path)) throw new Error('only .json files are synced');
-      var r = (await store.get(path)) || { path: path, revs: {}, sv: {}, pulled: null, v: 0 };
-      r.content = text; r.deleted = false; r.v = (r.v || 0) + 1;
-      await save(r);
-      await recount();
-      S.soon();
-      return r;
-    },
-    remove: async function (path) {
-      var r = await store.get(path);
-      if (!r) return;
-      if (!Object.keys(r.revs).some(function (k) { return r.revs[k]; })) await store.remove(path);   /* never reached a store: just forget it */
-      else { r.deleted = true; r.v = (r.v || 0) + 1; await save(r); }
-      await recount();
-      S.soon();
-    }
+    change: changeFile,
+    save: function (path, text) { return changeFile(path, function () { return text; }); },
+    remove: async function (path) { await changeFile(path, function () { return null; }); }
   };
 
   /* ============ Cycle ============ */
   S.run = function () {
     if (S.running) return S.running;
-    S.running = run1();
+    S.running = Promise.resolve().then(run1).catch(function (e) {
+      setStatus({ phase: 'error', kind: e && e.kind, error: e && e.message, progress: null });
+    }).finally(function () { S.running = null; });
     return S.running;
   };
 
@@ -170,6 +180,7 @@
 
   function runBody() {
     return (async function () {
+      if (U.session.changing || !U.session.signedIn()) return;
       setStatus({ phase: 'syncing' });
       var err = null, failed = {};
       try {
@@ -188,7 +199,6 @@
       if (err) setStatus({ phase: err.e.kind === 'network' ? 'offline' : 'error', error: err.e.message, kind: err.e.kind, store: err.store, progress: null });
       else setStatus({ phase: 'idle', lastOk: Date.now(), error: null, kind: null, store: null });
       await recount();
-      S.running = null;
     })();
   }
 
@@ -201,6 +211,7 @@
   /* Forget sync state (log out of everything). */
   S.stop = function () {
     clearTimeout(S.timer);
+    clearTimeout(countTimer);
     S.asked = {};
     setStatus({ phase: 'idle', lastOk: null, error: null, kind: null, store: null, waiting: 0, conflicts: 0 });
   };
@@ -208,10 +219,12 @@
   /* A store no longer has this file. */
   async function remoteDeleted(R, rec) {
     var id = R.id;
-    if (!rec.revs[id]) return;
-    if (rec.deleted) { delete rec.revs[id]; rec.sv[id] = rec.v; dropConflict(rec, id); await save(rec); return; }   /* deleted on both sides */
-    if (!synced(rec, id)) { delete rec.revs[id]; setConflict(rec, id, { deleted: true }); await save(rec); return; }   /* I edited it, the store deleted it */
-    await dropHere(id, rec);                                /* untouched here: the delete wins */
+    await store.mutateFile(rec.path, function (cur) {
+      if (!cur || !cur.revs[id]) return;
+      if (cur.deleted) { delete cur.revs[id]; cur.sv[id] = cur.v; dropConflict(cur, id); return finishRecord(cur); }
+      if (!synced(cur, id)) { delete cur.revs[id]; setConflict(cur, id, { deleted: true }); return finishRecord(cur); }
+      return dropHere(id, cur);
+    });
   }
 
   /* Files changed by another device: draw the open screen again. Not while a field is being typed in:
@@ -240,27 +253,24 @@
     var id = R.id, d;
     try { d = await R.api.download(e.path, { rev: e.rev, modified: e.modified }); }
     catch (x) { if (x.kind === 'notfound') return; throw x; }
-    var rec = await store.get(e.path);
-    if (rec && rec.deleted) {                             /* I deleted it, the store has a newer version */
-      setConflict(rec, id, { rev: e.rev, modified: e.modified });
-      await save(rec);
-      return;
-    }
-    if (!rec) {
-      var sv = {}; sv[id] = 1;
-      var revs = {}; revs[id] = d.rev;
-      await save({ path: e.path, content: d.text, revs: revs, sv: sv, pulled: d.modified, v: 1 });
-    } else if (d.text === rec.content) {                  /* same text on both sides */
-      rec.revs[id] = d.rev; rec.pulled = d.modified; rec.sv[id] = rec.v; dropConflict(rec, id);
-      await save(rec);
-    } else if (synced(rec, id)) {                         /* no changes here that this store lacks: take its version */
-      rec.content = d.text; rec.revs[id] = d.rev; rec.pulled = d.modified; rec.v = (rec.v || 0) + 1; rec.sv[id] = rec.v;
-      dropConflict(rec, id);
-      await save(rec);
-    } else {                                              /* both sides changed it: the user chooses */
-      setConflict(rec, id, { rev: d.rev, modified: d.modified });
-      await save(rec);
-    }
+    await store.mutateFile(e.path, function (rec) {
+      if (!rec) {
+        var sv = {}; sv[id] = 1;
+        var revs = {}; revs[id] = d.rev;
+        return finishRecord({ path: e.path, content: d.text, revs: revs, sv: sv, pulled: d.modified, v: 1 });
+      }
+      if (rec.deleted) {
+        if (rec.uploading === id && rec.content === d.text) {
+          /* A first upload may have succeeded just before a restart. Keep the tombstone and bind it to that revision. */
+          rec.revs[id] = d.rev; delete rec.uploading;
+        } else setConflict(rec, id, { rev: d.rev, modified: d.modified });
+      } else if (d.text === rec.content || synced(rec, id)) {
+        if (d.text !== rec.content) { rec.content = d.text; rec.v = (rec.v || 0) + 1; }
+        rec.revs[id] = d.rev; rec.pulled = d.modified; rec.sv[id] = rec.v; dropConflict(rec, id);
+        if (rec.uploading === id) delete rec.uploading;
+      } else setConflict(rec, id, { rev: d.rev, modified: d.modified });
+      return finishRecord(rec);
+    });
   }
 
   async function pull(R) {
@@ -295,12 +305,14 @@
     var done = 0;
     if (need.length) setStatus({ progress: { done: 0, total: need.length } });
     for (var j = 0; j < need.length; j += BATCH) {
-      await Promise.all(need.slice(j, j + BATCH).map(function (e) {
+      var settled = await Promise.allSettled(need.slice(j, j + BATCH).map(function (e) {
         return applyRemote(R, e).then(function () {
           done++;
           setStatus({ progress: { done: done, total: need.length } });
         });
       }));
+      var failed = settled.find(function (result) { return result.status === 'rejected'; });
+      if (failed) throw failed.reason;
     }
     if (need.length) setStatus({ progress: null });
     if (res.full && res.cursor) {                           /* after a full listing, files the store did not list are gone */
@@ -340,53 +352,59 @@
   }
 
   async function pushOne(R, path) {
-    var id = R.id, r = await store.get(path);
-    if (!r || r.conflict || synced(r, id)) return;
+    var id = R.id, r;
+    await store.mutateFile(path, function (cur) {
+      if (!cur || cur.conflict || synced(cur, id)) return;
+      r = cur;
+      if (!cur.deleted && !cur.revs[id]) { cur.uploading = id; return cur; }
+    });
+    if (!r) return;
     var v0 = r.v, rev = r.revs[id] || null;
-    await store.setMeta('sig.' + id, null);                 /* we are about to change that store: its listing must be read in full next time */
+    await store.setMeta('sig.' + id, null);
     try {
       if (r.deleted) {
         if (rev) await R.api.remove(r.path, rev);
-        var c0 = await store.get(r.path);
-        if (c0 && c0.v === v0) { delete c0.revs[id]; c0.sv[id] = v0; await save(c0); }
+        else if (r.uploading === id) {
+          var existing = await R.api.meta(r.path);
+          if (existing) { var changed = new Error('File changed during upload'); changed.kind = 'conflict'; throw changed; }
+        }
+        await store.mutateFile(path, function (cur) {
+          if (!cur || (cur.revs[id] || null) !== rev) return;
+          delete cur.revs[id];
+          if (cur.uploading === id) delete cur.uploading;
+          if (cur.v === v0) cur.sv[id] = v0;
+          return finishRecord(cur);
+        });
       } else {
         var m = await R.api.upload(r.path, r.content, rev);
-        var cur = await store.get(r.path);
-        if (!cur) return;                              /* deleted and forgotten while the upload was in flight */
-        cur.revs[id] = m.rev; cur.pulled = m.modified;
-        if (cur.v === v0) cur.sv[id] = v0;                  /* edited again during the upload: stays behind */
-        await save(cur);
+        await store.mutateFile(path, function (cur) {
+          if (!cur || (cur.revs[id] || null) !== rev) return;
+          cur.revs[id] = m.rev; cur.pulled = m.modified;
+          if (cur.uploading === id) delete cur.uploading;
+          if (cur.v === v0) cur.sv[id] = v0;
+          return finishRecord(cur);
+        });
       }
     } catch (e) {
       if (e.kind !== 'conflict' && e.kind !== 'notfound' && !(r.deleted && e.kind === 'api')) throw e;
-      /* The store refused: look at what is there now. */
-      var remote = await R.api.meta(r.path), cur2 = await store.get(r.path);
-      if (!cur2) return;
-      if (!remote) {
-        if (r.deleted) {                                     /* already gone: the delete is done */
-          delete cur2.revs[id];
-          if (cur2.v === v0) cur2.sv[id] = v0;
-          await save(cur2);
-          return;
-        }
-        delete cur2.revs[id];
-        setConflict(cur2, id, { deleted: true });            /* the store deleted it, I edited it */
-      } else if (r.deleted && remote.rev === rev) {
-        throw e;                                             /* nothing changed there, so this is another problem */
-      } else {
-        if (!r.deleted) {                                    /* the other device may have sent the same text */
-          var d = null;
-          try { d = await R.api.download(r.path); } catch (x) { if (x.kind !== 'notfound') throw x; }
-          if (d && d.text === r.content) {
-            cur2.revs[id] = d.rev; cur2.pulled = d.modified;
-            if (cur2.v === v0) cur2.sv[id] = v0;
-            await save(cur2);
-            return;
-          }
-        }
-        setConflict(cur2, id, { rev: remote.rev, modified: remote.modified });
+      var remote = await R.api.meta(r.path), d = null;
+      if (remote && r.deleted && remote.rev === rev) throw e;
+      if (remote && !r.deleted) {
+        try { d = await R.api.download(r.path); } catch (x) { if (x.kind !== 'notfound') throw x; }
       }
-      await save(cur2);
+      await store.mutateFile(path, function (cur) {
+        if (!cur || (cur.revs[id] || null) !== rev) return;
+        if (cur.uploading === id) delete cur.uploading;
+        if (!remote) {
+          delete cur.revs[id];
+          if (cur.deleted) { if (cur.v === v0) cur.sv[id] = cur.v; }
+          else if (rev) setConflict(cur, id, { deleted: true });
+        } else if (d && d.text === cur.content) {
+          cur.revs[id] = d.rev; cur.pulled = d.modified;
+          if (!cur.deleted) cur.sv[id] = cur.v;
+        } else setConflict(cur, id, { rev: remote.rev, modified: remote.modified });
+        return finishRecord(cur);
+      });
     }
   }
 
@@ -399,37 +417,52 @@
   }
   S.backups = function () { return store.getMeta('backups').then(function (b) { return b || []; }); };
 
+  function sameChoice(cur, rec, id) {
+    var a = cur && cur.conflict && cur.conflict[id], b = rec.conflict[id];
+    return !!a && cur.v === rec.v && !!a.deleted === !!b.deleted && a.rev === b.rev;
+  }
+
   async function useStore(R, rec) {
-    var id = R.id;
-    await keepBackup(rec);                                  /* my version stays on this device for 5 days */
-    var c = rec.conflict[id];
-    dropConflict(rec, id);
-    if (c.deleted) { await dropHere(id, rec); return; }
-    var d = await R.api.download(rec.path);
-    rec.content = d.text; rec.revs[id] = d.rev; rec.pulled = d.modified; rec.deleted = false;
-    rec.v = (rec.v || 0) + 1; rec.sv[id] = rec.v;
-    await save(rec);
+    var id = R.id, c = rec.conflict[id], d;
+    if (!c.deleted) {
+      d = await R.api.download(rec.path);
+      if (d.rev !== c.rev) { var e = new Error('Remote version changed'); e.kind = 'conflict'; throw e; }
+    } else if (await R.api.meta(rec.path)) {
+      var changed = new Error('Remote file returned'); changed.kind = 'conflict'; throw changed;
+    }
+    await keepBackup(rec);
+    return (await store.mutateFile(rec.path, function (cur) {
+      if (!sameChoice(cur, rec, id)) return;
+      dropConflict(cur, id);
+      if (c.deleted) return dropHere(id, cur);
+      cur.content = d.text; cur.revs[id] = d.rev; cur.pulled = d.modified; cur.deleted = false;
+      cur.v = (cur.v || 0) + 1; cur.sv[id] = cur.v;
+      return finishRecord(cur);
+    })) !== undefined;
   }
 
   async function useMine(R, rec) {
-    var id = R.id, c = rec.conflict[id], v0 = rec.v;
+    var id = R.id, c = rec.conflict[id], m;
     await store.setMeta('sig.' + id, null);
+    if (!sameChoice(await store.get(rec.path), rec, id)) return false;
     if (rec.deleted) {
+      if (!c.rev) return false;
       await R.api.remove(rec.path, c.rev);
-      delete rec.revs[id]; rec.sv[id] = rec.v; dropConflict(rec, id);
-      await save(rec);
-      return;
-    }
-    var m = await R.api.upload(rec.path, rec.content, c.deleted ? null : c.rev);   /* checked against the version the user saw */
-    var cur = await store.get(rec.path);
-    cur.revs[id] = m.rev; cur.pulled = m.modified; dropConflict(cur, id);
-    if (cur.v === v0) cur.sv[id] = v0;
-    await save(cur);
+    } else m = await R.api.upload(rec.path, rec.content, c.deleted ? null : c.rev);
+    return (await store.mutateFile(rec.path, function (cur) {
+      if (!cur || !cur.conflict || !cur.conflict[id] || cur.conflict[id].rev !== c.rev || !!cur.conflict[id].deleted !== !!c.deleted) return;
+      if (m) { cur.revs[id] = m.rev; cur.pulled = m.modified; }
+      else delete cur.revs[id];
+      if (cur.uploading === id) delete cur.uploading;
+      dropConflict(cur, id);
+      if (cur.v === rec.v) cur.sv[id] = cur.v;
+      return finishRecord(cur);
+    })) !== undefined;
   }
 
   /* Ask about files in conflict, one at a time. force = also ask again about files marked "Decide later". */
   S.review = async function (force) {
-    if (U.modal.isOpen()) return;                           /* never cover another window; asked next time */
+    if (U.session.changing || U.modal.isOpen()) return;                           /* never cover another window; asked next time */
     var items = [];
     (await store.dirty()).forEach(function (r) {
       if (!r.conflict) return;
@@ -439,7 +472,7 @@
     });
     for (var i = 0; i < items.length; i++) {
       var R = U.session.get(items[i].id), rec = await store.get(items[i].path);
-      if (!rec || !rec.conflict || !rec.conflict[R.id]) continue;
+      if (!R || !R.auth.signedIn() || !rec || !rec.conflict || !rec.conflict[R.id]) continue;
       S.asked[rec.key + '|' + R.id] = 1;
       var nm = R.name, name = rec.path.replace(/^\//, ''), count = items.length > 1 ? ' (' + (i + 1) + ' of ' + items.length + ')' : '';
       var what = rec.conflict[R.id].deleted ? '"' + name + '" was deleted on ' + nm + ', but you changed it here.'
@@ -452,12 +485,24 @@
         'later');
       if (answer === 'later') continue;
       try {
-        if (answer === 'store') await useStore(R, rec); else await useMine(R, rec);
+        if (U.session.changing) break;
+        var act = async function () {
+          if (U.session.changing || !R.auth.signedIn() || !sameChoice(await store.get(rec.path), rec, R.id)) return false;
+          return answer === 'store' ? useStore(R, rec) : useMine(R, rec);
+        };
+        var applied = await (navigator.locks && navigator.locks.request ? navigator.locks.request('ultima.sync', act) : act());
+        if (!applied) delete S.asked[rec.key + '|' + R.id];
       } catch (e) {
-        if (e.kind === 'conflict') {                        /* the store changed again while the user was choosing: ask again */
+        if (e.kind === 'conflict' || e.kind === 'notfound') {
           delete S.asked[rec.key + '|' + R.id];
-          var now = await R.api.meta(rec.path).catch(function () { return null; }), cur = await store.get(rec.path);
-          if (cur) { setConflict(cur, R.id, now ? { rev: now.rev, modified: now.modified } : { deleted: true }); await save(cur); }
+          try {
+            var now = await R.api.meta(rec.path);
+            await store.mutateFile(rec.path, function (cur) {
+              if (!sameChoice(cur, rec, R.id)) return;
+              setConflict(cur, R.id, now ? { rev: now.rev, modified: now.modified } : { deleted: true });
+              return finishRecord(cur);
+            });
+          } catch (x) { setStatus({ phase: 'error', error: x.message, kind: x.kind, store: R.name }); }
         } else setStatus({ phase: e.kind === 'network' ? 'offline' : 'error', error: e.message, kind: e.kind, store: R.name });
       }
     }
