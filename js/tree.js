@@ -61,7 +61,9 @@
         lk: n.lk === true,                                 // page lock: no editing of the content of this page
         plain: n.plain === true || n.plain === 1,          // slash-made line: its dot opens no page
         tab: n.tab != null && n.tab !== '' ? String(n.tab) : '',   // Home tab the line belongs to; '' = Not defined
-        fl: Array.isArray(n.fl) ? n.fl.map(function (f) {  // fields typed on the line itself: { id, name, type, value }
+        fl: Array.isArray(n.fl) ? n.fl.filter(function (f) {
+          return f && typeof f === 'object' && !Array.isArray(f);
+        }).map(function (f) {  // fields typed on the line itself: { id, name, type, value }
           return { id: String(f.id || rid()), name: String(f.name || ''), type: ['text', 'date', 'number', 'url'].indexOf(f.type) >= 0 ? f.type : 'text', value: f.value == null ? '' : f.value };
         }) : [],
         fmt: isFinite(+n.v) ? +n.v : 0,      // 0 = written before format versions existed
