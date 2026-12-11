@@ -303,7 +303,7 @@
     [['agenda', 'Agenda'], ['week', 'Week'], ['month', 'Month']].forEach(function (r) {
       var b = el('button', r[1], 'segb' + (r[0] === range ? ' sel' : ''));
       b.type = 'button';
-      b.addEventListener('click', function () { view.range = r[0]; saveView(def0); });
+      b.addEventListener('click', function () { editView(def0, view, function (w) { w.range = r[0]; }); });
       seg.appendChild(b);
     });
     var label = '';
@@ -426,6 +426,31 @@
     return h;
   }
 
+  function editTag(id, fn) {
+    return U.outline.saveTask('tag:' + id, function () { return U.tags.editDef(id, fn); })
+      .then(function (saved) { if (saved) U.refresh(); });
+  }
+  function editField(def0, field, fn) {
+    return editTag(def0.id, function (d) {
+      var latest = d.fields.find(function (f) { return f.id === field.id; });
+      if (!latest) return false;
+      return fn(latest);
+    });
+  }
+  function editOption(def0, field, option, fn) {
+    return editField(def0, field, function (f) {
+      if (f.type !== 'options') return false;
+      var latest = (f.options || []).find(function (o) { return o.id === option.id; });
+      return latest ? fn(latest, f) : false;
+    });
+  }
+  function editView(def0, view, fn) {
+    return editTag(def0.id, function (d) {
+      var latest = d.views.find(function (w) { return w.id === view.id; });
+      return latest ? fn(latest) : false;
+    });
+  }
+
   function renderSettings(host, def0) {
     host.appendChild(panelHead('Tag settings', 'gear'));
     var name = el('input');
@@ -434,14 +459,14 @@
     name.setAttribute('aria-label', 'Tag name');
     name.addEventListener('change', function () {
       var v = name.value.trim();
-      if (v && v !== def0.name) U.tags.update(def0.id, { name: v }).then(function () { U.refresh(); });
+      if (v && v !== def0.name) editTag(def0.id, function (d) { d.name = v; });
     });
     host.appendChild(name);
 
     var cols = el('div', null, 'colorrow');
     cols.appendChild(el('span', 'Color'));
     cols.appendChild(colorBtn(def0.color, function (c) {
-      U.tags.update(def0.id, { color: c }).then(function () { U.refresh(); });
+      editTag(def0.id, function (d) { d.color = c; });
     }));
     host.appendChild(cols);
 
@@ -451,7 +476,7 @@
     tkc.type = 'checkbox';
     tkc.checked = !!def0.task;
     tkc.setAttribute('aria-label', 'Task tag');
-    tkc.addEventListener('change', function () { U.tags.update(def0.id, { task: tkc.checked }).then(function () { U.refresh(); }); });
+    tkc.addEventListener('change', function () { var checked = tkc.checked; editTag(def0.id, function (d) { d.task = checked; }); });
     tk.appendChild(tkc);
     host.appendChild(tk);
 
@@ -467,8 +492,8 @@
     var addf = el('button', '+ Add field', 'addline');
     addf.type = 'button';
     addf.addEventListener('click', function () {
-      def0.fields.push({ id: U.tags.rid(), name: 'Field ' + (def0.fields.length + 1), type: 'text' });
-      U.tags.update(def0.id, { fields: def0.fields }).then(function () { U.refresh(); });
+      var id = U.tags.rid();
+      editTag(def0.id, function (d) { d.fields.push({ id: id, name: 'Field ' + (d.fields.length + 1), type: 'text' }); });
     });
     host.appendChild(addf);
 
@@ -486,8 +511,9 @@
         '"' + def0.name + '" is used by ' + n + (n === 1 ? ' item' : ' items') + '. The pages stay; only the tag comes off.',
         [{ label: 'Cancel', value: 'cancel', primary: true }, { label: 'Delete tag', value: 'del' }], 'cancel');
       if (answer !== 'del') return;
-      await U.tags.remove(def0.id);
-      U.go('home');
+      if (!await U.outline.flushAndCheck()) return;
+      try { await U.tags.remove(def0.id); U.go('home'); }
+      catch (e) { await U.modal.ask('Could not finish deleting this tag', 'Check whether the tag is still visible before trying again.', [{ label: 'OK', value: true }], true); U.refresh(); }
     });
     host.appendChild(del);
   }
@@ -501,19 +527,19 @@
     nm.setAttribute('aria-label', 'Field name');
     nm.addEventListener('change', function () {
       var v = nm.value.trim();
-      if (v && v !== f.name) { f.name = v; U.tags.update(def0.id, { fields: def0.fields }).then(function () { U.refresh(); }); }
+      if (v && v !== f.name) editField(def0, f, function (latest) { latest.name = v; });
     });
     row.appendChild(nm);
     var ts = U.modal.fieldPicker('typesel', 'Field type', U.fields.TYPES, f.type, function (id) {
-      f.type = id;
-      if (f.type === 'options') f.options = f.options || []; else delete f.options;
-      U.tags.update(def0.id, { fields: def0.fields }).then(function () { U.refresh(); });
+      editField(def0, f, function (latest) {
+        latest.type = id;
+        if (id === 'options') latest.options = latest.options || []; else delete latest.options;
+      });
     });
     row.appendChild(ts);
     var del = btn('trash', 'gbtn delb', 'Delete field');
     del.addEventListener('click', function () {
-      def0.fields = def0.fields.filter(function (x) { return x.id !== f.id; });
-      U.tags.update(def0.id, { fields: def0.fields }).then(function () { U.refresh(); });
+      editTag(def0.id, function (d) { d.fields = d.fields.filter(function (x) { return x.id !== f.id; }); });
     });
     row.appendChild(del);
     var wrap = el('div', null, 'fwrap');
@@ -523,8 +549,7 @@
       (f.options || []).forEach(function (o) {
         var orow = el('div', null, 'orow');
         var olab = colorBtn(o.color, function (c) {
-          o.color = c;
-          U.tags.update(def0.id, { fields: def0.fields }).then(function () { U.refresh(); });
+          editOption(def0, f, o, function (latest) { latest.color = c; });
         }, true);
         orow.appendChild(olab);
         var ol = el('input');
@@ -533,13 +558,12 @@
         ol.setAttribute('aria-label', 'Option name');
         ol.addEventListener('change', function () {
           var v = ol.value.trim();
-          if (v && v !== o.label) { o.label = v; U.tags.update(def0.id, { fields: def0.fields }).then(function () { U.refresh(); }); }
+          if (v && v !== o.label) editOption(def0, f, o, function (latest) { latest.label = v; });
         });
         orow.appendChild(ol);
         var od = btn('trash', 'gbtn delb', 'Delete option');
         od.addEventListener('click', function () {
-          f.options = f.options.filter(function (x) { return x.id !== o.id; });
-          U.tags.update(def0.id, { fields: def0.fields }).then(function () { U.refresh(); });
+          editOption(def0, f, o, function (latest, field) { field.options = field.options.filter(function (x) { return x.id !== latest.id; }); });
         });
         orow.appendChild(od);
         oe.appendChild(orow);
@@ -548,9 +572,12 @@
       ao.type = 'button';
       ao.addEventListener('click', function () {
         var palette = ['#9aa0a6', '#5b8def', '#34a46c', '#d6455b', '#e0a526', '#a35bdc'];
-        f.options = f.options || [];
-        f.options.push({ id: U.tags.rid(), label: 'Option ' + (f.options.length + 1), color: palette[f.options.length % palette.length] });
-        U.tags.update(def0.id, { fields: def0.fields }).then(function () { U.refresh(); });
+        var id = U.tags.rid();
+        editField(def0, f, function (latest) {
+          if (latest.type !== 'options') return false;
+          var opts = latest.options || (latest.options = []);
+          opts.push({ id: id, label: 'Option ' + (opts.length + 1), color: palette[opts.length % palette.length] });
+        });
       });
       oe.appendChild(ao);
       wrap.appendChild(oe);
@@ -586,8 +613,14 @@
         row.appendChild(el('span', opLabel + ' \u00b7 ' + filterValueText(def0, f, flt), 'flval'));
         var x = btn('x', 'gbtn delb', 'Remove filter');
         x.addEventListener('click', function () {
-          view.filters.splice(idx, 1);
-          saveView(def0);
+          var key = JSON.stringify(flt);
+          var before = view.filters.slice(0, idx).filter(function (f) { return JSON.stringify(f) === key; }).length;
+          editView(def0, view, function (w) {
+            var remaining = before;
+            var index = w.filters.findIndex(function (f) { return JSON.stringify(f) === key && remaining-- === 0; });
+            if (index < 0) return false;
+            w.filters.splice(index, 1);
+          });
         });
         row.appendChild(x);
         listBox.appendChild(row);
@@ -618,8 +651,7 @@
     var cur = (view.groupBy || null) === fid;
     if (cur) row.appendChild(icon('check', 'gcheck'));
     row.addEventListener('click', function () {
-      view.groupBy = fid;
-      saveView(def0);
+      editView(def0, view, function (w) { w.groupBy = fid; });
     });
     return row;
   }
@@ -647,8 +679,8 @@
       box.appendChild(osel);
       var ctl;
       function commit(value) {
-        view.filters.push({ field: f.id, op: osel.value, value: value });
-        saveView(def0);
+        var filter = { field: f.id, op: osel.value, value: value };
+        editView(def0, view, function (w) { w.filters.push(filter); });
       }
       if (f.type === 'options') {
         ctl = el('select');
@@ -691,10 +723,6 @@
     return box;
   }
 
-  function saveView(def0) {
-    U.tags.update(def0.id, { views: def0.views }).then(function () { U.refresh(); });
-  }
-
   var VN = { list: 'List', calendar: 'Calendar', cards: 'Cards', tiles: 'Tiles' };
   /* ============ Add view ============ */
   async function addView(def0) {
@@ -702,9 +730,8 @@
       [{ label: 'List', value: 'list', primary: true }, { label: 'Calendar', value: 'calendar' }, { label: 'Cards', value: 'cards' }, { label: 'Tiles', value: 'tiles' }], null);
     if (!answer) return;
     var w = { id: U.tags.rid(), type: answer, name: VN[answer], range: 'agenda', groupBy: null, filters: [] };
-    def0.views.push(w);
     st.viewId = w.id;
-    saveView(def0);
+    editTag(def0.id, function (d) { d.views.push(w); });
   }
 
   /* ============ The screen ============ */
@@ -719,8 +746,8 @@
     def0.views.forEach(function (w) { if (w.id === st.viewId) view = w; });
     if (!view) view = def0.views[0];
     if (!view) {
-      def0.views.push({ id: U.tags.rid(), type: 'list', name: 'List', groupBy: null, filters: [] });
-      await U.tags.update(def0.id, { views: def0.views });
+      var fallback = { id: U.tags.rid(), type: 'list', name: 'List', range: 'agenda', groupBy: null, filters: [] };
+      def0 = await U.tags.editDef(def0.id, function (d) { if (d.views.length) return false; d.views.push(fallback); });
       view = def0.views[0];
     }
     st.viewId = view.id;
@@ -768,9 +795,11 @@
           var ans = await U.modal.ask('Delete view', 'Delete the view "' + w.name + '"? Items are not deleted.',
             [{ label: 'Cancel', value: 'cancel', primary: true }, { label: 'Delete view', value: 'del' }], 'cancel');
           if (ans !== 'del') return;
-          def0.views = def0.views.filter(function (x) { return x.id !== w.id; });
           st.viewId = null;
-          saveView(def0);
+          editTag(def0.id, function (d) {
+            if (d.views.length <= 1) return false;
+            d.views = d.views.filter(function (x) { return x.id !== w.id; });
+          });
         });
         tw.appendChild(t);
         tw.appendChild(xv);

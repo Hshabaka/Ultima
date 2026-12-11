@@ -190,6 +190,23 @@
     return U.data.save(nodePath(n.id), encodeNode(n));
   }
 
+  async function changeNode(id, edit, create) {
+    var path = nodePath(id), n;
+    await U.data.change(path, function (text) {
+      var p = text !== null ? parse({ path: path, content: text }) : null;
+      if (p && p.problem) throw new Error(p.problem);
+      if (!p && !create) return;
+      n = p ? p.node : { id: id, parent: null, title: '', order: 0, deleted: false, cb: 0, t: '', ref: '', url: '', img: '', fl: [], tab: '', _x: {} };
+      var patch = edit(n);
+      if (!patch) return;
+      ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'deleted', 'lk', 'dt', 'a', 'cloud', 'plain', 'tab'].forEach(function (k) {
+        if (patch[k] !== undefined) n[k] = patch[k];
+      });
+      return encodeNode(n);
+    });
+    return n;
+  }
+
   U.tree = {
     FMT: FMT,
     DIR: DIR,
@@ -235,22 +252,11 @@
       return U.tree.patch(id, fields);
     },
 
-    /* Change some fields of ONE node file, starting from what is in the device store right now
-       (not from a tree loaded earlier), so an edit to one field never undoes a change pulled in the meantime.
-       patch: any of title, parent, order, cb, t, ref, url, img, fl, deleted, plain. A node not in the store is created from the patch. */
-    patch: async function (id, patch) {
-      var path = nodePath(id), n;
-      await U.data.change(path, function (text) {
-        var p = text !== null ? parse({ path: path, content: text }) : null;
-        if (p && p.problem) throw new Error(p.problem);
-        n = p ? p.node : { id: id, parent: null, title: '', order: 0, deleted: false, cb: 0, t: '', ref: '', url: '', img: '', fl: [], tab: '', _x: {} };
-        ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'deleted', 'lk', 'dt', 'a', 'cloud', 'plain', 'tab'].forEach(function (k) {
-          if (patch[k] !== undefined) n[k] = patch[k];
-        });
-        return encodeNode(n);
-      });
-      return n;
-    },
+    /* Change only the selected fields in one device-store transaction. */
+    patch: function (id, patch) { return changeNode(id, function () { return patch; }, true); },
+
+    /* For edits derived from another screen, verify their precondition against the current node. */
+    change: function (id, edit) { return changeNode(id, edit, false); },
 
     /* Soft delete id and everything under it. Returns how many nodes were marked,
        so the caller can ask "delete N items?" first via count(). */

@@ -464,8 +464,13 @@
   }
 
   /* Ask about files in conflict, one at a time. force = also ask again about files marked "Decide later". */
+  var reviewing = false;
   S.review = async function (force) {
-    if (U.session.changing || U.modal.isOpen()) return;                           /* never cover another window; asked next time */
+    if (reviewing || U.session.changing || U.modal.isOpen()) return;
+    reviewing = true;
+    try { return await reviewFiles(force); } finally { reviewing = false; }
+  };
+  async function reviewFiles(force) {                           /* never cover another window; asked next time */
     var items = [];
     (await store.dirty()).forEach(function (r) {
       if (!r.conflict) return;
@@ -473,9 +478,12 @@
         if (U.session.get(id) && (force || !S.asked[r.key + '|' + id])) items.push({ path: r.path, id: id });
       });
     });
+    var shown = 0, resolved = false;
     for (var i = 0; i < items.length; i++) {
       var R = U.session.get(items[i].id), rec = await store.get(items[i].path);
+      if (U.session.changing || U.modal.isOpen()) return;
       if (!R || !R.auth.signedIn() || !rec || !rec.conflict || !rec.conflict[R.id]) continue;
+      shown++;
       S.asked[rec.key + '|' + R.id] = 1;
       var nm = R.name, name = rec.path.replace(/^\//, ''), count = items.length > 1 ? ' (' + (i + 1) + ' of ' + items.length + ')' : '';
       var what = rec.conflict[R.id].deleted ? '"' + name + '" was deleted on ' + nm + ', but you changed it here.'
@@ -495,6 +503,7 @@
         };
         var applied = await (navigator.locks && navigator.locks.request ? navigator.locks.request('ultima.sync', act) : act());
         if (!applied) delete S.asked[rec.key + '|' + R.id];
+        else resolved = true;
       } catch (e) {
         if (e.kind === 'conflict' || e.kind === 'notfound') {
           delete S.asked[rec.key + '|' + R.id];
@@ -510,8 +519,9 @@
       }
     }
     await recount();
-    if (items.length && U.runSync) U.runSync();
-  };
+    if (resolved && U.runSync) U.runSync(force === true);
+    return shown;
+  }
 
   /* ============ Check: does each store hold exactly what this device holds? (read only) ============ */
   /* -> [{ name, total, ok, waiting, missing, differ, extra, error }] one per connected store.

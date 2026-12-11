@@ -171,9 +171,7 @@
         if (U.record.isBusy()) { odRenewMessage = 'Stop the recording and wait for it to save before signing in again.'; return; }
         var a = document.activeElement;
         if (a && a !== b && a.blur) a.blur();
-        var outline = U.outline.current;
-        if (outline) { outline.flushAll(); await outline.q; }
-        if (document.getElementById('savemsg')) { odRenewMessage = 'An edit is still not saved. Retry the edit before signing in again.'; return; }
+        if (!await U.outline.flushAndCheck()) { odRenewMessage = 'An edit is still not saved. Retry the edit before signing in again.'; return; }
         if (U.record.isBusy()) { odRenewMessage = 'Stop the recording and wait for it to save before signing in again.'; return; }
         if (!U.session.changing) await U.session.login('od');
       } catch (e) {
@@ -259,10 +257,21 @@
         row.appendChild(left);
         var b = el('button', expired ? 'Sign in again' : on ? 'Disconnect' : 'Connect');
         b.type = 'button';
-        b.onclick = function () {
+        b.onclick = async function () {
           if (on && !expired) { disconnect(r); return; }
           b.disabled = true;
-          U.session.login(r.id);
+          try {
+            var a = document.activeElement;
+            if (a && a !== b && a.blur) a.blur();
+            if (U.record.isBusy() || !await U.outline.flushAndCheck() || U.record.isBusy()) {
+              await U.modal.ask('Finish saving first', 'Retry any unsaved changes and finish any recording before signing in.', [{ label: 'OK', value: true }], true);
+              openSettings('login'); return;
+            }
+            await U.session.login(r.id);
+          } catch (e) {
+            await U.modal.ask('Could not start sign-in', 'Try signing in again.', [{ label: 'OK', value: true }], true);
+            openSettings('login');
+          } finally { b.disabled = false; }
         };
         row.appendChild(b);
         box.appendChild(row);
@@ -275,12 +284,13 @@
   }, {
     id: 'sync', title: 'Sync', build: function (box) {
       var r1 = el('label', null, 'row');
-      r1.appendChild(el('span', 'Sync'));
+      r1.appendChild(el('span', 'Auto sync'));
       var cb = el('input');
       cb.type = 'checkbox';
       cb.checked = syncPrefOn();
       r1.appendChild(cb);
       box.appendChild(r1);
+      box.appendChild(el('div', 'Off pauses automatic sync. Pull down to refresh or choose Sync now to sync manually. New voice recordings still upload when you stop.', 'note'));
 
       var r2 = el('label', null, 'row');
       r2.appendChild(el('span', 'Every'));
@@ -309,13 +319,35 @@
 
       stEl = el('div', U.sync.text(), 'note');
       box.appendChild(stEl);
+      var syncNote = stEl;
+      var manual = el('button', 'Sync now', 'ubtn');
+      manual.type = 'button';
+      manual.onclick = async function () {
+        manual.disabled = true;
+        try {
+          if (!await U.outline.flushAndCheck()) { syncNote.textContent = 'Retry unsaved changes before syncing.'; return; }
+          if (!navigator.onLine) { syncNote.textContent = 'You are offline. Try again when connected.'; return; }
+          await U.runSync(true);
+        } catch (e) { if (manual.isConnected) syncNote.textContent = 'Could not sync. Try again.'; }
+        finally { manual.disabled = false; }
+      };
+      box.appendChild(manual);
 
       /* Files waiting for the user's choice. Only visible when there are any. */
       reviewRow = el('div', null, 'row');
       reviewRow.appendChild(el('span', 'Files waiting for your choice'));
       var rb = el('button', 'Review');
       rb.type = 'button';
-      rb.onclick = function () { U.sync.review(true); };
+      rb.onclick = async function () {
+        U.modal.close();
+        try {
+          var reviewed = await U.sync.review(true);
+          if (reviewed === 0 && !U.modal.isOpen()) await U.modal.ask('No conflicts to review',
+            'No connected files currently need a choice.', [{ label: 'Back to Sync', value: true, primary: true }], true);
+        } catch (e) {
+          if (!U.modal.isOpen()) await U.modal.ask('Could not review conflicts', 'Try again from Sync settings.', [{ label: 'Back to Sync', value: true, primary: true }], true);
+        } finally { if (!U.modal.isOpen() && U.session.signedIn() && !U.session.changing) openSettings('sync'); }
+      };
       reviewRow.appendChild(rb);
       reviewRow.hidden = !U.sync.status.conflicts;
       box.appendChild(reviewRow);
@@ -509,8 +541,10 @@
       var active = document.activeElement;
       if (active && active.blur) active.blur();
       if (rootView) rootView.inert = true;
-      var outline = U.outline && U.outline.current;
-      if (outline) { outline.flushAll(); await outline.q; }
+      if (!await U.outline.flushAndCheck()) {
+        await U.modal.ask('Changes are not saved', 'Retry the unsaved changes before logging out.', [{ label: 'Stay logged in', value: true, primary: true }], true);
+        return;
+      }
       if (U.record.isBusy()) {
         await U.modal.ask('Finish your recording first', 'Stop the recording before you log out.', [{ label: 'OK', value: true }], true);
         return;
@@ -551,9 +585,11 @@
   function syncOn() { return !U.session.changing && syncPrefOn() && U.session.signedIn(); }
 
   /* The one entry point used by the timer, by edits, and by the conflict dialog. */
-  U.runSync = function () {
-    if (U.session.changing || !U.session.signedIn() || document.hidden || !navigator.onLine) return Promise.resolve();
-    return U.sync.run().then(function () { return U.audio.flush(); });
+  U.runSync = function (manual) {
+    if (U.session.changing || !U.session.signedIn() || document.hidden || !navigator.onLine || (manual !== true && !syncPrefOn())) return Promise.resolve();
+    return U.sync.run().then(function () {
+      if (manual === true || syncPrefOn()) return U.audio.flush();
+    }).catch(function (e) { console.error(e); });
   };
 
   function tick() { if (syncOn()) U.runSync(); }
@@ -570,7 +606,9 @@
   document.addEventListener('visibilitychange', updateOneDrive);
   addEventListener('pageshow', paint);
   addEventListener('storage', function (e) {
-    if (e.storageArea !== localStorage || (e.key && e.key !== 'ultima.dbx.token' && e.key !== 'ultima.od.token')) return;
+    if (e.storageArea !== localStorage) return;
+    if (e.key === SY || e.key === SS) { schedule(); return; }
+    if (e.key && e.key !== 'ultima.dbx.token' && e.key !== 'ultima.od.token') return;
     paint();
     if (!pop.hidden && (!e.key || !e.oldValue || !e.newValue)) openPop();
     if (!e.newValue) { schedule(); U.refresh(); }
@@ -643,8 +681,7 @@
       try {
         var a = document.activeElement;
         if (a && a !== document.body && a.blur) a.blur();          /* blur flushes the open edit */
-        await new Promise(function (r) { setTimeout(r, 500); });   /* let the debounced save land */
-        if (U.runSync) await U.runSync();                          /* push my edits, pull theirs */
+        if (await U.outline.flushAndCheck()) await U.runSync(true);                          /* push my edits, pull theirs */
       } catch (e) { /* a sync problem must never break the redraw */ }
       U.refresh();
       bar.classList.remove('busy');
@@ -664,11 +701,11 @@
     paint();
     schedule();
     U.refresh();
-    U.audio.flush();                                 /* audio waiting on this device goes to the cloud */
     if (U.session.signedIn()) {
       U.store.persist();                            /* ask the browser not to clear our data */
       try { await U.session.loadAccount(); paint(); } catch (e) { /* offline is fine */ }
-      U.sync.review(false);                         /* files marked "Decide later" are asked again at each open */
+      await U.sync.recount().catch(function () {});
+      if (syncPrefOn()) U.sync.review(false).catch(function (e) { console.error(e); });                         /* files marked "Decide later" are asked again at each open */
     }
   }
   init();

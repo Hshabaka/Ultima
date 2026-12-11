@@ -30,24 +30,38 @@
       order: isFinite(+((t || {}).order)) ? +t.order : i
     };
   }
+  function decode(text) {
+    var data;
+    try { data = JSON.parse(text); } catch (e) { /* use the default */ }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) data = { v: 1 };
+    var raw = Array.isArray(data.tabs) ? data.tabs : [];
+    data.tabs = raw.map(function (t, i) { return Object.assign({}, t, norm(t, i)); });
+    if (!data.tabs.length) data.tabs = [{ id: 'nd', name: 'Not defined', icon: 'hash', tint: 'gray', order: 0 }];
+    data.tabs.sort(function (a, b) { return a.order - b.order; });
+    return data;
+  }
   async function load() {
-    var tabs = [];
-    try {
-      var txt = await U.data.read(TPATH);
-      var n = txt ? JSON.parse(txt) : null;
-      if (n && Array.isArray(n.tabs)) tabs = n.tabs.map(norm);
-    } catch (e) { /* a broken file falls back to the default below */ }
-    if (!tabs.length) tabs = [{ id: 'nd', name: 'Not defined', icon: 'hash', tint: 'gray', order: 0 }];
-    tabs.sort(function (a, b) { return a.order - b.order; });
-    cache = tabs;
-    return tabs;
+    cache = decode(await U.data.read(TPATH)).tabs;
+    return cache;
   }
-  function save(tabs) {
-    tabs.forEach(function (t, i) { t.order = i; });
-    cache = tabs;
-    return U.data.save(TPATH, JSON.stringify({ v: 1, tabs: tabs }));
+  function editTabs(doEdit) {
+    return U.data.change(TPATH, function (text) {
+      var data = decode(text);
+      if (doEdit(data.tabs) === false) return;
+      data.tabs.forEach(function (t, i) { t.order = i; });
+      return JSON.stringify(data);
+    });
   }
-  function tabOf(id) { return (cache || []).filter(function (t) { return t.id === id; })[0] || null; }
+  function editTab(id, patch) {
+    return editTabs(function (tabs) {
+      var t = tabs.find(function (item) { return item.id === id; });
+      if (!t) return false;
+      Object.assign(t, patch);
+    });
+  }
+  function effectiveTab(tabs, id) {
+    return tabs.find(function (t) { return t.id === (id || 'nd'); }) || tabs[0];
+  }
 
   /* Where new lines typed on Home go. "Not defined" until the arrow picks another tab; a session choice. */
   var target = ND;
@@ -63,12 +77,12 @@
   /* ---------- the landing (#/home): empty body, bar above the middle, tabs below ---------- */
   async function render(box) {
     var tabs = await load();
-    var selected = tabOf(target || 'nd') || tabOf('nd') || tabs[0];
+    var selected = effectiveTab(tabs, target);
     target = targetId(selected);
     var wrap = el('div', null, 'home');
     wrap.style.display = 'none';                 /* the body stays empty; the outline only backs the add bar */
     box.appendChild(wrap);
-    var o = await U.outline.mount(wrap, null, { tab: target });
+    var o = await U.outline.mount(wrap, null, { tab: target, homeTabs: tabs });
 
     var h6 = el('div', null, 'h6wrap');
     box.appendChild(h6);
@@ -101,7 +115,7 @@
         if (t.id === 'nd') r.appendChild(el('span', 'default', 'abp-tag'));
         r.addEventListener('click', function () {
           target = targetId(t);
-          o.opts = { tab: target };
+          o.opts = { tab: target, homeTabs: tabs };
           showTarget(t);
           closePick();
         });
@@ -124,11 +138,11 @@
 
   /* ---------- a tab as a full page (#/h/<id>): the usual list, add bar at the bottom ---------- */
   async function renderTab(box, args) {
-    var tabs = cache || await load();
-    var t = tabOf(args.id) || tabOf('nd') || tabs[0];
+    var tabs = await load();
+    var t = effectiveTab(tabs, args.id);
     var wrap = el('div', null, 'home');
     box.appendChild(wrap);
-    await U.outline.mount(wrap, null, { tab: t.id === 'nd' ? ND : t.id });
+    await U.outline.mount(wrap, null, { tab: targetId(t), homeTabs: tabs });
   }
 
   /* ---------- Settings > View: the "Home tabs" section ---------- */
@@ -136,7 +150,10 @@
     var sec = el('div', null, 'stsec');
     sec.appendChild(el('div', 'Home tabs', 'stsechead'));
 
-    function redraw() { load().then(function () { done(); }); }
+    async function saved(fn) {
+      try { await fn(); await load(); done(); }
+      catch (e) { await U.modal.ask('Could not save Home tabs', 'Try the change again.', [{ label: 'OK', value: true }], true); done(); }
+    }
 
     (cache || []).forEach(function (t, i) {
       var row = el('div', null, 'sttabrow');
@@ -170,8 +187,8 @@
           var sv = U.fields.svg(name);
           c.appendChild(sv);
           c.addEventListener('click', function () {
-            t.icon = name; t.tint = pickedTint;
-            save(cache).then(function () { U.modal.close(); redraw(); });
+            U.modal.close();
+            saved(function () { return editTab(t.id, { icon: name, tint: pickedTint }); });
           });
           cells.push({ b: c, sv: sv, name: name });
           grid.appendChild(c);
@@ -188,8 +205,8 @@
       inp.value = t.name;
       inp.setAttribute('aria-label', 'Tab name');
       inp.addEventListener('change', function () {
-        t.name = inp.value.trim() || t.name;
-        save(cache).then(redraw);
+        var name = inp.value.trim() || t.name;
+        if (name !== t.name) saved(function () { return editTab(t.id, { name: name }); });
       });
       row.appendChild(inp);
 
@@ -201,10 +218,15 @@
         b.appendChild(U.fields.svg(m[1]));
         b.disabled = (m[2] < 0 && i === 0) || (m[2] > 0 && i === cache.length - 1);
         b.addEventListener('click', function () {
-          var j = i + m[2];
-          if (j < 0 || j >= cache.length) return;
-          cache.splice(i, 1); cache.splice(j, 0, t);
-          save(cache).then(redraw);
+          var neighbor = cache[i + m[2]];
+          if (!neighbor) return;
+          saved(function () { return editTabs(function (tabs) {
+            var at = tabs.findIndex(function (x) { return x.id === t.id; });
+            var to = tabs.findIndex(function (x) { return x.id === neighbor.id; });
+            if (at < 0 || to < 0 || (to - at) * m[2] <= 0) return false;
+            var moved = tabs.splice(at, 1)[0];
+            tabs.splice(to, 0, moved);
+          }); });
         });
         row.appendChild(b);
       });
@@ -216,19 +238,32 @@
       del.appendChild(U.fields.svg('trash'));
       del.disabled = cache.length <= 1;   /* the last tab cannot be deleted */
       del.addEventListener('click', async function () {
-        if (cache.length <= 1) return;
-        var v = await U.modal.ask('Delete tab', 'Delete "' + t.name + '"? Its lines move to ' + (cache[0] === t ? cache[1] : cache[0]).name + '.',
+        var home0 = cache.find(function (x) { return x.id !== t.id; });
+        if (!home0) return;
+        var v = await U.modal.ask('Delete tab', 'Delete "' + t.name + '"? Its lines move to ' + home0.name + '.',
           [{ label: 'Cancel', value: 'no' }, { label: 'Delete', value: 'yes', primary: true }], 'no');
-        if (v !== 'yes') return;
-        var home0 = cache.filter(function (x) { return x !== t; })[0];
-        /* zero loss: the tab's lines join the first remaining tab */
-        var tree = await U.tree.load();
-        var ids = [];
-        for (var id in tree.nodes) { var n = tree.nodes[id]; if (!n.parent && !n.deleted && (n.tab || '') === (t.id === 'nd' ? ND : t.id)) ids.push(id); }
-        for (var k = 0; k < ids.length; k++) await U.tree.patch(ids[k], { tab: home0.id === 'nd' ? '' : home0.id });
-        cache.splice(cache.indexOf(t), 1);
-        if (target === (t.id === 'nd' ? ND : t.id)) target = home0.id === 'nd' ? ND : home0.id;
-        save(cache).then(redraw);
+        if (v !== 'yes') { done(); return; }
+        saved(async function () {
+          var latest = await load();
+          var replacement = latest.find(function (x) { return x.id !== t.id; });
+          if (!replacement || replacement.id !== home0.id) throw new Error('Home tabs changed');
+          var tree = await U.tree.load(), from = targetId(t), to = targetId(home0);
+          var ids = Object.keys(tree.nodes).filter(function (id) {
+            var n = tree.nodes[id];
+            return !n.parent && !n.deleted && (n.tab || '') === from;
+          });
+          for (var k = 0; k < ids.length; k++) await U.tree.change(ids[k], function (n) {
+            if (!n.parent && !n.deleted && (n.tab || '') === from) return { tab: to };
+          });
+          await editTabs(function (tabs) {
+            var next = tabs.find(function (x) { return x.id !== t.id; });
+            if (!next || next.id !== home0.id) throw new Error('Home tabs changed');
+            var at = tabs.findIndex(function (x) { return x.id === t.id; });
+            if (at < 0) return false;
+            tabs.splice(at, 1);
+          });
+          if (target === from) target = to;
+        });
       });
       row.appendChild(del);
 
@@ -238,13 +273,15 @@
     var add = el('button', '+ Add a tab', 'stadd');
     add.type = 'button';
     add.addEventListener('click', function () {
-      cache.push({ id: 'tab' + Date.now().toString(36), name: 'New tab', icon: 'list', tint: 'gray', order: cache.length });
-      save(cache).then(redraw);
+      var id = 'tab' + U.tree.rid();
+      saved(function () { return editTabs(function (tabs) {
+        tabs.push({ id: id, name: 'New tab', icon: 'list', tint: 'gray', order: tabs.length });
+      }); });
     });
     sec.appendChild(add);
     sec.appendChild(el('div', 'Tap the round icon to pick another icon and color. The last tab cannot be deleted.', 'note'));
     box.appendChild(sec);
   }
 
-  U.home = { ticon: ticon, render: render, renderTab: renderTab, settingsBuild: settingsBuild, load: load };
+  U.home = { effectiveTab: effectiveTab, ticon: ticon, render: render, renderTab: renderTab, settingsBuild: settingsBuild, load: load };
 })();

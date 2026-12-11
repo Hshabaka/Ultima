@@ -1,0 +1,149 @@
+/* Uses synthetic data and intercepted requests only. No Dropbox or OneDrive account is contacted. */
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+
+const base = new URL(process.env.BASE || 'http://localhost:8901/');
+const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || '/usr/bin/google-chrome' });
+const shots = process.env.FOLLOWUP_SHOTS;
+const openSettings = async (page, tab) => {
+  await page.locator('#signin').click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: tab, exact: true }).click();
+};
+const makeContext = async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 820 }, serviceWorkers: 'block' });
+  await ctx.route('**/*', r => new URL(r.request().url()).origin === base.origin ? r.continue() : r.abort());
+  await ctx.addInitScript(() => {
+    localStorage.setItem('ultima.sync', '0');
+    localStorage.setItem('ultima.od.token', JSON.stringify({ access: 'synthetic', exp: Date.now() + 3600000 }));
+    localStorage.setItem('ultima.od.account', JSON.stringify({ name: 'Synthetic', email: 'owner@example.test' }));
+  });
+  return ctx;
+};
+const read = (page, path) => page.evaluate(path => window.Ultima.data.read(path).then(JSON.parse), path);
+const noErrors = [];
+const boot = async (ctx, path = '') => {
+  const page = await ctx.newPage();
+  page.on('pageerror', e => noErrors.push(e.message));
+  await page.goto(new URL(path, base).href);
+  await page.locator('#signin.on').waitFor();
+  return page;
+};
+
+try {
+  /* Two stale Home settings panels cannot write over each other. Missing tabs still surface their lines. */
+  {
+    const ctx = await makeContext(), first = await boot(ctx), second = await boot(ctx);
+    await first.evaluate(async () => {
+      const U = window.Ultima;
+      await U.data.save('/home-tabs.json', JSON.stringify({ v: 1, extra: 'preserve', tabs: [
+        { id: 'a', name: 'First', icon: 'list', tint: 'gray', order: 0, other: 'preserve' },
+        { id: 'b', name: 'Second', icon: 'list', tint: 'gray', order: 1 },
+      ] }));
+      await U.tree.patch('old-tab-note', { tab: 'removed', title: 'Recover this line' });
+    });
+    await Promise.all([openSettings(first, 'View'), openSettings(second, 'View')]);
+    const name1 = first.getByRole('textbox', { name: 'Tab name' }).first();
+    await name1.fill('Renamed first'); await name1.press('Tab');
+    await first.waitForFunction(async () => JSON.parse(await window.Ultima.data.read('/home-tabs.json')).tabs[0].name === 'Renamed first');
+    await second.getByRole('button', { name: 'Pick an icon for Second' }).click();
+    await second.getByRole('button', { name: 'star', exact: true }).click();
+    await second.waitForFunction(async () => JSON.parse(await window.Ultima.data.read('/home-tabs.json')).tabs[1].icon === 'star');
+    const data = await read(second, '/home-tabs.json');
+    assert.equal(data.extra, 'preserve');
+    assert.equal(data.tabs[0].other, 'preserve');
+    assert.deepEqual(data.tabs.map(t => [t.name, t.icon]), [['Renamed first', 'list'], ['Second', 'star']]);
+    await first.goto(new URL('#/h/a', base).href);
+    await first.locator('.oitem[data-id="old-tab-note"]').waitFor();
+    await ctx.close();
+  }
+  /* Two definition editors use field identities. A stale outline editor preserves another field. */
+  {
+    const ctx = await makeContext(), first = await boot(ctx);
+    const tid = await first.evaluate(async () => {
+      const U = window.Ultima;
+      const d = await U.tags.create({ name: 'Work' });
+      await U.tags.update(d.id, { fields: [{ id: 'f1', name: 'First field', type: 'text' }, { id: 'f2', name: 'Other field', type: 'text' }] });
+      await U.tree.patch('tag-note', { title: 'Note' });
+      await U.tags.tag('tag-note', d.id);
+      await U.tags.setValue('tag-note', d.id, 'f1', 'Start');
+      return d.id;
+    });
+    const second = await boot(ctx, '#/t/' + tid);
+    await first.goto(new URL('#/t/' + tid, base).href);
+    await Promise.all([first, second].map(async p => p.getByRole('button', { name: 'Tag settings', exact: true }).click()));
+    const field = first.getByRole('textbox', { name: 'Field name' }).first();
+    await field.fill('Renamed first'); await field.press('Tab');
+    await second.getByRole('button', { name: '+ Add field', exact: true }).click();
+    await second.waitForFunction(async id => (await window.Ultima.tags.get(id)).fields.length === 3, tid);
+    assert.equal((await read(second, '/tags/' + tid + '.json')).fields[0].name, 'Renamed first');
+    await first.goto(new URL('#/h/nd', base).href);
+    await first.locator('.oitem[data-id="tag-note"]').waitFor();
+    await second.evaluate(id => window.Ultima.tags.setValue('tag-note', id, 'f2', 'Changed elsewhere'), tid);
+    await first.evaluate(id => {
+      const U = window.Ultima, o = U.outline.current, n = o.nodes['tag-note'];
+      const def = o.defs[id].fields[0];
+      const row = o.tagEditor(n, { tag: id, value: 'Start', def, type: 'text', name: def.name });
+      const input = row.querySelector('textarea');
+      input.value = 'Outline change'; input.dispatchEvent(new Event('change'));
+      return U.outline.flushAndCheck();
+    }, tid);
+    const values = (await read(first, '/tagdata/tag-note.json')).values[tid];
+    assert.deepEqual(values, { f1: 'Outline change', f2: 'Changed elsewhere' });
+    await ctx.close();
+  }
+  /* Later unrelated success cannot hide uncommitted work; same-record retry preserves order. */
+  {
+    const ctx = await makeContext(), page = await boot(ctx, '#/h/nd');
+    await page.locator('[aria-label="Add a line at the end of this page"]').waitFor();
+    await page.evaluate(async () => {
+      const U = window.Ultima, outline = U.outline.current;
+      const old = U.tree.patch;
+      window.allowWrite = false;
+      U.tree.patch = (id, fields) => id === 'failed' && !window.allowWrite ? Promise.reject(new Error('Synthetic write failure')) : old(id, fields);
+      outline.bg(() => U.tree.patch('failed', { title: 'First attempt' }), 'failed');
+      outline.bg(() => U.tree.patch('failed', { title: 'Newest title' }), 'failed');
+      outline.bg(() => U.tree.patch('okay', { title: 'Saved elsewhere' }), 'okay');
+      await U.outline.flushAndCheck();
+    });
+    assert.equal((await read(page, '/nodes/okay.json')).title, 'Saved elsewhere');
+    assert.equal(await read(page, '/nodes/failed.json'), null);
+    await page.getByText('2 changes not saved.', { exact: true }).waitFor();
+    if (shots) await page.screenshot({ path: shots + '/ultima-unsaved.png' });
+    await openSettings(page, 'Login');
+    await page.getByRole('button', { name: 'Log out', exact: true }).click();
+    await page.getByRole('heading', { name: 'Changes are not saved' }).waitFor();
+    await page.getByRole('button', { name: 'Stay logged in' }).click();
+    await page.evaluate(() => { window.allowWrite = true; });
+    await page.locator('#savemsg').getByRole('button', { name: 'Retry' }).click();
+    await page.locator('#savemsg').waitFor({ state: 'detached' });
+    assert.equal((await read(page, '/nodes/failed.json')).title, 'Newest title');
+    await ctx.close();
+  }
+  /* Review hands off the Settings dialog, returns to it, and makes no transfer for Decide later. */
+  {
+    const ctx = await makeContext(), page = await boot(ctx);
+    await page.evaluate(async () => {
+      const U = window.Ultima, R = U.session.get('od');
+      window.syncCalls = 0; R.api.list = async () => { window.syncCalls++; return { entries: [], full: false }; };
+      await U.data.save('/temporary.json', 'local');
+      await U.store.mutateFile('/temporary.json', r => { r.conflict = { od: { rev: 'other' } }; return r; });
+      await U.sync.recount();
+    });
+    await openSettings(page, 'Sync');
+    assert.equal(await page.getByRole('checkbox', { name: 'Auto sync' }).isChecked(), false);
+    if (shots) await page.screenshot({ path: shots + '/ultima-auto-sync.png' });
+    await page.getByRole('button', { name: 'Review', exact: true }).click();
+    await page.getByRole('heading', { name: 'Newer version on OneDrive' }).waitFor();
+    if (shots) await page.screenshot({ path: shots + '/ultima-review-conflict.png' });
+    await page.getByRole('button', { name: 'Decide later' }).click();
+    await page.getByRole('button', { name: 'Sync now' }).waitFor();
+    await page.waitForTimeout(1200);
+    assert.equal(await page.evaluate(() => window.syncCalls), 0);
+    await page.getByRole('button', { name: 'Sync now' }).click();
+    await page.waitForFunction(() => window.syncCalls === 1);
+    await ctx.close();
+  }
+  assert.deepEqual(noErrors, []);
+  console.log('Ultima follow-ups passed: cross-tab tag and tab edits, retry ordering, conflict review, and auto/manual sync.');
+} finally { await browser.close(); }
