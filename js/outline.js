@@ -594,13 +594,10 @@
     if (n.t === 'cloud') {
       var place = ['Home'].concat(this.tree.path(n.parent || '').map(function (id) { return me.nodes[id] && me.nodes[id].title || 'Untitled'; })).join(' › ');
       if (!n.parent && n.tab && me.opts && me.opts.tabName) place += ' › ' + me.opts.tabName;
-      main.appendChild(U.cloudUI.line(n.cloud, place, async function () {
-        await U.tree.patch(n.id, { deleted: true, dt: Date.now() });
-        n.deleted = true; me.draw();
-      }, async function () {
-        /* Check the saved tree before any file action, so X never hides a child page. */
-        var latest = await U.tree.load();
-        if (latest.children(n.id).length) { var e = new Error('Move the child pages out of this line first.'); e.kind = 'blocked'; throw e; }
+      main.appendChild(U.cloudUI.line(n.cloud, place, async function (fresh) {
+        /* a rename already stored the new reference everywhere (cloud-ui relink); the open row follows here */
+        n.cloud = fresh; n.title = fresh.name;
+        me.redrawRow(n.id);
       }));
     } else if (n.t === 'ref' || n.t === 'link' || n.t === 'img') main.appendChild(this.special(n));
     else if (bare) { /* no title row: the fields below ARE the line */ }

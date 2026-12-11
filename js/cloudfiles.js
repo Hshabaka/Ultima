@@ -151,10 +151,10 @@
     if (m.size !== file.size || !dbIsFile(Object.assign({ '.tag': 'file' }, m))) throw err('cloud', 'Could not verify the uploaded Dropbox file.');
     return ref('dbx', m);
   }
-  function verifiedUploadUrl(value) {
+  function verifiedUploadUrl(value, what) {
     var u;
-    try { u = new URL(value); } catch (e) { throw err('cloud', 'OneDrive did not open an upload session.'); }
-    if (u.protocol !== 'https:' || u.username || u.password || u.port || !/(?:^|\.)(?:1drv\.com|sharepoint\.com|microsoftpersonalcontent\.com)$/.test(u.hostname)) throw err('cloud', 'OneDrive returned an unexpected upload host.');
+    try { u = new URL(value); } catch (e) { throw err('cloud', what === 'download' ? 'OneDrive did not return a download address.' : 'OneDrive did not open an upload session.'); }
+    if (u.protocol !== 'https:' || u.username || u.password || u.port || !/(?:^|\.)(?:1drv\.com|sharepoint\.com|microsoftpersonalcontent\.com)$/.test(u.hostname)) throw err('cloud', what === 'download' ? 'OneDrive returned an unexpected download host.' : 'OneDrive returned an unexpected upload host.');
     return u.href;
   }
   async function uploadOneDrive(file, name, progress, signal) {
@@ -197,13 +197,36 @@
       var m = await metadata(item), r;
       if (m.provider === 'dbx') r = await checked(await dbContent('download', { path: 'rev:' + m.rev }, undefined, signal));
       else {
-        var raw = await odJson(odItem(m.id) + '?$select=id,eTag,@microsoft.graph.downloadUrl');
+        /* No $select here: a selected item answer drops @microsoft.graph.downloadUrl, the full one carries it. */
+        var raw = await odJson(odItem(m.id));
         if (raw.eTag !== m.rev) throw err('conflict', 'The OneDrive file changed. Try again.');
-        r = await checked(await request(verifiedUploadUrl(raw['@microsoft.graph.downloadUrl']), { redirect: 'error', credentials: 'omit', signal: signal, cache: 'no-store' }));
+        var dl = raw['@microsoft.graph.downloadUrl'];
+        if (dl) r = await checked(await request(verifiedUploadUrl(dl, 'download'), { redirect: 'error', credentials: 'omit', signal: signal, cache: 'no-store' }));
+        /* Older answers without the address: read the bytes straight from Graph (same call the note sync uses). */
+        else r = await checked(await authFetch('od', MS + odItem(m.id) + '/content', { redirect: 'follow', signal: signal, cache: 'no-store' }));
       }
       var blob = await r.blob();
       if (blob.size !== m.size) throw err('cloud', 'The download is incomplete. Try again.');
       return { item: m, blob: blob };
+    },
+    /* Rename in the cloud and report the fresh reference (the version changes with the name). */
+    rename: async function (item, name) {
+      var m = await metadata(item);
+      if (item.rev !== m.rev) throw err('conflict', 'The cloud file changed. Review it before renaming.');
+      var target = safeName(name);
+      if (display(target) === m.name) return m;
+      var out;
+      if (m.provider === 'dbx') {
+        var mv = await dbRpc('move_v2', { from_path: m.id, to_path: '/' + FOLDER + '/' + target, autorename: false });
+        out = mv && mv.metadata ? mv.metadata : mv;
+        if (!dbIsFile(out)) throw err('cloud', 'Could not verify the renamed Dropbox file.');
+      } else {
+        var opts = json('PATCH', { name: target });
+        opts.headers['If-Match'] = m.rev;
+        out = await odJson(odItem(m.id), opts);
+        if (!out || !out.file || !out.name) throw err('cloud', 'Could not verify the renamed OneDrive file.');
+      }
+      return ref(m.provider, out);
     },
     remove: async function (item) {
       var m = await metadata(item);

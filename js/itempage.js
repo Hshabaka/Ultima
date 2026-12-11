@@ -80,7 +80,7 @@
   }
 
   /* OneDrive / Dropbox field: the value is the picked cloud item {provider, id, name, rev, size}.
-     Choose and Replace open that provider's own Link existing / Upload new sheet; Remove only clears the field. */
+     Choose and Replace open that provider's own file window (app folder, saved links, upload); Remove only clears the field. */
   function cloudEditor(f, value, onSet, redraw) {
     var provider = f.type, w = el('span', null, 'pfile pcl');
     var item = U.cloudUI && U.cloudUI.valid(value);

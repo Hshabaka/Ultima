@@ -101,3 +101,54 @@ test('Missed cloud sign-in fails without any provider requests',async()=>{
  const {api,calls}=harness(()=>null,[]);
  await assert.rejects(api.list('od'),isKind('auth'));await assert.rejects(api.list('dbx'),isKind('auth'));assert.equal(calls.length,0);
 });
+test('OneDrive download reads the full item for its address and never sends the token to the file host',async()=>{
+  const {api}=harness(c=>{
+    if(c.u.hostname==='test.1drv.com') {assert.equal(c.h.get('Authorization'),null);return new Response('123456789012345',{headers:{'Content-Type':'text/plain'}});}
+    if(c.u.pathname===root+'/items/od-file-1'&&c.m==='GET'){
+      assert.equal(c.h.get('Authorization'),'Bearer sample-od');
+      if(c.u.searchParams.has('$select')) return json(mo());                       // the metadata check still selects
+      return json({...mo(),'@microsoft.graph.downloadUrl':'https://test.1drv.com/dl'});   // only the full answer carries the address
+    }
+    return odStructure(c);
+  });
+  const d=await api.download({provider:'od',id:'od-file-1',name:'Plan.pdf',rev:'"v1"',size:15});
+  assert.equal(await d.blob.text(),'123456789012345');
+});
+test('OneDrive download falls back to Graph content when no address is returned',async()=>{
+  const {api}=harness(c=>{
+    if(c.u.pathname===root+'/items/od-file-1/content') {assert.equal(c.h.get('Authorization'),'Bearer sample-od');return new Response('123456789012345');}
+    if(c.u.pathname===root+'/items/od-file-1'&&c.m==='GET') return json(mo());
+    return odStructure(c);
+  });
+  const d=await api.download({provider:'od',id:'od-file-1',name:'Plan.pdf',rev:'"v1"',size:15});
+  assert.equal(await d.blob.text(),'123456789012345');
+});
+test('OneDrive rename patches the name against the fresh version and reports the new reference',async()=>{
+  const {api}=harness(c=>{
+    if(c.u.pathname===root+'/items/od-file-1'&&c.m==='PATCH'){
+      assert.equal(c.h.get('If-Match'),'"v1"');assert.equal(c.h.get('Authorization'),'Bearer sample-od');
+      assert.deepEqual(JSON.parse(c.b),{name:'New name.pdf'});
+      return json(mo({name:'New name.pdf',eTag:'"v2"'}));
+    }
+    if(c.u.pathname===root+'/items/od-file-1') return json(mo());
+    return odStructure(c);
+  });
+  assert.deepEqual(plain(await api.rename({provider:'od',id:'od-file-1',name:'Plan.pdf',rev:'"v1"',size:15},'New name.pdf')),{provider:'od',id:'od-file-1',name:'New name.pdf',size:15,rev:'"v2"'});
+});
+test('Renames refuse a stale version and a taken name, keep the same name local, and Dropbox renames by move',async()=>{
+  const stale=harness(c=>c.u.pathname===root+'/items/od-file-1'?json(mo({eTag:'"v2"'})):odStructure(c));
+  await assert.rejects(stale.api.rename({provider:'od',id:'od-file-1',name:'Plan.pdf',rev:'"v1"',size:15},'Other.pdf'),isKind('conflict'));
+  const taken=harness(c=>{
+    if(c.u.pathname===root+'/items/od-file-1'&&c.m==='PATCH') return json({error:{code:'nameAlreadyExists'}},409);
+    if(c.u.pathname===root+'/items/od-file-1') return json(mo());
+    return odStructure(c);
+  });
+  await assert.rejects(taken.api.rename({provider:'od',id:'od-file-1',name:'Plan.pdf',rev:'"v1"',size:15},'Other.pdf'),isKind('conflict'));
+  const same=harness(c=>c.u.pathname===root+'/items/od-file-1'?json(mo()):odStructure(c));
+  assert.deepEqual(plain(await same.api.rename({provider:'od',id:'od-file-1',name:'Plan.pdf',rev:'"v1"',size:15},'Plan.pdf')),{provider:'od',id:'od-file-1',name:'Plan.pdf',size:15,rev:'"v1"'});
+  const d=harness(c=>{
+    if(c.u.pathname.endsWith('/get_metadata')) return json(md());
+    if(c.u.pathname.endsWith('/move_v2')) {const arg=JSON.parse(c.b);assert.equal(arg.from_path,'id:doc1');assert.equal(arg.to_path,'/Cloud files/Better.pdf');assert.equal(arg.autorename,false);return json({metadata:md({name:'Better.pdf',rev:'def456def456',path_lower:'/cloud files/better.pdf'})});}
+  });
+  assert.deepEqual(plain(await d.api.rename({provider:'dbx',id:'id:doc1',name:'Plan.pdf',rev:'abc123abc123',size:15},'Better.pdf')),{provider:'dbx',id:'id:doc1',name:'Better.pdf',size:15,rev:'def456def456'});
+});
