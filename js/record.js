@@ -63,9 +63,10 @@
 
   /* ============ Playback ============ */
   var play = null;  /* { id, audio, url, hooks } */
-  var loading = null;
+  var loading = null, playGeneration = 0;
 
   function stopPlay() {
+    ++playGeneration; loading = null;
     if (play) { play.audio.pause(); URL.revokeObjectURL(play.url); var h = play.hooks; play = null; h.redraw(); }
   }
 
@@ -81,17 +82,25 @@
     if (play && play.id === node.id && at == null) { stopPlay(); return; }
     if (loading === node.id) return;
     stopPlay();
+    var generation = playGeneration;
     loading = node.id;
     U.audio.url(node.id).then(function (url) {
+      if (generation !== playGeneration) { if (url) URL.revokeObjectURL(url); return; }
       loading = null;
       if (!url) { hooks.redraw(); return; }
       var a = new Audio(url), dur = node.a ? node.a.dur : 0;
       play = { id: node.id, audio: a, url: url, hooks: hooks };
-      a.onended = function () { stopPlay(); };
-      a.onerror = function () { stopPlay(); };
+      function stopIfCurrent() { if (play && play.audio === a) stopPlay(); }
+      a.onended = stopIfCurrent;
+      a.onerror = stopIfCurrent;
       a.ontimeupdate = function () { paint(node.id, a.currentTime, dur); };
       if (at) a.currentTime = at;
-      a.play().catch(function () { stopPlay(); });
+      a.play().catch(stopIfCurrent);
+      hooks.redraw();
+    }).catch(function () {
+      if (generation !== playGeneration) return;
+      stopPlay();
+      U.audio.fail(node.id, 'Could not load the recording.');
       hooks.redraw();
     });
   }
