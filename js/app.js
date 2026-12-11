@@ -156,10 +156,13 @@
       U.remotes.forEach(function (r) {
         var on = r.auth.signedIn(), a = on ? r.auth.account() : null;
         var expired = on && U.sync.status.kind === 'auth' && U.sync.status.store === r.name;
-        var row = el('div', null, 'row');
-        var left = el('div');
+        var row = el('div', null, 'row provider-row');
+        var mark = el('span', null, 'provider-mark');
+        mark.appendChild(U.cloudUI.icon(r.id));
+        var left = el('div', null, 'provider-info');
         left.appendChild(el('span', r.name));
         left.appendChild(el('div', expired ? 'Sign-in expired' : on ? (a && a.email ? a.email : 'Connected') : 'Not connected', 'note'));
+        row.appendChild(mark);
         row.appendChild(left);
         var b = el('button', expired ? 'Sign in again' : on ? 'Disconnect' : 'Connect');
         b.type = 'button';
