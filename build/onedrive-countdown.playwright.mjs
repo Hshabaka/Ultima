@@ -62,7 +62,7 @@ async function enter(p, local, url = base.href) {
     }
   }, { local, origin: base.origin });
   await p.goto(url);
-  await p.waitForFunction(() => document.querySelector('#signin').getAttribute('aria-label') !== 'Sign in', {}, { polling: 25 });
+  await p.locator('#signin[aria-label]:not([aria-label="Sign in"])').waitFor();
 }
 const info = p => p.evaluate(() => window.Ultima.odAuth.renewalEstimate());
 const click = (p, selector) => p.locator(selector).click({ force: true });
@@ -171,7 +171,7 @@ try {
     const [reauth] = await Promise.all([p.waitForRequest(r => new URL(r.url()).pathname.endsWith('/authorize')), click(p, '#pop .od-renewal button')]);
     assert.equal(new URL(reauth.url()).hostname, 'login.microsoftonline.com');
     assert.equal(new URL(reauth.url()).searchParams.get('response_type'), 'code');
-    await p.waitForFunction(() => document.querySelector('#signin').getAttribute('aria-label') === 'Account, connected', {}, { polling: 25 });
+    await p.locator('#signin[aria-label="Account, connected"]').waitFor();
     assert.deepEqual(calls, ['authorization_code']);
     const after = await p.evaluate(async nodeId => {
       const U = window.Ultima;
