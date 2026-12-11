@@ -7,4 +7,8 @@ body{display:flex;background:#202124;color:#e8e8e8;font:14px/1.45 system-ui,sans
 img.view,video.view{object-fit:contain;background:#202124}
 audio.view{margin:auto}
 iframe.view{background:#fff}
+.pdfwrap{flex:1;min-height:0;overflow:auto;background:#525659}
+.pdfwrap canvas{display:block;margin:0 auto;background:#fff}
+.pdfalt{margin:auto;text-align:center;padding:24px}
+.pdfalt .dl{display:inline-block;margin-top:12px;padding:10px 18px;border-radius:8px;background:#2d7ff0;color:#fff;text-decoration:none}
 #bad{margin:auto;padding:24px;text-align:center}
