@@ -1124,8 +1124,9 @@
         t.a = { dur: a.dur };
         me.markPlain(t);
         me.finishBlock(id, true);
-        me.save(t.id, ['title', 'a', 'plain']);
+        var saved = me.save(t.id, ['title', 'a', 'plain']);
         if (me.host.isConnected) me.redrawRow(t.id);
+        return saved;
       },
       fail: function () {
         me.finishBlock(id, false);

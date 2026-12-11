@@ -102,14 +102,17 @@
       return errs[id] || (pend[id] ? 'Uploading' : '');
     },
 
+    idle: function () { return busy || Promise.resolve(); },
+
     flush: function () {
+      if (U.session.changing || !U.session.signedIn()) return Promise.resolve();
       if (busy) { again = true; return busy; }          /* audio added while one round runs is taken by another round */
       busy = (async function () {
         do {
           again = false;
           try { await round(); } catch (e) { /* the audio stays where it is; the next flush tries again */ }
           paint();
-        } while (again);
+        } while (again && !U.session.changing);
         busy = null;
       })();
       return busy;

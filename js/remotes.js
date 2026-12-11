@@ -47,7 +47,7 @@
     /* Forget the sign-in on this device. One store (id) or all of them. */
     logout: async function (id) {
       var rs = id ? [U.session.get(id)] : list.slice();
-      for (var i = 0; i < rs.length; i++) await rs[i].auth.logout();
+      await Promise.all(rs.filter(Boolean).map(function (r) { return r.auth.logout(); }));
     }
   };
 })();

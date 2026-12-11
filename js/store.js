@@ -77,23 +77,56 @@
     return r;
   }
 
-  /* Keys of the files with changes a store has not received. It is read from the device once, then kept up to date by
-     put, remove and clear below, so counting or finding the waiting files never reads every file (and image) again. */
-  var dirtySet = null;
-  function dirtyKeys() {
-    if (!dirtySet) {
-      dirtySet = run('files', 'readonly', function (s) { return s.getAll(); }).then(function (all) {
-        var set = {};
-        all.forEach(function (r) { if (r.dirty) set[r.key] = r.conflict ? 2 : 1; });
-        return set;
-      });
-      dirtySet.catch(function () { dirtySet = null; });
-    }
-    return dirtySet;
+  function pendingFiles() {
+    return run('files', 'readonly', function (s) { return s.getAll(); })
+      .then(function (all) { return all.filter(function (r) { return r.dirty; }).map(norm); });
   }
-  function track(key, isDirty, inConflict) {
-    if (!dirtySet) return;
-    dirtySet.then(function (set) { if (isDirty) set[key] = inConflict ? 2 : 1; else delete set[key]; });
+
+  /* Keep the read, merge and write in one transaction, including across tabs. */
+  async function mutateFile(path, update) {
+    var db = await open(), key = keyOf(path);
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
+      var req = files.get(key), next, fail;
+      req.onsuccess = function () {
+        try {
+          next = update(norm(req.result));
+          if (next === null) files.delete(key);
+          else if (next !== undefined) { next.key = key; files.put(next); }
+        } catch (e) { fail = e; tx.abort(); }
+      };
+      tx.oncomplete = function () { resolve(next); };
+      tx.onabort = function () { reject(fail || tx.error || new Error('File write aborted')); };
+    });
+  }
+
+  /* Count and, if asked, clear in the same transaction. Recheck the exact set reviewed
+     before discarding; a new edit (including in another tab) must be reviewed again. */
+  async function logoutState(reviewed) {
+    var db = await open(), clear = reviewed !== undefined;
+    var names = ['files', 'queue', 'meta'];
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction(names, clear ? 'readwrite' : 'readonly');
+      var files = tx.objectStore('files').openCursor();
+      var queue = tx.objectStore('queue').getAllKeys();
+      var edits = [], state, remaining = 2;
+      function done() {
+        if (--remaining) return;
+        var key = JSON.stringify([edits, queue.result]);
+        state = { edits: edits.length, recordings: queue.result.length, key: key, cleared: clear && key === reviewed };
+        if (state.cleared) names.forEach(function (name) { tx.objectStore(name).clear(); });
+      }
+      files.onsuccess = function () {
+        var c = files.result;
+        if (!c) { done(); return; }
+        var r = c.value;
+        if (r.dirty) edits.push([c.key, r.v, r.deleted]);
+        c.continue();
+      };
+      queue.onsuccess = done;
+      tx.oncomplete = function () { resolve(state); };
+      tx.onabort = function () { reject(tx.error || new Error('Storage check failed')); };
+    });
   }
 
   U.store = {
@@ -101,12 +134,11 @@
     put: function (rec) {
       if (!rec || !rec.path) return Promise.reject(new Error('path required'));
       rec.key = keyOf(rec.path);
-      var key = rec.key, d = !!rec.dirty, c = !!rec.conflict;
-      return run('files', 'readwrite', function (s) { return s.put(rec); }).then(function (x) { track(key, d, c); return x; });
+      return run('files', 'readwrite', function (s) { return s.put(rec); });
     },
     remove: function (path) {
       var key = keyOf(path);
-      return run('files', 'readwrite', function (s) { return s.delete(key); }).then(function (x) { track(key, false); return x; });
+      return run('files', 'readwrite', function (s) { return s.delete(key); });
     },
     /* All records whose path starts with prefix ('' = all). A prefix reads only that part of the store. */
     list: function (prefix) {
@@ -115,27 +147,15 @@
         : run('files', 'readonly', function (s) { return s.getAll(IDBKeyRange.bound(k, k + '\uffff')); });
       return all.then(function (a) { return a.map(norm); });
     },
-    /* The records with changes a connected store has not received (edits and deletes; a file in conflict is one of them). */
-    dirty: function () {
-      return dirtyKeys().then(function (set) {
-        var ks = Object.keys(set);
-        /* All the waiting files in one transaction instead of one transaction per file. */
-        return run('files', 'readonly', function (s) { return ks.map(function (key) { return s.get(key); }); })
-          .then(function (a) { return (a || []).map(norm).filter(function (r) { return r && r.dirty; }); });
-      });
-    },
-    /* { waiting, conflicts }: how many files have changes a store has not received, and how many of those are in conflict. */
+    mutateFile: mutateFile,
+    logoutState: logoutState,
+    dirty: pendingFiles,
     counts: function () {
-      return dirtyKeys().then(function (set) {
-        var ks = Object.keys(set), c = 0;
-        ks.forEach(function (k) { if (set[k] === 2) c++; });
-        return { waiting: ks.length, conflicts: c };
+      return pendingFiles().then(function (files) {
+        return { waiting: files.length, conflicts: files.filter(function (r) { return !!r.conflict; }).length };
       });
     },
-    /* Number of files with changes a store has not received (edits and deletes). */
-    dirtyCount: function () {
-      return dirtyKeys().then(function (set) { return Object.keys(set).length; });
-    },
+    dirtyCount: function () { return pendingFiles().then(function (files) { return files.length; }); },
     getMeta: function (k) {
       return run('meta', 'readonly', function (s) { return s.get(k); }).then(function (r) { return r ? r.v : undefined; });
     },
@@ -149,7 +169,7 @@
         return new Promise(function (resolve, reject) {
           var names = ['files', 'queue', 'meta'], t = db.transaction(names, 'readwrite');
           names.forEach(function (n) { t.objectStore(n).clear(); });
-          t.oncomplete = function () { dirtySet = null; resolve(); };
+          t.oncomplete = function () { resolve(); };
           t.onerror = t.onabort = function () { reject(t.error); };
         });
       });
