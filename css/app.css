@@ -31,7 +31,7 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 #pop button:first-child{margin-top:0}
 #pop button:hover{background:var(--hov)}
 #pop #msg{color:var(--err);margin:0 0 4px}
-#sets{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;padding:16px;z-index:60}
+#sets{position:fixed;inset:0;background:rgba(0,0,0,.45);display:grid;place-items:center;padding:16px;box-sizing:border-box;z-index:60}
 #sets[hidden]{display:none}
 #sets .card{width:100%;max-width:420px;max-height:85vh;max-height:85dvh;overflow:auto;box-sizing:border-box;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px var(--shadow);padding:18px}
 #sets .top{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
@@ -526,7 +526,8 @@ textarea.vtxtarea{box-sizing:border-box;min-height:28px;padding:4px 6px}
 .ofrow .vctl,.ofrow .vin,.pfrow .vctl,.pfrow .vin{background:transparent;border-color:transparent;color:var(--f3)}
 .ofrow .vctl:hover,.pfrow .vctl:hover,.ofrow .vin:hover,.pfrow .vin:hover,.ofrow .vctl:focus,.pfrow .vctl:focus,.ofrow .vin:focus,.pfrow .vin:focus{background:transparent;border-color:var(--line)}
 .pfrow{background:var(--fbox);border-bottom:0;padding:3px 10px;margin:2px 0;border-radius:8px}
-#savemsg{top:12px;bottom:auto;z-index:30}
+#savemsg{top:calc(var(--hh) + 8px + env(safe-area-inset-top));bottom:auto;z-index:110}
+#savemsg span{white-space:normal}
 /* pull to refresh: one small circle that follows the finger, arrow flips when ready, spinner while refreshing */
 #ptr{position:fixed;top:0;left:50%;transform:translate(-50%,-56px);z-index:40;pointer-events:none;transition:transform .18s ease}
 #ptr .ptrc{width:36px;height:36px;border-radius:50%;background:var(--bg);border:1px solid var(--line);box-shadow:0 4px 14px var(--shadow);display:grid;place-items:center;color:var(--fg)}
@@ -694,6 +695,9 @@ textarea.vtxtarea{box-sizing:border-box;min-height:28px;padding:4px 6px}
 #sets .lout{width:100%;margin-top:14px}
 #sets .btop:not(:empty){margin-bottom:6px}
 #sets .btop .ball{margin:0}
+#sets .spane .ival{gap:4px;min-width:0}
+#sets .spane .ival input[type=number]{width:clamp(36px,12vw,72px)}
+#sets .spane .ival select{min-width:0}
 #sets .bbtn.bres svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 
 /* Desktop clock time picker */
