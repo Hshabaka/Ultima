@@ -75,8 +75,8 @@
           var canvas = document.createElement('canvas');
           canvas.width = Math.round(vp.width * dpr);
           canvas.height = Math.round(vp.height * dpr);
-          canvas.style.width = vp.width + 'px';
-          canvas.style.height = vp.height + 'px';
+          /* CSS owns the on-screen size (100% of the wrap, height by the page ratio): the sheet's
+             always-on vertical scrollbar keeps that width stable, so no crop and no horizontal scroll. */
           wrap.appendChild(canvas);
           var params = { canvasContext: canvas.getContext('2d'), viewport: vp };
           if (dpr !== 1) params.transform = [dpr, 0, 0, dpr, 0, 0];
