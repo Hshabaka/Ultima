@@ -72,7 +72,7 @@
     };
   }
 
-  function saveDef(d) {
+  function encodeDef(d) {
     var o = {};
     for (var k in (d._x || {})) o[k] = d._x[k];
     o.v = FMT; o.id = d.id; o.name = d.name; o.color = d.color;
@@ -95,7 +95,22 @@
       return wo;
     });
     o.order = d.order; o.task = !!d.task; o.deleted = !!d.deleted;
-    return U.data.save(path(d.id), JSON.stringify(o));
+    return JSON.stringify(o);
+  }
+
+  function saveDef(d) {
+    return U.data.change(path(d.id), function (text) { if (text === null) return encodeDef(d); });
+  }
+
+  /* Definition editors change the latest record, not a snapshot from the open panel. */
+  async function editDef(id, edit) {
+    var def, p = path(id);
+    await U.data.change(p, function (text) {
+      def = text === null ? null : parseDef({ path: p, content: text });
+      if (!def || def.deleted) throw new Error('Unknown tag ' + id);
+      if (edit(def) !== false) return encodeDef(def);
+    });
+    return def;
   }
 
   function parseData(rec) {
@@ -160,7 +175,7 @@
     var path = tpath(nodeId), d;
     await U.data.change(path, function (text) {
       d = parseData({ content: text, path: path });
-      update(d);
+      if (update(d) === false) return;
       return d.tags.length ? encodeData(d) : null;
     });
     return d;
@@ -197,7 +212,7 @@
   U.tags = {
     FMT: FMT, DIR: DIR, TDIR: TDIR,
     saveDef: saveDef, saveData: saveData, parseData: parseData, tpath: tpath,
-    list: list, get: get, items: items, dataOf: dataOf, tag: tag, untag: untag, setValue: setValue,
+    list: list, get: get, items: items, editDef: editDef, dataOf: dataOf, tag: tag, untag: untag, setValue: setValue,
 
     /* New tag with one default List view, placed after its siblings. */
     create: async function (opts) {
@@ -231,22 +246,17 @@
 
     /* patch: plain object with any of name/color/fields/views/order. */
     update: async function (id, patch) {
-      var d = await get(id);
-      if (!d) throw new Error('unknown tag ' + id);
-      ['name', 'color', 'fields', 'views', 'order', 'task'].forEach(function (k) {
-        if (patch[k] !== undefined) d[k] = k === 'color' ? hex(patch[k]) : patch[k];
+      return editDef(id, function (d) {
+        ['name', 'color', 'fields', 'views', 'order', 'task'].forEach(function (k) {
+          if (patch[k] !== undefined) d[k] = k === 'color' ? hex(patch[k]) : patch[k];
+        });
       });
-      await saveDef(d);
-      return d;
     },
 
     /* Soft delete. The items keep their pages; only the tag comes off (their tagdata files are
        cleaned too, so nothing half-deleted stays behind). */
     remove: async function (id) {
-      var d = await get(id);
-      if (!d) throw new Error('unknown tag ' + id);
-      d.deleted = true;
-      await saveDef(d);
+      await editDef(id, function (d) { d.deleted = true; });
       var ids = await items(id);
       for (var i = 0; i < ids.length; i++) await untag(ids[i], id);
     },
