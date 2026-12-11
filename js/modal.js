@@ -7,8 +7,25 @@
   var box = document.getElementById('sets');
   var onClose = null;
 
+  /* The on-screen keyboard shrinks the visible part of the page, not the fixed overlay. Pinning the
+     overlay to the visual viewport keeps the card (and its field and buttons) above the keyboard. */
+  var vv = window.visualViewport || null;
+  function pin() {
+    if (!vv || box.hidden) return;
+    box.style.inset = 'auto';
+    box.style.top = vv.offsetTop + 'px';
+    box.style.left = vv.offsetLeft + 'px';
+    box.style.width = vv.width + 'px';
+    box.style.height = vv.height + 'px';
+  }
+  function unpin() {
+    if (vv) { vv.removeEventListener('resize', pin); vv.removeEventListener('scroll', pin); }
+    box.style.inset = ''; box.style.top = ''; box.style.left = ''; box.style.width = ''; box.style.height = '';
+  }
+
   function close() {
     if (box.hidden) return;
+    unpin();
     box.hidden = true;
     box.textContent = '';
     var f = onClose;
@@ -34,6 +51,7 @@
     box.className = (opts && opts.cls) || '';
     box.hidden = false;
     onClose = opts && opts.onClose;
+    if (vv) { vv.addEventListener('resize', pin); vv.addEventListener('scroll', pin); pin(); }
     x.focus();
   }
 
