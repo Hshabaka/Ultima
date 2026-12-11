@@ -107,7 +107,14 @@ async function waitSW(page) {
     if (!('serviceWorker' in navigator)) return false;
     await navigator.serviceWorker.ready;
     var v = (await (await fetch('files.json', { cache: 'no-store' })).json()).v;
-    for (var i = 0; i < 60; i++) { if (await caches.has('ultima-' + v)) return v; await new Promise(r => setTimeout(r, 250)); }
+    for (var i = 0; i < 60; i++) {
+      const key = new URL('__current-release__', location.href);
+      if (await caches.has('ult-release-pointer-v2')) {
+        const pointer = await (await caches.open('ult-release-pointer-v2')).match(key);
+        if (pointer && (await pointer.text()).startsWith('ult-release-v2-' + v + '-')) return v;
+      }
+      await new Promise(r => setTimeout(r, 250));
+    }
     return false;
   });
   assert.ok(ok, 'service worker cached the app set');
