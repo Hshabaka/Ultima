@@ -1,5 +1,5 @@
 {
- "v": "fccfd6cd49",
+ "v": "adb3158312",
  "files": [
   "./",
   "index.html",
@@ -40,6 +40,8 @@
   "js/tagslist.js",
   "js/theme.js",
   "js/tree.js",
-  "js/viewer.js"
+  "js/viewer.js",
+  "js/vendor/pdf.min.js",
+  "js/vendor/pdf.worker.min.js"
  ]
 }
