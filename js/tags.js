@@ -112,11 +112,15 @@
     };
   }
 
-  function saveData(d) {
+  function encodeData(d) {
     var o = {};
     for (var k in (d._x || {})) o[k] = d._x[k];
     o.v = FMT; o.id = d.id; o.tags = d.tags; o.values = d.values;
-    return U.data.save(tpath(d.id), JSON.stringify(o));
+    return JSON.stringify(o);
+  }
+
+  function saveData(d) {
+    return U.data.save(tpath(d.id), encodeData(d));
   }
 
   async function list() {
@@ -152,34 +156,42 @@
     return rec ? parseData({ content: rec, path: tpath(nodeId) }) : { id: nodeId, tags: [], values: {} };
   }
 
+  async function changeTags(nodeId, update) {
+    var path = tpath(nodeId), d;
+    await U.data.change(path, function (text) {
+      d = parseData({ content: text, path: path });
+      update(d);
+      return d.tags.length ? encodeData(d) : null;
+    });
+    return d;
+  }
+
   /* Add a tag to an item. The content template applies: every field starts at its empty value. */
   async function tag(nodeId, tagId) {
     var def0 = await get(tagId);
     if (!def0) throw new Error('unknown tag ' + tagId);
-    var d = await dataOf(nodeId);
-    if (d.tags.indexOf(tagId) < 0) d.tags.push(tagId);
-    if (!d.values[tagId]) d.values[tagId] = {};
-    def0.fields.forEach(function (f) {
-      if (d.values[tagId][f.id] === undefined) d.values[tagId][f.id] = U.fields.empty(f.type);
+    return changeTags(nodeId, function (d) {
+      if (d.tags.indexOf(tagId) < 0) d.tags.push(tagId);
+      if (!d.values[tagId]) d.values[tagId] = {};
+      def0.fields.forEach(function (f) {
+        if (d.values[tagId][f.id] === undefined) d.values[tagId][f.id] = U.fields.empty(f.type);
+      });
     });
-    await saveData(d);
-    return d;
   }
 
   async function untag(nodeId, tagId) {
-    var d = await dataOf(nodeId);
-    d.tags = d.tags.filter(function (t) { return t !== tagId; });
-    delete d.values[tagId];
-    if (!d.tags.length) await U.data.remove(tpath(nodeId));
-    else await saveData(d);
+    await changeTags(nodeId, function (d) {
+      d.tags = d.tags.filter(function (t) { return t !== tagId; });
+      delete d.values[tagId];
+    });
   }
 
   async function setValue(nodeId, tagId, fieldId, value) {
-    var d = await dataOf(nodeId);
-    if (d.tags.indexOf(tagId) < 0) throw new Error('item does not carry tag ' + tagId);
-    if (!d.values[tagId]) d.values[tagId] = {};
-    d.values[tagId][fieldId] = value;
-    await saveData(d);
+    await changeTags(nodeId, function (d) {
+      if (d.tags.indexOf(tagId) < 0) throw new Error('item does not carry tag ' + tagId);
+      if (!d.values[tagId]) d.values[tagId] = {};
+      d.values[tagId][fieldId] = value;
+    });
   }
 
   U.tags = {
