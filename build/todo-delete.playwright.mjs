@@ -121,7 +121,9 @@ try {
   assert(!remote.has('a')); assert(remote.has('b') && remote.has('d'));
   await expectNodes([f.note1, f.note2, f.b, f.refB, f.staleB, f.unrelated, f.d], [newA, f.a, f.refA, f.staleA]);
   assert.equal(remote.get('b').title, 'Same title');
-  await taskRow('Same title').waitFor();
+  // Closing the warning starts an async redraw; wait for the deleted ID to leave.
+  await page.locator(`.tdrow .seldot[data-id="${newA}"]`).waitFor({ state: 'detached' });
+  await page.locator(`.tdrow .seldot[data-id="${f.b}"]`).waitFor();
   assert.equal(await taskRow('Same title').count(), 1);
   console.log('Duplicate title result: Graph deleted A, kept B and B references; unverified legacy ref stayed.');
   await shot('04-duplicate-title-one-remains');
