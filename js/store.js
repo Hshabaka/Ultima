@@ -77,9 +77,21 @@
     return r;
   }
 
+  /* Cursor scan: only dirty records are kept, so counting waiting changes no
+     longer clones every file's content (media included) into one array. */
   function pendingFiles() {
-    return run('files', 'readonly', function (s) { return s.getAll(); })
-      .then(function (all) { return all.filter(function (r) { return r.dirty; }).map(norm); });
+    return open().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var out = [], req = db.transaction('files', 'readonly').objectStore('files').openCursor();
+        req.onsuccess = function () {
+          var c = req.result;
+          if (!c) { resolve(out); return; }
+          if (c.value.dirty) out.push(norm(c.value));
+          c.continue();
+        };
+        req.onerror = function () { reject(req.error); };
+      });
+    });
   }
 
   /* Keep the read, merge and write in one transaction, including across tabs. */

@@ -263,16 +263,15 @@
   var P = Outline.prototype;
 
   P.load = async function () {
-    var tree = await U.tree.load();
-    this.tree = tree;
-    this.nodes = tree.nodes;
-    var recs = await U.data.list(U.tags.TDIR), td = {};
-    recs.forEach(function (r) { var d = U.tags.parseData(r); td[d.id] = d; });
+    var parts = await Promise.all([U.tree.load(), U.data.list(U.tags.TDIR), U.tags.list()]);
+    this.tree = parts[0];
+    this.nodes = parts[0].nodes;
+    var td = {}, defs = {};
+    parts[1].forEach(function (r) { var d = U.tags.parseData(r); td[d.id] = d; });
     this.tdata = td;
-    var list = await U.tags.list(), defs = {};
-    list.forEach(function (d) { defs[d.id] = d; });
+    parts[2].forEach(function (d) { defs[d.id] = d; });
     this.defs = defs;
-    this.defList = list;
+    this.defList = parts[2];
   };
 
   /* Failed saves are kept per lane. Unrelated saves can go on; later changes to the

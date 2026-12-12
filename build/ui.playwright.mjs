@@ -123,7 +123,7 @@ async function waitSW(page) {
 
 function shotPath(n) { return SHOTS + '/u2-' + n + '.png'; }
 
-const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome' });
+const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || '/usr/bin/google-chrome' });
 
 /* Make the synthetic image first: a real 1600x900 PNG produced by the browser itself. */
 {
