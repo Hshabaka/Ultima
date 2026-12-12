@@ -386,6 +386,7 @@
     if (p === null && this.opts && this.opts.tab != null) {
       var tid = this.opts.tab, tabs = this.opts.homeTabs;
       out = out.filter(function (n) {
+        if (n.tab === 'tasks') return tid === 'tasks';   /* captures live in the Tasks hub, not in a stored tab */
         var tab = tabs && U.home.effectiveTab(tabs, n.tab);
         return (tab ? tab.id === 'nd' ? '' : tab.id : n.tab || '') === tid;
       });

@@ -794,6 +794,16 @@ main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 .stags{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}
 .srch mark{background:color-mix(in srgb,var(--focus) 28%,transparent);color:inherit;border-radius:3px;padding:0 1px}
 
+/* Tasks hub: filter chip rows over the search row look */
+.tkbar{display:flex;flex-direction:column;gap:6px;padding:6px 6px 2px}
+.tkrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.tklab{flex:none;width:44px;font-size:12px;color:var(--muted)}
+.tkitem{cursor:default}
+.tkitem .smain{flex:1;cursor:pointer}
+.tkitem .cbx{margin-top:2px}
+.tkdone{text-decoration:line-through;color:var(--muted)}
+.tkover{color:var(--err)}
+
 /* Graph page */
 .gwrap{position:relative;height:calc(100vh - var(--hh) - env(safe-area-inset-top));height:calc(100dvh - var(--hh) - 2px - env(safe-area-inset-top));min-height:260px;display:flex;flex-direction:column;margin-bottom:calc(-72px - env(safe-area-inset-bottom))}
 .gbar{display:flex;gap:6px;padding:2px 12px 6px;flex:none}

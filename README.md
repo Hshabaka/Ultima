@@ -35,6 +35,7 @@ One page app. Live at https://hshabaka.github.io/Ultima/
 - `js/home.js` - the landing when signed in
 - `js/itempage.js` - the screen a bullet opens (#/p/<id>)
 - `js/search.js` - one box that looks through everything at once
+- `js/tasks.js` - the Tasks hub (#/tasks): every task in the app, with filters; captures filed under tab "tasks" land here
 - `js/graph.js` - a map of how things connect (read only)
 - `js/select.js` - multi-select: a small dot at the right of every line selects it
 - `js/pathbar.js` - the path box at the top left of the header (Home > Work > ...)
