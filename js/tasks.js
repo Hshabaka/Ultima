@@ -35,7 +35,7 @@
         var v = vals[f.id], day = U.fields.dpart(v);
         if (!day) return;
         var rep = vals[U.fields.repKey(f)] || '', rem = vals[U.fields.remKey(f)] === 'at';
-        var p = { eff: U.fields.nextDay(day, rep), time: U.fields.tpart(v), rem: rem, rep: rep, tag: d };
+        var p = { eff: U.fields.nextDay(day, rep), time: U.fields.tpart(v), rem: rem, rep: rep, tag: d, tagId: d.id, fieldId: f.id, value: v, day: day };
         if (rem || rep) { if (!best || p.eff < best.eff) best = p; }
         else if (!plain || p.eff < plain.eff) plain = p;
       });
@@ -146,8 +146,40 @@
   /* Which filter drop list a tap leaves open: tapping the open one closes it. */
   function menuToggle(open, key) { return open === key ? null : key; }
 
-  /* Filter choices survive leaving and returning within the session. Completed hidden by default. */
+  /* The stored date after completing a repeating task: the occurrence after
+     the one currently shown, keeping its time. Pure, for tests. */
+  function advanceRepeat(due) {
+    if (!due || !due.rep) return null;
+    var next = U.fields.nextDay(U.fields.addDays(due.eff, 1), due.rep);
+    /* nextDay only moves forward from a past anchor; anchor the new stored day
+       at the shown occurrence plus one step instead. */
+    var step = { day: 1, week: 7 };
+    var m = /^(\d{1,3}):(day|week|month|year)$/.exec(due.rep);
+    var n = m ? Math.max(1, +m[1]) : 1, unit = m ? m[2] : due.rep;
+    if (unit === 'day' || unit === 'week') next = U.fields.addDays(due.eff, n * step[unit]);
+    else {
+      var y = +due.eff.slice(0, 4), mo = +due.eff.slice(5, 7) - 1, d = +due.eff.slice(8, 10);
+      var x = unit === 'month' ? new Date(y, mo + n, d) : new Date(y + n, mo, d);
+      next = x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2) + '-' + ('0' + x.getDate()).slice(-2);
+    }
+    return next + (due.time ? 'T' + due.time : '');
+  }
+  /* Snooze: tomorrow from the later of today and the shown day, keeping time. */
+  function snoozeValue(due, today) {
+    var base = due && due.eff > today ? due.eff : today;
+    return U.fields.addDays(base, 1) + (due && due.time ? 'T' + due.time : '');
+  }
+
+  /* Filter choices survive leaving and returning, and across sessions on this
+     device. Completed hidden by default. */
   var filter = { status: 'open', due: 'all', source: 'all' };
+  try {
+    var savedFilter = JSON.parse(localStorage.getItem('ultima.tasks.filter') || 'null');
+    if (savedFilter && savedFilter.status && savedFilter.due && savedFilter.source) filter = savedFilter;
+  } catch (e) { /* storage blocked */ }
+  function saveFilter() {
+    try { localStorage.setItem('ultima.tasks.filter', JSON.stringify(filter)); } catch (e) { /* storage blocked */ }
+  }
 
   function tagChip(d) {
     var c = el('span', '# ' + d.name, 'chip');
@@ -167,11 +199,12 @@
 
   async function render(box) {
     var wrap = el('div', null, 'srch tkwrap');
+    var presetSlot = el('div', null, 'tkpresets');
     var bar = el('div', null, 'tkbar');
     var menuSlot = el('div', null, 'tkmenuslot');
     var note = el('p', '', 'srchnote');
     var list = el('div', null, 'srchres');
-    wrap.appendChild(bar); wrap.appendChild(menuSlot); wrap.appendChild(note); wrap.appendChild(list);
+    wrap.appendChild(presetSlot); wrap.appendChild(bar); wrap.appendChild(menuSlot); wrap.appendChild(note); wrap.appendChild(list);
     box.appendChild(wrap);
     var data = await build(), items = data.items, defs = data.defs, tree = data.tree;
     var openMenu = null;    /* which filter drop list is open: 'status' | 'due' | 'source' */
@@ -217,7 +250,36 @@
     }
     /* Three icon buttons; each opens its drop list under the bar. The button carries the
        current choice as a small label, and lights up when the choice is not the default. */
+    /* Saved views: one tap sets the three filters. Inbox = captures with no
+       date yet, the review queue; counts ride on the label. */
+    var PRESETS = [
+      { key: 'today', label: 'Today', f: { status: 'open', due: 'today', source: 'all' } },
+      { key: 'overdue', label: 'Overdue', f: { status: 'open', due: 'overdue', source: 'all' } },
+      { key: 'inbox', label: 'Inbox', f: { status: 'open', due: 'nodate', source: 'tab:Tasks' } },
+      { key: 'all', label: 'All open', f: { status: 'open', due: 'all', source: 'all' } }
+    ];
+    function drawPresets() {
+      presetSlot.textContent = '';
+      PRESETS.forEach(function (pr) {
+        var on = filter.status === pr.f.status && filter.due === pr.f.due && filter.source === pr.f.source;
+        var count = items.filter(function (it) {
+          if (pr.f.status === 'open' && it.done) return false;
+          if (pr.f.due !== 'all' && it.state !== pr.f.due) return false;
+          if (pr.f.source !== 'all' && it.tab !== pr.f.source.slice(4)) return false;
+          return true;
+        }).length;
+        var b = el('button', pr.label + ' ' + count, 'tkpreset' + (on ? ' on' : ''));
+        b.type = 'button';
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        b.addEventListener('click', function () {
+          filter = { status: pr.f.status, due: pr.f.due, source: pr.f.source };
+          openMenu = null; shownCount = 100; saveFilter(); draw();
+        });
+        presetSlot.appendChild(b);
+      });
+    }
     function drawBar() {
+      drawPresets();
       bar.textContent = '';
       groups().forEach(function (g) {
         var cur = g.opts.filter(function (o) { return o.key === filter[g.key]; })[0] || g.opts[0];
@@ -253,7 +315,7 @@
         r.appendChild(el('span', null, 'abp-dot'));
         r.appendChild(el('span', o.label, 'abp-lab'));
         r.appendChild(el('span', g.label, 'abp-tag'));
-        r.addEventListener('click', function (e) { e.stopPropagation(); filter[g.key] = o.key; openMenu = null; shownCount = 100; draw(); });
+        r.addEventListener('click', function (e) { e.stopPropagation(); filter[g.key] = o.key; openMenu = null; shownCount = 100; saveFilter(); draw(); });
         menu.appendChild(r);
       });
       menuSlot.appendChild(menu);
@@ -267,8 +329,30 @@
       return b;
     }
     async function toggleDone(it) {
-      var next = it.done ? 1 : 2;
-      await U.tree.change(it.id, function (n) { if (!n.deleted) return { cb: next }; });
+      if (!it.done && it.due && it.due.rep) {
+        /* Completing a repeating task advances it to its next occurrence and
+           keeps it open, instead of checking it off for good. */
+        await U.tags.setValue(it.id, it.due.tagId, it.due.fieldId, advanceRepeat(it.due));
+        if (it.cb === 2) await U.tree.change(it.id, function (n) { if (!n.deleted) return { cb: 1 }; });
+      } else if (it.done) {
+        /* Reopen: clear the line checkbox and any tag Checkbox field that
+           marked it done, so it truly comes back. */
+        await U.tree.change(it.id, function (n) { if (!n.deleted) return { cb: 1 }; });
+        for (var i = 0; i < it.tags.length; i++) {
+          var fields = it.tags[i].fields || [];
+          for (var j = 0; j < fields.length; j++) {
+            if (fields[j].type === 'checkbox') await U.tags.setValue(it.id, it.tags[i].id, fields[j].id, false);
+          }
+        }
+      } else {
+        await U.tree.change(it.id, function (n) { if (!n.deleted) return { cb: 2 }; });
+      }
+      if (U.alerts) U.alerts.refresh();
+      await reload();
+    }
+    async function snooze(it) {
+      if (!it.due) return;
+      await U.tags.setValue(it.id, it.due.tagId, it.due.fieldId, snoozeValue(it.due, U.fields.today()));
       if (U.alerts) U.alerts.refresh();
       await reload();
     }
@@ -340,7 +424,8 @@
       box2.appendChild(actBtn('tag', 'Tag', function () { tagOpen = !tagOpen; draw(); }));
       box2.appendChild(actBtn('up', 'Move up', function () { move(it, -1); }, i <= 0));
       box2.appendChild(actBtn('down', 'Move down', function () { move(it, 1); }, i < 0 || i >= rows.length - 1));
-      var doneB = actBtn('check', it.done ? 'Mark open' : 'Mark done', function () { toggleDone(it); });
+      box2.appendChild(actBtn('date', 'Snooze to tomorrow', function () { snooze(it); }, !it.due || it.done));
+      var doneB = actBtn('check', it.done ? 'Mark open' : (it.due && it.due.rep ? 'Done, next occurrence' : 'Mark done'), function () { toggleDone(it); });
       if (it.done) doneB.classList.add('on');
       box2.appendChild(doneB);
       var wrap2 = el('div', null, 'tkactwrap');
@@ -414,6 +499,6 @@
     draw();
   }
 
-  U.tasksHub = { build: build, buildFrom: buildFrom, siblings: siblings, moveOrder: moveOrder, hubSwap: hubSwap, menuToggle: menuToggle };
+  U.tasksHub = { build: build, buildFrom: buildFrom, siblings: siblings, moveOrder: moveOrder, hubSwap: hubSwap, menuToggle: menuToggle, advanceRepeat: advanceRepeat, snoozeValue: snoozeValue };
   U.register({ id: 'tasks', title: 'Tasks', parent: 'home', render: render });
 })();

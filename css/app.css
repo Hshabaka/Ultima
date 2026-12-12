@@ -1027,3 +1027,8 @@ body.selmode .addbar{display:none !important}
 
 /* Center cloud-file controls with their outline bullet. */
 .oline .cl-line{margin-top:0}
+
+.tkpresets{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 8px}
+.tkpreset{height:32px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:var(--bg);color:var(--muted);font:inherit;font-size:13.5px;cursor:pointer}
+.tkpreset.on{color:var(--fg);border-color:var(--teal);font-weight:600}
+.tkmore{display:block;margin:10px auto}
