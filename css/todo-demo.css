@@ -34,3 +34,5 @@
 .tdico-inline{display:inline-grid;place-items:center;width:14px;height:14px;margin-right:5px;color:#2563eb;vertical-align:-2px}
 .lmain>.tdico-inline{flex:0 0 auto;align-self:center;margin-right:0}
 .tdico-inline svg{width:12px;height:12px;stroke-width:3}
+.tdchips{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.tddtbtn{text-align:left;cursor:pointer}
