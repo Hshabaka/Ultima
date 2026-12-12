@@ -2,7 +2,9 @@
    A "store" is a cloud place the app syncs with (Dropbox, OneDrive). Each one registers itself here with:
      id    short name used in saved data ("dbx", "od")
      name  the name shown to the user
-     auth  { signedIn, token, account, login, loadAccount, finishLogin, logout }
+     auth  { signedIn, token, account, identity, login, loadAccount, finishLogin, logout }
+           identity() is { id, email, name } for the signed-in account (stable provider id
+           where available), or null; sync binds each store to it (see guard.js).
      api   { list, download, upload, remove, meta }   (the file calls, see dropbox.js)
    U.session is the view of all stores together: connected means at least one store is signed in.
    Adding a store means adding one file that calls U.session.add(...). Nothing else changes. */

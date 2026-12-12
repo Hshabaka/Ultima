@@ -71,13 +71,22 @@
     });
   }
 
+  /* Stores sync has paused (different account, empty folder, mass deletion) get no audio
+     writes or reads either, until the user decides in Settings. */
+  function liveStores() {
+    return U.session.active().filter(function (r) { return !(U.sync && U.sync.isPaused(r.id)); });
+  }
+  function anyPaused() {
+    return U.session.active().some(function (r) { return U.sync && U.sync.isPaused(r.id); });
+  }
+
   /* One round: move old audio into the waiting list, upload everything that waits.  */
   async function round() {
     await moveOld();
-    var items = await waiting(), rs = U.session.active();
+    var items = await waiting(), rs = liveStores();
     items.forEach(function (x) { pend[x.nid] = 1; });
     for (var i = 0; i < items.length; i++) {
-      var it = items[i], ok = rs.length > 0;
+      var it = items[i], ok = rs.length > 0 && !anyPaused();
       errs[it.nid] = rs.length ? '' : 'Not in the cloud. Connect Dropbox or OneDrive in Settings.';
       for (var j = 0; j < rs.length; j++) {
         try { await put(rs[j], it.nid, it.data); }
@@ -123,7 +132,7 @@
       var w = (await waiting()).filter(function (x) { return x.nid === id; })[0];
       var data = w && w.data;
       if (!data) {
-        var rs = U.session.active(), why = rs.length ? 'Could not load the audio.' : 'Connect Dropbox or OneDrive to play it.';
+        var rs = liveStores(), why = rs.length ? 'Could not load the audio.' : 'Connect Dropbox or OneDrive to play it.';
         for (var i = 0; i < rs.length && !data; i++) {
           try { data = (await rs[i].api.download(path(id))).text; }
           catch (e) { why = e.kind === 'network' ? 'No connection. The audio is in your cloud.' : e.kind === 'notfound' ? 'The audio is not in your cloud.' : 'Could not load the audio.'; }
@@ -140,7 +149,7 @@
       if (busy) await busy;                                /* let a running upload finish first, so it cannot bring the file back */
       var q = (await waiting()).filter(function (x) { return x.nid === id; });
       for (var i = 0; i < q.length; i++) await store.queueRemove(q[i].id);
-      var rs = U.session.active(), ok = true;
+      var rs = liveStores(), ok = !anyPaused();
       for (var j = 0; j < rs.length; j++) {
         try { await rs[j].api.remove(path(id), null); }
         catch (e) { if (e.kind !== 'notfound') ok = false; }

@@ -24,12 +24,17 @@
   }
   function rnd(n) { var a = new Uint8Array(n); crypto.getRandomValues(a); return b64u(a); }
 
-  /* The name and email inside the id_token (read only, to show who is connected). */
+  /* The identity inside the id_token (read only: to show who is connected, and for sync's
+     account binding). oid is Microsoft's stable id for the account within its tenant (tid);
+     sub is the fallback when oid is absent. No Graph /me call: the app has no User.Read. */
   function claims(idt) {
     try {
       var p = idt.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
       var j = JSON.parse(decodeURIComponent(escape(atob(p + '==='.slice((p.length + 3) % 4)))));
-      return { name: j.name || '', email: j.email || j.preferred_username || '' };
+      return {
+        id: j.oid ? (j.tid ? j.tid + ':' : '') + j.oid : j.sub ? 'sub:' + j.sub : '',
+        name: j.name || '', email: j.email || j.preferred_username || ''
+      };
     } catch (e) { return null; }
   }
 
@@ -88,6 +93,12 @@
       return { start: t.signedInAt, end: t.signedInAt + SPA_LIFETIME };
     },
     account: function () { return jget(AC); },
+    /* Who is signed in, for sync's account binding (see claims above). Sessions saved
+       before ids were kept identify by email until the next sign-in records the oid. */
+    identity: function () {
+      var a = jget(AC);
+      return a && (a.id || a.email) ? { id: a.id || '', email: a.email || '', name: a.name || '' } : null;
+    },
     /* Go to Microsoft to sign in. */
     login: async function () {
       var verifier = rnd(48), state = rnd(16);
