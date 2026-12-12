@@ -52,38 +52,25 @@
 
 
   /* ---- helpers on the page's outline ---- */
-  /* The outline instance owns the whole tree, so selection actions work from any view
-     (e.g. the Tasks tab) even when its page is not the one on screen. */
-  function cur() { var o = U.outline && U.outline.current; return o || null; }
+  function cur() { var o = U.outline && U.outline.current; return o && o.host.isConnected ? o : null; }
   /* selected lines in page order; a line whose parent is also selected is left out (it travels with it) */
   function chosen(o) {
-    var order = o.host.querySelectorAll('.oitem'), out = [], seen = {};
+    var order = o.host.querySelectorAll('.oitem'), out = [];
     var set = {}; ids().forEach(function (x) { set[x] = 1; });
     Array.prototype.forEach.call(order, function (it) {
       var id = it.dataset.id; if (!set[id] || !o.nodes[id]) return;
       var up = false, n = o.nodes[id], g = 0;
       while (n && n.parent && g++ < 1000) { if (set[n.parent]) { up = true; break; } n = o.nodes[n.parent]; }
       if (up) return;
-      seen[id] = 1;
       out.push(id);
     });
-    /* Selected lines that live on other pages (picked from the Tasks tab) still count. */
-    ids().forEach(function (id) { if (!seen[id] && o.nodes && o.nodes[id]) out.push(id); });
     return { ids: out };
   }
   function note(title, text) { return U.modal.ask(title, text, [{ label: 'OK', value: 1, primary: true }], 1); }
 
   async function doDelete() {
-    var o = cur();
-    var c = U.current === 'tasks' ? { ids: ids() } : o ? chosen(o) : { ids: [] };
-    if (!c.ids.length) return;
-    /* Lines linked to Microsoft To Do get their own choice first (remove here vs delete everywhere). */
-    if (U.todoDemoDeleteChoice) {
-      var handled = await U.todoDemoDeleteChoice(c.ids);
-      if (handled === 'cancel') return;
-      if (handled === 'done') { sel = {}; paint(); return; }
-    }
-    if (!o) return;
+    var o = cur(); if (!o) return;
+    var c = chosen(o); if (!c.ids.length) return;
     /* Cloud file lines in the selection: Delete first asks what happens to their files. */
     var cloudIds = U.cloudUI ? c.ids.filter(function (id) { return o.nodes[id].t === 'cloud' && U.cloudUI.valid(o.nodes[id].cloud); }) : [];
     if (cloudIds.length) return doDeleteCloud(o, c, cloudIds);
@@ -268,7 +255,7 @@
   document.addEventListener('click', function (e) {
     if (!count()) return;
     var t = e.target;
-    if (t && t.closest && t.closest('.oitem, .tdrow, .seldot, #selbar, #bbar, #hbar, #sets, #pop, button, a, input, textarea, select, [contenteditable=true]')) return;
+    if (t && t.closest && t.closest('.oitem, .seldot, #selbar, #bbar, #hbar, #sets, #pop, button, a, input, textarea, select, [contenteditable=true]')) return;
     clear();
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && count() && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) clear(); });
