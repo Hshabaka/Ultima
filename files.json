@@ -1,5 +1,5 @@
 {
- "v": "73e2aad16f",
+ "v": "cb780cb073",
  "files": [
   "./",
   "index.html",
@@ -52,14 +52,14 @@
   "js/vendor/pdf.worker.part3.txt"
  ],
  "sha256": {
-  "index.html": "21f04331d459c8b6afd0592d0cafb3f850a5682aa94a3c759e055784b96adb8e",
+  "index.html": "5b52785ad67083a82f325af9299da9cfbdf95692a97e1edbadc3361991da36a5",
   "manifest.webmanifest": "984d12336fed3951955a200a4ef302740e0a69718a37edcf495481eaea511230",
   "sw.js": "25350e401b0fb650d2c0f086d84adb000b75a1713d939ef6a319034ba77f8a65",
   "viewer.html": "ce82496b75fab33142f3370358cca5a0274b911e63397e9bb7ec0fd214ebe66e",
-  "css/app.css": "714df02aba2d9e948c00eadea7d9bd0a5c7c75edd08abbd9e0155ac0e1ae44d2",
+  "css/app.css": "754655b3f234963faa1683f528d58afb7518dc3e8f35e31036bb16ad64fedddb",
   "css/viewer.css": "98d00c768e2ea9ce09fd8f70e4160339c0a75a71c394fb02f3b9f4444b0ff56a",
   "js/alerts.js": "8e5036e3045d4a514532459aeb22497946a9c49920d476281a1dd1bbf4ae16a1",
-  "js/app.js": "7f605b73ad70b5086cdda791a426d3c2a3b95a686aee96707fac88640093581a",
+  "js/app.js": "63b4bff491ee78c845c838df39b0efab62b3988ebc5a5f61f8c9b661b0bff530",
   "js/audio.js": "14a2f02da077e9e59f4bbd0634dde3cf02ddc5ac5a8ac77f2f3272eccc1adbb0",
   "js/auth.js": "7a131a4223b66ccf5ac854eb401f338474273d9bb5d07025d762f771810d7128",
   "js/backup.js": "0da8cddafcc140a259211e009581998b7c5add41e351293e5db8465af154985b",
@@ -84,14 +84,14 @@
   "js/record.js": "6bfba549454a012e9d479673c892df03120e68df2bb3c408fe565777619f02d8",
   "js/registry.js": "d8a6f53bc1d558958697047d9c5ccf88aac5c411e22e8bf5ec31a2007d7ae47c",
   "js/remotes.js": "fafa1c08f2a28600ab6450577e6f56c679b75062e947d93553a323ec34d7a08f",
-  "js/search.js": "fbde71a62221c8faf2bdd8e7dc9c02c095e6af40c01e416ed2dfa59561e9cc75",
+  "js/search.js": "db8b8e8c76c7dc7397c70d530290f5909f2909ce6b35618d9ae73f96e667e2f1",
   "js/select.js": "913b22405eaf186efbf29f4ba673a83b1c1abe40ec62b2b1cf78a352767c69fd",
   "js/store.js": "76114d250d6da6599dfe1a9e3304adc9d255e326b365a94288cd728d3bbc90a9",
   "js/sync.js": "ba19d6ed16b86d72b7b99647f9b652a9fba2e3f68916e80e62b8cd3250b14e0f",
   "js/tagpage.js": "77f16ecca682d1f8456162e5c4b5ef91c9f35495864790802af84345aacd4f57",
   "js/tags.js": "645643cdd29c8a6ea0ec8a48d9e685535a4d573c4fae25a3b34a1e6923d50b73",
   "js/tagslist.js": "4ea8a9599a452f71963dfdde9a3c5f168da202a19c630dcb71a88c31f3897f05",
-  "js/tasks.js": "3d0b4b10c6c8d93d67500e41cc7c3e21f77ff34ea17f6b8775167a31b33f7e4e",
+  "js/tasks.js": "efca10fc161b536087859d0a293d7c9ec928824a42050c228b60c15948d55d7a",
   "js/theme.js": "7872c3136e964be27b9beba584bc9010282452e0afd378ad90b91db985fe74c5",
   "js/tree.js": "05c1c775a39524551308c9401e9a1b601c1efe884d9777bbe7bef0541c564db6",
   "js/viewer.js": "db6d015415232b383755b9daeee16c610f26435a74ecef0fb91161f061880489",
@@ -100,6 +100,6 @@
   "js/vendor/pdf.worker.part1.txt": "36ae5e15cb068c5b3b967af2bd822ad336c51e54da0fc045263673939dd1d575",
   "js/vendor/pdf.worker.part2.txt": "29242b1357c11674c299214828c29236ea569ba323537380fdaa09c3f28ecd83",
   "js/vendor/pdf.worker.part3.txt": "2c8fc852b5225331ae977d06f871c050d430390b60fe58a5bc47c443f849b46e",
-  "./": "21f04331d459c8b6afd0592d0cafb3f850a5682aa94a3c759e055784b96adb8e"
+  "./": "5b52785ad67083a82f325af9299da9cfbdf95692a97e1edbadc3361991da36a5"
  }
 }
