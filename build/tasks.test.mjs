@@ -126,7 +126,7 @@ test('repeat completion advances one occurrence and snooze lands tomorrow', () =
   const h = hub();
   assert.equal(h.advanceRepeat({ eff: '2026-12-13', rep: 'week', time: '09:00' }), '2026-12-20T09:00');
   assert.equal(h.advanceRepeat({ eff: '2026-12-13', rep: '2:day', time: '' }), '2026-12-15');
-  assert.equal(h.advanceRepeat({ eff: '2026-01-31', rep: 'month', time: '' }), '2026-03-03');
+  assert.equal(h.advanceRepeat({ eff: '2026-01-31', rep: 'month', time: '' }), '2026-02-28');
   assert.equal(h.advanceRepeat({ eff: '2026-12-13', rep: '', time: '' }), null);
   assert.equal(h.snoozeValue({ eff: '2026-12-10', time: '23:00' }, '2026-12-13'), '2026-12-14T23:00');
   assert.equal(h.snoozeValue({ eff: '2026-12-20', time: '' }, '2026-12-13'), '2026-12-21');

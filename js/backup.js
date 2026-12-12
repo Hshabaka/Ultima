@@ -723,9 +723,13 @@
     var sorted = paths.filter(function (x) { return /^\/backups\/ultima-\d{8}-\d{4}\.json$/i.test(x); }).sort();
     return sorted.slice(0, Math.max(0, sorted.length - keep));
   }
-  async function snapshotNow(now) {
+  async function snapshotNow(now, automatic) {
     now = now || new Date();
     var c = collect(await U.data.snapshot()), files = {};
+    /* An automatic restore point must be clean: never snapshot an empty
+       library, unsynced/conflicting edits, or pending deletions, and never
+       prune older snapshots on the strength of a partial copy. */
+    if (automatic && (!c.files.length || c.dirty || c.conflicts || c.pendingDeletes)) return null;
     c.files.forEach(function (f) { files[f.path] = f.content; });
     var body = JSON.stringify({ app: 'ultima', kind: 'snapshot', v: FORMAT, created: now.toISOString(), files: files, queue: c.queue });
     await U.data.save(snapshotName(now), body);
@@ -745,7 +749,7 @@
     var due = mode === 'daily' ? 86400000 : 7 * 86400000;
     if (Date.now() - last < due) return false;
     autoBusy = true;
-    try { await snapshotNow(new Date()); return true; }
+    try { return !!(await snapshotNow(new Date(), true)); }
     catch (e) { return false; }   /* a failed snapshot never blocks the app; next open retries */
     finally { autoBusy = false; }
   }
