@@ -173,8 +173,15 @@
      "/nodes/<id>.json". Views never talk to a store; they call these and sync does the rest. */
   function isSynced(path) { return /\.json$/i.test(path); }
 
-  async function changeFile(path, edit) {
-    if (!isSynced(path)) throw new Error('only .json files are synced');
+  /* What a raw export may bring back (backup.js): synced .json files, plus the legacy
+     /records/<id>.webm files older versions kept in the file store. Never the user's
+     cloud-files folder: that is not app data and no export contains it. */
+  function isRestorable(path) {
+    return (isSynced(path) && !/^\/cloud files(?:\/|$)/i.test(path)) || /^\/records\/[\w-]+\.webm$/i.test(path);
+  }
+
+  async function changeFile(path, edit, raw) {
+    if (raw ? !isRestorable(path) : !isSynced(path)) throw new Error('only .json files are synced');
     var result = await store.mutateFile(path, function (r) {
       if (!U.session.signedIn()) throw new Error('Sign in before editing');
       var next = edit(r && !r.deleted ? r.content : null);
@@ -201,7 +208,46 @@
     list: function (prefix) { return store.list(prefix).then(function (a) { return a.filter(function (r) { return !r.deleted; }); }); },
     change: changeFile,
     save: function (path, text) { return changeFile(path, function () { return text; }); },
-    remove: async function (path) { await changeFile(path, function () { return null; }); }
+    remove: async function (path) { await changeFile(path, function () { return null; }); },
+    /* Everything on this device, as stored: every file record (pending deletions flagged
+       deleted) and the voice-audio waiting list. Read-only and sign-in-free, so export and
+       the signed-out read-only view work when a provider sign-in is down (backup.js).
+       Sync metadata (revs, cursors, tokens) is not content and never leaves through here
+       as anything but record fields the exporter deliberately drops. */
+    snapshot: async function () {
+      return { files: await store.list(''), queue: await store.queueAll() };
+    },
+    /* Bring one exported file back. mode 'merge' never overwrites a different local file
+       ('kept'); 'replace' overwrites it ('replaced'). text null removes the local file
+       (replace mode's local-only files). The decision is made inside the store
+       transaction against the freshest record, so an edit landing mid-import is seen.
+       Restored files are ordinary edits: dirty until every connected store receives them,
+       conditional on the revs already known, conflicts stay the user's choice. */
+    restore: async function (path, text, mode) {
+      var outcome = 'absent';
+      await changeFile(path, function (current) {
+        if (text === null) {
+          if (current === null) return;
+          outcome = 'removed';
+          return null;
+        }
+        if (current === text) { outcome = 'same'; return; }
+        if (current !== null && mode !== 'replace') { outcome = 'kept'; return; }
+        outcome = current === null ? 'added' : 'replaced';
+        return text;
+      }, true);
+      return outcome;
+    },
+    /* Bring back one waiting voice recording. An identical waiting copy is not duplicated;
+       a different recording for the same line is kept beside it (audio.js uploads both,
+       the later upload wins in the cloud, nothing is silently dropped here). */
+    restoreQueue: async function (item) {
+      if (!U.session.signedIn()) throw new Error('Sign in before importing');
+      var waiting = await store.queueAll();
+      if (waiting.some(function (x) { return x.nid === item.nid && x.data === item.data; })) return 'same';
+      await store.addQueue({ nid: item.nid, data: item.data });
+      return 'added';
+    }
   };
 
   /* ============ Cycle ============ */

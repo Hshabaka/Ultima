@@ -430,6 +430,8 @@
       if (U.home && U.home.settingsBuild) U.home.load().then(function () { U.home.settingsBuild(box, function () { openSettings('view'); }); });
     }
   }, {
+    id: 'backup', title: 'Backup', build: function (box) { U.backup.settingsBuild(box, function () { openSettings('backup'); }); }
+  }, {
     id: 'bin', title: 'Delete', build: function (box) { U.bin.build(box, function () { openSettings('bin'); }); }
   }];
 

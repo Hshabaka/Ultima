@@ -1,0 +1,243 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+
+const script = name => readFileSync(new URL(`../js/${name}.js`, import.meta.url), 'utf8');
+const clone = v => v === undefined ? undefined : structuredClone(v);
+const dataUrl = (mime, bytes) => `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`;
+const J = o => JSON.stringify(o);
+
+/* One app instance (zip + guard + sync + backup) over a fake device store, the same
+   wiring index.html uses, so the round-trip runs through the real data API. */
+function makeApp({ records = [], queue = [], signedIn = true } = {}) {
+  const files = new Map(records.map(r => [r.key, clone(r)]));
+  const waiting = queue.map((q, i) => ({ id: i + 1, ...clone(q) }));
+  const metas = new Map();
+  const Ultima = {
+    el: () => { throw new Error('no DOM in this test'); },
+    store: {
+      get: async path => clone(files.get(path.toLowerCase())),
+      list: async prefix => [...files.values()].filter(r => r.key.startsWith((prefix || '').toLowerCase())).map(clone),
+      mutateFile: async (path, update) => {
+        const key = path.toLowerCase();
+        const next = update(clone(files.get(key)));
+        if (next === null) files.delete(key);
+        else if (next !== undefined) { next.key = key; files.set(key, clone(next)); }
+        return next;
+      },
+      dirty: async () => [...files.values()].filter(r => r.dirty).map(clone),
+      counts: async () => ({ waiting: 0, conflicts: 0 }),
+      getMeta: async k => clone(metas.get(k)),
+      setMeta: async (k, v) => { metas.set(k, clone(v)); },
+      queueAll: async () => clone(waiting),
+      addQueue: async item => { waiting.push({ id: waiting.length + 1, ...clone(item) }); }
+    },
+    session: { active: () => [], signedIn: () => signedIn, changing: false },
+    modal: { isOpen: () => false, ask: async () => 'cancel' }
+  };
+  const ctx = {
+    window: { Ultima }, navigator: {}, console, TextEncoder, TextDecoder, atob, btoa,
+    document: { activeElement: null, addEventListener() {} },
+    setTimeout: () => 0, clearTimeout: () => {}
+  };
+  for (const name of ['zip', 'guard', 'sync', 'backup']) runInNewContext(script(name), ctx);
+  return { U: Ultima, files, waiting };
+}
+
+const rec = (path, content, extra = {}) => ({
+  key: path.toLowerCase(), path, content, revs: { dbx: 'r1' }, sv: { dbx: 1 },
+  v: 1, dirty: false, deleted: false, conflict: null, ...extra
+});
+const node = (id, extra = {}) => rec(`/nodes/${id}.json`,
+  J({ v: 1, id, parent: null, title: id, order: 0, deleted: false, ...extra }));
+
+function fixture() {
+  const records = [
+    rec('/home-tabs.json', J({ v: 1, tabs: [
+      { id: 'nd', name: 'Not defined', icon: 'hash', tint: 'gray', order: 0 },
+      { id: 'work', name: 'Work', icon: 'briefcase', tint: 'gray', order: 1 }] })),
+    node('root1', { title: 'Work page', tab: 'work' }),
+    node('task1', { parent: 'root1', title: 'Call Mahmoud', cb: 1, order: 0 }),
+    node('done1', { parent: 'root1', title: 'Done thing', cb: 2, order: 1 }),
+    node('head1', { parent: 'root1', title: 'Section', t: 'h', order: 2 }),
+    node('link1', { parent: 'root1', title: 'Example', t: 'link', url: 'https://example.test/', order: 3 }),
+    node('ref1', { parent: 'root1', title: '', t: 'ref', ref: 'task1', order: 4 }),
+    node('img1', { parent: 'root1', title: 'photo.jpg', t: 'img', img: 'media1', order: 5 }),
+    node('reccloud', { parent: 'root1', title: 'Cloud voice', a: { dur: 75 }, order: 6 }),
+    node('recqueue', { parent: 'root1', title: 'Waiting voice', a: { dur: 12 }, order: 7 }),
+    node('legacy1', { parent: 'root1', title: 'Legacy voice', a: { dur: 5 }, order: 8 }),
+    node('del1', { title: 'Deleted page', deleted: true, dt: 1765000000000 }),
+    node('del2', { parent: 'del1', title: 'Deleted child', deleted: true, dt: 1765000000000 }),
+    node('orphan1', { parent: 'missing', title: 'Orphan page' }),
+    rec('/nodes/bad1.json', 'not json{'),
+    rec('/tags/tag1.json', J({ v: 1, id: 'tag1', name: 'Task', color: '#34a46c', task: true, order: 0, deleted: false,
+      fields: [
+        { id: 'due', name: 'Due', type: 'date' },
+        { id: 'status', name: 'Status', type: 'options', options: [{ id: 'open', label: 'Open', color: '#34a46c' }] },
+        { id: 'att', name: 'Attach', type: 'file' }],
+      views: [{ id: 'v1', type: 'list', name: 'List', groupBy: null, filters: [] }] })),
+    rec('/tagdata/task1.json', J({ v: 1, id: 'task1', tags: ['tag1'],
+      values: { tag1: { due: '2027-01-06T09:00', 'due~r': 'at', 'due~p': 'year', status: 'open', att: 'att1' } } })),
+    rec('/media/media1.json', J({ v: 1, id: 'media1', name: 'photo.jpg', mime: 'image/jpeg', data: dataUrl('image/jpeg', [1, 2, 3]) })),
+    rec('/media/att1.json', J({ v: 1, id: 'att1', name: 'doc.pdf', mime: 'application/pdf', data: dataUrl('application/pdf', [4, 5]) })),
+    rec('/cloud-links/od-abc.json', J({ item: { provider: 'od', id: 'x1', name: 'Report.pdf' }, place: 'Home' })),
+    rec('/records/legacy1.webm', dataUrl('audio/webm', [7, 7, 7])),
+    rec('/future/thing.json', J({ v: 9, hello: 1 })),
+    node('gone1', { title: 'Pending delete' }, ),
+  ];
+  records[records.length - 1].deleted = true;      /* a deletion waiting to sync */
+  const queue = [{ nid: 'recqueue', data: dataUrl('audio/webm', [9, 9]) }];
+  return { records, queue };
+}
+
+const liveMap = files => Object.fromEntries(
+  [...files.values()].filter(r => !r.deleted).map(r => [r.path, r.content]).sort());
+
+test('zip: crc32 known value, unicode round-trip, foreign bytes refused', () => {
+  const { U } = makeApp();
+  assert.equal(U.zip.crc32(new TextEncoder().encode('123456789')), 0xcbf43926);
+  const bytes = U.zip.write([{ name: 'a/é.md', data: new TextEncoder().encode('héllo') }], new Date(2026, 11, 12));
+  const back = U.zip.read(bytes);
+  assert.equal(back.length, 1);
+  assert.equal(back[0].name, 'a/é.md');
+  assert.equal(new TextDecoder().decode(back[0].data), 'héllo');
+  assert.throws(() => U.zip.read(new TextEncoder().encode('not a zip at all, really')), /not a zip/);
+  const evil = U.zip.write([{ name: '../evil.json', data: new Uint8Array([1]) }]);
+  assert.throws(() => U.zip.read(evil), /unsafe file name/);
+});
+
+test('restore round-trip: raw export into an empty store reproduces every file and the waiting recording', async () => {
+  const fx = fixture();
+  const a = makeApp(fx);
+  const built = a.U.backup.build('raw', await a.U.data.snapshot(), new Date(2026, 11, 12, 21, 0));
+  assert.match(built.filename, /^ultima-raw-\d{8}-\d{4}\.zip$/);
+  assert.equal(built.manifest.counts.pendingDeletes, 1);
+
+  const imported = a.U.backup.parseImport(built.bytes);
+  assert.ok(imported.warnings.some(w => /not readable JSON/.test(w)), 'unreadable node is warned, not refused');
+
+  const b = makeApp();                              /* wiped / new device, signed in */
+  const plan = b.U.backup.planImport(imported, await b.U.data.snapshot());
+  assert.equal(plan.add.length, imported.files.length);
+  const report = await b.U.backup.applyImport(imported, 'merge', b.U.data, plan);
+  assert.equal(report.added, imported.files.length);
+  assert.equal(report.queueAdded, 1);
+  assert.deepEqual(liveMap(b.files), liveMap(a.files), 'files identical after restore');
+  assert.deepEqual(b.waiting.map(q => [q.nid, q.data]), fx.queue.map(q => [q.nid, q.data]));
+  assert.ok(![...b.files.keys()].includes('/nodes/gone1.json'), 'pending deletion stays deleted');
+
+  /* importing the same export again is a no-op merge */
+  const again = await b.U.backup.applyImport(imported, 'merge', b.U.data,
+    b.U.backup.planImport(imported, await b.U.data.snapshot()));
+  assert.equal(again.same, imported.files.length);
+  assert.equal(again.queueSame, 1);
+});
+
+test('full export: one zip carries raw + markdown and imports from the raw half', async () => {
+  const a = makeApp(fixture());
+  const built = a.U.backup.build('full', await a.U.data.snapshot(), new Date(2026, 11, 12));
+  const names = a.U.zip.read(built.bytes).map(e => e.name);
+  assert.ok(names.includes('raw/files/nodes/task1.json'));
+  assert.ok(names.includes('raw/queue/recqueue.webm'));
+  assert.ok(names.includes('markdown/index.md'));
+  const imported = a.U.backup.parseImport(built.bytes);
+  const b = makeApp();
+  await b.U.backup.applyImport(imported, 'merge', b.U.data, b.U.backup.planImport(imported, await b.U.data.snapshot()));
+  assert.deepEqual(liveMap(b.files), liveMap(a.files));
+});
+
+test('markdown export: tree, checkboxes, tags, dates, media and recordings as files, cloud audio named not faked', async () => {
+  const a = makeApp(fixture());
+  const built = a.U.backup.build('markdown', await a.U.data.snapshot(), new Date(2026, 11, 12));
+  const entries = Object.fromEntries(a.U.zip.read(built.bytes).map(e => [e.name, e.data]));
+  const index = new TextDecoder().decode(entries['index.md']);
+  assert.match(index, /## Work/);
+  assert.match(index, /- Work page/);
+  assert.match(index, / {2}- \[ \] Call Mahmoud/);
+  assert.match(index, /- \[x\] Done thing/);
+  assert.match(index, /#Task \(Due: 2027-01-06 09:00, reminder, repeats year; Status: Open; Attach: doc\.pdf\)/);
+  assert.match(index, /\[Example\]\(https:\/\/example\.test\/\)/);
+  assert.match(index, /!\[photo\.jpg\]\(media\/media1-photo\.jpg\)/);
+  assert.deepEqual([...entries['media/media1-photo.jpg']], [1, 2, 3]);
+  assert.deepEqual([...entries['media/att1-doc.pdf']], [4, 5]);
+  assert.match(index, /\[recording 0:12\]\(records\/recqueue\.webm\)/);
+  assert.deepEqual([...entries['records/recqueue.webm']], [9, 9]);
+  assert.deepEqual([...entries['records/legacy1.webm']], [7, 7, 7]);
+  assert.match(index, /recording 1:15 — audio is in your cloud at records\/reccloud\.webm, not in this export/);
+  assert.ok(!('records/reccloud.webm' in entries), 'cloud-only audio is not fabricated');
+  assert.match(index, /## Recovered \/ unplaced/);
+  assert.match(index, /Orphan page/);
+  assert.match(index, /unreadable file \/nodes\/bad1\.json/);
+  assert.ok(!index.includes('- Deleted page'), 'deleted pages stay out of the main tree');
+  const deleted = new TextDecoder().decode(entries['deleted.md']);
+  assert.match(deleted, /Deleted page/);
+  assert.match(deleted, /Deleted child/);
+  const tags = new TextDecoder().decode(entries['tags.md']);
+  assert.match(tags, /## Task \(task tag\)/);
+  assert.match(tags, /- Due — date/);
+  assert.throws(() => a.U.backup.parseImport(built.bytes), /readable Markdown export; it cannot be imported/);
+});
+
+test('import refuses foreign, corrupt and newer exports before touching anything', async () => {
+  const a = makeApp(fixture());
+  const built = a.U.backup.build('raw', await a.U.data.snapshot(), new Date(2026, 11, 12));
+
+  const foreign = a.U.zip.write([{ name: 'hello.txt', data: new TextEncoder().encode('hi') }]);
+  assert.throws(() => a.U.backup.parseImport(foreign), /not an Ultima export/);
+
+  const corrupt = Uint8Array.from(built.bytes);
+  const at = new TextDecoder().decode(corrupt).indexOf('Call Mahmoud');
+  corrupt[at] ^= 1;
+  assert.throws(() => a.U.backup.parseImport(corrupt), /checksum mismatch/);
+
+  const entries = a.U.zip.read(built.bytes).map(e => ({ name: e.name, data: e.data }));
+  const man = JSON.parse(new TextDecoder().decode(entries[0].data));
+  man.format = 99;
+  entries[0] = { name: entries[0].name, data: new TextEncoder().encode(JSON.stringify(man)) };
+  assert.throws(() => a.U.backup.parseImport(a.U.zip.write(entries)), /newer Ultima \(format 99\)/);
+
+  /* a manifest that lists a path Ultima must never restore */
+  const man2 = JSON.parse(new TextDecoder().decode(a.U.zip.read(built.bytes)[0].data));
+  man2.files.push({ path: '/cloud files/evil.json', entry: 'files/cloud files/evil.json', size: 2, crc32: '00000000' });
+  const entries2 = a.U.zip.read(built.bytes).map(e => ({ name: e.name, data: e.data }));
+  entries2[0] = { name: entries2[0].name, data: new TextEncoder().encode(JSON.stringify(man2)) };
+  assert.throws(() => a.U.backup.parseImport(a.U.zip.write(entries2)), /will not restore/);
+});
+
+test('merge keeps different local files; replace overwrites and deletes local-only files', async () => {
+  const a = makeApp(fixture());
+  const imported = a.U.backup.parseImport(
+    a.U.backup.build('raw', await a.U.data.snapshot(), new Date(2026, 11, 12)).bytes);
+
+  const local = makeApp({ records: [
+    node('task1', { parent: 'root1', title: 'Edited here since', cb: 1 }),
+    node('only1', { title: 'Only on this device' })
+  ] });
+  let plan = local.U.backup.planImport(imported, await local.U.data.snapshot());
+  assert.deepEqual([...plan.differ], ['/nodes/task1.json']);
+  assert.deepEqual([...plan.localOnly], ['/nodes/only1.json']);
+  let report = await local.U.backup.applyImport(imported, 'merge', local.U.data, plan);
+  assert.equal(report.kept, 1);
+  assert.match(local.files.get('/nodes/task1.json').content, /Edited here since/);
+  assert.ok(local.files.has('/nodes/only1.json'), 'merge never deletes');
+
+  plan = local.U.backup.planImport(imported, await local.U.data.snapshot());
+  report = await local.U.backup.applyImport(imported, 'replace', local.U.data, plan);
+  assert.equal(report.replaced, 1);
+  assert.equal(report.removed, 1);
+  assert.match(local.files.get('/nodes/task1.json').content, /Call Mahmoud/);
+  const only = local.files.get('/nodes/only1.json');
+  assert.ok(!only || only.deleted, 'replace deletes the local-only file (tombstone syncs the deletion)');
+});
+
+test('signed out: snapshot (read/export) works, restore (import/edit) refuses', async () => {
+  const fx = fixture();
+  const out = makeApp({ ...fx, signedIn: false });
+  const snapshot = await out.U.data.snapshot();
+  assert.ok(snapshot.files.length > 0);
+  const built = out.U.backup.build('full', snapshot, new Date(2026, 11, 12));
+  assert.ok(built.bytes.length > 0);
+  await assert.rejects(() => out.U.data.restore('/nodes/task1.json', '{}', 'merge'), /Sign in before editing/);
+  await assert.rejects(() => out.U.data.restoreQueue({ nid: 'x', data: 'data:audio/webm;base64,AA==' }), /Sign in before importing/);
+});

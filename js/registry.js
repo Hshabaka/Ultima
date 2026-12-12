@@ -3,8 +3,9 @@
    - One list of views. Every view has an id, a title, a parent and a render function.
    - "home" is the only root. Every other view must name a parent that exists (no orphans, no loops).
    - One page (index.html). The address uses #/view-id, so the back button works and no extra HTML files exist.
-   - Every view needs a sign-in (any store). Signed out: a sign-in card instead of the view.
-     The landing (home) stays blank when signed out.
+   - Editing needs a sign-in (any store). Signed out with a local copy on this device, every
+     address shows that copy read-only with export (backup.js); signed out with nothing
+     stored, a sign-in card instead of the view (the landing stays blank).
    No page content or design lives here yet; views are added later with U.register(). */
 (function () {
   'use strict';
@@ -68,17 +69,30 @@
       box.textContent = '';
       /* The cleared view no longer backs the add bar: free it and hide it, or it floats over the sign-in card */
       if (U.outline && U.outline.addbar) { U.outline.addbar.unpark(); U.outline.addbar.sync(); }
-      if (id !== 'home') {
-        var gate = el('div', null, 'gate');
-        gate.appendChild(el('p', 'Sign in to see this page.'));
+      var gate = function () {
+        if (seq !== U._renderSeq || U.session.signedIn()) return;
+        box.textContent = '';
+        if (id === 'home') return;              /* nothing stored here: the landing stays blank */
+        var card = el('div', null, 'gate');
+        card.appendChild(el('p', 'Sign in to see this page.'));
         U.remotes.forEach(function (rm) {
           var b = el('button', 'Continue with ' + rm.name);
           b.type = 'button';
           b.onclick = function () { U.session.login(rm.id); };
-          gate.appendChild(b);
+          card.appendChild(b);
         });
-        box.appendChild(gate);
-      }
+        box.appendChild(card);
+      };
+      /* A local copy must stay reachable when a provider sign-in is down or expired:
+         read + export only, clearly labeled, no edits queued (backup.js). */
+      if (U.backup && U.backup.hasLocal) {
+        U.backup.hasLocal().then(function (has) {
+          if (seq !== U._renderSeq || U.session.signedIn()) return;
+          if (!has) { gate(); return; }
+          box.textContent = '';
+          return U.backup.renderReadOnly(box);
+        }).catch(gate);
+      } else gate();
       return;
     }
     try {

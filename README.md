@@ -10,8 +10,13 @@ One page app. Live at https://hshabaka.github.io/Ultima/
 - Content lives in the owner's Dropbox or OneDrive (app folder), never in this repository. The repo is public
   and holds only the shell.
 - Sign-in is Dropbox or OneDrive PKCE with the public app key only. No secret anywhere. The token stays on
-  the device. Every view requires sign-in; signed out, a page shows a sign-in card and the
-  landing stays blank.
+  the device. Editing requires sign-in; signed out, a local copy on the device stays readable and
+  exportable read-only (no edits are queued), and with nothing stored a page shows a sign-in card.
+- Settings > Backup exports one zip with both halves: the raw local files exactly as stored
+  (restorable by Import, merge by default, replace only when confirmed) and a readable Markdown
+  copy with media and on-device recordings as real files. Uploaded voice audio and cloud files
+  stay in the cloud and are named in the Markdown, not included. Tokens and sync state are
+  never exported.
 - Sync compares store revs, never times. Push is conditional on the rev, pull never overwrites
   unsynced edits, conflicts and delete/edit collisions are the user's choice, and no delete is
   silent. Each store is bound to the account it first synced with: a different account, an empty
@@ -46,6 +51,8 @@ One page app. Live at https://hshabaka.github.io/Ultima/
 - `js/pathbar.js` - the path box at the top left of the header (Home > Work > ...)
 - `js/bin.js` - Recycle Bin and Recovered: deleted pages, kept conflict copies and unplaced pages stay stored, hidden, restorable
 - `js/tags.js` - tags data layer (supertags)
+- `js/zip.js` - minimal zip writer/reader (store method, CRC-32, no dependencies)
+- `js/backup.js` - export (raw + readable Markdown), import, signed-out read-only view
 - `js/fields.js` - field types for tags
 - `js/tagpage.js` - the tag page: the tag builder screen
 - `js/tagslist.js` - the Tags page (#/tags): every tag and "+ New tag"

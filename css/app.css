@@ -64,11 +64,30 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .upd button{height:32px;padding:0 12px;border:0;border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;cursor:pointer}
 .upd .x{width:32px;padding:0;background:transparent;color:var(--bg);font-size:20px;line-height:1}
 
-/* Sign-in gate: shown instead of a page when signed out (the landing itself stays blank). */
+/* Sign-in gate: shown instead of a page when signed out with nothing stored here. */
 .gate{max-width:360px;margin:12vh auto 0;padding:20px;border:1px solid var(--line);border-radius:14px;text-align:center}
 .gate p{margin:0 0 14px;line-height:1.45}
-.gate button{height:40px;padding:0 16px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);font:inherit;cursor:pointer}
+.gate button{display:block;width:100%;margin-top:8px;height:40px;padding:0 16px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);font:inherit;cursor:pointer}
 .gate button:hover{background:var(--hov)}
+
+/* Signed-out read-only local copy (backup.js): banner, export/sign-in actions, plain tree. */
+.ro{max-width:760px;margin:0 auto;padding:16px 20px 96px}
+.ro-banner{border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:18px}
+.ro-banner h2{margin:0 0 6px;font-size:18px;font-weight:600}
+.ro-banner p{margin:0;line-height:1.45;color:var(--muted);font-size:14px}
+.ro-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.ro-actions .ubtn{height:40px;padding:0 16px;border:1px solid var(--line);border-radius:999px;background:var(--chipbg);color:var(--fg);font:inherit;cursor:pointer}
+.ro-actions .ubtn:hover{background:var(--hov)}
+.ro-actions .ubtn.pri{border-color:var(--teal)}
+.ro-actions .ubtn:disabled{opacity:.5;cursor:default}
+.ro-banner .note{font-size:12px;color:var(--muted);margin-top:8px;min-height:16px}
+.ro-h{margin:18px 0 6px;font-size:15px;font-weight:600}
+.ro-tree{list-style:none;margin:0;padding-left:18px;line-height:1.55}
+.ro>.ro-tree,.ro-deleted .ro-tree{padding-left:4px}
+.ro-tree summary{cursor:pointer}
+.ro-meta{color:var(--muted);font-size:13px}
+.ro-deleted{margin-top:18px;color:var(--muted)}
+.ro-deleted summary{cursor:pointer}
 
 /* ============ Supertags: tag page, item page, home ============ */
 /* Dots and icons: colors are SVG fill attributes (inline styles are blocked by the CSP). */
