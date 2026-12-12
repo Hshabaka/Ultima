@@ -1,5 +1,5 @@
 {
- "v": "4fe9be4f61",
+ "v": "67bbd57501",
  "files": [
   "./",
   "index.html",
@@ -80,14 +80,14 @@
   "js/registry.js": "094213f849a9ac4eabcedac5c242372eab2ced2de77de3ebad67a226a0a6739b",
   "js/remotes.js": "29b500037b5ee2a1f9431b6aaffe83243973be054a423b73d0a02940cdf342fc",
   "js/search.js": "c97402aa0a816f5bedc262399f10ad84339aae02e31f0d104fff7db4bbaae30b",
-  "js/select.js": "2031d809959fa24d0f0ebf8951b9f86c6fa829b56610c58bfeb997134e22931f",
+  "js/select.js": "adc984bd57491f4c0dacc88dbc6f36553589d7357635f0def9ba732f99214e7e",
   "js/store.js": "10b29061e4a967ee3f9d7cd063a411fb44593bbd136e69b8f4dd2716663ce960",
   "js/sync.js": "a4dd4d3b0619031aa62fc84865ab8fd1be3f3b69fb3884aef87fe3d59a4bcd75",
   "js/tagpage.js": "77f16ecca682d1f8456162e5c4b5ef91c9f35495864790802af84345aacd4f57",
   "js/tags.js": "8b1e804810a838475f4bedb5e5e66fd1ada258619e4cea041cc99438944fce13",
   "js/tagslist.js": "4ea8a9599a452f71963dfdde9a3c5f168da202a19c630dcb71a88c31f3897f05",
   "js/theme.js": "7872c3136e964be27b9beba584bc9010282452e0afd378ad90b91db985fe74c5",
-  "js/todo-demo.js": "ad3f81663e9902abd5bf4dc028c26913f526dae8e5c21bc3710a6295dcb7b4b0",
+  "js/todo-demo.js": "efb23097b97250f329752df1d05fa561626bbbd543aa4240217d2a97b3cebfc5",
   "js/tree.js": "5ebf847a36d7dabfe74116714b8e6d7bf20e686c501bd0a7482b7d58fa243e41",
   "js/viewer.js": "db6d015415232b383755b9daeee16c610f26435a74ecef0fb91161f061880489",
   "js/vendor/pdf.min.js": "9b6b8be199501ec05ada2e2737a562e3ecd18cdfc9dc5f444d6086e6263c516e",

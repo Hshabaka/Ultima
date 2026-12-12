@@ -76,12 +76,6 @@
   async function doDelete() {
     var o = cur(); if (!o) return;
     var c = chosen(o); if (!c.ids.length) return;
-    /* Lines linked to Microsoft To Do get their own choice first (remove here vs delete everywhere). */
-    if (U.todoDemoDeleteChoice) {
-      var handled = await U.todoDemoDeleteChoice(o, c.ids);
-      if (handled === 'cancel') return;
-      if (handled === 'done') { sel = {}; paint(); return; }
-    }
     /* Cloud file lines in the selection: Delete first asks what happens to their files. */
     var cloudIds = U.cloudUI ? c.ids.filter(function (id) { return o.nodes[id].t === 'cloud' && U.cloudUI.valid(o.nodes[id].cloud); }) : [];
     if (cloudIds.length) return doDeleteCloud(o, c, cloudIds);

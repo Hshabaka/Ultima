@@ -132,15 +132,6 @@
         this._bg = this._fetchAll().catch(function () {}).then(function () { provider._bg = null; });
         throw e;
       }
-    },
-    delete: async function (id) {
-      var parts = String(id).split('/'), listId = parts[0], taskId = parts.slice(1).join('/');
-      try {
-        await graph('/me/todo/lists/' + encodeURIComponent(listId) + '/tasks/' + encodeURIComponent(taskId), 'DELETE');
-      } catch (e) {
-        if (String(e && e.message).indexOf('404') < 0) throw e;
-      }
-      if (this._cache) this._cache = this._cache.filter(function (x) { return x.id !== id; });
     }
   };
 
@@ -178,7 +169,7 @@
   async function syncDown() {
     if (pushing) return 0;
     if (!links) await loadLinks();
-    var changes = 0, deadHomes = {};
+    var changes = 0;
     var t = await U.tree.load();
     var tasks = await provider.list(true);
     var byId = {};
@@ -190,7 +181,6 @@
       if (!n || n.deleted) {
         /* the line is gone but the task lives: the link returns to the pool and the
            auto-link below puts the task back under the Microsoft To Do page */
-        deadHomes[links[nodeId].taskId] = nodeId;
         delete links[nodeId]; changes++; await saveLinks(); continue;
       }
       if (task.m > (links[nodeId].m || 0) && (task.title !== n.title || (task.status === 'completed') !== (n.cb === 2))) {
@@ -214,18 +204,6 @@
         var line = await U.tree.create({ parent: homeId, title: tasks[i].title, cb: tasks[i].status === 'completed' ? 2 : 1 });
         links[line.id] = { taskId: tasks[i].id, m: tasks[i].m || Date.now() };
         changes++;
-        /* reference lines that pointed at a line that was removed stay attached to the
-           task: repoint them at its new home line */
-        var dead = deadHomes[tasks[i].id];
-        if (dead) {
-          delete deadHomes[tasks[i].id];
-          var t3 = await U.tree.load(), refs = [];
-          Object.keys(t3.nodes || {}).forEach(function (nid) {
-            var x = t3.get(nid);
-            if (x && x.t === 'ref' && !x.deleted && x.ref === dead) refs.push(nid);
-          });
-          for (var r = 0; r < refs.length; r++) await U.tree.patch(refs[r], { ref: line.id });
-        }
         await saveLinks();
       } finally { pushing = false; }
     }
@@ -265,83 +243,6 @@
 
   /* The graph marks linked task nodes with the same icon. */
   U.todoDemoLinkedIds = function () { return links || {}; };
-
-  /* Deleting a linked task line offers two paths (his rule, Dec 12):
-     remove the line only (the task stays in Microsoft To Do and re-Homes under its page), or
-     delete permanently (gone from Ultima AND Microsoft, references cleaned, pages never touched). */
-  /* Soft-delete a line anywhere in the tree (with its children), even when it is not on
-     the outline that started the delete - references on other pages must go too. */
-  async function dropLine(lineId) {
-    var t = await U.tree.load(), dt = Date.now(), stack = [lineId];
-    while (stack.length) {
-      var x = stack.pop(), n = t.get(x);
-      if (!n || n.deleted) continue;
-      await U.tree.patch(x, { deleted: true, dt: dt });
-      (t.children(x) || []).forEach(function (k) { stack.push(k.id); });
-    }
-  }
-
-  U.todoDemoDeleteChoice = async function (o, ids) {
-    if (!links) await loadLinks();
-    var linkedIds = ids.filter(function (id) { return links[id]; });
-    if (!linkedIds.length) return null;
-    var plainIds = ids.filter(function (id) { return !links[id]; });
-    var n = linkedIds.length;
-    var extra = plainIds.length ? ' The other ' + plainIds.length + ' selected line' + (plainIds.length === 1 ? '' : 's') + ' will be deleted from their page' + (plainIds.length === 1 ? '' : 's') + ' either way.' : '';
-    var v = await U.modal.ask(n === 1 ? 'Delete linked task' : 'Delete ' + n + ' linked tasks',
-      (n === 1 ? 'This line is linked to a Microsoft To Do task.' : 'These lines are linked to Microsoft To Do tasks.') + extra,
-      [{ label: 'Cancel', value: 'cancel' }, { label: 'Remove from page only', value: 'page', primary: true }, { label: 'Delete permanently', value: 'perm' }], 'cancel');
-    if (!v || v === 'cancel') return 'cancel';
-    if (v === 'perm') {
-      var sure = await U.modal.ask('Also delete from Microsoft To Do?',
-        n === 1 ? 'The task is removed from Ultima AND deleted in Microsoft To Do. This cannot be undone here.' : 'The ' + n + ' tasks are removed from Ultima AND deleted in Microsoft To Do. This cannot be undone here.',
-        [{ label: 'Cancel', value: 'cancel' }, { label: 'Delete everywhere', value: 'perm', primary: true }], 'cancel');
-      if (sure !== 'perm') return 'cancel';
-    }
-    var failed = [];
-    for (var i = 0; i < linkedIds.length; i++) {
-      var id = linkedIds[i], taskId = links[id].taskId;
-      if (v === 'perm') {
-        var task0 = null;
-        try { task0 = await provider.get(taskId); await provider.delete(taskId); } catch (e) { failed.push(id); continue; }
-        /* every line linked to this task, and every reference line pointing at any of
-           them, goes; the pages that hold them always stay. References left pointing at
-           an earlier copy of the task's line (already removed) go too. */
-        var homeIds = {};
-        Object.keys(links).forEach(function (k) { if (links[k].taskId === taskId) homeIds[k] = 1; });
-        homeIds[id] = 1;
-        var t2 = await U.tree.load(), doomed = [];
-        Object.keys(t2.nodes || {}).forEach(function (nid) {
-          var x = t2.get(nid);
-          if (!x || x.t !== 'ref' || x.deleted) return;
-          if (homeIds[x.ref]) { doomed.push(nid); return; }
-          var tg = x.ref ? t2.get(x.ref) : null;
-          if (tg && tg.deleted && task0 && tg.title === task0.title) doomed.push(nid);
-        });
-        for (var d = 0; d < doomed.length; d++) {
-          await dropLine(doomed[d]);
-          if (links[doomed[d]]) delete links[doomed[d]];
-        }
-        var homes = Object.keys(homeIds);
-        for (var h = 0; h < homes.length; h++) {
-          if (homes[h] === id) continue;
-          await dropLine(homes[h]);
-          if (links[homes[h]]) delete links[homes[h]];
-        }
-      }
-      delete links[id];
-      await saveLinks();
-      await dropLine(id);
-    }
-    plainIds.forEach(function (id) { o.removeLine(id); });
-    if (failed.length) {
-      await U.modal.ask('Not everything was deleted',
-        failed.length + ' task' + (failed.length === 1 ? '' : 's') + ' could not be deleted in Microsoft To Do, so ' + (failed.length === 1 ? 'its line was kept' : 'their lines were kept') + '. Check the connection and try again.',
-        [{ label: 'OK', value: 'ok', primary: true }], 'ok');
-    }
-    U.refresh();
-    return 'done';
-  };
 
   /* The note-side reference flow: link a pulled Microsoft task under its home line, then point
      a reference at it from the given page. The Tasks tab no longer offers this; notes do. */
