@@ -369,7 +369,7 @@
     return parts.join(' \u203a ') || 'Home';
   }
 
-  var groupMode = 'flat', filterTag = '';
+  var groupMode = 'flat', filterTag = '', showDone = true;
 
   function renderTasks(box) {
     return (async function () {
@@ -394,18 +394,25 @@
       var byId = {};
       tasks.forEach(function (x) { byId[x.id] = x; });
 
-      /* controls: group by location, filter by tag */
-      var ctl = el('div', null, 'tdctl');
-      var gsel = el('select', null, 'tdpick');
-      [['flat', 'No grouping'], ['loc', 'Group by location']].forEach(function (o) {
-        var op = el('option', o[1]); op.value = o[0]; if (groupMode === o[0]) op.selected = true; gsel.appendChild(op);
+      /* controls: group by location, filter by tag, show or hide completed */
+      var ctl = el('div', null, 'tdchips');
+      var gChip = el('button', 'Group by location', 'gchip' + (groupMode === 'loc' ? ' on' : ''));
+      gChip.type = 'button';
+      gChip.addEventListener('click', function () { groupMode = groupMode === 'loc' ? 'flat' : 'loc'; U.refresh(); });
+      var fName = filterTag ? '#' + ((defs.filter(function (x) { return x.id === filterTag; })[0] || {}).name || '') : 'All tags';
+      var fChip = el('button', 'Filter: ' + fName, 'gchip' + (filterTag ? ' on' : ''));
+      fChip.type = 'button';
+      fChip.addEventListener('click', async function () {
+        var opts = [{ label: 'All tags', value: '' }];
+        defs.forEach(function (d) { if (!d.deleted) opts.push({ label: '#' + d.name, value: d.id }); });
+        var v = await U.modal.ask('Filter tasks by tag', '', opts, filterTag);
+        if (v !== undefined) { filterTag = v; U.refresh(); }
       });
-      gsel.addEventListener('change', function () { groupMode = gsel.value; U.refresh(); });
-      var fsel = el('select', null, 'tdpick');
-      var all = el('option', 'All tags'); all.value = ''; if (!filterTag) all.selected = true; fsel.appendChild(all);
-      defs.forEach(function (d) { if (d.deleted) return; var op = el('option', '#' + d.name); op.value = d.id; if (filterTag === d.id) op.selected = true; fsel.appendChild(op); });
-      fsel.addEventListener('change', function () { filterTag = fsel.value; U.refresh(); });
-      ctl.appendChild(gsel); ctl.appendChild(fsel);
+      var cChip = el('button', 'Completed', 'gchip' + (showDone ? ' on' : ''));
+      cChip.type = 'button';
+      cChip.setAttribute('aria-pressed', showDone ? 'true' : 'false');
+      cChip.addEventListener('click', function () { showDone = !showDone; U.refresh(); });
+      ctl.appendChild(gChip); ctl.appendChild(fChip); ctl.appendChild(cChip);
       box.appendChild(ctl);
 
       /* rows: every Microsoft task owns a line (in a note, or under Microsoft To Do); plus local task-tagged lines */
@@ -427,6 +434,7 @@
         rows.push({ nodeId: ln.id, title: ln.title, kind: 'Local', kindCls: 'tdk-local', task: { reminderOn: false, reminderDateTime: null, dueDateTime: null, status: ln.cb === 2 ? 'completed' : 'notStarted' }, metaExtra: remText, loc: trailOf(tree, ln.id), tagIds: rec.tags || [] });
       }
       if (filterTag) rows = rows.filter(function (r) { return r.tagIds && r.tagIds.indexOf(filterTag) >= 0; });
+      if (!showDone) rows = rows.filter(function (r) { return r.task.status !== 'completed'; });
 
       function drawRow(r) {
         box.appendChild(taskRow({
