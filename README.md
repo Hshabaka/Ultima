@@ -97,3 +97,16 @@ One page app. Live at https://hshabaka.github.io/Ultima/
   until each connected store acknowledges the delete; only then is the local
   record dropped. Nothing is compacted away while a store is paused or offline,
   so a delete can never silently resurrect from a store that never heard of it.
+
+## Security notes
+
+- Sign-in is OAuth PKCE with the public app key only; there is no client secret
+  anywhere in this repo. Access/refresh tokens stay on the device
+  (`localStorage`, keys `ultima.dbx.token` / `ultima.od.token`) because a static
+  page has no server to hold them; the PKCE verifier lives in `sessionStorage`
+  for the sign-in round trip only. Tokens are never exported, snapshotted, or
+  synced. Logging out clears the device copy after review.
+- Both pages carry a restrictive CSP meta tag (GitHub Pages cannot set headers):
+  scripts/styles only from this site, network only to Dropbox/Microsoft store
+  hosts. The file viewer is stricter still: no network, no storage, blob only.
+- Vendored code is pinned and listed in `js/vendor/VENDOR.md`.
