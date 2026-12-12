@@ -241,20 +241,38 @@
 
   /* ============ Settings panel ============ */
   /* Add a new setting by adding one entry here. build(box) fills its section. */
-  var stEl = null, reviewRow = null;
+  var stEl = null, reviewRow = null, guardRow = null;
+
+  /* Resolve a paused store from Settings: the decision dialog replaces Settings, then
+     Settings comes back (unless a decision started a sign-in redirect). */
+  async function reviewGuardsFromSettings(tab) {
+    U.modal.close();
+    try { await U.sync.reviewGuards(true); }
+    catch (e) {
+      if (!U.modal.isOpen()) await U.modal.ask('Could not review the paused store', 'Try again from Settings.', [{ label: 'Back to Settings', value: true, primary: true }], true);
+    } finally { if (!U.modal.isOpen() && U.session.signedIn() && !U.session.changing) openSettings(tab); }
+  }
   var SETTINGS = [{
     id: 'login', title: 'Login', build: function (box) {
       U.remotes.forEach(function (r) {
         var on = r.auth.signedIn(), a = on ? r.auth.account() : null;
         var expired = on && U.sync.status.kind === 'auth' && U.sync.status.store === r.name;
+        var guard = U.sync.status.guards.filter(function (g) { return g.id === r.id; })[0];
         var row = el('div', null, 'row provider-row');
         var mark = el('span', null, 'provider-mark');
         mark.appendChild(U.cloudUI.icon(r.id));
         var left = el('div', null, 'provider-info');
         left.appendChild(el('span', r.name));
         left.appendChild(el('div', expired ? 'Sign-in expired' : on ? (a && a.email ? a.email : 'Connected') : 'Not connected', 'note'));
+        if (guard) left.appendChild(el('div', U.sync.guardText(guard), 'note guardwarn'));
         row.appendChild(mark);
         row.appendChild(left);
+        if (guard) {
+          var gb = el('button', 'Review');
+          gb.type = 'button';
+          gb.onclick = function () { reviewGuardsFromSettings('login'); };
+          row.appendChild(gb);
+        }
         var b = el('button', expired ? 'Sign in again' : on ? 'Disconnect' : 'Connect');
         b.type = 'button';
         b.onclick = async function () {
@@ -352,6 +370,16 @@
       reviewRow.hidden = !U.sync.status.conflicts;
       box.appendChild(reviewRow);
 
+      /* A paused store (different account, empty folder, mass deletion) waits for a decision. */
+      guardRow = el('div', null, 'row');
+      guardRow.appendChild(el('span', 'Paused store needs your decision'));
+      var grb = el('button', 'Review');
+      grb.type = 'button';
+      grb.onclick = function () { reviewGuardsFromSettings('sync'); };
+      guardRow.appendChild(grb);
+      guardRow.hidden = !U.sync.status.guards.length;
+      box.appendChild(guardRow);
+
       cb.onchange = function () {
         localStorage.setItem(SY, cb.checked ? '1' : '0');
         num.disabled = unit.disabled = !cb.checked;
@@ -412,6 +440,7 @@
       lastTab = st.id;
       stEl = null;
       reviewRow = null;
+      guardRow = null;
       Array.prototype.forEach.call(tabs.children, function (b) {
         var on = b.getAttribute('data-tab') === st.id;
         b.classList.toggle('on', on);
@@ -588,6 +617,10 @@
   U.runSync = function (manual) {
     if (U.session.changing || !U.session.signedIn() || document.hidden || !navigator.onLine || (manual !== true && !syncPrefOn())) return Promise.resolve();
     return U.sync.run().then(function () {
+      /* A store paused by this cycle asks for its decision now, outside the sync lock.
+         It is asked once per app open; Settings keeps the Review button after that. */
+      return U.sync.reviewGuards(false);
+    }).then(function () {
       if (manual === true || syncPrefOn()) return U.audio.flush();
     }).catch(function (e) { console.error(e); });
   };
@@ -620,6 +653,7 @@
     updateOneDrive();
     if (stEl) stEl.textContent = U.sync.text();
     if (reviewRow) reviewRow.hidden = !s.conflicts;
+    if (guardRow) guardRow.hidden = !s.guards.length;
   });
 
   /* ============ Menu events ============ */
@@ -705,7 +739,10 @@
       U.store.persist();                            /* ask the browser not to clear our data */
       try { await U.session.loadAccount(); paint(); } catch (e) { /* offline is fine */ }
       await U.sync.recount().catch(function () {});
-      if (syncPrefOn()) U.sync.review(false).catch(function (e) { console.error(e); });                         /* files marked "Decide later" are asked again at each open */
+      /* A paused store is asked first, even with auto sync off; then conflict choices. */
+      U.sync.reviewGuards(false).then(function () {
+        if (syncPrefOn()) return U.sync.review(false);                         /* files marked "Decide later" are asked again at each open */
+      }).catch(function (e) { console.error(e); });
     }
   }
   init();

@@ -1,0 +1,256 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+
+const script = name => readFileSync(new URL(`../js/${name}.js`, import.meta.url), 'utf8');
+
+function guardOnly() {
+  const Ultima = {};
+  runInNewContext(script('guard'), { window: { Ultima } });
+  return Ultima.guard;
+}
+
+test('identity: ids decide, email is the fallback, unknown cannot verify a binding', () => {
+  const g = guardOnly();
+  assert.equal(g.compareIdentity(null, { id: 'a' }), 'unbound');
+  assert.equal(g.compareIdentity({ id: 'a', email: 'x@example.test' }, { id: 'a', email: 'y@example.test' }), 'ok');
+  assert.equal(g.compareIdentity({ id: 'a', email: 'x@example.test' }, { id: 'b', email: 'x@example.test' }), 'mismatch');
+  /* a session saved before ids were recorded binds by email, then upgrades without a false mismatch */
+  assert.equal(g.compareIdentity({ email: 'X@example.test' }, { id: 'a', email: 'x@example.test' }), 'ok');
+  assert.equal(g.compareIdentity({ email: 'x@example.test' }, { id: 'a', email: 'y@example.test' }), 'mismatch');
+  assert.equal(g.compareIdentity({ id: 'a' }, { email: 'x@example.test' }), 'unknown');
+  assert.equal(g.compareIdentity({ id: 'a' }, null), 'unknown');
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(g.mergeIdentity({ id: 'a', email: 'x@example.test' }, { email: 'x@example.test', name: 'X' }))),
+    { id: 'a', email: 'x@example.test', name: 'X' });
+});
+
+test('assessPull: empty folder, mass-delete threshold boundaries, approved deletions', () => {
+  const g = guardOnly();
+  const paths = n => Array.from({ length: n }, (_, i) => `/nodes/${i}.json`);
+  /* empty folder while known files exist stops even for one file; a new empty store does not */
+  assert.equal(g.assessPull({ full: true, listed: 0, known: 1, deletingPaths: paths(1) }).action, 'empty');
+  assert.equal(g.assessPull({ full: true, listed: 0, known: 0, deletingPaths: [] }).action, 'ok');
+  assert.equal(g.assessPull({ full: false, listed: 0, known: 50, deletingPaths: [] }).action, 'ok');
+  /* more than 10 and more than a fifth: both halves must trip */
+  assert.equal(g.assessPull({ full: true, listed: 80, known: 100, deletingPaths: paths(20) }).action, 'ok');
+  assert.equal(g.assessPull({ full: true, listed: 79, known: 100, deletingPaths: paths(21) }).action, 'mass-delete');
+  assert.equal(g.assessPull({ full: true, listed: 40, known: 50, deletingPaths: paths(10) }).action, 'ok');
+  assert.equal(g.assessPull({ full: true, listed: 39, known: 50, deletingPaths: paths(11) }).action, 'mass-delete');
+  assert.equal(g.assessPull({ full: false, listed: 0, known: 1000, deletingPaths: paths(11) }).action, 'ok');
+  /* exactly the approved set passes; one more deletion pauses again */
+  assert.equal(g.assessPull({ full: true, listed: 0, known: 30, deletingPaths: paths(30), approvedPaths: paths(30) }).action, 'ok');
+  assert.equal(g.assessPull({ full: true, listed: 0, known: 31, deletingPaths: paths(31), approvedPaths: paths(30) }).action, 'empty');
+});
+
+test('backups: 5-day window with no count cap, titles from kept copies', () => {
+  const g = guardOnly(), now = Date.now();
+  const many = Array.from({ length: 25 }, (_, i) => ({ path: `/nodes/${i}.json`, ts: now - i * 1000 }));
+  many.push({ path: '/nodes/old.json', ts: now - 6 * 864e5 });
+  assert.equal(g.pruneBackups(many, now).length, 25);
+  assert.equal(g.backupTitle({ path: '/nodes/a.json', content: JSON.stringify({ title: 'Kept page' }) }), 'Kept page');
+  assert.equal(g.backupTitle({ path: '/nodes/a.json', content: null, deleted: true }), 'nodes/a.json');
+});
+
+/* ---- sync integration against a fake device store and one fake remote ---- */
+const clone = v => v === undefined ? undefined : structuredClone(v);
+const rec = (i, extra = {}) => ({
+  key: `/nodes/${i}.json`, path: `/nodes/${i}.json`,
+  content: JSON.stringify({ v: 1, id: String(i), title: 'Page ' + i }),
+  revs: { dbx: 'r' + i }, sv: { dbx: 1 }, v: 1, dirty: false, deleted: false, conflict: null, ...extra
+});
+
+function makeSync({ records = [], meta = {}, identity = { id: 'acct-a', email: 'a@example.test', name: 'A' }, api = {}, answers = [] } = {}) {
+  const files = new Map(records.map(r => [r.key, clone(r)]));
+  const metas = new Map(Object.entries(meta).map(([k, v]) => [k, clone(v)]));
+  const calls = { list: 0, download: 0, upload: [], remove: [] };
+  const R = {
+    id: 'dbx', name: 'Dropbox',
+    auth: { signedIn: () => true, identity: () => identity, account: () => identity },
+    api: {
+      list: async cursor => { calls.list++; return api.list ? api.list(cursor) : { entries: [], cursor: 'c1', full: false }; },
+      download: async path => { calls.download++; return api.download(path); },
+      upload: async (path, text, rev) => { calls.upload.push(path); return api.upload ? api.upload(path, text, rev) : { rev: 'up-' + path }; },
+      remove: async path => { calls.remove.push(path); },
+      meta: async () => null
+    }
+  };
+  const Ultima = {
+    store: {
+      get: async path => clone(files.get(path.toLowerCase())),
+      list: async prefix => [...files.values()].filter(r => r.key.startsWith((prefix || '').toLowerCase())).map(clone),
+      mutateFile: async (path, update) => {
+        const key = path.toLowerCase();
+        const next = update(clone(files.get(key)));
+        if (next === null) files.delete(key);
+        else if (next !== undefined) { next.key = key; files.set(key, clone(next)); }
+        return next;
+      },
+      dirty: async () => [...files.values()].filter(r => r.dirty).map(clone),
+      counts: async () => {
+        const d = [...files.values()].filter(r => r.dirty);
+        return { waiting: d.length, conflicts: d.filter(r => r.conflict).length };
+      },
+      getMeta: async k => clone(metas.get(k)),
+      setMeta: async (k, v) => { metas.set(k, clone(v)); }
+    },
+    session: { active: () => [R], get: id => id === 'dbx' ? R : null, signedIn: () => true, changing: false },
+    modal: { isOpen: () => false, ask: async () => answers.length ? answers.shift() : 'later' }
+  };
+  const ctx = {
+    window: { Ultima }, navigator: {}, console,
+    document: { activeElement: null, addEventListener() {} },
+    setTimeout: () => 0, clearTimeout: () => {}
+  };
+  runInNewContext(script('guard'), ctx);
+  runInNewContext(script('sync'), ctx);
+  Ultima.runSync = async () => { await Ultima.sync.run(); };
+  return { U: Ultima, files, metas, calls, R };
+}
+
+test('a different account pauses the store before listing; nothing is applied or pushed', async () => {
+  const { U, files, calls } = makeSync({
+    records: [rec(1), rec(2)],
+    meta: { 'account.dbx': { id: 'acct-a', email: 'a@example.test' } },
+    identity: { id: 'acct-b', email: 'b@example.test', name: 'B' },
+    api: { list: async () => { throw new Error('must not list a different account'); } }
+  });
+  await U.sync.run();
+  assert.equal(U.sync.status.guards.length, 1);
+  assert.equal(U.sync.status.guards[0].kind, 'account');
+  assert.match(U.sync.text(), /Dropbox sync is paused: a different account/);
+  assert.equal(files.size, 2);
+  assert.equal(calls.upload.length, 0);
+  assert.equal(U.sync.isPaused('dbx'), true);
+});
+
+test('a bound store whose sign-in cannot be identified pauses instead of guessing', async () => {
+  const { U, calls } = makeSync({
+    records: [rec(1)],
+    meta: { 'account.dbx': { id: 'acct-a', email: 'a@example.test' } },
+    identity: null
+  });
+  await U.sync.run();
+  assert.equal(U.sync.status.guards[0].kind, 'unknown');
+  assert.equal(calls.list, 0);
+});
+
+test('empty app folder pauses; re-upload decision restores the files to the store', async () => {
+  const { U, files, calls } = makeSync({
+    records: [rec(1), rec(2), rec(3)],
+    meta: { 'account.dbx': { id: 'acct-a', email: 'a@example.test' } },
+    api: { list: async () => ({ entries: [], cursor: 'c-empty', full: true }) },
+    answers: ['restore']
+  });
+  await U.sync.run();
+  assert.equal(U.sync.status.guards[0].kind, 'empty');
+  assert.equal(files.size, 3);
+  assert.equal(calls.upload.length, 0);
+  await U.sync.reviewGuards(true);
+  assert.equal(U.sync.status.guards.length, 0);
+  assert.deepEqual(calls.upload.sort(), ['/nodes/1.json', '/nodes/2.json', '/nodes/3.json']);
+  assert.equal(files.size, 3);
+});
+
+test('mass deletion pauses, declining leaves data untouched, accepting applies exactly that set', async () => {
+  const records = Array.from({ length: 60 }, (_, i) => rec(i));
+  const entries = records.slice(0, 40).map(r => ({ path: r.path, tag: 'file', rev: r.revs.dbx }));
+  const { U, files, calls } = makeSync({
+    records,
+    meta: { 'account.dbx': { id: 'acct-a', email: 'a@example.test' } },
+    api: { list: async () => ({ entries, cursor: 'c2', full: true }) },
+    answers: ['later', 'accept']
+  });
+  await U.sync.run();
+  assert.equal(U.sync.status.guards[0].kind, 'mass-delete');
+  assert.equal(U.sync.status.guards[0].deleting, 20);
+  assert.equal(files.size, 60);
+  assert.equal(calls.upload.length, 0);
+  await U.sync.reviewGuards(false);                 /* Keep paused */
+  assert.equal(files.size, 60);
+  assert.equal(await U.sync.reviewGuards(false), 0); /* not asked again this app open */
+  await U.sync.reviewGuards(true);                   /* Accept the deletions */
+  assert.equal(files.size, 40);
+  assert.equal(U.sync.status.guards.length, 0);
+});
+
+test('first connection to an empty store binds the account and pushes local files', async () => {
+  const local = [1, 2].map(i => rec(i, { revs: {}, sv: {}, dirty: true }));
+  const { U, metas, calls } = makeSync({
+    records: local,
+    api: { list: async () => ({ entries: [], cursor: 'c3', full: true }) }
+  });
+  await U.sync.run();
+  assert.equal(U.sync.status.guards.length, 0);
+  assert.equal(calls.upload.length, 2);
+  assert.equal(metas.get('account.dbx').id, 'acct-a');
+});
+
+test('unbound store whose folder shares no known files pauses as another account', async () => {
+  const { U, files, calls } = makeSync({
+    records: [rec(1), rec(2)],
+    api: {
+      list: async () => ({ entries: [{ path: '/nodes/other.json', tag: 'file', rev: 'x1' }], cursor: 'c4', full: true }),
+      download: async () => { throw new Error('must not download from an unverified folder'); }
+    }
+  });
+  await U.sync.run();
+  assert.equal(U.sync.status.guards[0].kind, 'account');
+  assert.equal(calls.download, 0);
+  assert.equal(files.size, 2);
+});
+
+test('switching account is explicit: forgets the old binding and syncs with the new folder', async () => {
+  const { U, files, metas, calls } = makeSync({
+    records: [rec(1)],
+    meta: { 'account.dbx': { id: 'acct-a', email: 'a@example.test' }, 'cursor.dbx': 'old-cursor' },
+    identity: { id: 'acct-b', email: 'b@example.test', name: 'B' },
+    api: { list: async () => ({ entries: [], cursor: 'c5', full: true }) },
+    answers: ['switch']
+  });
+  await U.sync.run();
+  assert.equal(U.sync.status.guards[0].kind, 'account');
+  await U.sync.reviewGuards(true);
+  assert.equal(U.sync.status.guards.length, 0);
+  assert.equal(metas.get('account.dbx').id, 'acct-b');
+  assert.deepEqual(calls.upload, ['/nodes/1.json']);   /* local file went up to the new account */
+  assert.equal(files.size, 1);
+});
+
+function conflictSetup(answer) {
+  const mine = JSON.stringify({ v: 1, id: '1', title: 'Mine' });
+  const theirs = JSON.stringify({ v: 1, id: '1', title: 'Theirs' });
+  const setup = makeSync({
+    records: [rec(1, { content: mine, v: 2, dirty: true, conflict: { dbx: { rev: 'r2' } } })],
+    meta: { 'account.dbx': { id: 'acct-a', email: 'a@example.test' } },
+    api: { download: async () => ({ text: theirs, rev: 'r2' }) },
+    answers: [answer]
+  });
+  return { ...setup, mine, theirs };
+}
+
+test('Use-store keeps my losing copy; Use-mine keeps theirs; restore is itself undoable', async () => {
+  const a = conflictSetup('store');
+  await a.U.sync.review(true);
+  assert.equal(JSON.parse(a.files.get('/nodes/1.json').content).title, 'Theirs');
+  let backups = await a.U.sync.backups();
+  assert.equal(backups.length, 1);
+  assert.equal(backups[0].kept, 'mine');
+  assert.equal(backups[0].content, a.mine);
+
+  const b = conflictSetup('mine');
+  await b.U.sync.review(true);
+  assert.equal(JSON.parse(b.files.get('/nodes/1.json').content).title, 'Mine');
+  backups = await b.U.sync.backups();
+  assert.equal(backups.length, 1);
+  assert.equal(backups[0].kept, 'theirs');
+  assert.equal(backups[0].content, b.theirs);
+
+  assert.equal(await b.U.sync.restoreBackup(backups[0]), true);
+  assert.equal(JSON.parse(b.files.get('/nodes/1.json').content).title, 'Theirs');
+  backups = await b.U.sync.backups();
+  assert.equal(backups.length, 1);
+  assert.equal(backups[0].kept, 'replaced');
+  assert.equal(backups[0].content, b.mine);
+});

@@ -14,7 +14,11 @@ One page app. Live at https://hshabaka.github.io/Ultima/
   landing stays blank.
 - Sync compares store revs, never times. Push is conditional on the rev, pull never overwrites
   unsynced edits, conflicts and delete/edit collisions are the user's choice, and no delete is
-  silent. Only `.json` files are synced, text only. Voice audio is not synced: it goes straight to the cloud.
+  silent. Each store is bound to the account it first synced with: a different account, an empty
+  app folder, or a pull deleting a large share of known files pauses that store for an explicit
+  decision instead of propagating deletions. Resolving a conflict either way keeps the losing
+  copy for 5 days in Settings > Delete > Recovered. Only `.json` files are synced, text only.
+  Voice audio is not synced: it goes straight to the cloud.
 
 ## Files
 
@@ -29,7 +33,8 @@ One page app. Live at https://hshabaka.github.io/Ultima/
 - `js/dropbox.js` - Dropbox file layer
 - `js/onedrive-auth.js` - OneDrive sign-in
 - `js/onedrive.js` - OneDrive file layer (same calls as dropbox.js)
-- `js/sync.js` - sync engine, the data API views use, and status text
+- `js/guard.js` - pure data-safety decisions: account identity comparison, empty-folder and mass-delete thresholds, conflict-backup keeping window
+- `js/sync.js` - sync engine, the data API views use, status text, paused-store decisions and conflict backups
 - `js/tree.js` - the tree of user-created pages and folders (/nodes/<id>.json, flat id-based)
 - `js/outline.js` - the list of lines used by Home and by the items of every page
 - `js/home.js` - the landing when signed in
@@ -39,7 +44,7 @@ One page app. Live at https://hshabaka.github.io/Ultima/
 - `js/graph.js` - a map of how things connect (read only)
 - `js/select.js` - multi-select: a small dot at the right of every line selects it
 - `js/pathbar.js` - the path box at the top left of the header (Home > Work > ...)
-- `js/bin.js` - Recycle Bin: deleted pages stay stored, hidden, restorable
+- `js/bin.js` - Recycle Bin and Recovered: deleted pages, kept conflict copies and unplaced pages stay stored, hidden, restorable
 - `js/tags.js` - tags data layer (supertags)
 - `js/fields.js` - field types for tags
 - `js/tagpage.js` - the tag page: the tag builder screen

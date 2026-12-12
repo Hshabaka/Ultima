@@ -15,15 +15,22 @@
       A store that holds the same text as this device is not a conflict.
    7. Deletes are never silent: a delete that meets a changed file, or an edit that meets a deleted file, is a choice too.
    8. Files are independent: a problem with one file never blocks the others.
-   9. Offline is normal: edits stay on the device (dirty) and go when the connection is back. */
+   9. Offline is normal: edits stay on the device (dirty) and go when the connection is back.
+   10. Each store is bound to the account it first synced with (guard.js). A different account signing in,
+       an app folder that comes back empty while known files exist, or a pull that would delete a large
+       share of known files at once pauses that store with a warning instead of applying anything:
+       no deletions are read into this device and none propagate to the other store. Switching account,
+       accepting the deletions, or re-uploading the missing files is always an explicit user choice.
+   11. Resolving a conflict either way keeps the losing copy on this device for 5 days, reachable and
+       restorable from Settings > Delete > Recovered. */
 (function () {
   'use strict';
   var U = window.Ultima, store = U.store;
 
   /* ============ Part 6: status, in one place ============ */
   var S = U.sync = {
-    status: { phase: 'idle', lastOk: null, kind: null, error: null, store: null, waiting: 0, conflicts: 0, progress: null },
-    listeners: [], timer: null, running: null, asked: {}
+    status: { phase: 'idle', lastOk: null, kind: null, error: null, store: null, waiting: 0, conflicts: 0, progress: null, guards: [] },
+    listeners: [], timer: null, running: null, asked: {}, askedGuard: {}
   };
 
   S.onChange = function (fn) { S.listeners.push(fn); };
@@ -33,30 +40,61 @@
     S.listeners.forEach(function (f) { try { f(S.status); } catch (e) { /* a listener must not break sync */ } });
   }
 
+  /* Paused stores (guard.js decisions, persisted per store in meta): [{ id, name, kind, ... }].
+     A paused store is not pulled, pushed, or written to by audio until the user decides. */
+  async function loadGuards() {
+    var out = [], rs = U.session.active();
+    for (var i = 0; i < rs.length; i++) {
+      var g = await store.getMeta('guard.' + rs[i].id);
+      if (g && g.state !== 'approved') out.push(Object.assign({ id: rs[i].id, name: rs[i].name }, g));
+    }
+    return out;
+  }
+  S.isPaused = function (id) {
+    return S.status.guards.some(function (g) { return g.id === id; });
+  };
+
+  /* One short sentence for a paused store, shown in Settings and the sync status. */
+  S.guardText = function (g) {
+    if (g.kind === 'account') return g.name + ' sync is paused: a different account is signed in.';
+    if (g.kind === 'unknown') return g.name + ' sync is paused: the signed-in account could not be verified.';
+    if (g.kind === 'empty') return g.name + ' sync is paused: its app folder came back empty while ' + g.known + (g.known === 1 ? ' file is' : ' files are') + ' known here.';
+    return g.name + ' sync is paused: ' + g.deleting + ' of ' + g.known + ' known files would be deleted at once.';
+  };
+
   async function recount() {
-    setStatus(await store.counts());
+    var counts = await store.counts();
+    counts.guards = await loadGuards();
+    setStatus(counts);
   }
   S.recount = recount;
 
-  /* The one sentence shown in Settings. */
+  /* The one sentence shown in Settings. A paused store is always named: it needs a decision,
+     and "Synced" alone would hide that one store is deliberately not syncing. */
   S.text = function () {
-    var s = S.status, n;
-    if (s.phase === 'syncing') return s.progress && s.progress.total ? 'Syncing ' + s.progress.done + ' of ' + s.progress.total : 'Syncing';
-    var extra = '';
-    if (s.waiting) { n = s.waiting; extra += ' \u00b7 ' + n + (n === 1 ? ' edit' : ' edits') + ' waiting'; }
-    if (s.conflicts) { n = s.conflicts; extra += ' \u00b7 ' + n + (n === 1 ? ' file needs' : ' files need') + ' your choice'; }
-    if (s.phase === 'error' || s.phase === 'offline') {
-      var nm = s.store || 'Dropbox';
-      var m = {
-        network: 'No connection. Your edits stay on this device and sync later.',
-        auth: nm + ' sign-in expired. Log out and sign in again.',
-        scope: 'The ' + nm + ' app has no permission for files.' + (nm === 'Dropbox' ? ' Check its permissions in the Dropbox console.' : ''),
-        limit: nm + ' asked to slow down. Trying again soon.'
-      }[s.kind] || 'Sync failed. Trying again soon.';
-      return m + extra;
+    var s = S.status, n, base;
+    if (s.phase === 'syncing') base = s.progress && s.progress.total ? 'Syncing ' + s.progress.done + ' of ' + s.progress.total : 'Syncing';
+    else {
+      var extra = '';
+      if (s.waiting) { n = s.waiting; extra += ' \u00b7 ' + n + (n === 1 ? ' edit' : ' edits') + ' waiting'; }
+      if (s.conflicts) { n = s.conflicts; extra += ' \u00b7 ' + n + (n === 1 ? ' file needs' : ' files need') + ' your choice'; }
+      if (s.phase === 'error' || s.phase === 'offline') {
+        var nm = s.store || 'Dropbox';
+        var m = {
+          network: 'No connection. Your edits stay on this device and sync later.',
+          auth: nm + ' sign-in expired. Log out and sign in again.',
+          scope: 'The ' + nm + ' app has no permission for files.' + (nm === 'Dropbox' ? ' Check its permissions in the Dropbox console.' : ''),
+          limit: nm + ' asked to slow down. Trying again soon.'
+        }[s.kind] || 'Sync failed. Trying again soon.';
+        base = m + extra;
+      } else if (s.lastOk) base = 'Synced ' + new Date(s.lastOk).toLocaleTimeString() + extra;
+      else base = extra ? extra.slice(3) : '';
     }
-    if (s.lastOk) return 'Synced ' + new Date(s.lastOk).toLocaleTimeString() + extra;
-    return extra ? extra.slice(3) : '';
+    if (s.guards && s.guards.length) {
+      var warn = s.guards.map(function (g) { return S.guardText(g); }).join(' ') + ' Review it in Settings.';
+      return base ? warn + ' ' + base : warn;
+    }
+    return base;
   };
 
   /* ============ Records: what each store knows ============ */
@@ -108,7 +146,10 @@
     await recount();
   };
 
-  /* One store was disconnected on this device: forget what it knew about every file. */
+  /* One store was disconnected on this device: forget what it knew about every file.
+     The account binding and any paused guard go too: disconnecting is the explicit way to
+     unbind, so reconnecting (even to another account) binds fresh after the pull guards pass.
+     Local content itself is never touched here. */
   S.forget = async function (id) {
     var all = await store.list('');
     for (var i = 0; i < all.length; i++) {
@@ -121,7 +162,10 @@
     }
     await store.setMeta('cursor.' + id, null);
     await store.setMeta('sig.' + id, null);
+    await store.setMeta('account.' + id, null);
+    await store.setMeta('guard.' + id, null);
     S.asked = {};
+    await recount();
   };
 
   /* ============ Data API: what views use to read and write content ============ */
@@ -189,7 +233,10 @@
         var rs = U.session.active();
         for (var i = 0; i < rs.length; i++) {
           try { await pull(rs[i]); }
-          catch (e) { failed[rs[i].id] = 1; err = err || { e: e, store: rs[i].name }; }
+          catch (e) {
+            failed[rs[i].id] = 1;                       /* a paused store is not pushed either */
+            if (e.kind !== 'guard') err = err || { e: e, store: rs[i].name };   /* a guard pause is a decision waiting, not a sync failure */
+          }
         }
         err = (await push(rs, failed)) || err;
       } catch (e) {
@@ -213,14 +260,17 @@
     clearTimeout(S.timer);
     clearTimeout(countTimer);
     S.asked = {};
-    setStatus({ phase: 'idle', lastOk: null, error: null, kind: null, store: null, waiting: 0, conflicts: 0 });
+    S.askedGuard = {};
+    setStatus({ phase: 'idle', lastOk: null, error: null, kind: null, store: null, waiting: 0, conflicts: 0, guards: [] });
   };
 
-  /* A store no longer has this file. */
-  async function remoteDeleted(R, rec) {
+  /* A store no longer has this file. expectedRev is the rev the pull saw when it decided:
+     if a download in the same pull already moved the file to a newer rev (deleted and
+     recreated), the stale deletion must not take the new copy with it. */
+  async function remoteDeleted(R, rec, expectedRev) {
     var id = R.id;
     await store.mutateFile(rec.path, function (cur) {
-      if (!cur || !cur.revs[id]) return;
+      if (!cur || !cur.revs[id] || cur.revs[id] !== expectedRev) return;
       if (cur.deleted) { delete cur.revs[id]; cur.sv[id] = cur.v; dropConflict(cur, id); return finishRecord(cur); }
       if (!synced(cur, id)) { delete cur.revs[id]; setConflict(cur, id, { deleted: true }); return finishRecord(cur); }
       return dropHere(id, cur);
@@ -273,9 +323,56 @@
     });
   }
 
+  /* ============ Account binding and the mass-delete circuit breaker (guard.js) ============ */
+  function currentIdentity(R) {
+    return R.auth.identity ? R.auth.identity() : R.auth.account();
+  }
+
+  /* Stop this store, persist why, and unwind the cycle for it: nothing from this pull is
+     applied and push skips the store, so nothing propagates to the other store either. */
+  async function pauseGuard(R, guard) {
+    guard.state = 'paused';
+    guard.ts = Date.now();
+    await store.setMeta('guard.' + R.id, guard);
+    await recount();
+    var e = new Error(S.guardText(Object.assign({ name: R.name }, guard)));
+    e.kind = 'guard';
+    e.guard = guard;
+    throw e;
+  }
+
+  /* Verify the signed-in account against the binding before listing anything.
+     A mismatch (or a bound store whose sign-in cannot be identified) pauses the store.
+     Unbound with no identifiable sign-in proceeds unbound: the empty-folder and
+     mass-delete guards below still protect the data, and binding happens on a later
+     pull once the provider identity is known. */
+  async function checkIdentity(R) {
+    var bound = await store.getMeta('account.' + R.id) || null;
+    var current = currentIdentity(R);
+    var state = U.guard.compareIdentity(bound, current);
+    if (state === 'mismatch') await pauseGuard(R, { kind: 'account', bound: bound, current: current });
+    if (state === 'unknown') await pauseGuard(R, { kind: 'unknown', bound: bound, current: current });
+    return { bound: bound, current: current, state: state };
+  }
+
   async function pull(R) {
     var id = R.id, ck = 'cursor.' + id;
-    var cursor = await store.getMeta(ck);
+    var ident = await checkIdentity(R);
+    var guard = await store.getMeta('guard.' + id) || null;
+    if (guard && (guard.kind === 'account' || guard.kind === 'unknown')) {
+      await store.setMeta('guard.' + id, null);            /* the bound account is back: the pause resolved itself */
+      guard = null;
+      await recount();
+    }
+    var local = await store.list(''), byKey = {};
+    local.forEach(function (r) { byKey[r.key] = r; });
+    var known = local.filter(function (r) { return !r.deleted && r.revs[id]; });
+    /* A full listing is forced when deletions were approved (so exactly the approved set is
+       re-checked) and on the first pull after binding existed nowhere yet while known files
+       exist (migration: prove this account's folder overlaps what this device knows). */
+    var approved = guard && guard.state === 'approved' ? guard.paths || [] : [];
+    var forceFull = approved.length > 0 || (ident.state === 'unbound' && known.length > 0);
+    var cursor = forceFull ? null : await store.getMeta(ck);
     if (cursor === undefined && id === 'dbx') cursor = await store.getMeta('cursor');   /* the first version kept it under one name */
     var res;
     try { res = await R.api.list(cursor); }
@@ -284,22 +381,59 @@
       await store.setMeta(ck, null);                        /* the store lost our place: start from a full listing */
       res = await R.api.list(null);
     }
-    /* A store that lists everything each time sends a signature: same signature, nothing changed. */
-    if (res.sig && res.sig === await store.getMeta('sig.' + id)) return;
-    var seen = {}, need = [];
+    /* Pre-scan only: work out downloads and deletions before applying any of them, so a
+       guard pause leaves this device exactly as it was. */
+    var seen = {}, need = [], listed = 0, candidates = {};
+    res.entries.forEach(function (e) {
+      if (e.tag !== 'deleted') { seen[e.path.toLowerCase()] = 1; listed++; }
+    });
     for (var i = 0; i < res.entries.length; i++) {
-      var e = res.entries[i], rec = await store.get(e.path);
+      var e = res.entries[i], rec = byKey[e.path.toLowerCase()];
       if (e.tag === 'deleted') {
         if (e.folder) {                                     /* a folder went away: every file under it did */
-          var under = await store.list(e.path + '/');
-          for (var k = 0; k < under.length; k++) if (under[k].revs[id]) { S.changed = true; await remoteDeleted(R, under[k]); }
-        } else if (rec && rec.revs[id]) { S.changed = true; await remoteDeleted(R, rec); }
+          var prefix = e.path.toLowerCase() + '/';
+          local.forEach(function (r) {
+            if (r.key.indexOf(prefix) === 0 && r.revs[id] && !seen[r.key]) candidates[r.key] = r;
+          });
+        } else if (rec && rec.revs[id] && !seen[rec.key]) candidates[rec.key] = rec;
         continue;
       }
-      seen[e.path.toLowerCase()] = 1;
       if (rec && rec.revs[id] === e.rev) continue;          /* nothing new */
-      need.push(e); S.changed = true;
+      need.push(e);
     }
+    if (res.full) {                                         /* after a full listing, files the store did not list are gone */
+      local.forEach(function (r) { if (!seen[r.key] && r.revs[id]) candidates[r.key] = r; });
+    }
+    var deletingPaths = Object.keys(candidates).filter(function (k) {
+      var r = candidates[k];
+      return !r.deleted && synced(r, id);                   /* only these would actually be deleted; edited files become a choice, tombstones just clean up */
+    }).map(function (k) { return candidates[k].path; });
+    var verdict = U.guard.assessPull({
+      full: !!res.full, listed: listed, known: known.length, deletingPaths: deletingPaths, approvedPaths: approved
+    });
+    if (verdict.action !== 'ok') {
+      await pauseGuard(R, {
+        kind: verdict.action, known: verdict.known, deleting: verdict.deleting,
+        paths: deletingPaths, bound: ident.bound, current: ident.current
+      });
+    }
+    if (ident.state === 'unbound' && res.full && known.length && listed &&
+        !known.some(function (r) { return seen[r.key]; })) {
+      /* First binding, known files exist, and this folder shares none of them: this is
+         another account's folder (or a replaced one), not a sync partner yet. */
+      await pauseGuard(R, { kind: 'account', bound: null, current: ident.current, known: known.length });
+    }
+    /* The pull may proceed: record (or upgrade) the account binding for this store. */
+    if (U.guard.knownIdentity(ident.current)) {
+      var merged = U.guard.mergeIdentity(ident.bound, ident.current);
+      if (JSON.stringify(merged) !== JSON.stringify(ident.bound)) await store.setMeta('account.' + id, merged);
+    }
+    /* A store that lists everything each time sends a signature: same signature, nothing changed. */
+    if (res.sig && res.sig === await store.getMeta('sig.' + id) && !need.length && !Object.keys(candidates).length) {
+      if (guard) { await store.setMeta('guard.' + id, null); await recount(); }
+      return;
+    }
+    if (need.length || Object.keys(candidates).length) S.changed = true;
     /* Download in batches: a big first pull is parallel requests, not one long line.
        Progress goes through the status, so Settings can show "Syncing 12 of 340". */
     var done = 0;
@@ -315,15 +449,13 @@
       if (failed) throw failed.reason;
     }
     if (need.length) setStatus({ progress: null });
-    if (res.full && res.cursor) {                           /* after a full listing, files the store did not list are gone */
-      var local = await store.list('');
-      for (var m = 0; m < local.length; m++) {
-        var l = local[m];
-        if (seen[l.key] || !l.revs[id]) continue;
-        S.changed = true;
-        await remoteDeleted(R, l);
-      }
+    /* Deletions last, each checked against the rev the pre-scan saw. */
+    var candKeys = Object.keys(candidates);
+    for (var m = 0; m < candKeys.length; m++) {
+      var cand = candidates[candKeys[m]];
+      await remoteDeleted(R, cand, cand.revs[id]);
     }
+    if (guard) { await store.setMeta('guard.' + id, null); await recount(); }   /* approved or resolved: the pause is over */
     if (res.cursor) {
       await store.setMeta(ck, res.cursor);
       if (id === 'dbx' && !cursor && U.onDropboxCursorReady) U.onDropboxCursorReady();
@@ -411,14 +543,182 @@
     }
   }
 
-  /* ============ Conflict choices ============ */
-  async function keepBackup(rec) {
-    var list = (await store.getMeta('backups')) || [], now = Date.now();
-    list.push({ path: rec.path, content: rec.content, deleted: !!rec.deleted, ts: now });
-    list = list.filter(function (x) { return now - x.ts < 5 * 864e5; }).slice(-20);
-    await store.setMeta('backups', list);
+  /* ============ Paused-store decisions ============ */
+  function withSyncLock(fn) {
+    return navigator.locks && navigator.locks.request ? navigator.locks.request('ultima.sync', fn) : fn();
   }
-  S.backups = function () { return store.getMeta('backups').then(function (b) { return b || []; }); };
+  function who(a) {
+    if (!a) return 'the previous account';
+    return a.email || a.name || 'the previous account';
+  }
+  function guardKey(g) {
+    return g.id + '|' + g.kind + '|' + U.guard.fingerprint(g.paths || [g.current && (g.current.id || g.current.email) || '']);
+  }
+
+  /* Apply one decision to a still-paused store, under the sync lock, after re-checking that
+     the pause on disk is still the one the user was shown. -> true when applied. */
+  async function applyGuardDecision(R, shown, answer) {
+    return withSyncLock(async function () {
+      var g = await store.getMeta('guard.' + R.id);
+      if (!g || g.state === 'approved' || guardKey(Object.assign({ id: R.id }, g)) !== guardKey(shown)) return false;
+      if (answer === 'switch') {
+        /* Explicit switch: forget what the old account knew, bind the new one, and let the
+           next cycle pull its folder (differences become conflicts) and push local files up.
+           The previous account's folder is not touched. */
+        var current = g.current || currentIdentity(R);
+        await S.forget(R.id);
+        if (U.guard.knownIdentity(current)) await store.setMeta('account.' + R.id, U.guard.mergeIdentity(null, current));
+      } else if (answer === 'accept') {
+        /* Exactly these deletions, re-checked against a full listing on the next pull. */
+        g.state = 'approved';
+        await store.setMeta('guard.' + R.id, g);
+      } else if (answer === 'restore') {
+        /* The missing files are this device's to re-upload: drop the store's rev for each,
+           so they read as never sent there and push re-adds them. Nothing else changes. */
+        var paths = g.paths || [];
+        for (var i = 0; i < paths.length; i++) {
+          await store.mutateFile(paths[i], function (r) {
+            if (!r) return;
+            delete r.revs[R.id]; delete r.sv[R.id]; dropConflict(r, R.id);
+            return finishRecord(r);
+          });
+        }
+        await store.setMeta('guard.' + R.id, null);
+        var cur = g.current || currentIdentity(R);
+        if (U.guard.knownIdentity(cur)) {
+          var bound = await store.getMeta('account.' + R.id) || null;
+          await store.setMeta('account.' + R.id, U.guard.mergeIdentity(bound, cur));
+        }
+      } else return false;
+      await recount();
+      return true;
+    });
+  }
+
+  /* Ask about paused stores, one at a time. Called after a sync cycle (never inside it, so
+     the dialog never holds the sync lock) and from Settings. force = ask again even when
+     this app open already asked and the user chose to keep the store paused. */
+  var reviewingGuard = false;
+  S.reviewGuards = async function (force) {
+    if (reviewingGuard || U.session.changing || U.modal.isOpen()) return 0;
+    reviewingGuard = true;
+    try {
+      var guards = await loadGuards(), shown = 0;
+      for (var i = 0; i < guards.length; i++) {
+        var g = guards[i], R = U.session.get(g.id);
+        if (!R || !R.auth.signedIn() || U.session.changing || U.modal.isOpen()) continue;
+        var key = guardKey(g);
+        if (!force && S.askedGuard[key]) continue;
+        S.askedGuard[key] = 1;
+        shown++;
+        var title = R.name + ' sync paused', text, buttons;
+        if (g.kind === 'account') {
+          text = (g.bound
+            ? 'This device syncs ' + R.name + ' with ' + who(g.bound) + ', but ' + who(g.current) + ' is signed in now.\n\n'
+            : 'The ' + R.name + ' folder for ' + who(g.current) + ' shares none of the ' + (g.known || 0) + ' files this device knows from ' + R.name + '.\n\n') +
+            'Nothing was downloaded, deleted, or sent to the other store. ' + R.name + ' sync stays paused until you decide.\n\n' +
+            'Switch to this account: this device binds to ' + who(g.current) + '. Your files here upload to that account, files already there come down, and differences ask you to choose. The previous account is not touched.\n' +
+            'Sign in with the previous account: go back to ' + who(g.bound) + ' and sync resumes as before.\n' +
+            'Keep paused: nothing changes.';
+          buttons = [
+            { label: 'Switch to this account', value: 'switch' },
+            { label: 'Sign in with the previous account', value: 'signin' },
+            { label: 'Keep paused', value: 'later', primary: true }
+          ];
+        } else if (g.kind === 'unknown') {
+          text = 'This device syncs ' + R.name + ' with ' + who(g.bound) + ', but the current sign-in could not be identified, so it cannot be verified as the same account.\n\n' +
+            'Nothing was downloaded, deleted, or sent to the other store.\n\n' +
+            'Sign in again: sign in to ' + R.name + ' so the account can be verified.\nKeep paused: nothing changes.';
+          buttons = [
+            { label: 'Sign in again', value: 'signin' },
+            { label: 'Keep paused', value: 'later', primary: true }
+          ];
+        } else if (g.kind === 'empty') {
+          text = 'The ' + R.name + ' app folder came back empty, while this device knows ' + g.known + (g.known === 1 ? ' file' : ' files') + ' from it. ' +
+            'That usually means a different account, or the folder was emptied or renamed outside the app.\n\n' +
+            'Nothing was deleted here or sent to the other store.\n\n' +
+            'Re-upload my files: send this device\u2019s copies back to ' + R.name + '.\n' +
+            'Accept the empty folder: delete those files here too, and the deletion goes on to the other store. Files you edited here still ask you to choose.\n' +
+            'Keep paused: nothing changes.';
+          buttons = [
+            { label: 'Re-upload my files', value: 'restore' },
+            { label: 'Accept the empty folder', value: 'accept' },
+            { label: 'Keep paused', value: 'later', primary: true }
+          ];
+        } else {
+          text = R.name + ' reports that ' + g.deleting + ' of the ' + g.known + ' files this device knows from it are gone at once. ' +
+            'That can be a real bulk deletion from another device, or a folder problem outside the app.\n\n' +
+            'Nothing was deleted here or sent to the other store.\n\n' +
+            'Restore the missing files: send this device\u2019s copies back to ' + R.name + '.\n' +
+            'Accept the deletions: delete those files here too, and the deletion goes on to the other store. Files you edited here still ask you to choose.\n' +
+            'Keep paused: nothing changes.';
+          buttons = [
+            { label: 'Restore the missing files', value: 'restore' },
+            { label: 'Accept the deletions', value: 'accept' },
+            { label: 'Keep paused', value: 'later', primary: true }
+          ];
+        }
+        var answer = await U.modal.ask(title, text, buttons, 'later');
+        if (answer === 'later') continue;
+        if (answer === 'signin') {
+          if (U.record && U.record.isBusy && U.record.isBusy()) {
+            await U.modal.ask('Finish saving first', 'Finish any recording before signing in.', [{ label: 'OK', value: true }], true);
+            continue;
+          }
+          if (U.outline && U.outline.flushAndCheck && !await U.outline.flushAndCheck()) {
+            await U.modal.ask('Finish saving first', 'Retry any unsaved changes before signing in.', [{ label: 'OK', value: true }], true);
+            continue;
+          }
+          await U.session.login(R.id);
+          return shown;
+        }
+        var applied = await applyGuardDecision(R, g, answer);
+        if (applied && U.runSync) await U.runSync(true);
+      }
+      return shown;
+    } finally { reviewingGuard = false; }
+  };
+
+  /* ============ Conflict choices ============ */
+  /* The losing copy of a resolved conflict, kept on this device for 5 days and listed in
+     Settings > Delete > Recovered. kept says whose copy lost: 'mine' (Use-store won),
+     'theirs' (Use-mine won), or 'replaced' (a restore overwrote the then-current copy).
+     A losing deletion is kept as a deleted marker, so restoring it deletes again. */
+  async function keepBackup(entry) {
+    var now = Date.now();
+    var list = U.guard.pruneBackups(await store.getMeta('backups') || [], now);
+    entry.id = now.toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+    entry.ts = now;
+    list.push(entry);
+    await store.setMeta('backups', list);
+    return entry;
+  }
+  S.backups = function () {
+    return store.getMeta('backups').then(function (b) { return U.guard.pruneBackups(b || [], Date.now()); });
+  };
+  function sameBackup(a, b) {
+    return a && b && (a.id && b.id ? a.id === b.id : a.path === b.path && a.ts === b.ts);
+  }
+  S.deleteBackup = async function (entry) {
+    var list = U.guard.pruneBackups(await store.getMeta('backups') || [], Date.now());
+    await store.setMeta('backups', list.filter(function (b) { return !sameBackup(b, entry); }));
+  };
+  /* Bring a kept copy back as the live file, through the data API so it syncs like an edit.
+     The copy it replaces is kept first, so a restore can itself be undone from Recovered. */
+  S.restoreBackup = async function (entry) {
+    var list = await S.backups();
+    var kept = list.filter(function (b) { return sameBackup(b, entry); })[0];
+    if (!kept) return false;
+    var cur = await store.get(kept.path);
+    if (cur) {
+      await keepBackup({ path: cur.path, content: cur.deleted ? null : cur.content, deleted: !!cur.deleted, kept: 'replaced', store: null, storeName: '' });
+    }
+    if (kept.deleted) await U.data.remove(kept.path);
+    else await U.data.save(kept.path, kept.content);
+    await S.deleteBackup(kept);
+    await recount();
+    return true;
+  };
 
   function sameChoice(cur, rec, id) {
     var a = cur && cur.conflict && cur.conflict[id], b = rec.conflict[id];
@@ -433,7 +733,7 @@
     } else if (await R.api.meta(rec.path)) {
       var changed = new Error('Remote file returned'); changed.kind = 'conflict'; throw changed;
     }
-    await keepBackup(rec);
+    await keepBackup({ path: rec.path, content: rec.deleted ? null : rec.content, deleted: !!rec.deleted, kept: 'mine', store: id, storeName: R.name });
     return (await store.mutateFile(rec.path, function (cur) {
       if (!sameChoice(cur, rec, id)) return;
       dropConflict(cur, id);
@@ -448,10 +748,18 @@
     var id = R.id, c = rec.conflict[id], m;
     await store.setMeta('sig.' + id, null);
     if (!sameChoice(await store.get(rec.path), rec, id)) return false;
-    if (rec.deleted) {
-      if (!c.rev) return false;
-      await R.api.remove(rec.path, c.rev);
-    } else m = await R.api.upload(rec.path, rec.content, c.deleted ? null : c.rev);
+    if (rec.deleted && !c.rev) return false;
+    /* Keep the store's losing copy before overwriting or removing it, exactly as
+       useStore keeps mine: either choice can be undone from Recovered for 5 days. */
+    if (c.deleted) {
+      await keepBackup({ path: rec.path, content: null, deleted: true, kept: 'theirs', store: id, storeName: R.name });
+    } else {
+      var d = await R.api.download(rec.path);
+      if (c.rev && d.rev !== c.rev) { var e = new Error('Remote version changed'); e.kind = 'conflict'; throw e; }
+      await keepBackup({ path: rec.path, content: d.text, deleted: false, kept: 'theirs', store: id, storeName: R.name });
+    }
+    if (rec.deleted) await R.api.remove(rec.path, c.rev);
+    else m = await R.api.upload(rec.path, rec.content, c.deleted ? null : c.rev);
     return (await store.mutateFile(rec.path, function (cur) {
       if (!cur || !cur.conflict || !cur.conflict[id] || cur.conflict[id].rev !== c.rev || !!cur.conflict[id].deleted !== !!c.deleted) return;
       if (m) { cur.revs[id] = m.rev; cur.pulled = m.modified; }
@@ -475,7 +783,8 @@
     (await store.dirty()).forEach(function (r) {
       if (!r.conflict) return;
       Object.keys(r.conflict).forEach(function (id) {
-        if (U.session.get(id) && (force || !S.asked[r.key + '|' + id])) items.push({ path: r.path, id: id });
+        /* A paused store's conflicts wait too: resolving one would write to that account. */
+        if (U.session.get(id) && !S.isPaused(id) && (force || !S.asked[r.key + '|' + id])) items.push({ path: r.path, id: id });
       });
     });
     var shown = 0, resolved = false;
@@ -490,8 +799,10 @@
         : rec.deleted ? '"' + name + '" changed on ' + nm + ' after you deleted it here.'
         : 'A newer version of "' + name + '" exists on ' + nm + '.';
       var answer = await U.modal.ask('Newer version on ' + nm + count,
-        what + '\n\nUse ' + nm + ' version: ' + nm + '\'s replaces yours here. Yours is kept on this device for 5 days.\n' +
-        'Use my version: yours replaces the one on ' + nm + '.\nDecide later: nothing changes.',
+        what + '\n\nUse ' + nm + ' version: ' + nm + '\'s replaces yours here.\n' +
+        'Use my version: yours replaces the one on ' + nm + '.\n' +
+        'Either way, the losing copy is kept for 5 days in Settings > Delete > Recovered, where it can be viewed and restored.\n' +
+        'Decide later: nothing changes.',
         [{ label: 'Use ' + nm + ' version', value: 'store' }, { label: 'Use my version', value: 'mine' }, { label: 'Decide later', value: 'later', primary: true }],
         'later');
       if (answer === 'later') continue;
@@ -530,6 +841,7 @@
     var recs = (await store.list('')).filter(function (r) { return !r.deleted; }), out = [], rs = U.session.active();
     for (var i = 0; i < rs.length; i++) {
       var R = rs[i], o = { name: R.name, total: recs.length, ok: 0, waiting: 0, missing: 0, differ: 0, extra: 0, error: null };
+      if (S.isPaused(R.id)) { o.error = 'sync is paused, review it in Settings first'; out.push(o); continue; }
       try {
         var l = await R.api.list(null), have = {}, keys = {};
         l.entries.forEach(function (e) { if (e.tag === 'file') have[e.path.toLowerCase()] = e; });

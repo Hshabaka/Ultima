@@ -550,6 +550,8 @@ textarea.vtxtarea{box-sizing:border-box;min-height:28px;padding:4px 6px}
 #sets .btabs{display:flex;gap:6px;margin-bottom:10px}
 #sets .btab{flex:1;height:38px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--muted);font:inherit;font-size:15px;font-weight:600;cursor:pointer}
 #sets .btab.on{color:var(--fg);border-color:var(--teal);box-shadow:0 2px 0 var(--teal)}
+#sets .note.guardwarn{color:var(--err)}
+#sets .bview{white-space:pre-wrap;word-break:break-word;max-height:50vh;overflow:auto;font-size:14px;line-height:1.45}
 #sets .bico{flex:none;width:26px;height:26px;display:grid;place-items:center}
 #sets .bico svg{width:22px;height:22px}
 #sets .bbody{min-height:60px}

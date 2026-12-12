@@ -1,7 +1,8 @@
 /* Ultima Recycle Bin: a trash icon in Settings that opens the list. A deleted page stays stored, hidden, with everything that belongs to it
    (tags, fields, image, the pages under it). Restore brings it back whole. Delete here is the only permanent delete.
-   The Delete tab has two panes: Pages (deleted pages, above) and Data (cloud files downloaded on this device; removing one
-   frees space only - the line, the link and the cloud original stay). */
+   The Delete tab has three panes: Pages (deleted pages, above), Data (cloud files downloaded on this device; removing one
+   frees space only - the line, the link and the cloud original stay), and Recovered (the losing copies of resolved
+   conflicts, kept 5 days either way, plus pages whose parent chain is broken; both viewable and restorable). */
 (function () {
   'use strict';
   var U = window.Ultima, el = U.el;
@@ -57,7 +58,7 @@
     var tabs = el('div', null, 'btabs'), body = el('div', null, 'bbody');
     box.appendChild(tabs);
     box.appendChild(body);
-    var panes = { pages: pagesPane, data: dataPane }, current = '';
+    var panes = { pages: pagesPane, data: dataPane, recovered: recoveredPane }, current = '';
     function show(name) {
       current = name;
       lastPane = name;
@@ -69,8 +70,8 @@
       body.textContent = '';
       panes[name](body);
     }
-    ['pages', 'data'].forEach(function (name) {
-      var b = el('button', name === 'pages' ? 'Pages' : 'Data', 'btab');
+    ['pages', 'data', 'recovered'].forEach(function (name) {
+      var b = el('button', name === 'pages' ? 'Pages' : name === 'data' ? 'Data' : 'Recovered', 'btab');
       b.type = 'button';
       b.setAttribute('data-pane', name);
       b.addEventListener('click', function () { if (current !== name) show(name); });
@@ -193,6 +194,106 @@
             U.refresh();
           });
           row.appendChild(db);
+          list.appendChild(row);
+        });
+      }
+      draw();
+    }
+
+    /* Recovered: conflict backups in both directions, and pages the tree could not place.
+       Backups come from the sync data API; restoring one syncs like an edit and keeps the
+       copy it replaces, so the restore itself can be undone here. */
+    function recoveredPane(pane) {
+      var list = el('div', null, 'binlist');
+      pane.appendChild(el('div', 'Kept copies and unplaced pages', 'blab'));
+      pane.appendChild(list);
+      pane.appendChild(el('div', 'Conflict copies are kept on this device for 5 days, whichever version won. Restoring keeps the copy it replaces.', 'note'));
+
+      function iconButton(icon, label, cls, onTap) {
+        var b = el('button', null, 'bbtn ' + cls);
+        b.type = 'button';
+        b.title = label;
+        b.setAttribute('aria-label', label);
+        b.appendChild(U.fields.svg(icon));
+        b.addEventListener('click', onTap);
+        return b;
+      }
+      function viewCopy(title, text) {
+        var body = el('div');
+        body.appendChild(el('div', text, 'bview'));
+        var bar = el('div', null, 'bar');
+        var back = el('button', 'Back to Recovered', 'ubtn pri');
+        back.type = 'button';
+        back.addEventListener('click', function () { again(); });
+        bar.appendChild(back);
+        body.appendChild(bar);
+        U.modal.open(title, body);
+      }
+      function backupText(b) {
+        if (b.deleted) return 'This kept copy is a deletion: restoring it deletes the file again.';
+        try {
+          var n = JSON.parse(b.content);
+          if (n && typeof n === 'object') {
+            var lines = [];
+            if (n.title) lines.push(String(n.title));
+            if (n.url) lines.push(String(n.url));
+            lines.push('', JSON.stringify(n, null, 1));
+            return lines.join('\n');
+          }
+        } catch (e) { /* plain text below */ }
+        return String(b.content || '');
+      }
+      function keptLabel(b) {
+        var when = new Date(b.ts).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+        var whose = b.kept === 'theirs' ? (b.storeName || 'Store') + ' version' :
+          b.kept === 'replaced' ? 'Replaced by a restore' : 'Your version';
+        return whose + (b.deleted ? ' (deleted)' : '') + ' \u00b7 ' + when;
+      }
+
+      async function draw() {
+        var backups = (await U.sync.backups()).slice().sort(function (a, b) { return b.ts - a.ts; });
+        var t = await U.tree.load(), orphans = t.recovered();
+        list.textContent = '';
+        if (!backups.length && !orphans.length) { list.appendChild(el('div', 'Nothing here.', 'note')); return; }
+        backups.forEach(function (b) {
+          var row = el('div', null, 'brow'), txt = el('div', null, 'btxt');
+          txt.appendChild(el('span', U.guard.backupTitle(b) || 'Untitled', 'bt'));
+          txt.appendChild(el('span', keptLabel(b), 'bs'));
+          row.appendChild(txt);
+          row.appendChild(iconButton('eye', 'View kept copy', 'bres', function () {
+            viewCopy(U.guard.backupTitle(b) || 'Kept copy', backupText(b));
+          }));
+          row.appendChild(iconButton('undo', 'Restore kept copy', 'bres', async function () {
+            try { await U.sync.restoreBackup(b); } catch (e) { /* shown again by the list */ }
+            await draw();
+            U.refresh();
+          }));
+          var db = iconButton('trash', 'Delete kept copy', 'bdel', async function () {
+            if (!db.classList.contains('sure')) { db.classList.add('sure'); db.textContent = 'Sure?'; return; }
+            db.disabled = true;
+            try { await U.sync.deleteBackup(b); } catch (e) { /* shown again by the list */ }
+            await draw();
+          });
+          row.appendChild(db);
+          list.appendChild(row);
+        });
+        orphans.forEach(function (o) {
+          var node = t.get(o.id), row = el('div', null, 'brow'), txt = el('div', null, 'btxt');
+          txt.appendChild(el('span', (node && (node.title || node.url)) || o.id, 'bt'));
+          txt.appendChild(el('span', o.reason === 'unreadable' ? 'Unreadable file' :
+            o.reason === 'loop' ? 'Parent chain loops' : 'Parent page is missing', 'bs'));
+          row.appendChild(txt);
+          row.appendChild(iconButton('eye', 'View page file', 'bres', async function () {
+            var raw = await U.data.read(norm(o.id));
+            viewCopy((node && node.title) || o.id, raw == null ? 'The file is no longer on this device.' : backupText({ content: raw, deleted: false }));
+          }));
+          if (node) {
+            row.appendChild(iconButton('undo', 'Restore to Home', 'bres', async function () {
+              try { await U.tree.patch(o.id, { parent: null, deleted: false, dt: 0 }); } catch (e) { /* shown again by the list */ }
+              await draw();
+              U.refresh();
+            }));
+          }
           list.appendChild(row);
         });
       }

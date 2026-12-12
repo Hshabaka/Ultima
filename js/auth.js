@@ -59,6 +59,12 @@
     signedIn: function () { return !!jget(TK); },
     token: access,
     account: function () { return jget(AC); },
+    /* Who is signed in, for sync's account binding: Dropbox's stable account_id when the
+       account lookup recorded one, else the email (sessions saved before ids were kept). */
+    identity: function () {
+      var a = jget(AC);
+      return a && (a.id || a.email) ? { id: a.id || '', email: a.email || '', name: a.name || '' } : null;
+    },
     /* Go to Dropbox to sign in. */
     login: async function () {
       var verifier = rnd(48), state = rnd(16);
@@ -77,7 +83,7 @@
       var r = await fetch('https://api.dropboxapi.com/2/users/get_current_account', { method: 'POST', headers: { Authorization: 'Bearer ' + a } });
       if (!r.ok) throw new Error('account ' + r.status);
       var j = await r.json();
-      var o = { name: (j.name && j.name.display_name) || '', email: j.email || '' };
+      var o = { id: j.account_id || '', name: (j.name && j.name.display_name) || '', email: j.email || '' };
       localStorage.setItem(AC, JSON.stringify(o));
       return o;
     },
