@@ -133,14 +133,6 @@
       b.addEventListener('click', function () { U.go('h/' + t.id); });
       hts.appendChild(b);
     });
-    if (U.todoDemoLink) {   /* TEST BUILD: Tasks tab chip beside the home tabs */
-      var tb = el('button', null, 'htab');
-      tb.type = 'button';
-      tb.appendChild(U.fields.svg('checkbox'));
-      tb.appendChild(document.createTextNode('Tasks'));
-      tb.addEventListener('click', function () { U.go('tasks'); });
-      hts.appendChild(tb);
-    }
     h6.appendChild(hts);
   }
 

@@ -80,7 +80,6 @@
     { id: 'bl', label: 'Bullet list', icon: 'bull' },
     { id: 'c', label: 'Callout', icon: 'call' },
     { id: 'ol', label: 'Numbering', icon: 'olist' },
-    { id: 'todo', label: 'To Do', provider: 'todo', demo: true },   /* TEST BUILD: links the line to Microsoft To Do */
     { id: 'od', label: 'OneDrive', provider: 'od' },
     { id: 'dbx', label: 'Dropbox', provider: 'dbx' }
   ];
@@ -622,7 +621,6 @@
     }
 
     var main = el('div', null, 'lmain');
-    if (U.todoDemoDot) { var _tdd = U.todoDemoDot(n); if (_tdd) main.appendChild(_tdd); }   /* TEST BUILD: linked To Do checkmark inline after the dot, before the title */
     if (n.t === 'cloud') {
       var place = ['Home'].concat(this.tree.path(n.parent || '').map(function (id) { return me.nodes[id] && me.nodes[id].title || 'Untitled'; })).join(' › ');
       if (!n.parent && n.tab && me.opts && me.opts.tabName) place += ' › ' + me.opts.tabName;
@@ -847,16 +845,12 @@
     w.tabIndex = 0;
     if (n.t === 'ref') {
       var t = this.nodes[n.ref];
-      var _rr = U.todoDemoRefRow ? U.todoDemoRefRow(n.ref, function () { me.redrawRow(n.id); }) : null;   /* TEST BUILD: linked task reference row */
-      if (_rr) w.appendChild(_rr);
-      else {
-        var a = el('button', null, 'refline');
-        a.type = 'button';
-        a.appendChild(icon('node', 'ic'));
-        a.appendChild(el('span', t && !t.deleted ? t.title || 'Untitled' : 'Missing page'));
-        a.addEventListener('click', function () { if (t && !t.deleted) U.go('p/' + t.id); });
-        w.appendChild(a);
-      }
+      var a = el('button', null, 'refline');
+      a.type = 'button';
+      a.appendChild(icon('node', 'ic'));
+      a.appendChild(el('span', t && !t.deleted ? t.title || 'Untitled' : 'Missing page'));
+      a.addEventListener('click', function () { if (t && !t.deleted) U.go('p/' + t.id); });
+      w.appendChild(a);
     } else if (n.t === 'link') {
       var l = U.fields.link(n.url);
       l.textContent = n.title || n.url;
@@ -1102,16 +1096,6 @@
         this.bg(function () { return U.tags.saveDef(def); }, id);
       } else def = this.defs[it.id];
       this.addTag(id, def);
-      this.draw({ id: id, pos: n.title.length });
-      return;
-    }
-    if (it.id === 'todo') {   /* TEST BUILD: slash To Do turns the line into a checkbox task linked to Microsoft To Do */
-      this.finishBlock(id, true);
-      n.cb = 1;
-      this.markPlain(n);
-      this.save(id, ['title', 't', 'cb', 'plain']);
-      var meTd = this;
-      if (U.todoDemoLink) Promise.resolve(U.todoDemoLink(id, n.title)).then(function () { meTd.redrawRow(id); });
       this.draw({ id: id, pos: n.title.length });
       return;
     }

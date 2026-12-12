@@ -70,15 +70,9 @@
     function add(o) { idx[o.key] = nodes.length; o.deg = 0; nodes.push(o); }
     add({ key: 'root', id: 'home', kind: 'root', label: 'Home', link: 'home' });   /* the root is always there */
     tabs.forEach(function (t) { add({ key: 'h/' + t.id, id: t.id, kind: 'tab', label: t.name, link: 'h/' + t.id }); });
-    var _tdl = U.todoDemoLinkedIds ? U.todoDemoLinkedIds() : {};   /* TEST BUILD */
-    var _tdRef = {};   /* TEST BUILD: pages whose ref lines point at a linked task */
-    Object.keys(live).forEach(function (id) {
-      var n = live[id];
-      if (n.t === 'ref' && n.ref && _tdl[n.ref] && n.parent && live[n.parent]) _tdRef[n.parent] = 1;
-    });
     Object.keys(need).forEach(function (id) {
       var n = live[id];
-      add({ key: 'n' + id, id: id, kind: 'page', required: U.outline.isRealPage(n), label: n.title || 'Untitled', link: 'p/' + id, todo: !!(_tdl[id] || _tdRef[id]) });
+      add({ key: 'n' + id, id: id, kind: 'page', required: U.outline.isRealPage(n), label: n.title || 'Untitled', link: 'p/' + id });
     });
     defs.forEach(function (d) { add({ key: 't' + d.id, id: d.id, kind: 'tag', label: '#' + d.name, color: d.color, link: 't/' + d.id }); });
     var edges = [];
@@ -240,11 +234,6 @@
         ctx.fillStyle = n.kind === 'tag' ? n.color : n.kind === 'root' || n.kind === 'tab' ? tl : fg;
         if (n.kind === 'tab') ctx.fillStyle = tabFill;  /* shade of Home, opaque so lines do not show through */
         ctx.fill();
-        if (n.todo) {   /* TEST BUILD: linked To Do tasks carry a check in the dot */
-          var r0 = rr(n) * 0.55;
-          ctx.lineWidth = Math.max(1.4, 1.6 / view.k); ctx.strokeStyle = '#fff'; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-          ctx.beginPath(); ctx.moveTo(n.x - r0 * 0.62, n.y + r0 * 0.02); ctx.lineTo(n.x - r0 * 0.14, n.y + r0 * 0.5); ctx.lineTo(n.x + r0 * 0.68, n.y - r0 * 0.5); ctx.stroke();
-        }
         if (n === sel || (G.current && n.kind === 'page' && G.current === n.id)) { ctx.lineWidth = 2 / view.k; ctx.strokeStyle = tl; ctx.beginPath(); ctx.arc(n.x, n.y, rr(n) + 3, 0, 6.2832); ctx.stroke(); }
       });
       if (view.k > 0.7 || N.length < 40) {

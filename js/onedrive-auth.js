@@ -2,8 +2,7 @@
    - Only the public app (client) ID below is used. It is not a secret: it only names the app registered by the owner.
    - The token stays on this device (localStorage). Nothing secret is in the repository.
    - The return address (https://hshabaka.github.io/Ultima/) is registered in the Microsoft Entra portal by the owner,
-     as a "single-page application" address. Permissions: Files.ReadWrite.AppFolder (one folder, Apps/<app name>),
-     Tasks.ReadWrite (Microsoft To Do bridge) and offline_access.
+     as a "single-page application" address. Permissions: Files.ReadWrite.AppFolder (one folder, Apps/<app name>) and offline_access.
    - Microsoft gives a single-page app a refresh token that lasts 24 hours, so OneDrive asks for a new sign-in about once a day.
      Edits made in between wait on the device.
    Exposes U.odAuth (registered as a store in onedrive.js). */
@@ -12,7 +11,7 @@
   var U = window.Ultima;
   var CID = '26d479ad-3dea-46c3-9ecb-87e8c58d3728';
   var BASE = 'https://login.microsoftonline.com/common/oauth2/v2.0';
-  var SCOPE = 'openid profile email offline_access Files.ReadWrite.AppFolder Tasks.ReadWrite';
+  var SCOPE = 'openid profile email offline_access Files.ReadWrite.AppFolder';
   var TK = 'ultima.od.token', AC = 'ultima.od.account', PV = 'ultima.od.pkce';
   var SPA_LIFETIME = 24 * 60 * 60 * 1000;
   var redirect = location.origin + location.pathname;
