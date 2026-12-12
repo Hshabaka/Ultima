@@ -176,7 +176,12 @@
     for (var nodeId in links) {
       var task = byId[links[nodeId].taskId];
       var n = t.get(nodeId);
-      if (!task || !n || n.deleted) continue;
+      if (!task) { delete links[nodeId]; await saveLinks(); continue; }
+      if (!n || n.deleted) {
+        /* the line is gone but the task lives: the link returns to the pool and the
+           auto-link below puts the task back under the Microsoft To Do page */
+        delete links[nodeId]; await saveLinks(); continue;
+      }
       if (task.m > (links[nodeId].m || 0) && (task.title !== n.title || (task.status === 'completed') !== (n.cb === 2))) {
         pushing = true;
         try {
