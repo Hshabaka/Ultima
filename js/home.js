@@ -133,6 +133,14 @@
       b.addEventListener('click', function () { U.go('h/' + t.id); });
       hts.appendChild(b);
     });
+    /* The built-in Tasks hub sits beside the user's tabs; it is a view (#/tasks), not a stored tab,
+       so tab settings and deletion never touch it. New captures are filed under tab "tasks". */
+    var tb = el('button', null, 'htab');
+    tb.type = 'button';
+    tb.appendChild(U.fields.svg('checkbox'));
+    tb.appendChild(document.createTextNode('Tasks'));
+    tb.addEventListener('click', function () { U.go('tasks'); });
+    hts.appendChild(tb);
     h6.appendChild(hts);
   }
 

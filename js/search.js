@@ -25,6 +25,7 @@
     function tabName(path) {
       if (!tabs.length) return '';
       var top = tree.nodes[path[0]];
+      if (top && top.tab === 'tasks') return 'Tasks';
       var k = top && top.tab ? top.tab : 'nd';
       var t = tabs.filter(function (x) { return x.id === k; })[0] || tabs[0];
       return t.name;
