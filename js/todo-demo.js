@@ -473,8 +473,12 @@
     mid.appendChild(metaLine(opts.task, opts.metaExtra));
     row.appendChild(mid);
     (opts.actions || []).forEach(function (a) {
-      var b = el('button', a.label, 'tdedit');
+      var b = el('button', null, 'tdedit tdaction tdaction-' + a.icon);
       b.type = 'button';
+      b.title = a.label;
+      b.setAttribute('aria-label', a.label);
+      b.appendChild(el('span', a.label, 'tdaction-label'));
+      b.appendChild(U.fields.svg(a.icon, 'tdaction-icon'));
       b.addEventListener('click', a.fn);
       row.appendChild(b);
     });
@@ -571,7 +575,7 @@
             U.tree.patch(r.nodeId, { cb: ns === 'completed' ? 2 : 1 }).then(function () { U.refresh(); });
           },
           selId: r.nodeId,
-          actions: (r.kind === 'Local' ? [] : [{ label: 'Edit', fn: function () { editId = r.task.id; U.go('todo-edit'); } }]).concat([{ label: 'Open line', fn: function () { U.go('p/' + r.nodeId); } }])
+          actions: (r.kind === 'Local' ? [] : [{ label: 'Edit', icon: 'pencil', fn: function () { editId = r.task.id; U.go('todo-edit'); } }]).concat([{ label: 'Open line', icon: 'chevr', fn: function () { U.go('p/' + r.nodeId); } }])
         }));
       }
       if (groupMode === 'loc') {
