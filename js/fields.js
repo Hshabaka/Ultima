@@ -209,10 +209,26 @@
     dbx: []
   };
 
+  /* Arabic-aware text folding shared by Search and tag filters: hamza/alef
+     variants, taa marbuta, alef maksura, diacritics, tatweel, Arabic digits. */
+  var FOLD = { '\u0622': '\u0627', '\u0623': '\u0627', '\u0625': '\u0627', '\u0671': '\u0627',
+    '\u0624': '\u0648', '\u0626': '\u064a', '\u0629': '\u0647', '\u0649': '\u064a' };
+  function normText(s) {
+    var t = String(s == null ? '' : s).toLowerCase(), out = '';
+    for (var i = 0; i < t.length; i++) {
+      var c = t[i], code = c.charCodeAt(0);
+      if ((code >= 0x064b && code <= 0x0652) || code === 0x0670 || code === 0x0640) continue;
+      if (code >= 0x0660 && code <= 0x0669) { out += String(code - 0x0660); continue; }
+      if (code >= 0x06f0 && code <= 0x06f9) { out += String(code - 0x06f0); continue; }
+      out += FOLD[c] || c;
+    }
+    return out;
+  }
+
   /* Does a stored value pass one filter? filter = { field, op, value }. fieldDef = the tag's field. */
   function match(fieldDef, filter, value) {
     var t = fieldDef.type, op = filter.op, want = filter.value;
-    if (t === 'text' || t === 'url') return String(value || '').toLowerCase().indexOf(String(want || '').toLowerCase()) >= 0;
+    if (t === 'text' || t === 'url') return normText(value).indexOf(normText(want)) >= 0;
     if (t === 'number') {
       var n = value == null || value === '' ? null : +value, w = +want;
       if (n == null || !isFinite(n) || !isFinite(w)) return false;
@@ -275,8 +291,17 @@
     var cm = /^(\d{1,3}):(day|week|month|year)$/.exec(rep), step = cm ? Math.max(1, +cm[1]) : 1, unit = cm ? cm[2] : rep;
     if (!/^(day|week|month|year)$/.test(unit)) return iso;
     function mk() {
-      var k = n * step;
-      var x = unit === 'day' ? new Date(y, mo, d + k) : unit === 'week' ? new Date(y, mo, d + 7 * k) : unit === 'month' ? new Date(y, mo + k, d) : new Date(y + k, mo, d);
+      var k = n * step, x;
+      if (unit === 'day') x = new Date(y, mo, d + k);
+      else if (unit === 'week') x = new Date(y, mo, d + 7 * k);
+      else {
+        /* Clamp to the target month's last day, anchored on the original day:
+           Jan 31 monthly -> Feb 28/29 -> Mar 31 (never Mar 3 drift). */
+        var ty = unit === 'month' ? y + Math.floor((mo + k) / 12) : y + k;
+        var tm = unit === 'month' ? (mo + k) % 12 : mo;
+        var last = new Date(ty, tm + 1, 0).getDate();
+        x = new Date(ty, tm, Math.min(d, last));
+      }
       return x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2) + '-' + ('0' + x.getDate()).slice(-2);
     }
     var cur = mk();
@@ -303,7 +328,7 @@
     if (!f) return null;
     for (i = 0; i < fs.length; i++) if (fs[i].type === 'date' && dpart(vals[fs[i].id]) && (vals[remKey(fs[i])] === 'at' || vals[repKey(fs[i])])) { f = fs[i]; break; }
     var v = vals[f.id], rep = vals[repKey(f)] || '', rem = vals[remKey(f)] === 'at', eff = nextDay(dpart(v), rep);
-    return { f: f, v: v, day: dpart(v), eff: eff, time: tpart(v), rem: rem, rep: rep, state: rem && !rep ? dateState(eff, isDone(def0, vals, node)) : '' };
+    return { f: f, v: v, day: dpart(v), eff: eff, time: tpart(v), rem: rem, rep: rep, state: rem || rep ? dateState(eff, isDone(def0, vals, node)) : '' };
   }
 
   U.fields = {
@@ -311,6 +336,6 @@
     svg: svg, dot: dot,
     def: def, empty: empty, match: match, text: text,
     dpart: dpart, tpart: tpart, remKey: remKey, repKey: repKey, dateTimeText: dateTimeText, timeText: timeText, isDone: isDone, nextDay: nextDay, dateState: dateState, dateField: dateField, pickDate: pickDate,
-    dateText: dateText, dayName: dayName, link: link, today: today, addDays: addDays, MONTHS: MONTHS, ltr: ltr
+    dateText: dateText, dayName: dayName, normText: normText, link: link, today: today, addDays: addDays, MONTHS: MONTHS, ltr: ltr
   };
 })();

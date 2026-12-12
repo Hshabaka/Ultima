@@ -159,7 +159,9 @@
     if (unit === 'day' || unit === 'week') next = U.fields.addDays(due.eff, n * step[unit]);
     else {
       var y = +due.eff.slice(0, 4), mo = +due.eff.slice(5, 7) - 1, d = +due.eff.slice(8, 10);
-      var x = unit === 'month' ? new Date(y, mo + n, d) : new Date(y + n, mo, d);
+      var ty = unit === 'month' ? y + Math.floor((mo + n) / 12) : y + n;
+      var tm = unit === 'month' ? (mo + n) % 12 : mo;
+      var x = new Date(ty, tm, Math.min(d, new Date(ty, tm + 1, 0).getDate()));
       next = x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2) + '-' + ('0' + x.getDate()).slice(-2);
     }
     return next + (due.time ? 'T' + due.time : '');
@@ -197,6 +199,7 @@
     return when;
   }
 
+  var renderAbort = null;
   async function render(box) {
     var wrap = el('div', null, 'srch tkwrap');
     var presetSlot = el('div', null, 'tkpresets');
@@ -485,17 +488,20 @@
       }
     }
     /* tap outside the bar, menu or selected task closes them; Escape does the same */
+    if (renderAbort) renderAbort.abort();
+    renderAbort = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var sig = renderAbort ? { signal: renderAbort.signal } : undefined;
     document.addEventListener('click', function (e) {
       if (!wrap.isConnected || (!openMenu && !selId)) return;
       var t = e.target;
       if (t && !t.isConnected) return;   /* a redraw detached it: the tap was inside, not outside */
       if (t && t.closest && t.closest('.tkbar, .tkmenu, .tkactwrap, .seldot')) return;
       openMenu = null; selId = null; tagOpen = false; draw();
-    });
+    }, sig);
     document.addEventListener('keydown', function (e) {
       if (!wrap.isConnected || e.key !== 'Escape' || (!openMenu && !selId)) return;
       openMenu = null; selId = null; tagOpen = false; draw();
-    });
+    }, sig);
     draw();
   }
 

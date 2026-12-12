@@ -25,6 +25,7 @@
     return FOLD[c] || c;
   }
   function norm(s) {
+    if (U.fields && U.fields.normText) return U.fields.normText(s);
     var t = String(s == null ? '' : s).toLowerCase(), out = '';
     for (var i = 0; i < t.length; i++) out += foldChar(t[i]);
     return out;
@@ -162,6 +163,7 @@
     wrap.appendChild(note); wrap.appendChild(list);
     box.appendChild(wrap);
     var idx = await build(), t = 0;
+    if (!wrap.isConnected) return;   /* a newer screen replaced this render while loading */
     function draw() {
       list.textContent = '';
       var q = inp.value, w = words(q);

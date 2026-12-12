@@ -36,3 +36,14 @@ test('search run matches Arabic variants across title and extra text', () => {
   assert.equal(run(idx, 'تطعيم').length, 1);
   assert.equal(run(idx, 'غير موجود').length, 0);
 });
+
+test('fields normText and nextDay month-end clamp', () => {
+  const Ultima = { el: () => ({}), register() {} };
+  const ctx = { window: { Ultima } };
+  runInNewContext(script('fields'), ctx);
+  assert.equal(Ultima.fields.normText('مَدْرَسَة ١١'), Ultima.fields.normText('مدرسه 11'));
+  assert.equal(Ultima.fields.match({ type: 'text' }, { op: 'contains', value: 'اكلم' }, 'أكلم محمود'), true);
+  const past = new Date(); past.setDate(past.getDate() - 400);
+  const iso = past.toISOString().slice(0, 10);
+  assert.ok(Ultima.fields.nextDay(iso, 'month') >= new Date().toISOString().slice(0, 10));
+});
