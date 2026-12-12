@@ -39,7 +39,7 @@
     try { n = JSON.parse(rec.content); } catch (e) { return { problem: 'unreadable ' + rec.path }; }
     if (!n || typeof n !== 'object' || Array.isArray(n)) return { problem: 'not a node ' + rec.path };
     if (!n.id) n.id = rec.path.slice(DIR.length, -'.json'.length);
-    var known = { v: 1, id: 1, parent: 1, title: 1, order: 1, deleted: 1, cb: 1, t: 1, ref: 1, url: 1, img: 1, fl: 1, lk: 1, dt: 1, a: 1, cloud: 1, plain: 1, tab: 1 }, x = {};
+    var known = { v: 1, id: 1, parent: 1, title: 1, order: 1, deleted: 1, cb: 1, t: 1, ref: 1, url: 1, img: 1, fl: 1, lk: 1, dt: 1, a: 1, cloud: 1, plain: 1, tab: 1, tk: 1 }, x = {};
     for (var k in n) if (!known[k]) x[k] = n[k];            // keys from a newer version are kept and written back
     return {
       node: {
@@ -61,6 +61,7 @@
         lk: n.lk === true,                                 // page lock: no editing of the content of this page
         plain: n.plain === true || n.plain === 1,          // slash-made line: its dot opens no page
         tab: n.tab != null && n.tab !== '' ? String(n.tab) : '',   // Home tab the line belongs to; '' = Not defined
+        tk: isFinite(+n.tk) && n.tk != null && n.tk !== '' ? +n.tk : null,   // Tasks hub order; null = never moved there
         fl: Array.isArray(n.fl) ? n.fl.filter(function (f) {
           return f && typeof f === 'object' && !Array.isArray(f);
         }).map(function (f) {  // fields typed on the line itself: { id, name, type, value }
@@ -183,6 +184,7 @@
     if (n.plain) o.plain = true;
     if (n.deleted && n.dt) o.dt = n.dt;
     if (n.tab) o.tab = n.tab;
+    if (n.tk != null) o.tk = n.tk;
     return JSON.stringify(o);
   }
 
@@ -199,7 +201,7 @@
       n = p ? p.node : { id: id, parent: null, title: '', order: 0, deleted: false, cb: 0, t: '', ref: '', url: '', img: '', fl: [], tab: '', _x: {} };
       var patch = edit(n);
       if (!patch) return;
-      ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'deleted', 'lk', 'dt', 'a', 'cloud', 'plain', 'tab'].forEach(function (k) {
+      ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'deleted', 'lk', 'dt', 'a', 'cloud', 'plain', 'tab', 'tk'].forEach(function (k) {
         if (patch[k] !== undefined) n[k] = patch[k];
       });
       return encodeNode(n);

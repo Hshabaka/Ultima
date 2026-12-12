@@ -87,3 +87,37 @@ test('siblings at the top level stay within the same Home tab', () => {
   assert.deepEqual(siblings(tree, tree.nodes.cap1).map(s => s.id), ['cap1', 'cap2']);
   assert.deepEqual(siblings(tree, tree.nodes.kid1).map(s => s.id), ['kid1', 'kid2']);
 });
+
+test('filter drop list toggles open and closed per button', () => {
+  const { menuToggle } = hub();
+  assert.equal(menuToggle(null, 'status'), 'status');   /* tap opens */
+  assert.equal(menuToggle('status', 'status'), null);   /* same button closes */
+  assert.equal(menuToggle('status', 'due'), 'due');     /* another button switches */
+});
+
+test('hubSwap trades places with the visible neighbour and stops at the visible ends', () => {
+  const { hubSwap } = hub();
+  const rows = [{ id: 'a', tk: null }, { id: 'b', tk: null }, { id: 'c', tk: null }];
+  /* first move assigns sequential hub order to the visible rows, then swaps */
+  assert.equal(JSON.stringify(hubSwap(rows, 'b', -1)),
+    JSON.stringify([{ id: 'a', tk: 1 }, { id: 'b', tk: 0 }, { id: 'c', tk: 2 }]));
+  assert.equal(JSON.stringify(hubSwap(rows, 'b', 1)),
+    JSON.stringify([{ id: 'a', tk: 0 }, { id: 'b', tk: 2 }, { id: 'c', tk: 1 }]));
+  assert.equal(hubSwap(rows, 'a', -1), null);
+  assert.equal(hubSwap(rows, 'c', 1), null);
+  /* once hub order is rising, only the two swapped rows change */
+  const moved = [{ id: 'b', tk: 0 }, { id: 'a', tk: 1 }, { id: 'c', tk: 2 }];
+  assert.equal(JSON.stringify(hubSwap(moved, 'a', 1)), JSON.stringify([{ id: 'a', tk: 2 }, { id: 'c', tk: 1 }]));
+});
+
+test('hub order sorts within a group, after done and due state', () => {
+  const nodes = [
+    node('plain-early', { cb: 1, order: 0 }),
+    node('moved-late', { cb: 1, order: 1, tk: 5 }),
+    node('moved-early', { cb: 1, order: 2, tk: 3 }),
+    node('done-moved', { cb: 2, order: 3, tk: 0 })
+  ];
+  const out = hub().buildFrom(treeOf(nodes), [], {}, tabs);
+  /* moved tasks keep hub order ahead of never-moved ones; completed still last */
+  assert.equal(out.map(x => x.id).join(','), 'moved-early,moved-late,plain-early,done-moved');
+});

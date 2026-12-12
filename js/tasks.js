@@ -6,8 +6,9 @@
    - one of its tag Dates has Reminder on or a Repeat.
    It reads through the same data API as Search (tree, Home tabs, tag definitions, tag data).
    Filters are three icon buttons with drop lists. The circle at the right of a task (the outline
-   select dot) opens an action bar under it: tag or untag, move up or down among its siblings,
-   mark done or open. Completed tasks are hidden by default. */
+   select dot) opens an action bar under it: tag or untag, move up or down, mark done or open.
+   Moving writes a hub order (node field tk) so the row visibly swaps with its neighbour in this
+   page, and also swaps sibling order at home. Completed tasks are hidden by default. */
 (function () {
   'use strict';
   var U = window.Ultima, el = U.el;
@@ -65,12 +66,12 @@
         state: d.due ? (d.due.eff < t0 ? 'overdue' : d.due.eff === t0 ? 'today' : 'later') : 'nodate',
         tab: tabName(path),
         path: path.slice(0, -1).map(function (x) { return (tree.nodes[x] && tree.nodes[x].title) || 'Untitled'; }),
-        order: n.order || 0
+        order: n.order || 0, tk: n.tk != null && isFinite(+n.tk) ? +n.tk : null
       });
     });
     var rank = { overdue: 0, today: 1, later: 2, nodate: 3 };
     out.sort(function (a, b) {
-      return (a.done - b.done) || (rank[a.state] - rank[b.state]) ||
+      return (a.done - b.done) || (rank[a.state] - rank[b.state]) || hubCmp(a, b) ||
         ((a.due ? a.due.eff + a.due.time : '') < (b.due ? b.due.eff + b.due.time : '') ? -1 : 1) ||
         (a.order - b.order);
     });
@@ -110,6 +111,33 @@
     return (a + b) / 2;
   }
 
+  /* Hub order comparison: a moved task (tk set) keeps its place ahead of never-moved ones
+     in the same group; two moved tasks compare by tk. */
+  function hubCmp(a, b) {
+    if (a.tk != null && b.tk != null) return a.tk - b.tk;
+    if (a.tk != null) return -1;
+    if (b.tk != null) return 1;
+    return 0;
+  }
+
+  /* The tk assignments that swap id with its visible neighbour one step dir, or null at the
+     visible ends. When every visible row already carries a strictly rising tk, only the two
+     swapped rows change; otherwise the visible rows first get sequential tk in their current
+     order, so the swap is exactly the two neighbours trading places. */
+  function hubSwap(rows, id, dir) {
+    var i = rows.findIndex(function (r) { return r.id === id; });
+    var j = i + dir;
+    if (i < 0 || j < 0 || j >= rows.length) return null;
+    var rising = rows.every(function (r, k) { return r.tk != null && (k === 0 || r.tk > rows[k - 1].tk); });
+    if (rising) return [{ id: rows[i].id, tk: rows[j].tk }, { id: rows[j].id, tk: rows[i].tk }];
+    return rows.map(function (r, k) {
+      return { id: r.id, tk: k === i ? j : k === j ? i : k };
+    });
+  }
+
+  /* Which filter drop list a tap leaves open: tapping the open one closes it. */
+  function menuToggle(open, key) { return open === key ? null : key; }
+
   /* Filter choices survive leaving and returning within the session. Completed hidden by default. */
   var filter = { status: 'open', due: 'all', source: 'all' };
 
@@ -132,11 +160,10 @@
   async function render(box) {
     var wrap = el('div', null, 'srch tkwrap');
     var bar = el('div', null, 'tkbar');
-    var menu = el('div', null, 'abpick tkmenu');
-    menu.hidden = true;
+    var menuSlot = el('div', null, 'tkmenuslot');
     var note = el('p', '', 'srchnote');
     var list = el('div', null, 'srchres');
-    wrap.appendChild(bar); wrap.appendChild(menu); wrap.appendChild(note); wrap.appendChild(list);
+    wrap.appendChild(bar); wrap.appendChild(menuSlot); wrap.appendChild(note); wrap.appendChild(list);
     box.appendChild(wrap);
     var data = await build(), items = data.items, defs = data.defs, tree = data.tree;
     var openMenu = null;    /* which filter drop list is open: 'status' | 'due' | 'source' */
@@ -194,16 +221,20 @@
         b.appendChild(U.fields.svg(g.icon));
         b.appendChild(el('span', cur.label, 'tkflab'));
         b.appendChild(U.fields.svg('chevd', 'tkfchev'));
-        b.addEventListener('click', function () {
-          openMenu = openMenu === g.key ? null : g.key;
+        b.addEventListener('click', function (e) {
+          /* draw() rebuilds this button, detaching the tap target; without stopping the tap
+             here it reaches the document handler as an outside tap and closes the list */
+          e.stopPropagation();
+          openMenu = menuToggle(openMenu, g.key);
           draw();
         });
         bar.appendChild(b);
       });
-      menu.textContent = '';
+      menuSlot.textContent = '';
       var g = groups().filter(function (x) { return x.key === openMenu; })[0];
-      menu.hidden = !g;
       if (!g) return;
+      var menu = el('div', null, 'abpick tkmenu');
+      menu.style.display = 'block';
       menu.setAttribute('role', 'listbox');
       menu.setAttribute('aria-label', g.label);
       g.opts.forEach(function (o) {
@@ -213,9 +244,10 @@
         r.appendChild(el('span', null, 'abp-dot'));
         r.appendChild(el('span', o.label, 'abp-lab'));
         r.appendChild(el('span', g.label, 'abp-tag'));
-        r.addEventListener('click', function () { filter[g.key] = o.key; openMenu = null; draw(); });
+        r.addEventListener('click', function (e) { e.stopPropagation(); filter[g.key] = o.key; openMenu = null; draw(); });
         menu.appendChild(r);
       });
+      menuSlot.appendChild(menu);
     }
     function actBtn(icon, label, fn, disabled) {
       var b = el('button', null, 'rbtn sm tkactb');
@@ -231,13 +263,12 @@
       if (U.alerts) U.alerts.refresh();
       await reload();
     }
-    async function move(it, dir) {
+    async function moveSibling(it, dir) {
       var node = tree.get(it.id);
       if (!node) return;
       var sibs = siblings(tree, node);
       var order = moveOrder(sibs, it.id, dir);
       if (order == null) {
-        /* neighbours too tight (or already at the end): renumber, then try once more */
         var i = sibs.findIndex(function (s) { return s.id === it.id; });
         if (i + dir < 0 || i + dir >= sibs.length) return;
         for (var k = 0; k < sibs.length; k++) {
@@ -245,12 +276,25 @@
             return function (n) { if (!n.deleted) return { order: v }; };
           })(k));
         }
-        data = await build(); items = data.items; defs = data.defs; tree = data.tree;
+        var fresh = await build(); tree = fresh.tree;
         node = tree.get(it.id); sibs = siblings(tree, node);
         order = moveOrder(sibs, it.id, dir);
-        if (order == null) { draw(); return; }
+        if (order == null) return;
       }
       await U.tree.change(it.id, function (n) { if (!n.deleted) return { order: order }; });
+    }
+    /* Move visibly in this page: swap hub order with the adjacent visible row, keep the
+       sibling order at home in step, then reload once. */
+    async function move(it, dir) {
+      var rows = items.filter(shown);
+      var assign = hubSwap(rows, it.id, dir);
+      if (!assign) return;
+      for (var k = 0; k < assign.length; k++) {
+        await U.tree.change(assign[k].id, (function (v) {
+          return function (n) { if (!n.deleted) return { tk: v }; };
+        })(assign[k].tk));
+      }
+      await moveSibling(it, dir);
       await reload();
     }
     function tagPicker(it) {
@@ -281,14 +325,12 @@
       return pick;
     }
     /* The bar under the selected task: tag, move up, move down, done/open. */
-    function actionBar(it) {
+    function actionBar(it, rows) {
       var box2 = el('div', null, 'tkact');
-      var node = tree.get(it.id);
-      var sibs = node ? siblings(tree, node) : [];
-      var i = sibs.findIndex(function (s) { return s.id === it.id; });
+      var i = rows.findIndex(function (r) { return r.id === it.id; });
       box2.appendChild(actBtn('tag', 'Tag', function () { tagOpen = !tagOpen; draw(); }));
       box2.appendChild(actBtn('up', 'Move up', function () { move(it, -1); }, i <= 0));
-      box2.appendChild(actBtn('down', 'Move down', function () { move(it, 1); }, i < 0 || i >= sibs.length - 1));
+      box2.appendChild(actBtn('down', 'Move down', function () { move(it, 1); }, i < 0 || i >= rows.length - 1));
       var doneB = actBtn('check', it.done ? 'Mark open' : 'Mark done', function () { toggleDone(it); });
       if (it.done) doneB.classList.add('on');
       box2.appendChild(doneB);
@@ -339,13 +381,14 @@
         });
         row.appendChild(cb); row.appendChild(main); row.appendChild(dot);
         list.appendChild(row);
-        if (selId === it.id) list.appendChild(actionBar(it));
+        if (selId === it.id) list.appendChild(actionBar(it, rows));
       });
     }
     /* tap outside the bar, menu or selected task closes them; Escape does the same */
     document.addEventListener('click', function (e) {
       if (!wrap.isConnected || (!openMenu && !selId)) return;
       var t = e.target;
+      if (t && !t.isConnected) return;   /* a redraw detached it: the tap was inside, not outside */
       if (t && t.closest && t.closest('.tkbar, .tkmenu, .tkactwrap, .seldot')) return;
       openMenu = null; selId = null; tagOpen = false; draw();
     });
@@ -356,6 +399,6 @@
     draw();
   }
 
-  U.tasksHub = { build: build, buildFrom: buildFrom, siblings: siblings, moveOrder: moveOrder };
+  U.tasksHub = { build: build, buildFrom: buildFrom, siblings: siblings, moveOrder: moveOrder, hubSwap: hubSwap, menuToggle: menuToggle };
   U.register({ id: 'tasks', title: 'Tasks', parent: 'home', render: render });
 })();
