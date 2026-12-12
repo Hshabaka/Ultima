@@ -1,69 +1,102 @@
-/* Ultima TEST BUILD: Microsoft To Do bridge with demo data.
-   Nothing here talks to Microsoft. A local stand-in provider keeps fictional tasks in
-   localStorage so the full flow can be tried without an account:
-     - slash menu "To Do" turns a line into a task linked to the fictional Microsoft list;
+/* Ultima TEST BUILD: Microsoft To Do bridge.
+   Talks to Microsoft To Do through Microsoft Graph, using the app's existing OneDrive
+   sign-in (same app registration; the only added permission is Tasks.ReadWrite, which
+   Microsoft lists as "Create, read, update, and delete your tasks and task lists" and
+   does not need admin consent). Nothing is signed in or consented by the app itself -
+   the connection happens only when the owner taps sign-in.
+     - slash menu "To Do" turns a line into a task in the default Microsoft To Do list;
      - the Tasks home tab aggregates slash-linked tasks, Microsoft-pulled tasks and local
        task-tagged lines, each kind visibly marked;
      - references into notes use the app's own reference lines, which carry a live checkbox;
-     - title, checkbox and reminder sync both ways through a hidden task id (last write wins).
-   The real bridge would replace only TodoDemo.provider with Microsoft Graph calls. */
+     - title, checkbox and reminder sync both ways through a hidden task id (last write wins). */
 (function () {
   'use strict';
   var U = window.Ultima = window.Ultima || {};
   var el = U.el;
 
-  var LS = 'ultima.tododemo.tasks';
   var LINKS = '/todo-links.json';           // nodeId -> { taskId, m } ; lives with the app data, syncs like everything else
+  var GRAPH = 'https://graph.microsoft.com/v1.0';
 
-  /* ---------- fictional Microsoft To Do (local stand-in) ---------- */
-  function loadTasks() {
-    try { return JSON.parse(localStorage.getItem(LS) || 'null') || null; } catch (e) { return null; }
+  /* ---------- real Microsoft To Do provider (Graph) ---------- */
+  function authError() { var e = new Error('Microsoft sign-in needed'); e.kind = 'auth'; return e; }
+  async function graph(path, method, body) {
+    if (!U.odAuth || !U.odAuth.signedIn()) throw authError();
+    var tok = await U.odAuth.token();
+    if (!tok) throw authError();
+    var r;
+    try {
+      r = await fetch(GRAPH + path, {
+        method: method || 'GET',
+        headers: Object.assign({ Authorization: 'Bearer ' + tok }, body ? { 'Content-Type': 'application/json' } : {}),
+        body: body ? JSON.stringify(body) : undefined
+      });
+    } catch (x) { var n = new Error('No connection'); n.kind = 'network'; throw n; }
+    if (r.status === 401 || r.status === 403) throw authError();
+    if (!r.ok) throw new Error('graph ' + r.status);
+    if (r.status === 204) return null;
+    return r.json();
   }
-  function saveTasks(tasks) { try { localStorage.setItem(LS, JSON.stringify(tasks)); } catch (e) { /* blocked */ } }
-  function seedTasks() {
-    var day = 24 * 3600 * 1000, now = Date.now();
-    return [
-      { id: 'td1', title: 'Call the consultant about the Level 3 pour date', status: 'notStarted',
-        reminderOn: true, reminderDateTime: new Date(now + 6 * 3600 * 1000).toISOString(), dueDateTime: null,
-        body: '', createdDateTime: new Date(now - day).toISOString(), m: now - day },
-      { id: 'td2', title: "Book Carla's dentist appointment", status: 'notStarted',
-        reminderOn: false, reminderDateTime: null, dueDateTime: null,
-        body: '', createdDateTime: new Date(now - day).toISOString(), m: now - day },
-      { id: 'td3', title: 'Ask the surveyor for the updated grid file', status: 'completed',
-        reminderOn: false, reminderDateTime: null, dueDateTime: null,
-        body: '', createdDateTime: new Date(now - 2 * day).toISOString(), m: now - 3600 * 1000 }
-    ];
+  /* Graph task -> flat shape used by the UI: { id: 'listId/taskId', title, status, reminderOn,
+     reminderDateTime, dueDateTime, body, createdDateTime, m } */
+  function fromGraph(listId, t) {
+    return {
+      id: listId + '/' + t.id,
+      title: t.title || '',
+      status: t.status === 'completed' ? 'completed' : 'notStarted',
+      reminderOn: !!t.isReminderOn,
+      reminderDateTime: t.reminderDateTime && t.reminderDateTime.dateTime ? t.reminderDateTime.dateTime : null,
+      dueDateTime: t.dueDateTime && t.dueDateTime.dateTime ? t.dueDateTime.dateTime : null,
+      body: t.body && t.body.content ? t.body.content : '',
+      createdDateTime: t.createdDateTime || null,
+      m: t.lastModifiedDateTime ? Date.parse(t.lastModifiedDateTime) : 0
+    };
+  }
+  function toGraph(patch) {
+    var b = {};
+    if (patch.title !== undefined) b.title = patch.title;
+    if (patch.status !== undefined) b.status = patch.status === 'completed' ? 'completed' : 'notStarted';
+    if (patch.reminderOn !== undefined) b.isReminderOn = !!patch.reminderOn;
+    if (patch.reminderDateTime !== undefined) b.reminderDateTime = patch.reminderDateTime ? { dateTime: patch.reminderDateTime, timeZone: 'UTC' } : null;
+    if (patch.dueDateTime !== undefined) b.dueDateTime = patch.dueDateTime ? { dateTime: patch.dueDateTime, timeZone: 'UTC' } : null;
+    return b;
   }
   var provider = {
     _cache: null,
+    _defaultList: null,
     list: async function (fresh) {
       if (this._cache && !fresh) return this._cache;
-      var t = loadTasks();
-      if (!t) { t = seedTasks(); saveTasks(t); }
-      this._cache = t;
-      return t;
+      var lists = (await graph('/me/todo/lists?$top=50')).value || [];
+      var all = [];
+      for (var i = 0; i < lists.length; i++) {
+        if (lists[i].wellknownListName === 'defaultList') this._defaultList = lists[i].id;
+        var tasks = (await graph('/me/todo/lists/' + encodeURIComponent(lists[i].id) + '/tasks?$top=100')).value || [];
+        for (var j = 0; j < tasks.length; j++) all.push(fromGraph(lists[i].id, tasks[j]));
+      }
+      if (!this._defaultList && lists.length) this._defaultList = lists[0].id;
+      this._cache = all;
+      return all;
     },
     get: async function (id) {
       var t = await this.list();
       return t.filter(function (x) { return x.id === id; })[0] || null;
     },
     create: async function (title, reminderOn, reminderDateTime, dueDateTime) {
-      var t = await this.list(true);
-      var task = { id: 'td' + Date.now().toString(36) + Math.floor(Math.random() * 999), title: String(title || ''), status: 'notStarted',
-        reminderOn: !!reminderOn, reminderDateTime: reminderOn ? reminderDateTime : null,
-        dueDateTime: dueDateTime || null, body: '', createdDateTime: new Date().toISOString(), m: Date.now() };
-      t.push(task); saveTasks(t); this._cache = t;
+      var listId = this._defaultList;
+      if (!listId) { await this.list(true); listId = this._defaultList; }
+      var body = { title: String(title || ''), isReminderOn: !!reminderOn };
+      if (reminderOn && reminderDateTime) body.reminderDateTime = { dateTime: reminderDateTime, timeZone: 'UTC' };
+      if (dueDateTime) body.dueDateTime = { dateTime: dueDateTime, timeZone: 'UTC' };
+      var t = await graph('/me/todo/lists/' + encodeURIComponent(listId) + '/tasks', 'POST', body);
+      var task = fromGraph(listId, t);
+      this._cache = null;
       return task;
     },
     update: async function (id, patch) {
-      var t = await this.list(true), changed = null;
-      t = t.map(function (x) {
-        if (x.id !== id) return x;
-        changed = Object.assign({}, x, patch, { m: Date.now() });
-        return changed;
-      });
-      saveTasks(t); this._cache = t;
-      return changed;
+      var parts = String(id).split('/'), listId = parts[0], taskId = parts.slice(1).join('/');
+      var t = await graph('/me/todo/lists/' + encodeURIComponent(listId) + '/tasks/' + encodeURIComponent(taskId), 'PATCH', toGraph(patch));
+      var task = fromGraph(listId, t);
+      this._cache = null;
+      return task;
     }
   };
 
@@ -146,7 +179,7 @@
   U.todoDemoDot = function (n) {
     if (!links || !links[n.id]) return null;
     var s = el('span', null, 'tdico-inline');
-    s.title = 'Linked to Microsoft To Do (demo). The checkbox toggles the task there too.';
+    s.title = 'Linked to Microsoft To Do. The checkbox toggles the task there too.';
     s.appendChild(U.fields.svg('check'));
     return s;
   };
@@ -196,7 +229,7 @@
     var mid = el('div', null, 'tdmid');
     var tline = el('div', null, 'tdtitle');
     var tdot = el('span', null, 'tdico tdico-inline');
-    tdot.title = 'Linked to Microsoft To Do (demo)';
+    tdot.title = 'Linked to Microsoft To Do';
     tdot.appendChild(U.fields.svg('check'));
     tline.appendChild(tdot);
     tline.appendChild(el('span', task ? task.title : 'Task'));
@@ -292,14 +325,28 @@
   function renderTasks(box) {
     return (async function () {
       if (!links) await loadLinks();
-      await syncDown();
-      var tasks = await provider.list(true);
+      var tasks = [];
+      try {
+        await syncDown();
+        tasks = await provider.list(true);
+      } catch (e) {
+        if (e && e.kind === 'auth') {
+          box.appendChild(el('h1', 'Tasks', 'ptitle'));
+          box.appendChild(el('div', 'Microsoft To Do is not connected on this device. Sign in with the Microsoft account you use for To Do (one consent: read and write your tasks) and your real tasks appear here.', 'tdnotice'));
+          var b = el('button', 'Connect Microsoft To Do', 'tdcreate');
+          b.type = 'button';
+          b.addEventListener('click', function () { if (U.odAuth) U.odAuth.login(); });
+          box.appendChild(b);
+          return;
+        }
+        throw e;
+      }
       var tree = await U.tree.load();
       var linkedIds = {};
       for (var k in links) linkedIds[links[k].taskId] = k;
 
       box.appendChild(el('h1', 'Tasks', 'ptitle'));
-      box.appendChild(el('div', 'DEMO DATA - not connected to Microsoft To Do. The layout, linking and sync behavior are what the real bridge will use.', 'tdnotice'));
+      box.appendChild(el('div', 'Synced with Microsoft To Do. Checking off a task here or in Microsoft To Do updates both.', 'tdnotice'));
 
       /* Group 1: tasks linked to Microsoft (created by slash in any note). */
       box.appendChild(el('div', 'To Do - linked from your notes', 'tdhdr'));
@@ -393,7 +440,7 @@
       var task = await provider.get(editId);
       if (!task) { box.appendChild(el('p', 'Task not found.', 'gate')); return; }
       box.appendChild(el('h1', 'Edit task', 'ptitle'));
-      box.appendChild(el('div', 'DEMO - changes here write to the fictional Microsoft list, and to any linked note line.', 'tdnotice'));
+      box.appendChild(el('div', 'Changes here write to Microsoft To Do, and to any linked note line.', 'tdnotice'));
       var f1 = el('div', null, 'tdfield');
       f1.appendChild(el('label', 'Task', 'tdlbl'));
       var titleIn = el('input', null, 'tdinput');
@@ -469,8 +516,8 @@
 
   var origRefresh = U.refresh;
   U.refresh = function () {
-    var p = loadLinks();
-    return p.then(function () { return provider.list(true); }).then(function () { return syncDown(); }).then(function () { origRefresh(); });
+    var p = loadLinks().catch(function () {});
+    return p.then(function () { return provider.list(true); }).then(function () { return syncDown(); }).catch(function () { /* offline or not signed in: the tab handles it on open */ }).then(function () { origRefresh(); });
   };
 
   U.register({ id: 'tasks', title: 'Tasks', parent: 'home', render: function (box) { return seed().then(function () { return renderTasks(box); }); } });
