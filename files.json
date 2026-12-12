@@ -1,5 +1,5 @@
 {
- "v": "cb780cb073",
+ "v": "20d872f308",
  "files": [
   "./",
   "index.html",
@@ -46,20 +46,21 @@
   "js/tree.js",
   "js/viewer.js",
   "js/zip.js",
+  "js/vendor/VENDOR.md",
   "js/vendor/pdf.min.js",
   "js/vendor/pdf.worker.part1.txt",
   "js/vendor/pdf.worker.part2.txt",
   "js/vendor/pdf.worker.part3.txt"
  ],
  "sha256": {
-  "index.html": "5b52785ad67083a82f325af9299da9cfbdf95692a97e1edbadc3361991da36a5",
+  "index.html": "7a35d31e75b5d4369f5bec16c41943bd8db8b0b02da47d9c3e2d993ae77b684e",
   "manifest.webmanifest": "984d12336fed3951955a200a4ef302740e0a69718a37edcf495481eaea511230",
   "sw.js": "25350e401b0fb650d2c0f086d84adb000b75a1713d939ef6a319034ba77f8a65",
-  "viewer.html": "ce82496b75fab33142f3370358cca5a0274b911e63397e9bb7ec0fd214ebe66e",
-  "css/app.css": "754655b3f234963faa1683f528d58afb7518dc3e8f35e31036bb16ad64fedddb",
+  "viewer.html": "8a560425b26ee95cb71e62d98aff2a9f50113e5b1d96a5021f55ac8d51e250e7",
+  "css/app.css": "0b62a143072ccc50bee80ac175edb422b1a32c50dd0b5e4a16d46997d4d9e185",
   "css/viewer.css": "98d00c768e2ea9ce09fd8f70e4160339c0a75a71c394fb02f3b9f4444b0ff56a",
   "js/alerts.js": "8e5036e3045d4a514532459aeb22497946a9c49920d476281a1dd1bbf4ae16a1",
-  "js/app.js": "63b4bff491ee78c845c838df39b0efab62b3988ebc5a5f61f8c9b661b0bff530",
+  "js/app.js": "f2a15320e1115195d95a906c0804dbbfc0f730727ab63f4b6c7f5b3fee516d6e",
   "js/audio.js": "14a2f02da077e9e59f4bbd0634dde3cf02ddc5ac5a8ac77f2f3272eccc1adbb0",
   "js/auth.js": "7a131a4223b66ccf5ac854eb401f338474273d9bb5d07025d762f771810d7128",
   "js/backup.js": "0da8cddafcc140a259211e009581998b7c5add41e351293e5db8465af154985b",
@@ -96,10 +97,11 @@
   "js/tree.js": "05c1c775a39524551308c9401e9a1b601c1efe884d9777bbe7bef0541c564db6",
   "js/viewer.js": "db6d015415232b383755b9daeee16c610f26435a74ecef0fb91161f061880489",
   "js/zip.js": "4ef291868deaa86e6e53cd1b5c05185c82f12b52eea2dea5b3f83cdabb57ca67",
-  "js/vendor/pdf.min.js": "9b6b8be199501ec05ada2e2737a562e3ecd18cdfc9dc5f444d6086e6263c516e",
-  "js/vendor/pdf.worker.part1.txt": "36ae5e15cb068c5b3b967af2bd822ad336c51e54da0fc045263673939dd1d575",
-  "js/vendor/pdf.worker.part2.txt": "29242b1357c11674c299214828c29236ea569ba323537380fdaa09c3f28ecd83",
-  "js/vendor/pdf.worker.part3.txt": "2c8fc852b5225331ae977d06f871c050d430390b60fe58a5bc47c443f849b46e",
-  "./": "5b52785ad67083a82f325af9299da9cfbdf95692a97e1edbadc3361991da36a5"
+  "js/vendor/VENDOR.md": "535455969068136a0c9e42c362b3e865f69fc3ab6fc5e6fcf66e58ff0569c6e6",
+  "js/vendor/pdf.min.js": "978fd1b2d134a98e98966186a97777bebf87d8e770dadab1ece3687e21a5aa6c",
+  "js/vendor/pdf.worker.part1.txt": "bb247afed5ee7594bfdeedbe7158e9e3152a25aa8ac09cc5f912481b0cae35d9",
+  "js/vendor/pdf.worker.part2.txt": "3a340b4a268b48609d97c4d1a6f90b1b4650e344848ee0e4ab01c8230469d070",
+  "js/vendor/pdf.worker.part3.txt": "2d235a28379646855858b83f1b3e12bbe05033e7701f0a1a51b2ddf9e26b3cd8",
+  "./": "7a35d31e75b5d4369f5bec16c41943bd8db8b0b02da47d9c3e2d993ae77b684e"
  }
 }

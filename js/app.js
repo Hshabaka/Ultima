@@ -125,8 +125,11 @@
       odArc.setAttribute('stroke-dasharray', (left * 100 / (guess.end - guess.start)).toFixed(3) + ' 100');
     }
     var label = denied ? 'OneDrive needs sign-in' : due ? 'Estimated OneDrive renewal time reached' : soon ? 'OneDrive renewal estimated within 5 minutes' : '';
+    /* Sync state rides along too, so offline/waiting is reachable without
+       opening Settings (screen reader and tooltip). */
+    var syncText = U.sync && U.sync.text ? U.sync.text() : '';
     btn.setAttribute('aria-label', label ? 'Account: ' + label : btn.classList.contains('on') ? 'Account, connected' : 'Sign in, not connected');
-    btn.title = label || (btn.classList.contains('on') ? 'Connected' : 'Not connected');
+    btn.title = label || syncText || (btn.classList.contains('on') ? 'Connected' : 'Not connected');
 
     if (odBadge && odBadge.isConnected) {
       odBadge.classList.toggle('needs-signin', denied);
@@ -336,6 +339,7 @@
       box.appendChild(r2);
 
       stEl = el('div', U.sync.text(), 'note');
+      stEl.setAttribute('aria-live', 'polite');
       box.appendChild(stEl);
       var syncNote = stEl;
       var manual = el('button', 'Sync now', 'ubtn');
