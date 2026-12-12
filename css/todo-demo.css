@@ -36,3 +36,22 @@
 .tdico-inline svg{width:12px;height:12px;stroke-width:3}
 .tdchips{display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap}
 .tddtbtn{text-align:left;cursor:pointer}
+
+.tdaction-icon{display:none}
+
+/* Desktop Tasks view only. Keep the mobile and note layouts unchanged. */
+@media (min-width:900px){
+  #view:has(>.tdchips){--tasks-width:min(736px, calc(100% - 48px))}
+  #view:has(>.tdchips)>:is(.tdchips,.tdrow,.tdhdr,.tdmeta){width:var(--tasks-width);box-sizing:border-box;margin-inline:auto}
+  #view>.tdchips{margin-top:18px;margin-bottom:12px;align-items:center;gap:8px}
+  #view>.tdchips>.gchip:last-child{margin-left:4px}
+  #view:has(>.tdchips)>.tdrow{display:grid;grid-template-columns:22px minmax(0,1fr) 32px 32px 28px;gap:8px;align-items:center;margin-bottom:7px;padding:8px 10px 8px 12px}
+  #view:has(>.tdchips)>.tdrow>.cbx{grid-column:1;grid-row:1;margin-top:0}
+  #view:has(>.tdchips)>.tdrow>.tdmid{grid-column:2;grid-row:1;overflow-wrap:anywhere}
+  #view:has(>.tdchips)>.tdrow>.tdaction{grid-column:3;grid-row:1;margin-top:0;padding:0;width:32px;height:30px;display:grid;place-items:center}
+  #view:has(>.tdchips)>.tdrow>.tdaction-chevr{grid-column:4}
+  #view>.tdrow .tdaction-label{display:none}
+  #view>.tdrow .tdaction-icon{display:block;width:16px;height:16px}
+  #view:has(>.tdchips)>.tdrow>.seldot{grid-column:5;grid-row:1;width:28px;margin-left:0}
+  #view:has(>.tdchips)>.tdrow>.seldot:hover{background:var(--hov)}
+}
