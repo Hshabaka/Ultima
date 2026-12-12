@@ -106,6 +106,18 @@
 
     fail: function (id, msg) { errs[id] = msg; },
 
+    /* The recording as a data URL (waiting copy first, else the cloud), or null.
+       Used by Backup's include-recordings export; never deletes anything. */
+    fetchData: async function (id) {
+      var w = (await waiting()).filter(function (x) { return x.nid === id; })[0];
+      if (w && w.data) return w.data;
+      var rs = liveStores();
+      for (var i = 0; i < rs.length; i++) {
+        try { return (await rs[i].api.download(path(id))).text; } catch (e) { /* try the next store */ }
+      }
+      return null;
+    },
+
     /* The one-line message for audio that is not in the cloud yet ('' when there is nothing to say). */
     note: function (id) {
       return errs[id] || (pend[id] ? 'Uploading' : '');

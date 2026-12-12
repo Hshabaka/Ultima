@@ -241,3 +241,31 @@ test('signed out: snapshot (read/export) works, restore (import/edit) refuses', 
   await assert.rejects(() => out.U.data.restore('/nodes/task1.json', '{}', 'merge'), /Sign in before editing/);
   await assert.rejects(() => out.U.data.restoreQueue({ nid: 'x', data: 'data:audio/webm;base64,AA==' }), /Sign in before importing/);
 });
+
+test('auto snapshots: retention keeps newest five, exports never nest snapshots', async () => {
+  const fx = fixture();
+  const app = makeApp(fx);
+  const paths = Array.from({ length: 8 }, (_, i) => `/backups/ultima-2026120${i + 1}-0900.json`);
+  assert.deepEqual([...app.U.backup.pruneSnapshots(paths.concat('/nodes/x.json'), 5)],
+    paths.slice(0, 3));
+  const name = await app.U.backup.snapshotNow(new Date(2026, 11, 12, 9, 30));
+  assert.equal(name, '/backups/ultima-20261212-0930.json');
+  const snap = JSON.parse(app.files.get(name.toLowerCase()).content);
+  assert.equal(snap.kind, 'snapshot');
+  assert.ok(snap.files['/nodes/task1.json'], 'snapshot holds live files');
+  assert.ok(!Object.keys(snap.files).some(p => p.startsWith('/backups/')), 'no nested snapshots');
+  assert.ok(!JSON.stringify(snap).includes('token'), 'no tokens in snapshot');
+  const built = app.U.backup.build('raw', await app.U.data.snapshot(), new Date(2026, 11, 12));
+  const imported = app.U.backup.parseImport(built.bytes);
+  assert.ok(!imported.files.some(f => f.path.startsWith('/backups/')), 'export excludes snapshots');
+});
+
+test('export with fetched cloud recordings carries them under recordings/', async () => {
+  const fx = fixture();
+  const app = makeApp(fx);
+  const built = app.U.backup.build('full', await app.U.data.snapshot(), new Date(2026, 11, 12),
+    { recordings: [{ id: 'reccloud', bytes: new Uint8Array([1, 2, 3, 4]) }] });
+  assert.deepEqual([...built.manifest.recordings.map(r => r.entry)], ['recordings/reccloud.webm']);
+  const imported = app.U.backup.parseImport(built.bytes);
+  assert.ok(imported.files.length > 0, 'full export still imports from its raw half');
+});

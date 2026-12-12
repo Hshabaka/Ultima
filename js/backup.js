@@ -62,6 +62,7 @@
   function collect(snapshot) {
     var files = [], pending = 0, conflicts = 0, dirty = 0;
     (snapshot.files || []).forEach(function (r) {
+      if (/^\/backups\//i.test(r.path)) return;   /* auto snapshots never nest inside an export */
       if (r.deleted) { pending++; return; }
       if (r.conflict) conflicts++;
       if (r.dirty) dirty++;
@@ -402,7 +403,7 @@
   }
 
   /* kind: 'full' | 'raw' | 'markdown'. -> { bytes, filename, manifest } */
-  function build(kind, snapshot, now) {
+  function build(kind, snapshot, now, extra) {
     now = now || new Date();
     var manifest = { app: 'ultima', kind: kind, format: FORMAT, v: FORMAT, created: now.toISOString() };
     var entries = [];
@@ -422,6 +423,11 @@
       'Sign-in tokens, sync revs, cursors and account bindings are not exported.',
       'Voice audio already uploaded and cloud files live in Dropbox/OneDrive only and are not in this zip; recordings still waiting on the device are under queue/.'
     ];
+    if (extra && extra.recordings && extra.recordings.length) {
+      manifest.recordings = extra.recordings.map(function (r) { return { id: r.id, entry: 'recordings/' + r.id + '.webm', bytes: r.bytes.length }; });
+      extra.recordings.forEach(function (r) { entries.push({ name: 'recordings/' + r.id + '.webm', data: r.bytes }); });
+      manifest.notes.push('recordings/ holds the uploaded voice audio fetched from your cloud for this export.');
+    }
     entries.unshift({ name: MANIFEST, data: enc.encode(JSON.stringify(manifest, null, 1) + '\n') });
     var base = kind === 'full' ? 'ultima-export-' : kind === 'raw' ? 'ultima-raw-' : 'ultima-markdown-';
     return { bytes: U.zip.write(entries, now), filename: base + stamp(now) + '.zip', manifest: manifest };
@@ -488,6 +494,20 @@
       used[q.entry] = 1;
       total += e.size;
       queue.push({ nid: q.nid, data: 'data:audio/webm;base64,' + b64encode(e.data) });
+    });
+    /* Cloud recordings fetched into the export ride along; on import they join
+       the waiting list so they upload again like any restored recording. */
+    (Array.isArray(manifest.recordings) ? manifest.recordings : []).forEach(function (r) {
+      if (!r || !/^[\w-]+$/.test(r.id || '') || r.entry !== 'recordings/' + r.id + '.webm') {
+        throw new Error('The export lists a recording Ultima will not restore. Nothing was imported.');
+      }
+      var e = byName[r.entry];
+      if (!e) throw new Error('The export is corrupt or incomplete (a recording). Nothing was imported.');
+      used[r.entry] = 1;
+      total += e.size;
+      if (!queue.some(function (q) { return q.nid === r.id; })) {
+        queue.push({ nid: r.id, data: 'data:audio/webm;base64,' + b64encode(e.data) });
+      }
     });
     if (total > 512 * 1024 * 1024) throw new Error('This export is too large to import safely. Nothing was imported.');
     entries.forEach(function (e) {
@@ -566,20 +586,37 @@
     setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
   }
 
-  async function exportNow(kind, note) {
+  async function exportNow(kind, note, opts) {
     try {
       if (U.session.signedIn() && U.outline && U.outline.flushAndCheck && !await U.outline.flushAndCheck()) {
         if (note) note.textContent = 'An edit is still not saved. Retry it, then export.';
         return false;
       }
       var snapshot = await U.data.snapshot();
-      var built = build(kind, snapshot, new Date());
+      var extra = null, fetched = 0, missed = 0;
+      if (opts && opts.recordings && U.audio && U.audio.fetchData) {
+        var ids = [];
+        (snapshot.files || []).forEach(function (r) {
+          if (!/^\/nodes\//i.test(r.path) || r.deleted) return;
+          try { var n = JSON.parse(r.content); if (n && n.a && +n.a.dur > 0 && n.id) ids.push(String(n.id)); } catch (e) { /* unreadable node: no recording to fetch */ }
+        });
+        var recs = [];
+        for (var i = 0; i < ids.length; i++) {
+          var data = await U.audio.fetchData(ids[i]);
+          var du = data && dataUrl(data);
+          if (du) { recs.push({ id: ids[i], bytes: du.bytes }); fetched++; } else missed++;
+        }
+        extra = { recordings: recs };
+      }
+      var built = build(kind, snapshot, new Date(), extra);
       download(built.bytes, built.filename);
       if (note) {
         var c = built.manifest.raw ? built.manifest.raw.counts : null;
         note.textContent = 'Exported ' + built.filename + (c ? ' — ' + c.files + ' files' +
           (c.queue ? ', ' + c.queue + ' waiting recording(s)' : '') +
-          (c.pendingDeletes ? '. ' + c.pendingDeletes + ' pending deletion(s) left out.' : '.') : '.');
+          (c.pendingDeletes ? '. ' + c.pendingDeletes + ' pending deletion(s) left out.' : '.') : '.') +
+          (fetched ? ' ' + fetched + ' cloud recording(s) included.' : '') +
+          (missed ? ' ' + missed + ' recording(s) could not be fetched.' : '');
       }
       return true;
     } catch (e) {
@@ -654,7 +691,7 @@
     if (again) again();
   }
 
-  function exportRow(box, label, noteText, kind, note) {
+  function exportRow(box, label, noteText, kind, note, recBox) {
     var row = el('div', null, 'row');
     var left = el('div');
     left.appendChild(el('span', label));
@@ -662,17 +699,84 @@
     row.appendChild(left);
     var b = el('button', 'Export');
     b.type = 'button';
-    b.onclick = async function () { b.disabled = true; await exportNow(kind, note); b.disabled = false; };
+    b.onclick = async function () { b.disabled = true; await exportNow(kind, note, { recordings: !!(recBox && recBox.checked) }); b.disabled = false; };
     row.appendChild(b);
     box.appendChild(row);
     return b;
   }
 
+
+  /* ---------- automatic snapshots to the connected app folder ----------
+     One JSON file per snapshot under /backups/, holding every live file's text
+     (the same set a raw export carries; tokens/revs never included). It syncs
+     like any file, so it lands in OneDrive/Dropbox beside the data. Snapshots
+     are excluded from exports and from later snapshots. Retention keeps the
+     newest KEEP; older ones are removed (the removal syncs too). */
+  var SNAP_DIR = '/backups/', SNAP_KEEP = 5, AUTO_KEY = 'ultima.autobackup', AUTO_LAST = 'ultima.autobackup.last';
+  function autoMode() {
+    try { var m = localStorage.getItem(AUTO_KEY); return m === 'off' || m === 'daily' ? m : 'weekly'; }
+    catch (e) { return 'weekly'; }
+  }
+  function snapshotName(now) { return SNAP_DIR + 'ultima-' + stamp(now) + '.json'; }
+  /* Which snapshot paths to remove so the newest `keep` stay. Pure, for tests. */
+  function pruneSnapshots(paths, keep) {
+    var sorted = paths.filter(function (x) { return /^\/backups\/ultima-\d{8}-\d{4}\.json$/i.test(x); }).sort();
+    return sorted.slice(0, Math.max(0, sorted.length - keep));
+  }
+  async function snapshotNow(now) {
+    now = now || new Date();
+    var c = collect(await U.data.snapshot()), files = {};
+    c.files.forEach(function (f) { files[f.path] = f.content; });
+    var body = JSON.stringify({ app: 'ultima', kind: 'snapshot', v: FORMAT, created: now.toISOString(), files: files, queue: c.queue });
+    await U.data.save(snapshotName(now), body);
+    var existing = (await U.data.list(SNAP_DIR)).map(function (r) { return r.path; });
+    var drop = pruneSnapshots(existing, SNAP_KEEP);
+    for (var i = 0; i < drop.length; i++) await U.data.remove(drop[i]);
+    try { localStorage.setItem(AUTO_LAST, String(now.getTime())); } catch (e) { /* storage blocked */ }
+    return snapshotName(now);
+  }
+  var autoBusy = false;
+  async function maybeAutoSnapshot() {
+    if (autoBusy || !U.session.signedIn()) return false;
+    var mode = autoMode();
+    if (mode === 'off') return false;
+    var last = 0;
+    try { last = +localStorage.getItem(AUTO_LAST) || 0; } catch (e) { /* storage blocked */ }
+    var due = mode === 'daily' ? 86400000 : 7 * 86400000;
+    if (Date.now() - last < due) return false;
+    autoBusy = true;
+    try { await snapshotNow(new Date()); return true; }
+    catch (e) { return false; }   /* a failed snapshot never blocks the app; next open retries */
+    finally { autoBusy = false; }
+  }
+
   function settingsBuild(box, again) {
     var note = el('div', '', 'note');
-    exportRow(box, 'Export everything', 'One zip: raw files (restorable) + readable Markdown.', 'full', note);
-    exportRow(box, 'Raw only', 'Every local file exactly as stored. Import restores this.', 'raw', note);
-    exportRow(box, 'Markdown only', 'Readable pages, tags, dates, media as real files.', 'markdown', note);
+    var recRow = el('div', null, 'row');
+    recRow.appendChild(el('span', 'Include cloud voice recordings'));
+    var recBox = el('input'); recBox.type = 'checkbox';
+    recBox.setAttribute('aria-label', 'Include cloud voice recordings in exports');
+    recRow.appendChild(recBox);
+    box.appendChild(recRow);
+    box.appendChild(el('div', 'Fetches uploaded audio from your cloud into the zip under recordings/. Off by default; waiting recordings are always included.', 'note'));
+    exportRow(box, 'Export everything', 'One zip: raw files (restorable) + readable Markdown.', 'full', note, recBox);
+    exportRow(box, 'Raw only', 'Every local file exactly as stored. Import restores this.', 'raw', note, recBox);
+    exportRow(box, 'Markdown only', 'Readable pages, tags, dates, media as real files.', 'markdown', note, recBox);
+    var autoRow = el('div', null, 'row');
+    autoRow.appendChild(el('span', 'Automatic snapshot'));
+    var autoSel = el('select');
+    autoSel.setAttribute('aria-label', 'Automatic snapshot schedule');
+    [['weekly', 'Weekly'], ['daily', 'Daily'], ['off', 'Off']].forEach(function (x) {
+      var o = el('option', x[1]); o.value = x[0]; autoSel.appendChild(o);
+    });
+    autoSel.value = autoMode();
+    autoSel.onchange = function () {
+      try { localStorage.setItem(AUTO_KEY, autoSel.value); } catch (e) { /* storage blocked */ }
+      if (autoSel.value !== 'off') maybeAutoSnapshot();
+    };
+    autoRow.appendChild(autoSel);
+    box.appendChild(autoRow);
+    box.appendChild(el('div', 'While Ultima is open, saves a dated snapshot of all files into the connected app folder under backups/, keeping the newest ' + SNAP_KEEP + '. Tokens are never included.', 'note'));
     var row = el('div', null, 'row');
     var left = el('div');
     left.appendChild(el('span', 'Import'));
@@ -812,6 +916,6 @@
   U.backup = {
     FORMAT: FORMAT, collect: collect, parseSnapshot: parseSnapshot, build: build,
     parseImport: parseImport, planImport: planImport, applyImport: applyImport,
-    exportNow: exportNow, settingsBuild: settingsBuild, hasLocal: hasLocal, renderReadOnly: renderReadOnly
+    exportNow: exportNow, settingsBuild: settingsBuild, maybeAutoSnapshot: maybeAutoSnapshot, snapshotNow: snapshotNow, pruneSnapshots: pruneSnapshots, hasLocal: hasLocal, renderReadOnly: renderReadOnly
   };
 })();

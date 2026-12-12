@@ -80,3 +80,20 @@ One page app. Live at https://hshabaka.github.io/Ultima/
   never rewritten at an older version. Pages and folders the user creates are one file each
   in `/nodes/`, named by a random id, and the tree is built on the device (`js/tree.js`);
   page addresses look like `#/p/<id>`.
+
+## Backups, deletion and tombstones
+
+- Settings > Backup exports a zip (raw + readable Markdown). Tick "Include cloud
+  voice recordings" to fetch uploaded audio into the zip too; waiting recordings
+  are always included. Tokens are never exported.
+- Automatic snapshot (Settings > Backup, weekly by default) writes one dated JSON
+  file under `/backups/` in the connected app folder while Ultima is open, keeping
+  the newest 5. A snapshot holds every live file's text and waiting recordings,
+  never tokens or sync state, and snapshots never nest inside exports or each other.
+- Deleting a page is soft: it stays in Settings > Delete > Pages with everything
+  under it until permanently deleted there. An Undo bar offers one-tap restore
+  right after deleting. Conflict losers are kept 5 days in Recovered.
+- File tombstones (a delete not yet received by every connected store) are kept
+  until each connected store acknowledges the delete; only then is the local
+  record dropped. Nothing is compacted away while a store is paused or offline,
+  so a delete can never silently resurrect from a store that never heard of it.
