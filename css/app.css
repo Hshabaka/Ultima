@@ -794,15 +794,31 @@ main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 .stags{display:flex;flex-wrap:wrap;gap:4px;margin-top:2px}
 .srch mark{background:color-mix(in srgb,var(--focus) 28%,transparent);color:inherit;border-radius:3px;padding:0 1px}
 
-/* Tasks hub: filter chip rows over the search row look */
-.tkbar{display:flex;flex-direction:column;gap:6px;padding:6px 6px 2px}
-.tkrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-.tklab{flex:none;width:44px;font-size:12px;color:var(--muted)}
+/* Tasks hub: three filter icon buttons with drop lists, over the search row look */
+.tkbar{display:flex;gap:8px;padding:6px 6px 2px}
+.tkfbtn{flex:1;min-width:0;height:36px;padding:0 10px;border-radius:18px;border:1px solid var(--line);background:var(--chipbg);box-shadow:var(--chsh);color:var(--f2);font:inherit;font-size:13.5px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.tkfbtn svg{width:16px;height:16px;flex:none}
+.tkfbtn .tkfchev{width:13px;height:13px;color:var(--muted)}
+.tkflab{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tkfbtn.on{border-color:var(--ring);box-shadow:0 0 0 1px var(--ring),var(--chsh);color:var(--fg)}
+.tkfbtn:hover{background:var(--act)}
+.tkmenu{margin:8px 6px 2px}
 .tkitem{cursor:default}
+.tkitem.sel{background:var(--hov)}
 .tkitem .smain{flex:1;cursor:pointer}
 .tkitem .cbx{margin-top:2px}
 .tkdone{text-decoration:line-through;color:var(--muted)}
 .tkover{color:var(--err)}
+/* action bar under the selected task, round buttons like the select bar */
+.tkactwrap{padding:2px 6px 10px;border-bottom:1px solid var(--line)}
+.tkact{display:flex;align-items:center;justify-content:center;gap:10px;padding:6px 0 2px}
+.tkact .rbtn{width:40px;height:40px}
+.tkact .rbtn svg{width:20px;height:20px}
+.tkact .rbtn.on{border-color:var(--ring);box-shadow:0 0 0 1px var(--ring),var(--chsh);color:var(--teal)}
+.tkact .rbtn:disabled{opacity:.35;cursor:default}
+.tktags{margin-top:8px}
+.tktagck{width:17px;height:17px;margin-left:auto;color:var(--teal);flex:none}
+.pkrow.tgrow.on{border-color:var(--ring)}
 
 /* Graph page */
 .gwrap{position:relative;height:calc(100vh - var(--hh) - env(safe-area-inset-top));height:calc(100dvh - var(--hh) - 2px - env(safe-area-inset-top));min-height:260px;display:flex;flex-direction:column;margin-bottom:calc(-72px - env(safe-area-inset-bottom))}
@@ -847,11 +863,11 @@ main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 #pathbox:focus-within{border-color:var(--focus)}
 
 /* multi-select: a very faint dot at the right end of each line; three actions replace the five bottom buttons */
-.oline .seldot{order:10;flex:none;width:22px;height:29px;margin-left:2px;border:0;background:transparent;padding:0;cursor:pointer;display:grid;place-items:center;border-radius:6px}
-.oline .seldot::before{content:"";width:9px;height:9px;border-radius:50%;box-sizing:border-box;border:1px solid rgba(120,124,130,.28);background:transparent;transition:background .12s,border-color .12s}
-.oline .seldot.on::before{background:#5f6368;border-color:#5f6368}
-:root[data-theme=dark] .oline .seldot::before,:root[data-theme=oled] .oline .seldot::before{border-color:rgba(200,204,210,.22)}
-:root[data-theme=dark] .oline .seldot.on::before,:root[data-theme=oled] .oline .seldot.on::before{background:#b4b7bc;border-color:#b4b7bc}
+.oline .seldot,.tkitem .seldot{order:10;flex:none;width:22px;height:29px;margin-left:2px;border:0;background:transparent;padding:0;cursor:pointer;display:grid;place-items:center;border-radius:6px}
+.oline .seldot::before,.tkitem .seldot::before{content:"";width:9px;height:9px;border-radius:50%;box-sizing:border-box;border:1px solid rgba(120,124,130,.28);background:transparent;transition:background .12s,border-color .12s}
+.oline .seldot.on::before,.tkitem .seldot.on::before{background:#5f6368;border-color:#5f6368}
+:root[data-theme=dark] .oline .seldot::before,:root[data-theme=oled] .oline .seldot::before,.tkitem .seldot::before{border-color:rgba(200,204,210,.22)}
+:root[data-theme=dark] .oline .seldot.on::before,:root[data-theme=oled] .oline .seldot.on::before,.tkitem .seldot.on::before{background:#b4b7bc;border-color:#b4b7bc}
 .oline:has(.ltxt.head)>.seldot{height:34px}
 #selbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom) + 44px);display:none;align-items:center;gap:12px;z-index:30}
 body.selmode #selbar{display:flex}

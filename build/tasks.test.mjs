@@ -58,3 +58,32 @@ test('Tasks hub gathers checkbox, capture-tab, task-tag and reminder lines from 
   assert.equal(byId.reminded.state, 'today');
   assert.equal(ids[ids.length - 1], 'cb-done');   /* completed sorts last */
 });
+
+test('moveOrder swaps a task with its neighbour and stops at the ends', () => {
+  const sibs = [{ id: 'a', order: 0 }, { id: 'b', order: 10 }, { id: 'c', order: 20 }];
+  const { moveOrder } = hub();
+  assert.equal(moveOrder(sibs, 'b', -1), -1);        /* before a */
+  assert.equal(moveOrder(sibs, 'b', 1), 21);          /* after c */
+  assert.equal(moveOrder(sibs, 'c', -1), 5);          /* between a and b */
+  assert.equal(moveOrder(sibs, 'a', 1), 15);          /* between b and c */
+  assert.equal(moveOrder(sibs, 'a', -1), null);       /* already first */
+  assert.equal(moveOrder(sibs, 'c', 1), null);        /* already last */
+  assert.equal(moveOrder([{ id: 'a', order: 0 }, { id: 'b', order: 0 }, { id: 'c', order: 0 }], 'c', -1), null); /* too tight: renumber first */
+});
+
+test('siblings at the top level stay within the same Home tab', () => {
+  const nodes = [
+    node('cap1', { tab: 'tasks', order: 2 }),
+    node('work1', { tab: 'work', order: 1 }),
+    node('cap2', { tab: 'tasks', order: 3 }),
+    node('kid1', { parent: 'work1', order: 1 }),
+    node('kid2', { parent: 'work1', order: 2 })
+  ];
+  const tree = treeOf(nodes);
+  tree.children = parent => nodes
+    .filter(n => (n.parent || null) === (parent || null) && !n.deleted)
+    .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1));
+  const { siblings } = hub();
+  assert.deepEqual(siblings(tree, tree.nodes.cap1).map(s => s.id), ['cap1', 'cap2']);
+  assert.deepEqual(siblings(tree, tree.nodes.kid1).map(s => s.id), ['kid1', 'kid2']);
+});

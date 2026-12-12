@@ -4,8 +4,10 @@
    - it is a root line filed under the built-in "tasks" tab (where new captures land), or
    - it carries a task tag (a tag definition with task: true, e.g. #Task), or
    - one of its tag Dates has Reminder on or a Repeat.
-   It reads through the same data API as Search (tree, Home tabs, tag definitions, tag data)
-   and writes only the checkbox, through U.tree.change. Completed tasks are hidden by default. */
+   It reads through the same data API as Search (tree, Home tabs, tag definitions, tag data).
+   Filters are three icon buttons with drop lists. The circle at the right of a task (the outline
+   select dot) opens an action bar under it: tag or untag, move up or down among its siblings,
+   mark done or open. Completed tasks are hidden by default. */
 (function () {
   'use strict';
   var U = window.Ultima, el = U.el;
@@ -59,7 +61,7 @@
       });
       var path = tree.path(id);
       out.push({
-        id: id, title: n.title || '', cb: n.cb || 0, done: done, tags: tags, due: d.due,
+        id: id, title: n.title || '', cb: n.cb || 0, done: done, tags: tags, due: d.due, parent: n.parent || null,
         state: d.due ? (d.due.eff < t0 ? 'overdue' : d.due.eff === t0 ? 'today' : 'later') : 'nodate',
         tab: tabName(path),
         path: path.slice(0, -1).map(function (x) { return (tree.nodes[x] && tree.nodes[x].title) || 'Untitled'; }),
@@ -80,7 +82,32 @@
     var recs = await U.data.list(U.tags.TDIR), tdata = {};
     recs.forEach(function (r) { var d = U.tags.parseData(r); tdata[d.id] = d; });
     var tabs = U.home && U.home.load ? await U.home.load() : [];
-    return buildFrom(tree, defs, tdata, tabs);
+    return { items: buildFrom(tree, defs, tdata, tabs), defs: defs, tree: tree };
+  }
+
+  /* Siblings a task moves among: same parent, and at the top level the same Home tab
+     (root lines of other tabs are not its neighbours). Sorted like the tree sorts them. */
+  function siblings(tree, node) {
+    return tree.children(node.parent || null).filter(function (s) {
+      return node.parent || (s.tab || '') === (node.tab || '');
+    });
+  }
+
+  /* The order value that moves id one step dir (-1 up, 1 down) among sorted siblings,
+     or null at the end. Midpoint between the new neighbours, like outline orderAfter. */
+  function moveOrder(sibs, id, dir) {
+    var i = sibs.findIndex(function (s) { return s.id === id; });
+    var j = i + dir;
+    if (i < 0 || j < 0 || j >= sibs.length) return null;
+    var rest = sibs.filter(function (s) { return s.id !== id; });
+    var at = dir < 0 ? j : j;   /* insert position in rest: before j going up, after j going down */
+    var a = at > 0 ? rest[at - 1].order : null;
+    var b = at < rest.length ? rest[at].order : null;
+    if (a == null && b == null) return 0;
+    if (a == null) return b - 1;
+    if (b == null) return a + 1;
+    if (b - a < 1e-7) return null;   /* too tight: caller renumbers the siblings first */
+    return (a + b) / 2;
   }
 
   /* Filter choices survive leaving and returning within the session. Completed hidden by default. */
@@ -105,12 +132,22 @@
   async function render(box) {
     var wrap = el('div', null, 'srch tkwrap');
     var bar = el('div', null, 'tkbar');
+    var menu = el('div', null, 'abpick tkmenu');
+    menu.hidden = true;
     var note = el('p', '', 'srchnote');
     var list = el('div', null, 'srchres');
-    wrap.appendChild(bar); wrap.appendChild(note); wrap.appendChild(list);
+    wrap.appendChild(bar); wrap.appendChild(menu); wrap.appendChild(note); wrap.appendChild(list);
     box.appendChild(wrap);
-    var items = await build();
+    var data = await build(), items = data.items, defs = data.defs, tree = data.tree;
+    var openMenu = null;    /* which filter drop list is open: 'status' | 'due' | 'source' */
+    var selId = null;       /* the task whose action bar is open */
+    var tagOpen = false;    /* the tag picker inside the action bar */
 
+    async function reload() {
+      data = await build(); items = data.items; defs = data.defs; tree = data.tree;
+      if (selId && !items.some(function (it) { return it.id === selId; })) { selId = null; tagOpen = false; }
+      draw();
+    }
     function sources() {
       var seen = {}, out = [];
       items.forEach(function (it) {
@@ -132,50 +169,150 @@
       }
       return true;
     }
-    function chipRow(label, key, opts) {
-      var row = el('div', null, 'tkrow');
-      row.appendChild(el('span', label, 'tklab'));
-      opts.forEach(function (o) {
-        var b = el('button', o.label, 'gchip' + (filter[key] === o.key ? ' on' : ''));
+    function groups() {
+      return [
+        { key: 'status', label: 'Show', icon: 'checkbox', opts: [
+          { key: 'open', label: 'Open' }, { key: 'all', label: 'All' }, { key: 'done', label: 'Completed' } ] },
+        { key: 'due', label: 'Due', icon: 'date', opts: [
+          { key: 'all', label: 'Any date' }, { key: 'overdue', label: 'Overdue' },
+          { key: 'today', label: 'Today' }, { key: 'later', label: 'Upcoming' }, { key: 'nodate', label: 'No date' } ] },
+        { key: 'source', label: 'From', icon: 'filter', opts: [{ key: 'all', label: 'Everywhere' }].concat(sources()) }
+      ];
+    }
+    /* Three icon buttons; each opens its drop list under the bar. The button carries the
+       current choice as a small label, and lights up when the choice is not the default. */
+    function drawBar() {
+      bar.textContent = '';
+      groups().forEach(function (g) {
+        var cur = g.opts.filter(function (o) { return o.key === filter[g.key]; })[0] || g.opts[0];
+        var b = el('button', null, 'tkfbtn' + (filter[g.key] !== g.opts[0].key ? ' on' : ''));
         b.type = 'button';
-        b.setAttribute('aria-pressed', filter[key] === o.key ? 'true' : 'false');
-        b.addEventListener('click', function () { filter[key] = o.key; draw(); });
-        row.appendChild(b);
+        b.title = g.label + ': ' + cur.label;
+        b.setAttribute('aria-label', b.title);
+        b.setAttribute('aria-haspopup', 'listbox');
+        b.setAttribute('aria-expanded', openMenu === g.key ? 'true' : 'false');
+        b.appendChild(U.fields.svg(g.icon));
+        b.appendChild(el('span', cur.label, 'tkflab'));
+        b.appendChild(U.fields.svg('chevd', 'tkfchev'));
+        b.addEventListener('click', function () {
+          openMenu = openMenu === g.key ? null : g.key;
+          draw();
+        });
+        bar.appendChild(b);
       });
-      return row;
+      menu.textContent = '';
+      var g = groups().filter(function (x) { return x.key === openMenu; })[0];
+      menu.hidden = !g;
+      if (!g) return;
+      menu.setAttribute('role', 'listbox');
+      menu.setAttribute('aria-label', g.label);
+      g.opts.forEach(function (o) {
+        var r = el('div', null, 'abp-row' + (filter[g.key] === o.key ? ' on' : ''));
+        r.setAttribute('role', 'option');
+        r.setAttribute('aria-selected', filter[g.key] === o.key ? 'true' : 'false');
+        r.appendChild(el('span', null, 'abp-dot'));
+        r.appendChild(el('span', o.label, 'abp-lab'));
+        r.appendChild(el('span', g.label, 'abp-tag'));
+        r.addEventListener('click', function () { filter[g.key] = o.key; openMenu = null; draw(); });
+        menu.appendChild(r);
+      });
+    }
+    function actBtn(icon, label, fn, disabled) {
+      var b = el('button', null, 'rbtn sm tkactb');
+      b.type = 'button'; b.title = label; b.setAttribute('aria-label', label);
+      if (disabled) b.disabled = true;
+      b.appendChild(U.select && U.select.ICONS && U.select.ICONS[icon] ? U.select.icon(icon) : U.fields.svg(icon));
+      b.addEventListener('click', function (e) { e.stopPropagation(); fn(); });
+      return b;
+    }
+    async function toggleDone(it) {
+      var next = it.done ? 1 : 2;
+      await U.tree.change(it.id, function (n) { if (!n.deleted) return { cb: next }; });
+      if (U.alerts) U.alerts.refresh();
+      await reload();
+    }
+    async function move(it, dir) {
+      var node = tree.get(it.id);
+      if (!node) return;
+      var sibs = siblings(tree, node);
+      var order = moveOrder(sibs, it.id, dir);
+      if (order == null) {
+        /* neighbours too tight (or already at the end): renumber, then try once more */
+        var i = sibs.findIndex(function (s) { return s.id === it.id; });
+        if (i + dir < 0 || i + dir >= sibs.length) return;
+        for (var k = 0; k < sibs.length; k++) {
+          if (sibs[k].order !== k) await U.tree.change(sibs[k].id, (function (v) {
+            return function (n) { if (!n.deleted) return { order: v }; };
+          })(k));
+        }
+        data = await build(); items = data.items; defs = data.defs; tree = data.tree;
+        node = tree.get(it.id); sibs = siblings(tree, node);
+        order = moveOrder(sibs, it.id, dir);
+        if (order == null) { draw(); return; }
+      }
+      await U.tree.change(it.id, function (n) { if (!n.deleted) return { order: order }; });
+      await reload();
+    }
+    function tagPicker(it) {
+      var pick = el('div', null, 'picklist tgl tktags');
+      if (!defs.length) {
+        pick.appendChild(el('p', 'There are no tags yet. Make one on the Tags page.', 'srchnote'));
+        return pick;
+      }
+      defs.forEach(function (d) {
+        var on = it.tags.some(function (t) { return t.id === d.id; });
+        var b = el('button', null, 'pkrow tgrow' + (on ? ' on' : ''));
+        b.type = 'button';
+        b.setAttribute('aria-pressed', on ? 'true' : 'false');
+        b.setAttribute('aria-label', (on ? 'Remove tag ' : 'Add tag ') + d.name);
+        var col = /^#[0-9a-f]{6}$/i.test(d.color || '') ? d.color : '#9aa0a6';
+        b.style.setProperty('--c', col); b.style.setProperty('--cs', col + '2e'); b.style.setProperty('--cb', col + '22');
+        b.appendChild(el('span', null, 'tgdot'));
+        b.appendChild(el('span', '# ' + d.name, 'chip tgchip'));
+        if (on) b.appendChild(U.fields.svg('check', 'tktagck'));
+        b.addEventListener('click', async function (e) {
+          e.stopPropagation();
+          if (on) await U.tags.untag(it.id, d.id); else await U.tags.tag(it.id, d.id);
+          if (U.alerts) U.alerts.refresh();
+          await reload();
+        });
+        pick.appendChild(b);
+      });
+      return pick;
+    }
+    /* The bar under the selected task: tag, move up, move down, done/open. */
+    function actionBar(it) {
+      var box2 = el('div', null, 'tkact');
+      var node = tree.get(it.id);
+      var sibs = node ? siblings(tree, node) : [];
+      var i = sibs.findIndex(function (s) { return s.id === it.id; });
+      box2.appendChild(actBtn('tag', 'Tag', function () { tagOpen = !tagOpen; draw(); }));
+      box2.appendChild(actBtn('up', 'Move up', function () { move(it, -1); }, i <= 0));
+      box2.appendChild(actBtn('down', 'Move down', function () { move(it, 1); }, i < 0 || i >= sibs.length - 1));
+      var doneB = actBtn('check', it.done ? 'Mark open' : 'Mark done', function () { toggleDone(it); });
+      if (it.done) doneB.classList.add('on');
+      box2.appendChild(doneB);
+      var wrap2 = el('div', null, 'tkactwrap');
+      wrap2.appendChild(box2);
+      if (tagOpen) wrap2.appendChild(tagPicker(it));
+      return wrap2;
     }
     function draw() {
-      bar.textContent = '';
-      bar.appendChild(chipRow('Show', 'status', [
-        { key: 'open', label: 'Open' }, { key: 'all', label: 'All' }, { key: 'done', label: 'Completed' }
-      ]));
-      bar.appendChild(chipRow('Due', 'due', [
-        { key: 'all', label: 'Any date' }, { key: 'overdue', label: 'Overdue' },
-        { key: 'today', label: 'Today' }, { key: 'later', label: 'Upcoming' }, { key: 'nodate', label: 'No date' }
-      ]));
-      var src = sources();
-      if (src.length > 1) bar.appendChild(chipRow('From', 'source', [{ key: 'all', label: 'Everywhere' }].concat(src)));
-
+      drawBar();
       var rows = items.filter(shown);
       var open = items.filter(function (it) { return !it.done; }).length;
       note.textContent = rows.length ? open + ' open \u00b7 ' + items.length + ' tasks in all'
         : items.length ? 'Nothing matches these filters.' : 'No tasks yet. Lines with a checkbox, a task tag or a reminder date gather here.';
       list.textContent = '';
       rows.forEach(function (it) {
-        var row = el('div', null, 'srow tkitem');
+        var row = el('div', null, 'srow tkitem' + (selId === it.id ? ' sel' : ''));
         var cb = el('button', null, 'cbx' + (it.done ? ' on' : ''));
         cb.type = 'button';
         cb.setAttribute('role', 'checkbox');
         cb.setAttribute('aria-checked', it.done ? 'true' : 'false');
         cb.setAttribute('aria-label', 'Done');
         cb.appendChild(U.fields.svg('check'));
-        cb.addEventListener('click', async function () {
-          var next = it.done ? 1 : 2;
-          await U.tree.change(it.id, function (n) { if (!n.deleted) return { cb: next }; });
-          it.cb = next; it.done = next === 2;
-          if (U.alerts) U.alerts.refresh();
-          draw();
-        });
+        cb.addEventListener('click', function () { toggleDone(it); });
         var main = el('span', null, 'smain');
         var title = el('span', it.title || 'Untitled', 'stitle' + (it.done ? ' tkdone' : ''));
         title.setAttribute('dir', 'auto');
@@ -189,13 +326,36 @@
           main.appendChild(tr);
         }
         main.addEventListener('click', function () { U.go('p/' + it.id); });
-        row.appendChild(cb); row.appendChild(main);
+        /* the outline select circle, at the far right: opens the action bar under this task */
+        var dot = el('button', null, 'seldot' + (selId === it.id ? ' on' : ''));
+        dot.type = 'button'; dot.dataset.id = it.id;
+        dot.setAttribute('aria-label', 'Task actions');
+        dot.setAttribute('aria-pressed', selId === it.id ? 'true' : 'false');
+        dot.addEventListener('click', function (e) {
+          e.stopPropagation();
+          if (selId === it.id) { selId = null; tagOpen = false; }
+          else { selId = it.id; tagOpen = false; }
+          draw();
+        });
+        row.appendChild(cb); row.appendChild(main); row.appendChild(dot);
         list.appendChild(row);
+        if (selId === it.id) list.appendChild(actionBar(it));
       });
     }
+    /* tap outside the bar, menu or selected task closes them; Escape does the same */
+    document.addEventListener('click', function (e) {
+      if (!wrap.isConnected || (!openMenu && !selId)) return;
+      var t = e.target;
+      if (t && t.closest && t.closest('.tkbar, .tkmenu, .tkactwrap, .seldot')) return;
+      openMenu = null; selId = null; tagOpen = false; draw();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (!wrap.isConnected || e.key !== 'Escape' || (!openMenu && !selId)) return;
+      openMenu = null; selId = null; tagOpen = false; draw();
+    });
     draw();
   }
 
-  U.tasksHub = { build: build, buildFrom: buildFrom };
+  U.tasksHub = { build: build, buildFrom: buildFrom, siblings: siblings, moveOrder: moveOrder };
   U.register({ id: 'tasks', title: 'Tasks', parent: 'home', render: render });
 })();
