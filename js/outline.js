@@ -77,10 +77,10 @@
     { id: 'img', label: 'Image / file', icon: 'img' },
     { id: 'h', label: 'Heading', icon: 'head' },
     { id: 'cb', label: 'Checkbox', icon: 'checkbox' },
-    { id: 'todo', label: 'To Do', icon: 'checkbox', demo: true },   /* TEST BUILD: links the line to Microsoft To Do */
     { id: 'bl', label: 'Bullet list', icon: 'bull' },
     { id: 'c', label: 'Callout', icon: 'call' },
     { id: 'ol', label: 'Numbering', icon: 'olist' },
+    { id: 'todo', label: 'To Do', provider: 'todo', demo: true },   /* TEST BUILD: links the line to Microsoft To Do */
     { id: 'od', label: 'OneDrive', provider: 'od' },
     { id: 'dbx', label: 'Dropbox', provider: 'dbx' }
   ];
