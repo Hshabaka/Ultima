@@ -52,7 +52,9 @@
 
 
   /* ---- helpers on the page's outline ---- */
-  function cur() { var o = U.outline && U.outline.current; return o && o.host.isConnected ? o : null; }
+  /* The outline instance owns the whole tree, so selection actions work from any view
+     (e.g. the Tasks tab) even when its page is not the one on screen. */
+  function cur() { var o = U.outline && U.outline.current; return o || null; }
   /* selected lines in page order; a line whose parent is also selected is left out (it travels with it) */
   function chosen(o) {
     var order = o.host.querySelectorAll('.oitem'), out = [], seen = {};
