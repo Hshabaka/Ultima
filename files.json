@@ -1,5 +1,5 @@
 {
- "v": "2edae0b830",
+ "v": "cbc060365d",
  "files": [
   "./",
   "index.html",
@@ -7,6 +7,7 @@
   "sw.js",
   "viewer.html",
   "css/app.css",
+  "css/todo-demo.css",
   "css/viewer.css",
   "js/alerts.js",
   "js/app.js",
@@ -39,6 +40,7 @@
   "js/tags.js",
   "js/tagslist.js",
   "js/theme.js",
+  "js/todo-demo.js",
   "js/tree.js",
   "js/viewer.js",
   "js/vendor/pdf.min.js",
@@ -47,11 +49,12 @@
   "js/vendor/pdf.worker.part3.txt"
  ],
  "sha256": {
-  "index.html": "1043e358478428a51501d3a9f9df16b88ccf911b9895f6b5c51e3e67ba2f5c05",
+  "index.html": "4e852a972382288ed72192b1aa7f72a348c3b92f0b68eafa9a71cc489c724cc6",
   "manifest.webmanifest": "984d12336fed3951955a200a4ef302740e0a69718a37edcf495481eaea511230",
   "sw.js": "25350e401b0fb650d2c0f086d84adb000b75a1713d939ef6a319034ba77f8a65",
   "viewer.html": "ce82496b75fab33142f3370358cca5a0274b911e63397e9bb7ec0fd214ebe66e",
   "css/app.css": "4cc8ee4911aeedb8840b1d98309fa6346210051a1a71e58ed8b3eecf7aca61db",
+  "css/todo-demo.css": "2b62fb805a3fe065eb7de942096286f61df1bdeab0e18ee2914b84466efe38c2",
   "css/viewer.css": "98d00c768e2ea9ce09fd8f70e4160339c0a75a71c394fb02f3b9f4444b0ff56a",
   "js/alerts.js": "0ff8bd2f0560ba7455acfc4b9b21e0015ff4341fdbca782e5c73ccea9339a375",
   "js/app.js": "3ee54dfbcfe8fb1934ab4ad5b221419b097e84edbdf038299fef626527d9f08d",
@@ -64,13 +67,13 @@
   "js/datepick.js": "bc4d6314cc3aed0a719a19d27492cf36e50bda399711c0610c83ac11aa066156",
   "js/dropbox.js": "5af89b29f437a053b9aa7416d5ea3fb93b969d701301a4d06892e3fdf2fa9f48",
   "js/fields.js": "fc2b0d154efb5dac167ffa99fd5d1b2c898e2d7037958d4b6bbd5f3d1e194b6d",
-  "js/graph.js": "c3a9c6bf55804a3f25e66e82edd02a58998bba32e5281518c374d74b2f488a0e",
-  "js/home.js": "08ade67e20ee0cbcbb177caf80a422379a716bc4a4a5fe920568dce7e0fa1e68",
+  "js/graph.js": "64b5a7ce0fdef100a5de3e33d8745e5f38f9643c53e1a102cb65d7ed768a70f8",
+  "js/home.js": "43f8eb99f92d4a0f4e808cee314ad3ba50d965711b16e119e56a201c3a580183",
   "js/itempage.js": "0b7228689a071123605d7fb4451f98611dad0db4f82bb414633fd04f1e35e631",
   "js/modal.js": "00c725014db8378f7cfba81c031b48810e23ba105a26965d4446fc5062ffe651",
   "js/onedrive-auth.js": "3f7ddde7e355c15957946888cae065532807f8d45ab9b1fecf3718b50e783c28",
   "js/onedrive.js": "0735823bc4f1f4e252951dae383fefd1344e80ee25d0287f115d0bd261cb9348",
-  "js/outline.js": "cc0f541299ee759d71e1159e80631fcc210360b939a380005132996e559be8fd",
+  "js/outline.js": "ff3d170af64fced53ef6f908bcb232dda4e7025c9498163dc6ecb21be352834d",
   "js/pathbar.js": "f853a0c529fd37e5069b73490994aa633707821344aea1b20f7eaf9a71e63814",
   "js/pwa.js": "b57ff05c07dc32f6f9a33d4a5eb50c487b711b3d8dcaec25c15933f359af55a5",
   "js/record.js": "6bfba549454a012e9d479673c892df03120e68df2bb3c408fe565777619f02d8",
@@ -84,12 +87,13 @@
   "js/tags.js": "8b1e804810a838475f4bedb5e5e66fd1ada258619e4cea041cc99438944fce13",
   "js/tagslist.js": "4ea8a9599a452f71963dfdde9a3c5f168da202a19c630dcb71a88c31f3897f05",
   "js/theme.js": "7872c3136e964be27b9beba584bc9010282452e0afd378ad90b91db985fe74c5",
+  "js/todo-demo.js": "4a96b6a27114a9ced220f04961ccf35ce340ea417b956f3b3c29c0bc24fdba14",
   "js/tree.js": "5ebf847a36d7dabfe74116714b8e6d7bf20e686c501bd0a7482b7d58fa243e41",
   "js/viewer.js": "db6d015415232b383755b9daeee16c610f26435a74ecef0fb91161f061880489",
   "js/vendor/pdf.min.js": "9b6b8be199501ec05ada2e2737a562e3ecd18cdfc9dc5f444d6086e6263c516e",
   "js/vendor/pdf.worker.part1.txt": "36ae5e15cb068c5b3b967af2bd822ad336c51e54da0fc045263673939dd1d575",
   "js/vendor/pdf.worker.part2.txt": "29242b1357c11674c299214828c29236ea569ba323537380fdaa09c3f28ecd83",
   "js/vendor/pdf.worker.part3.txt": "2c8fc852b5225331ae977d06f871c050d430390b60fe58a5bc47c443f849b46e",
-  "./": "1043e358478428a51501d3a9f9df16b88ccf911b9895f6b5c51e3e67ba2f5c05"
+  "./": "4e852a972382288ed72192b1aa7f72a348c3b92f0b68eafa9a71cc489c724cc6"
  }
 }
