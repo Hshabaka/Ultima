@@ -14,13 +14,24 @@
 
   function norm(s) { return String(s == null ? '' : s).toLowerCase(); }
 
+  function visible(tree, id) {
+    if (tree.visible) return tree.visible(id);
+    var n = tree.nodes[id], guard = 0;
+    while (n && guard++ < 1000) {
+      if (n.deleted || n._recovered) return false;
+      if (!n.parent) return true;
+      n = tree.nodes[n.parent];
+    }
+    return false;
+  }
+
   /* Build the search index from what is on the device. */
   async function build() {
-    var tree = await U.tree.load(), defs = await U.tags.list(), byTag = {};
+    var parts = await Promise.all([U.tree.load(), U.tags.list(), U.data.list(U.tags.TDIR),
+      U.home && U.home.load ? U.home.load() : []]);
+    var tree = parts[0], defs = parts[1], byTag = {}, tdata = {}, items = [], tabs = parts[3];
     defs.forEach(function (d) { byTag[d.id] = d; });
-    var recs = await U.data.list(U.tags.TDIR), tdata = {};
-    recs.forEach(function (r) { var d = U.tags.parseData(r); tdata[d.id] = d; });
-    var items = [], tabs = U.home && U.home.load ? await U.home.load() : [];
+    parts[2].forEach(function (r) { var d = U.tags.parseData(r); tdata[d.id] = d; });
     /* the Home tab a page sits under: the tab of its top-level page ('' = Not defined; a deleted tab falls back to the first) */
     function tabName(path) {
       if (!tabs.length) return '';
@@ -32,11 +43,7 @@
     }
     Object.keys(tree.nodes).forEach(function (id) {
       var n = tree.nodes[id];
-      if (n.deleted || n._recovered) return;
-      /* a line inside a deleted page is gone too */
-      var ok = true, p = n, guard = 0;
-      while (p && p.parent && guard++ < 1000) { p = tree.nodes[p.parent]; if (!p || p.deleted) { ok = false; break; } }
-      if (!ok) return;
+      if (!visible(tree, id)) return;   /* deleted, recovered, or inside a deleted page */
       var td = tdata[id], tags = [], vals = [];
       if (td) {
         td.tags.forEach(function (tid) {

@@ -78,24 +78,52 @@
 
   function byOrder(a, b) { return a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); }
 
-  /* A loaded tree: use through the methods, the fields are implementation. */
-  function Tree(nodes, problems) { this.nodes = nodes; this.problems = problems; }
+  /* A loaded tree: use through the methods, the fields are implementation.
+     The by-parent index is built once here: children() used to scan every node
+     on every call, which made page pickers and the Bin quadratic at a few
+     thousand nodes (20k synthetic nodes: ~1s of children() calls alone). */
+  function Tree(nodes, problems) {
+    this.nodes = nodes; this.problems = problems;
+    this._kids = Object.create(null);    // parent id ('' = top) -> every child, deleted included
+    this._visible = Object.create(null); // id -> bool, filled lazily by visible()
+    for (var id in nodes) {
+      var key = nodes[id].parent || '';
+      (this._kids[key] || (this._kids[key] = [])).push(nodes[id]);
+    }
+    for (var k in this._kids) this._kids[k].sort(byOrder);
+  }
 
   /* Sorted children of a parent id (null = top level). Recovered nodes are kept apart:
      they are listed by recovered() only, so a broken file never lands silently among real pages. */
   Tree.prototype.children = function (parent) {
-    var out = [], nodes = this.nodes;
-    for (var id in nodes) if (nodes[id].parent === (parent || null) && !nodes[id].deleted && !nodes[id]._recovered) out.push(nodes[id]);
-    return out.sort(byOrder);
+    var all = this._kids[parent || ''] || [];
+    return all.filter(function (n) { return !n.deleted && !n._recovered; });
   };
 
   Tree.prototype.get = function (id) { return this.nodes[id] || null; };
 
+  /* True when id and every ancestor are present, not deleted and not recovered.
+     Memoized, so search/tasks can ask for every node in linear total time. */
+  Tree.prototype.visible = function (id) {
+    var memo = this._visible, chain = [], n = this.nodes[id], ok = true, guard = 0;
+    while (n) {
+      if (memo[n.id] !== undefined) { ok = memo[n.id]; break; }
+      if (n.deleted || n._recovered) { ok = false; memo[n.id] = false; break; }
+      chain.push(n.id);
+      if (!n.parent) break;
+      n = this.nodes[n.parent];
+      if (!n || guard++ >= 1000) { ok = false; break; }
+    }
+    if (!this.nodes[id]) return false;
+    for (var i = 0; i < chain.length; i++) memo[chain[i]] = ok;
+    return ok;
+  };
+
   /* Chain of ids from the top down to id (empty when id is unknown). */
   Tree.prototype.path = function (id) {
     var out = [], n = this.nodes[id], guard = 0;
-    while (n && guard++ < 1000) { out.unshift(n.id); n = n.parent && this.nodes[n.parent]; }
-    return out;
+    while (n && guard++ < 1000) { out.push(n.id); n = n.parent && this.nodes[n.parent]; }
+    return out.reverse();
   };
 
   /* Nodes that could not be placed (missing parent, loop, or unreadable file), plus
@@ -106,12 +134,15 @@
 
   /* The pages deleted together with id: id itself and every deleted page under it that went at the same time. */
   Tree.prototype.group = function (id) {
-    var nodes = this.nodes, root = nodes[id], out = [], stack = [id], guard = 0;
+    var nodes = this.nodes, root = nodes[id], out = [], stack = [id], seen = Object.create(null);
     if (!root || !root.deleted) return out;
-    while (stack.length && guard++ < 10000) {
+    while (stack.length) {
       var cur = stack.pop();
+      if (seen[cur]) continue;
+      seen[cur] = 1;
       out.push(cur);
-      for (var k in nodes) if (nodes[k].parent === cur && nodes[k].deleted && nodes[k].dt === root.dt) stack.push(k);
+      var kids = this._kids[cur] || [];
+      for (var i = 0; i < kids.length; i++) if (kids[i].deleted && kids[i].dt === root.dt) stack.push(kids[i].id);
     }
     return out;
   };
@@ -131,12 +162,14 @@
 
   /* How many nodes go away when id is removed: itself plus everything under it. */
   Tree.prototype.subtreeCount = function (id) {
-    var count = 0, stack = [id], nodes = this.nodes, guard = 0;
-    while (stack.length && guard++ < 10000) {
+    var count = 0, stack = [id], nodes = this.nodes, seen = Object.create(null);
+    while (stack.length) {
       var cur = stack.pop();
-      if (!nodes[cur] || nodes[cur].deleted) continue;
+      if (seen[cur] || !nodes[cur] || nodes[cur].deleted) continue;
+      seen[cur] = 1;
       count++;
-      for (var k in nodes) if (nodes[k].parent === cur && !nodes[k].deleted) stack.push(k);
+      var kids = this._kids[cur] || [];
+      for (var i = 0; i < kids.length; i++) if (!kids[i].deleted) stack.push(kids[i].id);
     }
     return count;
   };
@@ -155,18 +188,27 @@
       }
       nodes[p.node.id] = p.node;
     }
-    /* Detach nodes whose chain to the top is missing or loops. */
-    var recovered = orphans.slice();
-    for (var id in nodes) {
-      var seen = {}, n = nodes[id], bad = null, guard = 0;
-      while (n && n.parent && guard++ < 1000) {
+    /* Detach nodes whose chain to the top is missing or loops. Each chain is
+       resolved once and memoized, so validation stays linear in node count
+       instead of walking every ancestor chain from scratch. */
+    var recovered = orphans.slice(), verdict = Object.create(null);   // id -> '' (placed) or the recovery reason
+    function resolve(start) {
+      if (verdict[start] !== undefined) return verdict[start];
+      var chain = [], seen = Object.create(null), n = nodes[start], bad = '';
+      while (n) {
+        if (verdict[n.id] !== undefined) { bad = verdict[n.id]; break; }
         if (seen[n.id]) { bad = 'loop'; break; }
-        seen[n.id] = 1;
-        var up = nodes[n.parent];
-        if (!up) { bad = 'missing parent'; break; }
-        n = up;
+        seen[n.id] = 1; chain.push(n.id);
+        if (!n.parent) break;
+        if (!nodes[n.parent]) { bad = 'missing parent'; break; }
+        if (chain.length >= 1000) { bad = 'loop'; break; }
+        n = nodes[n.parent];
       }
-      if (guard >= 1000) bad = 'loop';
+      for (var i = 0; i < chain.length; i++) verdict[chain[i]] = bad;
+      return bad;
+    }
+    for (var id in nodes) {
+      var bad = resolve(id);
       if (bad) { recovered.push({ id: id, reason: bad }); nodes[id].parent = null; nodes[id]._recovered = true; }
     }
     /* Drop old transcripts from the stored file. A newer-format node is never

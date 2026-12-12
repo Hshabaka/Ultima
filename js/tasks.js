@@ -13,6 +13,17 @@
   'use strict';
   var U = window.Ultima, el = U.el;
 
+  function visible(tree, id) {
+    if (tree.visible) return tree.visible(id);
+    var n = tree.nodes[id], guard = 0;
+    while (n && guard++ < 1000) {
+      if (n.deleted || n._recovered) return false;
+      if (!n.parent) return true;
+      n = tree.nodes[n.parent];
+    }
+    return false;
+  }
+
   /* The due date to show: the earliest Reminder/Repeat date across the item's tags,
      else the first filled Date (so a plain dated task still sorts and filters by it). */
   function dueOf(defs, td, node) {
@@ -47,10 +58,7 @@
     var out = [];
     Object.keys(tree.nodes).forEach(function (id) {
       var n = tree.nodes[id];
-      if (n.deleted || n._recovered) return;
-      var ok = true, p = n, guard = 0;
-      while (p && p.parent && guard++ < 1000) { p = tree.nodes[p.parent]; if (!p || p.deleted) { ok = false; break; } }
-      if (!ok) return;
+      if (!visible(tree, id)) return;
       var td = tdata[id], tags = [];
       if (td) td.tags.forEach(function (tid) { if (byTag[tid]) tags.push(byTag[tid]); });
       var d = dueOf(tags, td, n);
@@ -79,10 +87,10 @@
   }
 
   async function build() {
-    var tree = await U.tree.load(), defs = await U.tags.list();
-    var recs = await U.data.list(U.tags.TDIR), tdata = {};
-    recs.forEach(function (r) { var d = U.tags.parseData(r); tdata[d.id] = d; });
-    var tabs = U.home && U.home.load ? await U.home.load() : [];
+    var parts = await Promise.all([U.tree.load(), U.tags.list(), U.data.list(U.tags.TDIR),
+      U.home && U.home.load ? U.home.load() : []]);
+    var tree = parts[0], defs = parts[1], tdata = {}, tabs = parts[3];
+    parts[2].forEach(function (r) { var d = U.tags.parseData(r); tdata[d.id] = d; });
     return { items: buildFrom(tree, defs, tdata, tabs), defs: defs, tree: tree };
   }
 
@@ -169,6 +177,7 @@
     var openMenu = null;    /* which filter drop list is open: 'status' | 'due' | 'source' */
     var selId = null;       /* the task whose action bar is open */
     var tagOpen = false;    /* the tag picker inside the action bar */
+    var shownCount = 100;   /* rows drawn at once; Show more adds another page (search caps at 100 too) */
 
     async function reload() {
       data = await build(); items = data.items; defs = data.defs; tree = data.tree;
@@ -244,7 +253,7 @@
         r.appendChild(el('span', null, 'abp-dot'));
         r.appendChild(el('span', o.label, 'abp-lab'));
         r.appendChild(el('span', g.label, 'abp-tag'));
-        r.addEventListener('click', function (e) { e.stopPropagation(); filter[g.key] = o.key; openMenu = null; draw(); });
+        r.addEventListener('click', function (e) { e.stopPropagation(); filter[g.key] = o.key; openMenu = null; shownCount = 100; draw(); });
         menu.appendChild(r);
       });
       menuSlot.appendChild(menu);
@@ -346,7 +355,7 @@
       note.textContent = rows.length ? open + ' open \u00b7 ' + items.length + ' tasks in all'
         : items.length ? 'Nothing matches these filters.' : 'No tasks yet. Lines with a checkbox, a task tag or a reminder date gather here.';
       list.textContent = '';
-      rows.forEach(function (it) {
+      rows.slice(0, shownCount).forEach(function (it) {
         var row = el('div', null, 'srow tkitem' + (selId === it.id ? ' sel' : ''));
         var cb = el('button', null, 'cbx' + (it.done ? ' on' : ''));
         cb.type = 'button';
@@ -383,6 +392,12 @@
         list.appendChild(row);
         if (selId === it.id) list.appendChild(actionBar(it, rows));
       });
+      if (rows.length > shownCount) {
+        var more = el('button', 'Show more (' + (rows.length - shownCount) + ' more)', 'rbtn sm tkmore');
+        more.type = 'button';
+        more.addEventListener('click', function () { shownCount += 100; draw(); });
+        list.appendChild(more);
+      }
     }
     /* tap outside the bar, menu or selected task closes them; Escape does the same */
     document.addEventListener('click', function (e) {

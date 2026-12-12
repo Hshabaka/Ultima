@@ -18,13 +18,15 @@
     Object.keys(ds).forEach(function (k) { ids[k.split('|')[0]] = 1; });
     ids = Object.keys(ids);
     if (!ids.length) return;
-    var tree = await U.tree.load(), defs = await U.tags.list(), ch = false;
+    var parts = await Promise.all([U.tree.load(), U.tags.list(), U.data.list(U.tags.TDIR)]);
+    var tree = parts[0], defs = parts[1], ch = false, tdata = {};
+    parts[2].forEach(function (r) { var d = U.tags.parseData(r); tdata[d.id] = d; });
     function purge(id) { Object.keys(ds).forEach(function (k) { if (k.split('|')[0] === id) { delete ds[k]; ch = true; } }); }
     for (var i = 0; i < ids.length; i++) {
       var node = tree.get(ids[i]);
       if (!node || node.deleted) continue;
       if (node.cb === 2) { purge(ids[i]); continue; }
-      var data = await U.tags.dataOf(ids[i]);
+      var data = tdata[ids[i]] || { values: {} };
       for (var j = 0; j < defs.length; j++) {
         if (defs[j].deleted || !U.fields.dateField(defs[j])) continue;
         var vals = data.values[defs[j].id];
@@ -73,20 +75,23 @@
   async function collect() {
     var out = [];
     if (!U.session.signedIn()) return out;
-    var defs = await U.tags.list(), tree = await U.tree.load(), t0 = U.fields.today();
-    for (var i = 0; i < defs.length; i++) {
-      var d = defs[i];
-      if (d.deleted || !U.fields.dateField(d)) continue;
-      var ids = await U.tags.items(d.id);
-      for (var j = 0; j < ids.length; j++) {
-        var node = tree.get(ids[j]);
-        if (!node || node.deleted) continue;
-        var vals = ((await U.tags.dataOf(ids[j])).values[d.id]) || {};
+    /* One parallel read of tree, tag definitions and tag data. The old loop
+       re-listed every tagdata file per dated tag and then read each item again. */
+    var parts = await Promise.all([U.tags.list(), U.tree.load(), U.data.list(U.tags.TDIR)]);
+    var defs = parts[0], tree = parts[1], t0 = U.fields.today(), byTag = {};
+    defs.forEach(function (d) { if (!d.deleted && U.fields.dateField(d)) byTag[d.id] = d; });
+    parts[2].forEach(function (r) {
+      var td = U.tags.parseData(r), node = tree.get(td.id);
+      if (!node || node.deleted) return;
+      td.tags.forEach(function (tid) {
+        var d = byTag[tid];
+        if (!d) return;
+        var vals = (td.values && td.values[d.id]) || {};
         var p = U.fields.pickDate(d, vals, node);
-        if (!p || U.fields.isDone(d, vals, node)) continue;
-        out.push({ id: ids[j], title: node.title || 'Untitled', tag: d, p: p, late: Math.max(0, days(p.eff, t0)), state: p.state });
-      }
-    }
+        if (!p || U.fields.isDone(d, vals, node)) return;
+        out.push({ id: td.id, title: node.title || 'Untitled', tag: d, p: p, late: Math.max(0, days(p.eff, t0)), state: p.state });
+      });
+    });
     return out;
   }
 

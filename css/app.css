@@ -705,7 +705,7 @@ textarea.vtxtarea{box-sizing:border-box;min-height:28px;padding:4px 6px}
 #pop .mlast+.ib.first{margin-left:0}
 
 /* Settings window: tabs on the left, the tab on the right */
-#sets.st .card{max-width:440px;height:min(460px,85dvh);display:flex;flex-direction:column;overflow:hidden}
+#sets.st .card{max-width:440px;height:min(560px,85dvh);display:flex;flex-direction:column;overflow:hidden}
 #sets .stbody{flex:1;min-height:0;display:flex;gap:12px}
 #sets .stabs{flex:none;width:84px;display:flex;flex-direction:column;gap:4px;border-right:1px solid var(--line);padding-right:10px}
 #sets .stab{height:38px;padding:0 10px;border:0;border-radius:8px;background:transparent;color:var(--fg);font:inherit;font-size:14px;text-align:left;cursor:pointer}
