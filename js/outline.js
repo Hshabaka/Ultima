@@ -241,7 +241,7 @@
   }
   async function saveMedia(m) {
     var id = U.tree.rid();
-    await U.data.save('/media/' + id + '.json', JSON.stringify({ v: 1, id: id, name: m.name, mime: m.mime, data: m.data }));
+    await U.data.save('/media/' + id + '.json', U.format.encode({ id: id, name: m.name, mime: m.mime, data: m.data }));
     return id;
   }
 
@@ -287,10 +287,11 @@
       m.setAttribute('role', 'status');
       document.body.appendChild(m);
     }
-    var count = 0, ready = false;
-    failures.forEach(function (lane) { count += lane.jobs.length; ready = ready || !lane.running; });
+    var count = 0, ready = false, note = '';
+    failures.forEach(function (lane) { count += lane.jobs.length; ready = ready || !lane.running; if (lane.note) note = lane.note; });
     m.textContent = '';
-    m.appendChild(U.el('span', count + (count === 1 ? ' change not saved.' : ' changes not saved.')));
+    /* A newer-format refusal explains itself; anything else is the plain count. */
+    m.appendChild(U.el('span', note || count + (count === 1 ? ' change not saved.' : ' changes not saved.')));
     if (ready) {
       var b = U.el('button', 'Retry');
       b.type = 'button';
@@ -319,10 +320,15 @@
     queue = work.catch(function (e) { console.error(e); });
     return work;
   }
+  var lastSaveError = null;
   async function trySave(fn) {
     for (var i = 1; i <= 3; i++) {
-      try { await fn(); return true; }
-      catch (e) { console.error(e); }
+      try { await fn(); lastSaveError = null; return true; }
+      catch (e) {
+        console.error(e);
+        lastSaveError = e;
+        if (e && e.kind === 'format') return false;   /* retrying cannot help until the app is updated */
+      }
       if (i < 3) await new Promise(function (r) { setTimeout(r, 800 * i); });
     }
     return false;
@@ -332,6 +338,7 @@
       var lane = failures.get(key);
       if (!lane && await trySave(fn)) return true;
       if (!lane) { lane = { jobs: [], running: false }; failures.set(key, lane); }
+      if (lastSaveError && lastSaveError.kind === 'format') lane.note = lastSaveError.message;
       lane.jobs.push(fn);
       saveMsg();
       return false;

@@ -4,6 +4,7 @@
    Everything goes through U.data and U.tree, so the approved sync rules apply unchanged:
    rev-based, conditional push, offline-first, conflicts surface to the user.
 
+   Full specification: FORMAT.md. A file with a newer v is read-only here, never rewritten older.
    Tag definition file, /tags/<id>.json:
      { v, id, name, color, fields, views, order, deleted }
      v       format version (FMT)
@@ -18,7 +19,7 @@
   'use strict';
   var U = window.Ultima;
 
-  var FMT = 1;
+  var FMT = U.format.FMT;
   var DIR = '/tags/', TDIR = '/tagdata/';
 
   var rid = U.tree.rid;
@@ -68,6 +69,7 @@
       order: isFinite(+n.order) ? +n.order : 0,
       task: !!n.task,
       deleted: !!n.deleted,
+      fmt: U.format.version(n),
       _x: dx
     };
   }
@@ -75,7 +77,7 @@
   function encodeDef(d) {
     var o = {};
     for (var k in (d._x || {})) o[k] = d._x[k];
-    o.v = FMT; o.id = d.id; o.name = d.name; o.color = d.color;
+    o.id = d.id; o.name = d.name; o.color = d.color;
     o.fields = (d.fields || []).map(function (f) {
       var fo = {};
       for (var fk in (f._x || {})) fo[fk] = f._x[fk];
@@ -95,7 +97,7 @@
       return wo;
     });
     o.order = d.order; o.task = !!d.task; o.deleted = !!d.deleted;
-    return JSON.stringify(o);
+    return U.format.encode(o);
   }
 
   function saveDef(d) {
@@ -114,15 +116,17 @@
   }
 
   function parseData(rec) {
-    var n = null;
-    try { n = JSON.parse(rec.content); } catch (e) { /* fall through */ }
-    if (!n || typeof n !== 'object' || Array.isArray(n)) n = {};
+    var n = null, bad = false;
+    try { n = JSON.parse(rec.content); } catch (e) { bad = rec.content != null; }
+    if (!n || typeof n !== 'object' || Array.isArray(n)) { if (rec.content != null && n !== null) bad = true; n = {}; }
     var known = { v: 1, id: 1, tags: 1, values: 1 }, x = {};
     for (var k in n) if (!known[k]) x[k] = n[k];   // keys from a newer version are kept and written back
     return {
       id: String(n.id || rec.path.slice(TDIR.length, -'.json'.length)),
       tags: Array.isArray(n.tags) ? n.tags.map(String) : [],
       values: n.values && typeof n.values === 'object' ? n.values : {},
+      fmt: U.format.version(n),
+      _bad: bad,          // stored text exists but is not a tagdata object: reads as empty, edits refuse
       _x: x
     };
   }
@@ -130,8 +134,8 @@
   function encodeData(d) {
     var o = {};
     for (var k in (d._x || {})) o[k] = d._x[k];
-    o.v = FMT; o.id = d.id; o.tags = d.tags; o.values = d.values;
-    return JSON.stringify(o);
+    o.id = d.id; o.tags = d.tags; o.values = d.values;
+    return U.format.encode(o);
   }
 
   function saveData(d) {
@@ -175,6 +179,9 @@
     var path = tpath(nodeId), d;
     await U.data.change(path, function (text) {
       d = parseData({ content: text, path: path });
+      /* A corrupt tagdata file reads as empty but is never overwritten by an edit:
+         the original may be repairable, and it stays visible in the raw export. */
+      if (d._bad) throw new Error('"' + path.replace(/^\//, '') + '" is unreadable, so it was not overwritten. Nothing was changed.');
       if (update(d) === false) return;
       return d.tags.length ? encodeData(d) : null;
     });
@@ -211,7 +218,8 @@
 
   U.tags = {
     FMT: FMT, DIR: DIR, TDIR: TDIR,
-    saveDef: saveDef, saveData: saveData, parseData: parseData, tpath: tpath,
+    saveDef: saveDef, saveData: saveData, parseDef: parseDef, encodeDef: encodeDef,
+    parseData: parseData, encodeData: encodeData, tpath: tpath, path: path,
     list: list, get: get, items: items, editDef: editDef, dataOf: dataOf, tag: tag, untag: untag, setValue: setValue,
 
     /* New tag with one default List view, placed after its siblings. */

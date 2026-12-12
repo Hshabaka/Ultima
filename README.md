@@ -38,6 +38,7 @@ One page app. Live at https://hshabaka.github.io/Ultima/
 - `js/dropbox.js` - Dropbox file layer
 - `js/onedrive-auth.js` - OneDrive sign-in
 - `js/onedrive.js` - OneDrive file layer (same calls as dropbox.js)
+- `js/format.js` - file format versioning: the version this build writes and the never-downgrade rule (see `FORMAT.md`)
 - `js/guard.js` - pure data-safety decisions: account identity comparison, empty-folder and mass-delete thresholds, conflict-backup keeping window
 - `js/sync.js` - sync engine, the data API views use, status text, paused-store decisions and conflict backups
 - `js/tree.js` - the tree of user-created pages and folders (/nodes/<id>.json, flat id-based)
@@ -49,7 +50,7 @@ One page app. Live at https://hshabaka.github.io/Ultima/
 - `js/graph.js` - a map of how things connect (read only)
 - `js/select.js` - multi-select: a small dot at the right of every line selects it
 - `js/pathbar.js` - the path box at the top left of the header (Home > Work > ...)
-- `js/bin.js` - Recycle Bin and Recovered: deleted pages, kept conflict copies and unplaced pages stay stored, hidden, restorable
+- `js/bin.js` - Recycle Bin and Recovered: deleted pages, kept conflict copies, unplaced pages and newer-format files (read-only) stay stored and viewable
 - `js/tags.js` - tags data layer (supertags)
 - `js/zip.js` - minimal zip writer/reader (store method, CRC-32, no dependencies)
 - `js/backup.js` - export (raw + readable Markdown), import, signed-out read-only view
@@ -74,6 +75,8 @@ One page app. Live at https://hshabaka.github.io/Ultima/
 - Only the store API hosts (Dropbox, Microsoft) in the Content-Security-Policy may be contacted.
 - Modules stay small with one job each. New behavior goes in its own module or the module that
   owns the job; views never talk to a store, only to the data API in `js/sync.js`.
-- Every JSON file the app writes carries a format version (`v`). Pages and folders the user
-  creates are one file each in `/nodes/`, named by a random id, and the tree is built on the
-  device (`js/tree.js`); page addresses look like `#/p/<id>`.
+- Every JSON file the app writes carries a format version (`v`), specified in `FORMAT.md`
+  with golden fixtures in `build/fixtures/`. A file from a newer Ultima is read-only here,
+  never rewritten at an older version. Pages and folders the user creates are one file each
+  in `/nodes/`, named by a random id, and the tree is built on the device (`js/tree.js`);
+  page addresses look like `#/p/<id>`.

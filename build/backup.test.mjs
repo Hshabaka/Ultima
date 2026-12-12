@@ -41,7 +41,7 @@ function makeApp({ records = [], queue = [], signedIn = true } = {}) {
     document: { activeElement: null, addEventListener() {} },
     setTimeout: () => 0, clearTimeout: () => {}
   };
-  for (const name of ['zip', 'guard', 'sync', 'backup']) runInNewContext(script(name), ctx);
+  for (const name of ['zip', 'format', 'guard', 'sync', 'backup']) runInNewContext(script(name), ctx);
   return { U: Ultima, files, waiting };
 }
 

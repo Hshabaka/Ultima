@@ -2,7 +2,8 @@
    (tags, fields, image, the pages under it). Restore brings it back whole. Delete here is the only permanent delete.
    The Delete tab has three panes: Pages (deleted pages, above), Data (cloud files downloaded on this device; removing one
    frees space only - the line, the link and the cloud original stay), and Recovered (the losing copies of resolved
-   conflicts, kept 5 days either way, plus pages whose parent chain is broken; both viewable and restorable). */
+   conflicts, kept 5 days either way, plus pages whose parent chain is broken; both viewable and restorable,
+   plus files written by a newer Ultima: read-only here, viewable, never rewritten older). */
 (function () {
   'use strict';
   var U = window.Ultima, el = U.el;
@@ -22,9 +23,21 @@
     }
   }
 
-  /* Delete for good: the pages, their tags and fields data, their images. */
+  /* Delete for good: the pages, their tags and fields data, their images.
+     A newer-format file anywhere in the group refuses the whole purge up front,
+     so nothing is half-deleted before the refusal. */
   async function purge(id) {
     var t = await U.tree.load(), ids = t.group(id);
+    var newer = {};
+    U.format.newerIn((await U.data.snapshot()).files).forEach(function (f) { newer[f.path.toLowerCase()] = f.v; });
+    for (var j = 0; j < ids.length; j++) {
+      var n0 = t.get(ids[j]);
+      var paths = [norm(ids[j]), U.tags.tpath(ids[j])];
+      if (n0 && n0.img) paths.push('/media/' + n0.img + '.json');
+      for (var k = 0; k < paths.length; k++) {
+        if (newer[paths[k].toLowerCase()]) throw U.format.refusal(paths[k], newer[paths[k].toLowerCase()]);
+      }
+    }
     for (var i = 0; i < ids.length; i++) {
       var n = t.get(ids[i]);
       await U.data.remove(U.tags.tpath(ids[i]));
@@ -207,7 +220,7 @@
       var list = el('div', null, 'binlist');
       pane.appendChild(el('div', 'Kept copies and unplaced pages', 'blab'));
       pane.appendChild(list);
-      pane.appendChild(el('div', 'Conflict copies are kept on this device for 5 days, whichever version won. Restoring keeps the copy it replaces.', 'note'));
+      pane.appendChild(el('div', 'Conflict copies are kept on this device for 5 days, whichever version won. Restoring keeps the copy it replaces. Files from a newer Ultima are read-only here until the app is updated.', 'note'));
 
       function iconButton(icon, label, cls, onTap) {
         var b = el('button', null, 'bbtn ' + cls);
@@ -252,9 +265,13 @@
 
       async function draw() {
         var backups = (await U.sync.backups()).slice().sort(function (a, b) { return b.ts - a.ts; });
-        var t = await U.tree.load(), orphans = t.recovered();
+        var t = await U.tree.load();
+        /* Newer-format files of every kind, from the snapshot; the tree's own
+           newer-format entries are the same nodes, so they are not listed twice. */
+        var newer = U.format.newerIn((await U.data.snapshot()).files);
+        var orphans = t.recovered().filter(function (o) { return o.reason !== 'newer-format'; });
         list.textContent = '';
-        if (!backups.length && !orphans.length) { list.appendChild(el('div', 'Nothing here.', 'note')); return; }
+        if (!backups.length && !orphans.length && !newer.length) { list.appendChild(el('div', 'Nothing here.', 'note')); return; }
         backups.forEach(function (b) {
           var row = el('div', null, 'brow'), txt = el('div', null, 'btxt');
           txt.appendChild(el('span', U.guard.backupTitle(b) || 'Untitled', 'bt'));
@@ -294,6 +311,17 @@
               U.refresh();
             }));
           }
+          list.appendChild(row);
+        });
+        newer.forEach(function (f) {
+          var row = el('div', null, 'brow'), txt = el('div', null, 'btxt');
+          txt.appendChild(el('span', f.path.replace(/^\//, ''), 'bt'));
+          txt.appendChild(el('span', 'Newer format v' + f.v + ' \u2014 read-only, update Ultima to edit it', 'bs'));
+          row.appendChild(txt);
+          row.appendChild(iconButton('eye', 'View newer-format file', 'bres', async function () {
+            var raw = await U.data.read(f.path);
+            viewCopy(f.path.replace(/^\//, ''), raw == null ? 'The file is no longer on this device.' : backupText({ content: raw, deleted: false }));
+          }));
           list.appendChild(row);
         });
       }

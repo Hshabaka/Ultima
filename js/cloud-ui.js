@@ -50,7 +50,19 @@
     var hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(item.id)));
     return SAVED + item.provider + '-' + Array.from(hash).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('') + '.json';
   }
-  async function remember(item, place) { await U.data.save(await linkPath(item), JSON.stringify({ item: item, place: String(place || 'Home').slice(0, 280) })); }
+  /* A saved link, /cloud-links/<provider>-<sha256 of item id>.json: { v, item, place }.
+     Merged into any existing record so unknown keys survive; a newer-format record
+     is refused by the data API instead of being rewritten older. */
+  async function remember(item, place) {
+    await U.data.change(await linkPath(item), function (text) {
+      var cur = null;
+      try { cur = JSON.parse(text); } catch (e) { /* a corrupt saved link is a cache: replace it */ }
+      if (!cur || typeof cur !== 'object' || Array.isArray(cur)) cur = {};
+      cur.item = item;
+      cur.place = String(place || 'Home').slice(0, 280);
+      return U.format.encode(cur);
+    });
+  }
   async function forget(item) {
     try { await U.data.remove(await linkPath(item)); } catch (e) { /* no saved link */ }
   }
@@ -251,14 +263,18 @@
       if (!snapshot || !replaceLinks(snapshot, false)) return;
       jobs.push(U.data.change(r.path, function (text) {
         var current = parse(text);
-        if (current && replaceLinks(current, true)) return JSON.stringify(current);
+        if (current && replaceLinks(current, true)) return U.format.encode(current);
       }));
     });
-    await Promise.all(jobs);
+    /* A newer-format line or tagdata file refuses its relink (never downgrade);
+       the rest still follow the rename, and the refusal is reported, not hidden. */
+    var settled = await Promise.allSettled(jobs);
+    var refused = settled.filter(function (x) { return x.status === 'rejected'; });
     await U.data.change(await linkPath(oldItem), function (text) {
       var current = parse(text);
-      if (current && same(current.item, oldItem)) { current.item = newItem; return JSON.stringify(current); }
-    });
+      if (current && same(current.item, oldItem)) { current.item = newItem; return U.format.encode(current); }
+    }).catch(function (e) { refused.push({ status: 'rejected', reason: e }); });
+    if (refused.length) throw refused[0].reason;
     var local = await lookup(oldItem);
     if (local) {
       var who = account(oldItem.provider);

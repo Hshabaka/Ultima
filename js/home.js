@@ -33,7 +33,7 @@
   function decode(text) {
     var data;
     try { data = JSON.parse(text); } catch (e) { /* use the default */ }
-    if (!data || typeof data !== 'object' || Array.isArray(data)) data = { v: 1 };
+    if (!data || typeof data !== 'object' || Array.isArray(data)) data = { v: U.format.FMT };
     var raw = Array.isArray(data.tabs) ? data.tabs : [];
     data.tabs = raw.map(function (t, i) { return Object.assign({}, t, norm(t, i)); });
     if (!data.tabs.length) data.tabs = [{ id: 'nd', name: 'Not defined', icon: 'hash', tint: 'gray', order: 0 }];
@@ -44,12 +44,23 @@
     cache = decode(await U.data.read(TPATH)).tabs;
     return cache;
   }
+  /* Serialize the tab list, v stamped and unknown keys (top level and per tab) kept. */
+  function encodeTabs(data) { return U.format.encode(data); }
   function editTabs(doEdit) {
     return U.data.change(TPATH, function (text) {
+      /* A corrupt home-tabs file reads as the default tab but is never overwritten
+         by an edit; a newer-format one is refused by the data API. */
+      if (text != null) {
+        var raw = null;
+        try { raw = JSON.parse(text); } catch (e) { /* refused below */ }
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+          throw new Error('"home-tabs.json" is unreadable, so it was not overwritten. Nothing was changed.');
+        }
+      }
       var data = decode(text);
       if (doEdit(data.tabs) === false) return;
       data.tabs.forEach(function (t, i) { t.order = i; });
-      return JSON.stringify(data);
+      return encodeTabs(data);
     });
   }
   function editTab(id, patch) {
@@ -160,7 +171,7 @@
 
     async function saved(fn) {
       try { await fn(); await load(); done(); }
-      catch (e) { await U.modal.ask('Could not save Home tabs', 'Try the change again.', [{ label: 'OK', value: true }], true); done(); }
+      catch (e) { await U.modal.ask('Could not save Home tabs', e && e.kind === 'format' ? e.message : 'Try the change again.', [{ label: 'OK', value: true }], true); done(); }
     }
 
     (cache || []).forEach(function (t, i) {
@@ -252,6 +263,9 @@
           [{ label: 'Cancel', value: 'no' }, { label: 'Delete', value: 'yes', primary: true }], 'no');
         if (v !== 'yes') { done(); return; }
         saved(async function () {
+          /* Refuse before moving any lines if the tab list itself is read-only here. */
+          var rawTabs = await U.data.read(TPATH);
+          if (U.format.isNewer(rawTabs)) throw U.format.refusal(TPATH, U.format.version(rawTabs));
           var latest = await load();
           var replacement = latest.find(function (x) { return x.id !== t.id; });
           if (!replacement || replacement.id !== home0.id) throw new Error('Home tabs changed');
@@ -291,5 +305,5 @@
     box.appendChild(sec);
   }
 
-  U.home = { effectiveTab: effectiveTab, ticon: ticon, render: render, renderTab: renderTab, settingsBuild: settingsBuild, load: load };
+  U.home = { effectiveTab: effectiveTab, ticon: ticon, render: render, renderTab: renderTab, settingsBuild: settingsBuild, load: load, decode: decode, encodeTabs: encodeTabs, editTabs: editTabs, TPATH: TPATH };
 })();

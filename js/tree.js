@@ -5,9 +5,10 @@
    and folders in Dropbox do not matter; the id in the file name is the identity. A rename or a
    move changes one field in one file, never a Dropbox path.
 
-   Node file format:
+   Node file format (full specification: FORMAT.md):
      { v, id, parent, title, order, deleted }
-     v        format version (FMT below). Every JSON the app writes carries it.
+     v        format version (format.js FMT). Every JSON the app writes carries it.
+              A node with a newer v is read-only here, never rewritten older.
      id       random, made once by create(); also the file name
      parent   id of the parent node, null = top level
      title    what the user sees
@@ -20,7 +21,7 @@
   'use strict';
   var U = window.Ultima;
 
-  var FMT = 1;                 // current node format version
+  var FMT = U.format.FMT;      // current node format version (format.js)
   var DIR = '/nodes/';         // the one Dropbox folder for all nodes
 
   /* Random id: 9 bytes, base64url, e.g. "k3Q9x1Ab2zR8". */
@@ -41,9 +42,8 @@
     if (!n.id) n.id = rec.path.slice(DIR.length, -'.json'.length);
     var known = { v: 1, id: 1, parent: 1, title: 1, order: 1, deleted: 1, cb: 1, t: 1, ref: 1, url: 1, img: 1, fl: 1, lk: 1, dt: 1, a: 1, cloud: 1, plain: 1, tab: 1, tk: 1 }, x = {};
     for (var k in n) if (!known[k]) x[k] = n[k];            // keys from a newer version are kept and written back
-    return {
-      node: {
-        id: String(n.id),
+    var node = {
+      id: String(n.id),
         parent: n.parent != null ? String(n.parent) : null,
         title: n.title != null ? String(n.title) : '',
         order: isFinite(+n.order) ? +n.order : 0,
@@ -56,7 +56,7 @@
         cloud: n.cloud || null,
         dt: isFinite(+n.dt) ? +n.dt : 0,                    // when it was deleted (ms); pages deleted together share it
         a: n.a && typeof n.a === 'object' && !Array.isArray(n.a) && +n.a.dur > 0      // voice record on the line: { dur seconds }; audio is in the cloud (audio.js)
-          ? { dur: +n.a.dur } : null,
+          ? Object.assign({}, n.a, { dur: +n.a.dur }) : null,   // unknown keys in a{} ride along; tx/hide are stripped below
         _strip: !!(n.a && typeof n.a === 'object' && (n.a.tx !== undefined || n.a.hide !== undefined || !(+n.a.dur > 0))),   // saved by the removed transcription feature: rewritten below
         lk: n.lk === true,                                 // page lock: no editing of the content of this page
         plain: n.plain === true || n.plain === 1,          // slash-made line: its dot opens no page
@@ -64,13 +64,16 @@
         tk: isFinite(+n.tk) && n.tk != null && n.tk !== '' ? +n.tk : null,   // Tasks hub order; null = never moved there
         fl: Array.isArray(n.fl) ? n.fl.filter(function (f) {
           return f && typeof f === 'object' && !Array.isArray(f);
-        }).map(function (f) {  // fields typed on the line itself: { id, name, type, value }
-          return { id: String(f.id || rid()), name: String(f.name || ''), type: ['text', 'date', 'number', 'url'].indexOf(f.type) >= 0 ? f.type : 'text', value: f.value == null ? '' : f.value };
+        }).map(function (f) {  // fields typed on the line itself: { id, name, type, value }; unknown keys ride along in _x
+          var fknown = { id: 1, name: 1, type: 1, value: 1 }, fx = {};
+          for (var fk in f) if (!fknown[fk]) fx[fk] = f[fk];
+          return { id: String(f.id || rid()), name: String(f.name || ''), type: ['text', 'date', 'number', 'url'].indexOf(f.type) >= 0 ? f.type : 'text', value: f.value == null ? '' : f.value, _x: fx };
         }) : [],
-        fmt: isFinite(+n.v) ? +n.v : 0,      // 0 = written before format versions existed
+        fmt: U.format.version(n),            // 0 = written before format versions existed
         _x: x
-      }
     };
+    if (node.a) { delete node.a.tx; delete node.a.hide; }   // the removed transcription feature never comes back
+    return { node: node };
   }
 
   function byOrder(a, b) { return a.order - b.order || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); }
@@ -95,8 +98,10 @@
     return out;
   };
 
-  /* Nodes that could not be placed (missing parent, loop, or unreadable file).
-     Each entry: { id, reason } with reason 'missing parent', 'loop' or 'unreadable'. */
+  /* Nodes that could not be placed (missing parent, loop, or unreadable file), plus
+     newer-format nodes: those stay readable in place but are read-only, and are listed
+     here so Recovered can show them. Each entry: { id, reason, v? } with reason
+     'missing parent', 'loop', 'unreadable' or 'newer-format'. */
   Tree.prototype.recovered = function () { return this._recovered || []; };
 
   /* The pages deleted together with id: id itself and every deleted page under it that went at the same time. */
@@ -138,13 +143,16 @@
 
   /* Read every node file from the device store and build the tree. */
   async function load() {
-    var recs = await U.store.list(DIR), nodes = {}, problems = [], orphans = [];
+    var recs = await U.store.list(DIR), nodes = {}, problems = [], orphans = [], newer = [];
     for (var i = 0; i < recs.length; i++) {
       var r = recs[i];
       if (r.deleted) continue;                       // file-level delete not yet synced
       var p = parse(r);
       if (p.problem) { problems.push(p.problem); orphans.push({ id: r.path.slice(DIR.length, -'.json'.length), reason: 'unreadable' }); continue; }
-      if (p.node.fmt > FMT) problems.push('newer format v' + p.node.fmt + ' in ' + r.path + ' (read with v' + FMT + ' rules)');
+      if (p.node.fmt > FMT) {
+        problems.push('newer format v' + p.node.fmt + ' in ' + r.path + ' (read-only; update Ultima to edit it)');
+        newer.push({ id: p.node.id, reason: 'newer-format', v: p.node.fmt });
+      }
       nodes[p.node.id] = p.node;
     }
     /* Detach nodes whose chain to the top is missing or loops. */
@@ -161,9 +169,11 @@
       if (guard >= 1000) bad = 'loop';
       if (bad) { recovered.push({ id: id, reason: bad }); nodes[id].parent = null; nodes[id]._recovered = true; }
     }
-    for (var sid in nodes) if (nodes[sid]._strip) { nodes[sid]._strip = false; await saveNode(nodes[sid]); }   /* drop old transcripts from the stored file */
+    /* Drop old transcripts from the stored file. A newer-format node is never
+       rewritten here: the strip waits until an app that understands it opens it. */
+    for (var sid in nodes) if (nodes[sid]._strip && nodes[sid].fmt <= FMT) { nodes[sid]._strip = false; await saveNode(nodes[sid]); }
     var t = new Tree(nodes, problems);
-    t._recovered = recovered;
+    t._recovered = recovered.concat(newer);
     return t;
   }
 
@@ -171,21 +181,26 @@
   function encodeNode(n) {
     var o = {};
     for (var k in (n._x || {})) o[k] = n._x[k];
-    o.v = FMT; o.id = n.id; o.parent = n.parent; o.title = n.title; o.order = n.order; o.deleted = !!n.deleted;
+    o.id = n.id; o.parent = n.parent; o.title = n.title; o.order = n.order; o.deleted = !!n.deleted;
     if (n.cb) o.cb = n.cb;
     if (n.t) o.t = n.t;
     if (n.ref) o.ref = n.ref;
     if (n.url) o.url = n.url;
     if (n.img) o.img = n.img;
     if (n.cloud) o.cloud = n.cloud;
-    if (n.fl && n.fl.length) o.fl = n.fl;
+    if (n.fl && n.fl.length) o.fl = n.fl.map(function (f) {
+      var fo = {};
+      for (var fk in (f._x || {})) fo[fk] = f._x[fk];
+      fo.id = f.id; fo.name = f.name; fo.type = f.type; fo.value = f.value;
+      return fo;
+    });
     if (n.a) o.a = n.a;
     if (n.lk) o.lk = true;
     if (n.plain) o.plain = true;
     if (n.deleted && n.dt) o.dt = n.dt;
     if (n.tab) o.tab = n.tab;
     if (n.tk != null) o.tk = n.tk;
-    return JSON.stringify(o);
+    return U.format.encode(o);   // stamps v:FMT; a newer node never reaches here (data API refuses)
   }
 
   function saveNode(n) {
@@ -215,6 +230,8 @@
     rid: rid,
     path: nodePath,
     load: load,
+    parse: parse,          // one stored record -> { node } or { problem }; encode is its inverse
+    encode: encodeNode,
 
     /* New node under parent (null = top level), placed after its siblings. Returns the node. */
     create: async function (opts) {

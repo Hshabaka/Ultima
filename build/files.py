@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Write files.json: every file the site serves, plus a version.
 Run from the repo root before every publish:  python3 build/files.py
-Anything new in the repo is picked up automatically. Only build/, files.json, README and dot files are left out."""
+Anything new in the repo is picked up automatically. Only build/, files.json, README, FORMAT.md and dot files are left out."""
 import hashlib, json, os, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKIP_DIRS = {'build', '.git', 'node_modules'}
-SKIP_FILES = {'files.json', 'README.md', 'CNAME'}
+SKIP_FILES = {'files.json', 'README.md', 'FORMAT.md', 'CNAME'}
 
 def collect():
     out = []

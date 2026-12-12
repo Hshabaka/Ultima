@@ -103,6 +103,7 @@ function makeSync({ records = [], meta = {}, identity = { id: 'acct-a', email: '
     document: { activeElement: null, addEventListener() {} },
     setTimeout: () => 0, clearTimeout: () => {}
   };
+  runInNewContext(script('format'), ctx);
   runInNewContext(script('guard'), ctx);
   runInNewContext(script('sync'), ctx);
   Ultima.runSync = async () => { await Ultima.sync.run(); };

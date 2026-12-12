@@ -44,6 +44,7 @@ test('tree keeps valid siblings and fields when one optional field is absent', a
     { path: '/nodes/a.json', content: JSON.stringify({ id: 'a', fl: [null, { id: 'safe', type: 'text', value: 'kept' }] }) },
     { path: '/nodes/b.json', content: JSON.stringify({ id: 'b', title: 'Sibling' }) },
   ] } };
+  runInNewContext(script('format'), { window: { Ultima } });
   runInNewContext(script('tree'), { window: { Ultima } });
   const tree = await Ultima.tree.load();
   assert.equal(tree.get('a').fl.length, 1);
