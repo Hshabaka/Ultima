@@ -132,6 +132,13 @@
         this._bg = this._fetchAll().catch(function () {}).then(function () { provider._bg = null; });
         throw e;
       }
+    },
+    delete: async function (id) {
+      var parts = String(id).split('/'), listId = parts[0], taskId = parts.slice(1).join('/');
+      if (!listId || !taskId) throw new Error('Missing task identity');
+      if (this._bg) await this._bg;
+      await graph('/me/todo/lists/' + encodeURIComponent(listId) + '/tasks/' + encodeURIComponent(taskId), 'DELETE');
+      if (this._cache) this._cache = this._cache.filter(function (x) { return x.id !== id; });
     }
   };
 
@@ -151,61 +158,65 @@
   /* ---------- two-way sync between a linked line and its task ----------
      The task is the reference for title/status/reminder/due. The line keeps its own
      children, tags and fields locally - those never reach the provider. */
-  var pushing = false;
+  var pushing = false, deleting = false;
   async function pushNodeToTask(nodeId) {
-    if (pushing || !links || !links[nodeId]) return;
+    if (pushing || deleting || !links || !links[nodeId]) return;
     pushing = true;
     try {
       var t = await U.tree.load(), n = t.get(nodeId);
-      if (!n || n.deleted) { delete links[nodeId]; await saveLinks(); return; }
+      if (!n || n.deleted) return;
       var task = await provider.get(links[nodeId].taskId);
-      if (!task) { delete links[nodeId]; await saveLinks(); return; }
+      if (!task) return;
       var patch = { title: n.title, status: n.cb === 2 ? 'completed' : 'notStarted' };
       if (task.title !== patch.title || task.status !== patch.status) await provider.update(task.id, patch);
       links[nodeId].m = Date.now();
       await saveLinks();
     } finally { pushing = false; }
   }
-  async function syncDown() {
-    if (pushing) return 0;
+  var syncPromise = null;
+  function syncDown() {
+    if (syncPromise) return syncPromise;
+    if (pushing || deleting) return Promise.resolve(0);
+    syncPromise = reconcileLinks().finally(function () { syncPromise = null; });
+    return syncPromise;
+  }
+  async function reconcileLinks() {
     if (!links) await loadLinks();
-    var changes = 0;
-    var t = await U.tree.load();
-    var tasks = await provider.list(true);
-    var byId = {};
-    tasks.forEach(function (x) { byId[x.id] = x; });
+    var changes = 0, tree = await U.tree.load();
+    var tasks = await provider.list(true), active = Object.create(null);
+    /* Keep exact old node IDs in the registry while references can still name them.
+       Missing from a cached or paginated task list is not proof that a task was deleted. */
     for (var nodeId in links) {
-      var task = byId[links[nodeId].taskId];
-      var n = t.get(nodeId);
-      if (!task) { delete links[nodeId]; changes++; await saveLinks(); continue; }
-      if (!n || n.deleted) {
-        /* the line is gone but the task lives: the link returns to the pool and the
-           auto-link below puts the task back under the Microsoft To Do page */
-        delete links[nodeId]; changes++; await saveLinks(); continue;
-      }
-      if (task.m > (links[nodeId].m || 0) && (task.title !== n.title || (task.status === 'completed') !== (n.cb === 2))) {
-        pushing = true;
-        try {
-          await U.tree.patch(nodeId, { title: task.title, cb: task.status === 'completed' ? 2 : 1 });
-          links[nodeId].m = task.m;
-          changes++;
-          await saveLinks();
-        } finally { pushing = false; }
+      var n = tree.get(nodeId), link = links[nodeId];
+      if (!n || n.deleted || !link || !link.taskId) continue;
+      active[link.taskId] = nodeId;
+      var task = tasks.find(function (x) { return x.id === link.taskId; });
+      if (task && task.m > (link.m || 0) && (task.title !== n.title || (task.status === 'completed') !== (n.cb === 2))) {
+        await origPatch(nodeId, { title: task.title, cb: task.status === 'completed' ? 2 : 1 });
+        link.m = task.m;
+        await saveLinks();
+        changes++;
       }
     }
-    /* Every Microsoft task owns one line under the Microsoft To Do page, so notes can reference it. */
-    var linkedTaskIds = {};
-    for (var k in links) linkedTaskIds[links[k].taskId] = 1;
     for (var i = 0; i < tasks.length; i++) {
-      if (linkedTaskIds[tasks[i].id]) continue;
-      pushing = true;
-      try {
-        var homeId = await msHome();
-        var line = await U.tree.create({ parent: homeId, title: tasks[i].title, cb: tasks[i].status === 'completed' ? 2 : 1 });
-        links[line.id] = { taskId: tasks[i].id, m: tasks[i].m || Date.now() };
-        changes++;
-        await saveLinks();
-      } finally { pushing = false; }
+      var item = tasks[i];
+      if (active[item.id]) continue;
+      var homeId = await msHome();
+      var line = await U.tree.create({ parent: homeId, title: item.title, cb: item.status === 'completed' ? 2 : 1 });
+      links[line.id] = { taskId: item.id, m: item.m || Date.now() };
+      active[item.id] = line.id;
+      await saveLinks();
+      changes++;
+    }
+    for (var rid in tree.nodes) {
+      var ref = tree.get(rid), target = ref && tree.get(ref.ref);
+      if (!ref || ref.deleted || ref.t !== 'ref' || (target && !target.deleted)) continue;
+      var oldId = ref.ref, previous = links[oldId], newHome = previous && active[previous.taskId];
+      if (!newHome || newHome === oldId) continue;
+      await U.tree.change(rid, function (live) {
+        if (!live.deleted && live.t === 'ref' && live.ref === oldId) return { ref: newHome };
+      });
+      changes++;
     }
     return changes;
   }
@@ -244,6 +255,114 @@
   /* The graph marks linked task nodes with the same icon. */
   U.todoDemoLinkedIds = function () { return links || {}; };
 
+  /* Never infer identity from a title. Old targets qualify only while an exact
+     Graph list/task ID is still recorded for that node. */
+  function deletionTargets(tree, taskId, selected, permanent) {
+    var homes = new Set(permanent ? Object.keys(links).filter(function (id) { return links[id] && links[id].taskId === taskId; }) : selected);
+    var refs = permanent ? Object.keys(tree.nodes).filter(function (id) {
+      var n = tree.get(id);
+      return !n.deleted && n.t === 'ref' && homes.has(n.ref);
+    }) : [];
+    var rows = Array.from(homes).filter(function (id) {
+      var n = tree.get(id);
+      return n && !n.deleted && n.t !== 'ref';
+    });
+    return { refs: refs, rows: rows };
+  }
+
+  function notice(title, text) {
+    return U.modal.ask(title, text, [{ label: 'OK', value: 'ok', primary: true }], 'ok');
+  }
+
+  U.todoDemoDeleteChoice = async function (ids) {
+    if (deleting) return 'cancel';
+    if (!links) await loadLinks();
+    var tree = await U.tree.load();
+    var picked = ids.filter(function (id) {
+      var line = tree.get(id);
+      return line && !line.deleted && line.t !== 'ref' && links[id] && links[id].taskId;
+    });
+    if (!picked.length) return null;
+    if (deleting) return 'cancel';
+    var tasks = new Map();
+    picked.forEach(function (id) {
+      var taskId = links[id].taskId;
+      if (!tasks.has(taskId)) tasks.set(taskId, []);
+      tasks.get(taskId).push(id);
+    });
+    deleting = true;
+    try {
+      if (picked.length !== ids.length) {
+        await notice('Select tasks separately', 'Delete Microsoft To Do tasks separately from other lines and references. Nothing was deleted.');
+        return 'cancel';
+      }
+      var onTasks = U.current === 'tasks', n = tasks.size, v = 'perm';
+      if (!onTasks) {
+        v = await U.modal.ask(n === 1 ? 'Delete linked task' : 'Delete ' + n + ' linked tasks',
+          'Removing from the page keeps the task in Microsoft To Do.',
+          [{ label: 'Cancel', value: 'cancel', primary: true }, { label: 'Remove from page only', value: 'page' }, { label: 'Delete permanently', value: 'perm' }], 'cancel');
+        if (v !== 'perm' && v !== 'page') return 'cancel';
+      }
+      if (v === 'perm') {
+        var sure = await U.modal.ask('Delete from Microsoft To Do?',
+          (n === 1 ? 'This task will be' : 'These ' + n + ' tasks will be') + ' deleted from Microsoft To Do. Linked task lines and verified references will be removed from Ultima. Their containing pages will stay.',
+          [{ label: 'Cancel', value: 'cancel', primary: true }, { label: 'Delete everywhere', value: 'perm' }], 'cancel');
+        if (sure !== 'perm') return 'cancel';
+      }
+      if (syncPromise) await syncPromise;
+      if (!await U.outline.flushAndCheck()) {
+        await notice('Finish saving first', 'Nothing was deleted. Retry after your open edits have saved.');
+        return 'cancel';
+      }
+      await loadLinks();
+      var remoteFailed = 0, blocked = 0, localFailed = 0;
+      for (var entry of tasks) {
+        var taskId = entry[0], selected = entry[1];
+        var current = await U.tree.load(), permanent = v === 'perm';
+        if (!selected.every(function (id) {
+          var node = current.get(id);
+          return node && !node.deleted && node.t !== 'ref' && links[id] && links[id].taskId === taskId;
+        })) { blocked++; continue; }
+        var hit = deletionTargets(current, taskId, selected, permanent);
+        var safeIds = hit.refs.concat(hit.rows);
+        /* Do not recursively delete or hide child pages. Move them elsewhere first. */
+        if (safeIds.some(function (id) { return current.children(id).length; })) { blocked++; continue; }
+        if (permanent) {
+          try { await provider.delete(taskId); }
+          catch (e) { remoteFailed++; continue; }
+        }
+        try {
+          for (var lineId of safeIds) {
+            var expected = current.get(lineId);
+            var updated = false;
+            await U.tree.change(lineId, function (node) {
+              if (!node.deleted && node.t === expected.t && node.ref === expected.ref && node.parent === expected.parent) {
+                updated = true;
+                return { deleted: true, dt: Date.now() };
+              }
+            });
+            if (!updated) throw new Error('Line changed during deletion');
+          }
+          if (permanent) {
+            Object.keys(links).forEach(function (id) { if (links[id].taskId === taskId) delete links[id]; });
+            await saveLinks();
+          }
+        } catch (e) { localFailed++; }
+      }
+      if (blocked || remoteFailed || localFailed) {
+        var details = [];
+        if (blocked) details.push(blocked + ' skipped because the selected line changed or contains child pages. Move child pages out first.');
+        if (remoteFailed) details.push(remoteFailed + ' could not be deleted in Microsoft To Do. Their Ultima lines were kept.');
+        if (localFailed) details.push(localFailed + ' could not finish removing lines in Ultima. If you confirmed permanent deletion, those tasks were already deleted in Microsoft To Do.');
+        await notice('Not everything was deleted', details.join(' '));
+      }
+    } finally {
+      deleting = false;
+      U.refresh();
+    }
+    return 'done';
+  };
+
   /* The note-side reference flow: link a pulled Microsoft task under its home line, then point
      a reference at it from the given page. The Tasks tab no longer offers this; notes do. */
   U.todoDemoAdoptRef = async function (taskId, pickId) {
@@ -251,7 +370,11 @@
     var task = await provider.get(taskId);
     if (!task) return null;
     var home = null;
-    for (var k in links) if (links[k].taskId === taskId) home = { id: k };
+    var tree = await U.tree.load();
+    for (var k in links) {
+      var node = tree.get(k);
+      if (node && !node.deleted && links[k].taskId === taskId) { home = node; break; }
+    }
     if (!home) {
       var homeId = await msHome();
       home = await U.tree.create({ parent: homeId, title: task.title, cb: task.status === 'completed' ? 2 : 1 });
@@ -541,7 +664,8 @@
   var origRefresh = U.refresh;
   U.refresh = function () {
     origRefresh();
-    loadLinks().catch(function () {}).then(function () { return provider._fetchAll(); }).then(function () { return syncDown(); }).then(function (changes) { if (changes) origRefresh(); }).catch(function () { /* offline or not signed in: the tab handles it on open */ });
+    if (deleting) return;
+    Promise.resolve().then(function () { return provider.list(true); }).then(function () { return syncDown(); }).then(function (changes) { if (changes) origRefresh(); }).catch(function () { /* offline or not signed in: the tab handles it on open */ });
   };
 
   U.register({ id: 'tasks', title: 'Tasks', parent: 'home', render: function (box) { return renderTasks(box); } });
