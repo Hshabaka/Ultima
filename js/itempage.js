@@ -373,6 +373,7 @@
       if (answer !== 'del') return;
       await U.tree.remove(node.id);          /* soft delete: everything stays stored in the Recycle Bin */
       U.go(node.parent ? 'p/' + node.parent : 'home');
+      if (U.bin && U.bin.undoToast) U.bin.undoToast(node.id, node.title || '');
     });
     trow.appendChild(del);
     tin.appendChild(trow);

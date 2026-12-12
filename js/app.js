@@ -742,6 +742,10 @@
       try { await U.session.loadAccount(); paint(); } catch (e) { /* offline is fine */ }
       await U.sync.recount().catch(function () {});
       /* A paused store is asked first, even with auto sync off; then conflict choices. */
+      if (U.backup && U.backup.maybeAutoSnapshot) {
+        setTimeout(function () { U.backup.maybeAutoSnapshot(); }, 15000);
+        setInterval(function () { U.backup.maybeAutoSnapshot(); }, 3600000);
+      }
       U.sync.reviewGuards(false).then(function () {
         if (syncPrefOn()) return U.sync.review(false);                         /* files marked "Decide later" are asked again at each open */
       }).catch(function (e) { console.error(e); });

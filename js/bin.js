@@ -47,7 +47,29 @@
     }
   }
 
-  U.bin = { purge: purge };
+  /* A short Undo bar after a soft delete, so a mistaken delete is one tap back
+     instead of a trip to Settings > Delete. The page stays in the Bin either way. */
+  var undoBar = null, undoTimer = 0;
+  function undoToast(id, title) {
+    if (undoBar) undoBar.remove();
+    clearTimeout(undoTimer);
+    var bar = el('div', null, 'upd undobar');
+    bar.setAttribute('role', 'status');
+    bar.appendChild(el('span', 'Deleted' + (title ? ' “' + title + '”' : '')));
+    var b = el('button', 'Undo');
+    b.type = 'button';
+    b.addEventListener('click', async function () {
+      b.disabled = true;
+      try { await restore(id); U.refresh(); } catch (e) { /* still in the Bin */ }
+      bar.remove(); if (undoBar === bar) undoBar = null;
+    });
+    bar.appendChild(b);
+    document.body.appendChild(bar);
+    undoBar = bar;
+    undoTimer = setTimeout(function () { bar.remove(); if (undoBar === bar) undoBar = null; }, 8000);
+  }
+
+  U.bin = { purge: purge, restore: restore, undoToast: undoToast };
 
   var lastPane = 'pages';   /* remembered across the rebuild after a dialog */
 
