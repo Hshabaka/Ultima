@@ -167,8 +167,9 @@
     } finally { pushing = false; }
   }
   async function syncDown() {
-    if (pushing) return;
+    if (pushing) return 0;
     if (!links) await loadLinks();
+    var changes = 0;
     var t = await U.tree.load();
     var tasks = await provider.list(true);
     var byId = {};
@@ -176,17 +177,18 @@
     for (var nodeId in links) {
       var task = byId[links[nodeId].taskId];
       var n = t.get(nodeId);
-      if (!task) { delete links[nodeId]; await saveLinks(); continue; }
+      if (!task) { delete links[nodeId]; changes++; await saveLinks(); continue; }
       if (!n || n.deleted) {
         /* the line is gone but the task lives: the link returns to the pool and the
            auto-link below puts the task back under the Microsoft To Do page */
-        delete links[nodeId]; await saveLinks(); continue;
+        delete links[nodeId]; changes++; await saveLinks(); continue;
       }
       if (task.m > (links[nodeId].m || 0) && (task.title !== n.title || (task.status === 'completed') !== (n.cb === 2))) {
         pushing = true;
         try {
           await U.tree.patch(nodeId, { title: task.title, cb: task.status === 'completed' ? 2 : 1 });
           links[nodeId].m = task.m;
+          changes++;
           await saveLinks();
         } finally { pushing = false; }
       }
@@ -201,9 +203,11 @@
         var homeId = await msHome();
         var line = await U.tree.create({ parent: homeId, title: tasks[i].title, cb: tasks[i].status === 'completed' ? 2 : 1 });
         links[line.id] = { taskId: tasks[i].id, m: tasks[i].m || Date.now() };
+        changes++;
         await saveLinks();
       } finally { pushing = false; }
     }
+    return changes;
   }
 
   /* Wrap tree writes: a linked line edited in the outline pushes title/status to the task. */
@@ -524,11 +528,12 @@
     })();
   }
 
-  /* Refresh is instant; Graph work syncs in the background and repaints when it lands. */
+  /* Refresh is instant; Graph work syncs in the background and repaints ONLY when it
+     actually changed something, so navigating back to Home never visibly refreshes. */
   var origRefresh = U.refresh;
   U.refresh = function () {
     origRefresh();
-    loadLinks().catch(function () {}).then(function () { return provider._fetchAll(); }).then(function () { return syncDown(); }).then(function () { origRefresh(); }).catch(function () { /* offline or not signed in: the tab handles it on open */ });
+    loadLinks().catch(function () {}).then(function () { return provider._fetchAll(); }).then(function () { return syncDown(); }).then(function (changes) { if (changes) origRefresh(); }).catch(function () { /* offline or not signed in: the tab handles it on open */ });
   };
 
   U.register({ id: 'tasks', title: 'Tasks', parent: 'home', render: function (box) { return renderTasks(box); } });
