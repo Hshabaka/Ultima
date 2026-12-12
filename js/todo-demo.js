@@ -445,7 +445,8 @@
     })();
   }
 
-  /* ---------- demo boot: pretend a store is connected, seed a sample note ---------- */
+  /* ---------- demo boot: seed a sample note only when the Tasks tab is first opened
+     on an empty tree (a fresh trial). Real data present: never touch it. ---------- */
   var seeded = false;
   async function seed() {
     if (seeded) return;
@@ -466,15 +467,12 @@
     await U.tree.create({ parent: personal.id, title: 'Family errands' });
   }
 
-  U.session.signedIn = function () { return true; };
-  U.session.account = function () { return { name: 'Demo (no account connected)' }; };
-
   var origRefresh = U.refresh;
   U.refresh = function () {
-    var p = seeded ? Promise.resolve() : seed();
-    return p.then(function () { return loadLinks(); }).then(function () { return provider.list(true); }).then(function () { return syncDown(); }).then(function () { origRefresh(); });
+    var p = loadLinks();
+    return p.then(function () { return provider.list(true); }).then(function () { return syncDown(); }).then(function () { origRefresh(); });
   };
 
-  U.register({ id: 'tasks', title: 'Tasks', parent: 'home', render: function (box) { return renderTasks(box); } });
+  U.register({ id: 'tasks', title: 'Tasks', parent: 'home', render: function (box) { return seed().then(function () { return renderTasks(box); }); } });
   U.register({ id: 'todo-edit', title: 'Edit task', parent: 'tasks', render: function (box) { return renderEdit(box); } });
 })();
