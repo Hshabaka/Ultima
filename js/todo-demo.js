@@ -44,27 +44,30 @@
       title: t.title || '',
       status: t.status === 'completed' ? 'completed' : 'notStarted',
       reminderOn: !!t.isReminderOn,
-      reminderDateTime: t.reminderDateTime && t.reminderDateTime.dateTime ? t.reminderDateTime.dateTime : null,
-      dueDateTime: t.dueDateTime && t.dueDateTime.dateTime ? t.dueDateTime.dateTime : null,
+      reminderDateTime: t.reminderDateTime && t.reminderDateTime.dateTime ? String(t.reminderDateTime.dateTime).slice(0, 19) : null,
+      dueDateTime: t.dueDateTime && t.dueDateTime.dateTime ? String(t.dueDateTime.dateTime).slice(0, 19) : null,
       body: t.body && t.body.content ? t.body.content : '',
       createdDateTime: t.createdDateTime || null,
       m: t.lastModifiedDateTime ? Date.parse(t.lastModifiedDateTime) : 0
     };
   }
+  /* Local wall time ('YYYY-MM-DDTHH:mm[:ss]') with his real timezone - never bare UTC,
+     so a 9:00 reminder in Ultima is 9:00 on his phone. */
+  function wall(x) { var s = String(x).replace(/Z$/, ''); return s.length === 16 ? s + ':00' : s; }
   function toGraph(patch) {
     var b = {};
     if (patch.title !== undefined) b.title = patch.title;
     if (patch.status !== undefined) b.status = patch.status === 'completed' ? 'completed' : 'notStarted';
     if (patch.reminderOn !== undefined) b.isReminderOn = !!patch.reminderOn;
-    if (patch.reminderDateTime !== undefined) b.reminderDateTime = patch.reminderDateTime ? { dateTime: patch.reminderDateTime, timeZone: 'UTC' } : null;
-    if (patch.dueDateTime !== undefined) b.dueDateTime = patch.dueDateTime ? { dateTime: patch.dueDateTime, timeZone: 'UTC' } : null;
+    if (patch.reminderDateTime !== undefined) b.reminderDateTime = patch.reminderDateTime ? { dateTime: wall(patch.reminderDateTime), timeZone: 'Asia/Riyadh' } : null;
+    if (patch.dueDateTime !== undefined) b.dueDateTime = patch.dueDateTime ? { dateTime: wall(patch.dueDateTime), timeZone: 'Asia/Riyadh' } : null;
     return b;
   }
   var provider = {
     _cache: null,
     _defaultList: null,
-    list: async function (fresh) {
-      if (this._cache && !fresh) return this._cache;
+    _bg: null,
+    _fetchAll: async function () {
       var lists = (await graph('/me/todo/lists?$top=50')).value || [];
       var all = [];
       for (var i = 0; i < lists.length; i++) {
@@ -76,6 +79,17 @@
       this._cache = all;
       return all;
     },
+    /* Cache-first: the UI never waits on Graph. A fresh value triggers a background refetch. */
+    list: async function (fresh) {
+      if (this._cache) {
+        if (fresh && !this._bg) {
+          var p = this;
+          this._bg = this._fetchAll().catch(function () {}).then(function () { p._bg = null; });
+        }
+        return this._cache;
+      }
+      return this._fetchAll();
+    },
     get: async function (id) {
       var t = await this.list();
       return t.filter(function (x) { return x.id === id; })[0] || null;
@@ -84,19 +98,40 @@
       var listId = this._defaultList;
       if (!listId) { await this.list(true); listId = this._defaultList; }
       var body = { title: String(title || ''), isReminderOn: !!reminderOn };
-      if (reminderOn && reminderDateTime) body.reminderDateTime = { dateTime: reminderDateTime, timeZone: 'UTC' };
-      if (dueDateTime) body.dueDateTime = { dateTime: dueDateTime, timeZone: 'UTC' };
+      if (reminderOn && reminderDateTime) body.reminderDateTime = { dateTime: wall(reminderDateTime), timeZone: 'Asia/Riyadh' };
+      if (dueDateTime) body.dueDateTime = { dateTime: wall(dueDateTime), timeZone: 'Asia/Riyadh' };
       var t = await graph('/me/todo/lists/' + encodeURIComponent(listId) + '/tasks', 'POST', body);
       var task = fromGraph(listId, t);
-      this._cache = null;
+      if (this._cache) this._cache.push(task);
       return task;
     },
+    /* Optimistic: the cache updates instantly; the Graph write runs behind it. */
     update: async function (id, patch) {
       var parts = String(id).split('/'), listId = parts[0], taskId = parts.slice(1).join('/');
-      var t = await graph('/me/todo/lists/' + encodeURIComponent(listId) + '/tasks/' + encodeURIComponent(taskId), 'PATCH', toGraph(patch));
-      var task = fromGraph(listId, t);
-      this._cache = null;
-      return task;
+      if (this._cache) {
+        for (var i = 0; i < this._cache.length; i++) {
+          var t = this._cache[i];
+          if (t.id !== id) continue;
+          if (patch.title !== undefined) t.title = patch.title;
+          if (patch.status !== undefined) t.status = patch.status;
+          if (patch.reminderOn !== undefined) t.reminderOn = !!patch.reminderOn;
+          if (patch.reminderDateTime !== undefined) t.reminderDateTime = patch.reminderDateTime;
+          if (patch.dueDateTime !== undefined) t.dueDateTime = patch.dueDateTime;
+          t.m = Date.now();
+        }
+      }
+      var body = toGraph(patch);
+      try {
+        var remote = await graph('/me/todo/lists/' + encodeURIComponent(listId) + '/tasks/' + encodeURIComponent(taskId), 'PATCH', body);
+        var task = fromGraph(listId, remote);
+        if (this._cache) {
+          for (var j = 0; j < this._cache.length; j++) if (this._cache[j].id === id) this._cache[j] = task;
+        }
+        return task;
+      } catch (e) {
+        this._bg = this._fetchAll().catch(function () {}).then(function () { provider._bg = null; });
+        throw e;
+      }
     }
   };
 
@@ -151,6 +186,19 @@
         } finally { pushing = false; }
       }
     }
+    /* Every Microsoft task owns one line under the Microsoft To Do page, so notes can reference it. */
+    var linkedTaskIds = {};
+    for (var k in links) linkedTaskIds[links[k].taskId] = 1;
+    for (var i = 0; i < tasks.length; i++) {
+      if (linkedTaskIds[tasks[i].id]) continue;
+      pushing = true;
+      try {
+        var homeId = await msHome();
+        var line = await U.tree.create({ parent: homeId, title: tasks[i].title, cb: tasks[i].status === 'completed' ? 2 : 1 });
+        links[line.id] = { taskId: tasks[i].id, m: tasks[i].m || Date.now() };
+        await saveLinks();
+      } finally { pushing = false; }
+    }
   }
 
   /* Wrap tree writes: a linked line edited in the outline pushes title/status to the task. */
@@ -193,10 +241,14 @@
     if (!links) await loadLinks();
     var task = await provider.get(taskId);
     if (!task) return null;
-    var homeId = await msHome();
-    var home = await U.tree.create({ parent: homeId, title: task.title, cb: task.status === 'completed' ? 2 : 1 });
-    links[home.id] = { taskId: task.id, m: Date.now() };
-    await saveLinks();
+    var home = null;
+    for (var k in links) if (links[k].taskId === taskId) home = { id: k };
+    if (!home) {
+      var homeId = await msHome();
+      home = await U.tree.create({ parent: homeId, title: task.title, cb: task.status === 'completed' ? 2 : 1 });
+      links[home.id] = { taskId: task.id, m: Date.now() };
+      await saveLinks();
+    }
     var t2 = await U.tree.load();
     var sibs = t2.children(pickId);
     await U.tree.create({ parent: pickId, title: '', t: 'ref', ref: home.id, order: sibs.length ? sibs[sibs.length - 1].order + 1 : 0 });
@@ -255,11 +307,6 @@
     var time = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }).format(d);
     return day + ', ' + time;
   }
-  function toLocalInput(iso) {
-    if (!iso) return '';
-    var d = new Date(iso), p = function (x) { return String(x).padStart(2, '0'); };
-    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
-  }
 
   function circleBtn(done, onToggle) {
     var cb = el('button', null, 'cbx' + (done ? ' on' : ''));
@@ -282,11 +329,6 @@
   }
   function kindTag(text, cls) { return el('span', text, 'tdkind ' + cls); }
 
-  /* Selection circles on the right of every row, same look as the outline's select dots
-     (faint grey ring, solid when on). Demo-local state; the real build hooks this into the
-     app's multi-select so tasks can be arranged here. */
-  var tdsel = {};
-
   function taskRow(opts) {
     var done = opts.done;
     var row = el('div', null, 'tdrow' + (done ? ' done' : ''));
@@ -304,23 +346,21 @@
       b.addEventListener('click', a.fn);
       row.appendChild(b);
     });
-    if (opts.selId) {
-      var sd = el('button', null, 'seldot' + (tdsel[opts.selId] ? ' on' : ''));
-      sd.type = 'button';
-      sd.setAttribute('aria-label', 'Select task');
-      sd.setAttribute('aria-pressed', tdsel[opts.selId] ? 'true' : 'false');
-      sd.addEventListener('click', function (e) {
-        e.stopPropagation();
-        tdsel[opts.selId] = !tdsel[opts.selId];
-        sd.classList.toggle('on', !!tdsel[opts.selId]);
-        sd.setAttribute('aria-pressed', tdsel[opts.selId] ? 'true' : 'false');
-      });
-      row.appendChild(sd);
-    }
+    if (opts.selId && U.select) row.appendChild(U.select.dot(opts.selId));
     return row;
   }
 
   var editId = null;
+
+  /* Where a task line lives: its page trail, or the Microsoft To Do page for pulled tasks. */
+  function trailOf(tree, id) {
+    var parts = [], n = tree.get(id), g = 0;
+    n = n && n.parent ? tree.get(n.parent) : null;
+    while (n && g++ < 50) { parts.unshift(n.title || 'Untitled'); n = n.parent ? tree.get(n.parent) : null; }
+    return parts.join(' \u203a ') || 'Home';
+  }
+
+  var groupMode = 'flat', filterTag = '';
 
   function renderTasks(box) {
     return (async function () {
@@ -328,10 +368,9 @@
       var tasks = [];
       try {
         await syncDown();
-        tasks = await provider.list(true);
+        tasks = await provider.list();
       } catch (e) {
         if (e && e.kind === 'auth') {
-          box.appendChild(el('h1', 'Tasks', 'ptitle'));
           box.appendChild(el('div', 'Microsoft To Do is not connected on this device. Sign in with the Microsoft account you use for To Do (one consent: read and write your tasks) and your real tasks appear here.', 'tdnotice'));
           var b = el('button', 'Connect Microsoft To Do', 'tdcreate');
           b.type = 'button';
@@ -342,68 +381,65 @@
         throw e;
       }
       var tree = await U.tree.load();
-      var linkedIds = {};
-      for (var k in links) linkedIds[links[k].taskId] = k;
+      var defs = await U.tags.list();
+      var byId = {};
+      tasks.forEach(function (x) { byId[x.id] = x; });
 
-      box.appendChild(el('h1', 'Tasks', 'ptitle'));
-      box.appendChild(el('div', 'Synced with Microsoft To Do. Checking off a task here or in Microsoft To Do updates both.', 'tdnotice'));
-
-      /* Group 1: tasks linked to Microsoft (created by slash in any note). */
-      box.appendChild(el('div', 'To Do - linked from your notes', 'tdhdr'));
-      var linkedNodes = Object.keys(links).filter(function (id) { var n = tree.get(id); return n && !n.deleted; });
-      if (!linkedNodes.length) box.appendChild(el('div', 'No linked tasks yet. In any note, type / and pick To Do.', 'tdmeta'));
-      linkedNodes.forEach(function (nodeId) {
-        var n = tree.get(nodeId), task = tasks.filter(function (x) { return x.id === links[nodeId].taskId; })[0];
-        if (!task) return;
-        box.appendChild(taskRow({
-          title: n.title, kind: 'To Do', kindCls: 'tdk-todo', task: task, done: task.status === 'completed',
-          onToggle: async function () {
-            await provider.update(task.id, { status: task.status === 'completed' ? 'notStarted' : 'completed' });
-            await syncDown(); U.refresh();
-          },
-          selId: 'l:' + nodeId,
-          actions: [
-            { label: 'Edit', fn: function () { editId = task.id; U.go('todo-edit'); } },
-            { label: 'Open line', fn: function () { U.go('p/' + nodeId); } }
-          ]
-        }));
+      /* controls: group by location, filter by tag */
+      var ctl = el('div', null, 'tdctl');
+      var gsel = el('select', null, 'tdpick');
+      [['flat', 'No grouping'], ['loc', 'Group by location']].forEach(function (o) {
+        var op = el('option', o[1]); op.value = o[0]; if (groupMode === o[0]) op.selected = true; gsel.appendChild(op);
       });
+      gsel.addEventListener('change', function () { groupMode = gsel.value; U.refresh(); });
+      var fsel = el('select', null, 'tdpick');
+      var all = el('option', 'All tags'); all.value = ''; if (!filterTag) all.selected = true; fsel.appendChild(all);
+      defs.forEach(function (d) { if (d.deleted) return; var op = el('option', '#' + d.name); op.value = d.id; if (filterTag === d.id) op.selected = true; fsel.appendChild(op); });
+      fsel.addEventListener('change', function () { filterTag = fsel.value; U.refresh(); });
+      ctl.appendChild(gsel); ctl.appendChild(fsel);
+      box.appendChild(ctl);
 
-      /* Group 2: pulled from Microsoft, not linked anywhere yet. */
-      box.appendChild(el('div', 'From Microsoft To Do', 'tdhdr'));
-      var pulled = tasks.filter(function (x) { return !linkedIds[x.id]; });
-      if (!pulled.length) box.appendChild(el('div', 'Nothing waiting in Microsoft To Do.', 'tdmeta'));
-      pulled.forEach(function (task) {
-        box.appendChild(taskRow({
-          title: task.title, kind: 'Microsoft', kindCls: 'tdk-ms', task: task, done: task.status === 'completed',
-          onToggle: async function () {
-            await provider.update(task.id, { status: task.status === 'completed' ? 'notStarted' : 'completed' });
-            U.refresh();
-          },
-          selId: 't:' + task.id,
-          actions: [
-            { label: 'Edit', fn: function () { editId = task.id; U.go('todo-edit'); } }
-          ]
-        }));
-      });
-
-      /* Group 3: local lines tagged as Task (the existing super tag, no Microsoft link). */
-      box.appendChild(el('div', 'Local tasks (tagged #task)', 'tdhdr'));
+      /* rows: every Microsoft task owns a line (in a note, or under Microsoft To Do); plus local task-tagged lines */
+      var rows = [];
+      for (var nodeId in links) {
+        var n = tree.get(nodeId), task = byId[links[nodeId].taskId];
+        if (!n || n.deleted || !task) continue;
+        rows.push({ nodeId: nodeId, title: n.title, kind: 'To Do', kindCls: 'tdk-todo', task: task, loc: trailOf(tree, nodeId), tagIds: null });
+      }
       var localTasks = await findLocalTasks(tree);
-      if (!localTasks.length) box.appendChild(el('div', 'No local task lines. Tag any line with #task to see it here.', 'tdmeta'));
-      localTasks.forEach(function (n) {
-        var fakeTask = { reminderOn: false, reminderDateTime: null, dueDateTime: null, status: n.cb === 2 ? 'completed' : 'notStarted' };
+      for (var li = 0; li < localTasks.length; li++) {
+        var ln = localTasks[li], rec = await U.tags.dataOf(ln.id), remText = 'Local only - does not sync';
+        for (var dI = 0; dI < rec.tags.length; dI++) {
+          var d = defs.filter(function (x) { return x.id === rec.tags[dI]; })[0];
+          if (!d || !U.fields.dateField(d)) continue;
+          var p = U.fields.pickDate(d, (rec.values && rec.values[d.id]) || {}, ln);
+          if (p && p.eff) { remText = (p.time ? 'Reminder ' : 'Due ') + p.eff + (p.time ? ', ' + p.time : ''); break; }
+        }
+        rows.push({ nodeId: ln.id, title: ln.title, kind: 'Local', kindCls: 'tdk-local', task: { reminderOn: false, reminderDateTime: null, dueDateTime: null, status: ln.cb === 2 ? 'completed' : 'notStarted' }, metaExtra: remText, loc: trailOf(tree, ln.id), tagIds: rec.tags || [] });
+      }
+      if (filterTag) rows = rows.filter(function (r) { return r.tagIds && r.tagIds.indexOf(filterTag) >= 0; });
+
+      function drawRow(r) {
         box.appendChild(taskRow({
-          title: n.title, kind: 'Local', kindCls: 'tdk-local', task: fakeTask, done: n.cb === 2,
-          metaExtra: 'Local only - does not sync',
-          selId: 'n:' + n.id,
-          onToggle: async function () {
-            await U.tree.patch(n.id, { cb: n.cb === 2 ? 1 : 2 });
-            U.refresh();
+          title: r.title, kind: r.kind, kindCls: r.kindCls, task: r.task, done: r.task.status === 'completed',
+          metaExtra: r.metaExtra,
+          onToggle: function () {
+            if (r.kind === 'Local') { U.tree.patch(r.nodeId, { cb: r.task.status === 'completed' ? 1 : 2 }).then(function () { U.refresh(); }); return; }
+            var ns = r.task.status === 'completed' ? 'notStarted' : 'completed';
+            r.task.status = ns;
+            provider.update(r.task.id, { status: ns }).catch(function () {});
+            U.tree.patch(r.nodeId, { cb: ns === 'completed' ? 2 : 1 }).then(function () { U.refresh(); });
           },
-          actions: [{ label: 'Open line', fn: function () { U.go('p/' + n.id); } }]
+          selId: r.nodeId,
+          actions: (r.kind === 'Local' ? [] : [{ label: 'Edit', fn: function () { editId = r.task.id; U.go('todo-edit'); } }]).concat([{ label: 'Open line', fn: function () { U.go('p/' + r.nodeId); } }])
         }));
-      });
+      }
+      if (groupMode === 'loc') {
+        var groups = {}, order = [];
+        rows.forEach(function (r) { if (!groups[r.loc]) { groups[r.loc] = []; order.push(r.loc); } groups[r.loc].push(r); });
+        order.forEach(function (loc) { box.appendChild(el('div', loc, 'tdhdr')); groups[loc].forEach(drawRow); });
+      } else rows.forEach(drawRow);
+      if (!rows.length) box.appendChild(el('div', 'No tasks here yet. Type / and pick To Do in any note.', 'tdmeta'));
     })();
   }
 
@@ -447,25 +483,17 @@
       titleIn.type = 'text'; titleIn.value = task.title;
       f1.appendChild(titleIn); box.appendChild(f1);
 
+      var st = { d: (task.reminderDateTime || '').slice(0, 10), t: (task.reminderDateTime || '').slice(11, 16) || '09:00', rem: !!task.reminderOn, rep: '' };
       var f2 = el('div', null, 'tdfield');
       f2.appendChild(el('label', 'Reminder - phone alert from Microsoft To Do (works while Ultima is closed)', 'tdlbl'));
-      var remIn = el('input', null, 'tdinput tddt');
-      remIn.type = 'datetime-local'; remIn.value = toLocalInput(task.reminderOn ? task.reminderDateTime : null);
-      f2.appendChild(remIn);
-      var remClear = el('button', 'No reminder', 'tdedit');
-      remClear.type = 'button';
-      remClear.addEventListener('click', function () { remIn.value = ''; });
-      f2.appendChild(remClear); box.appendChild(f2);
-
-      var f3 = el('div', null, 'tdfield');
-      f3.appendChild(el('label', 'Due date - optional; shown as the deadline, does not notify by itself', 'tdlbl'));
-      var dueIn = el('input', null, 'tdinput tddt');
-      dueIn.type = 'datetime-local'; dueIn.value = toLocalInput(task.dueDateTime);
-      f3.appendChild(dueIn);
-      var dueClear = el('button', 'No due date', 'tdedit');
-      dueClear.type = 'button';
-      dueClear.addEventListener('click', function () { dueIn.value = ''; });
-      f3.appendChild(dueClear); box.appendChild(f3);
+      var remBtn = el('button', null, 'tdinput tddtbtn');
+      remBtn.type = 'button';
+      function drawRem() { remBtn.textContent = st.rem && st.d ? fmtDT(st.d + 'T' + (st.t || '09:00')) : 'No reminder'; }
+      drawRem();
+      remBtn.addEventListener('click', function () {
+        U.datepick.open(remBtn, st, function (v) { st = v; drawRem(); }, null);
+      });
+      f2.appendChild(remBtn); box.appendChild(f2);
 
       var row = el('div', null, 'tdbtnrow');
       var save = el('button', 'Save changes', 'tdcreate');
@@ -473,10 +501,9 @@
       save.addEventListener('click', async function () {
         await provider.update(task.id, {
           title: titleIn.value.trim() || task.title,
-          reminderOn: !!remIn.value,
-          reminderDateTime: remIn.value ? new Date(remIn.value).toISOString() : null,
-          dueDateTime: dueIn.value ? new Date(dueIn.value).toISOString() : null
-        });
+          reminderOn: st.rem && !!st.d,
+          reminderDateTime: st.rem && st.d ? (st.d + 'T' + (st.t || '09:00')) : null
+        }).catch(function () {});
         await syncDown();
         U.go('tasks');
       });
@@ -492,34 +519,13 @@
     })();
   }
 
-  /* ---------- demo boot: seed a sample note only when the Tasks tab is first opened
-     on an empty tree (a fresh trial). Real data present: never touch it. ---------- */
-  var seeded = false;
-  async function seed() {
-    if (seeded) return;
-    seeded = true;
-    var t = await U.tree.load();
-    if (t.children(null).length) return;      // real data present: never touch it
-    var work = await U.tree.create({ parent: null, title: 'Work', tab: '' });
-    var meet = await U.tree.create({ parent: work.id, title: 'Site Meeting - Tower B' });
-    await U.tree.create({ parent: meet.id, title: 'Contractor to send the revised rebar schedule by Tuesday' });
-    await U.tree.create({ parent: meet.id, title: 'Level 3 slab pour date still open - confirm with the consultant' });
-    await U.tree.create({ parent: meet.id, title: 'Safety walk moved to 7:00 AM' });
-    /* A local task-tagged line for the third Tasks group. */
-    var def = U.tags.build({ name: 'task', color: '#34a46c', fields: [], views: [], order: 0 }, []);
-    await U.tags.saveDef(def);
-    var local = await U.tree.create({ parent: meet.id, title: 'Buy safety helmets for the site team', cb: 1 });
-    await U.tags.tag(local.id, def.id);
-    var personal = await U.tree.create({ parent: null, title: 'Personal', tab: '' });
-    await U.tree.create({ parent: personal.id, title: 'Family errands' });
-  }
-
+  /* Refresh is instant; Graph work syncs in the background and repaints when it lands. */
   var origRefresh = U.refresh;
   U.refresh = function () {
-    var p = loadLinks().catch(function () {});
-    return p.then(function () { return provider.list(true); }).then(function () { return syncDown(); }).catch(function () { /* offline or not signed in: the tab handles it on open */ }).then(function () { origRefresh(); });
+    origRefresh();
+    loadLinks().catch(function () {}).then(function () { return provider._fetchAll(); }).then(function () { return syncDown(); }).then(function () { origRefresh(); }).catch(function () { /* offline or not signed in: the tab handles it on open */ });
   };
 
-  U.register({ id: 'tasks', title: 'Tasks', parent: 'home', render: function (box) { return seed().then(function () { return renderTasks(box); }); } });
+  U.register({ id: 'tasks', title: 'Tasks', parent: 'home', render: function (box) { return renderTasks(box); } });
   U.register({ id: 'todo-edit', title: 'Edit task', parent: 'tasks', render: function (box) { return renderEdit(box); } });
 })();

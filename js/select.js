@@ -55,15 +55,18 @@
   function cur() { var o = U.outline && U.outline.current; return o && o.host.isConnected ? o : null; }
   /* selected lines in page order; a line whose parent is also selected is left out (it travels with it) */
   function chosen(o) {
-    var order = o.host.querySelectorAll('.oitem'), out = [];
+    var order = o.host.querySelectorAll('.oitem'), out = [], seen = {};
     var set = {}; ids().forEach(function (x) { set[x] = 1; });
     Array.prototype.forEach.call(order, function (it) {
       var id = it.dataset.id; if (!set[id] || !o.nodes[id]) return;
       var up = false, n = o.nodes[id], g = 0;
       while (n && n.parent && g++ < 1000) { if (set[n.parent]) { up = true; break; } n = o.nodes[n.parent]; }
       if (up) return;
+      seen[id] = 1;
       out.push(id);
     });
+    /* Selected lines that live on other pages (picked from the Tasks tab) still count. */
+    ids().forEach(function (id) { if (!seen[id] && o.nodes && o.nodes[id]) out.push(id); });
     return { ids: out };
   }
   function note(title, text) { return U.modal.ask(title, text, [{ label: 'OK', value: 1, primary: true }], 1); }
@@ -255,7 +258,7 @@
   document.addEventListener('click', function (e) {
     if (!count()) return;
     var t = e.target;
-    if (t && t.closest && t.closest('.oitem, .seldot, #selbar, #bbar, #hbar, #sets, #pop, button, a, input, textarea, select, [contenteditable=true]')) return;
+    if (t && t.closest && t.closest('.oitem, .tdrow, .seldot, #selbar, #bbar, #hbar, #sets, #pop, button, a, input, textarea, select, [contenteditable=true]')) return;
     clear();
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && count() && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) clear(); });

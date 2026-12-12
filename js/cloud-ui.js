@@ -10,7 +10,8 @@
     upload: '<path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/>',
     edit: '<path d="M4 16.5V20h3.5L18.6 8.9l-3.5-3.5L4 16.5z"/><path d="m13.8 6.7 3.5 3.5"/>',
     cloud: '<path d="M6.6 19a4.4 4.4 0 0 1-.9-8.7 6 6 0 0 1 11.6-1.5A3.8 3.8 0 0 1 17.8 19z"/>',
-    pc: '<rect x="3" y="4.5" width="18" height="12" rx="1.6"/><path d="M9 20.5h6m-3-4v4"/>'
+    pc: '<rect x="3" y="4.5" width="18" height="12" rx="1.6"/><path d="M9 20.5h6m-3-4v4"/>',
+    todo: '<circle cx="12" cy="12" r="10" fill="#2564cf" stroke="none"/><path d="m8 12.4 2.6 2.6L16 9.4" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'
   };
   function branded(name) {
     var w = el('span'), mark = name === 'od' || name === 'dbx';
