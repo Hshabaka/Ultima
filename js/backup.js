@@ -7,6 +7,9 @@
    Import accepts a raw or full export, validates the manifest and every checksum before
    touching anything, and defaults to merge: files missing here are added, identical files
    skipped, different local files kept. Replace is explicit and confirmed with counts.
+   Never downgrade (FORMAT.md): a file from a newer Ultima imports exactly as stored and
+   stays read-only here; Replace refuses up front rather than overwrite or delete a
+   newer-format file already on this device.
    Signed out, the local copy stays readable and exportable here; nothing edits.
    Content is read through the data API snapshot (sync.js) and parsed locally: this module
    never talks to a store and never writes except through U.data.restore on import.
@@ -401,7 +404,7 @@
   /* kind: 'full' | 'raw' | 'markdown'. -> { bytes, filename, manifest } */
   function build(kind, snapshot, now) {
     now = now || new Date();
-    var manifest = { app: 'ultima', kind: kind, format: FORMAT, created: now.toISOString() };
+    var manifest = { app: 'ultima', kind: kind, format: FORMAT, v: FORMAT, created: now.toISOString() };
     var entries = [];
     if (kind === 'raw' || kind === 'full') {
       var raw = rawPart(snapshot), rp = kind === 'full' ? 'raw/' : '';
@@ -442,9 +445,10 @@
     try { manifest = JSON.parse(dec.decode(manEntry.data)); }
     catch (e) { throw new Error('The export manifest in this zip is unreadable. Nothing was imported.'); }
     if (!manifest || manifest.app !== 'ultima') throw new Error('This zip is not an Ultima export. Nothing was imported.');
-    if (manifest.format !== FORMAT) {
-      throw new Error(manifest.format > FORMAT
-        ? 'This export was made by a newer Ultima (format ' + manifest.format + '). Update Ultima first. Nothing was imported.'
+    if (manifest.format !== FORMAT || U.format.version(manifest) > FORMAT) {
+      var mf = Math.max(+manifest.format || 0, U.format.version(manifest));
+      throw new Error(mf > FORMAT
+        ? 'This export was made by a newer Ultima (format ' + mf + '). Update Ultima first. Nothing was imported.'
         : 'This export format is not supported. Nothing was imported.');
     }
     if (manifest.kind === 'markdown') throw new Error('This is the readable Markdown export; it cannot be imported. Import the raw or full export instead.');
@@ -492,6 +496,8 @@
       throw new Error('This zip contains a file the manifest does not list (' + e.name + '). Nothing was imported.');
     });
     if (unreadable) warnings.push(unreadable + ' file(s) in the export are not readable JSON; they are restored as-is and will show under Recovered.');
+    var newer = U.format.newerIn(files);
+    if (newer.length) warnings.push(newer.length + ' file(s) in the export are from a newer Ultima; they are restored exactly as stored and stay read-only here (listed in Settings > Delete > Recovered) until Ultima is updated.');
     if (raw.counts && raw.counts.pendingDeletes) warnings.push(raw.counts.pendingDeletes + ' pending deletion(s) were left out of the export and stay deleted.');
     return { manifest: manifest, files: files, queue: queue, warnings: warnings };
   }
@@ -500,16 +506,27 @@
   function planImport(imported, snapshot) {
     var local = {}, c = collect(snapshot);
     c.files.forEach(function (f) { local[f.path.toLowerCase()] = f; });
-    var plan = { add: [], same: [], differ: [], localOnly: [], queueAdd: 0, queueSame: 0 };
+    var plan = { add: [], same: [], differ: [], localOnly: [], blocked: [], queueAdd: 0, queueSame: 0 };
     var incoming = {};
     imported.files.forEach(function (f) {
       var key = f.path.toLowerCase();
       incoming[key] = 1;
       if (!local[key]) plan.add.push(f.path);
       else if (local[key].content === f.content) plan.same.push(f.path);
-      else plan.differ.push(f.path);
+      else {
+        plan.differ.push(f.path);
+        /* Replace would downgrade this newer local file with an older copy. */
+        if (U.format.version(local[key].content) > U.format.FMT &&
+            U.format.version(f.content) < U.format.version(local[key].content)) plan.blocked.push(f.path);
+      }
     });
-    c.files.forEach(function (f) { if (!incoming[f.path.toLowerCase()]) plan.localOnly.push(f.path); });
+    c.files.forEach(function (f) {
+      if (!incoming[f.path.toLowerCase()]) {
+        plan.localOnly.push(f.path);
+        /* Replace would delete this newer local file. */
+        if (U.format.isNewer(f.content)) plan.blocked.push(f.path);
+      }
+    });
     imported.queue.forEach(function (q) {
       if (c.queue.some(function (x) { return x.nid === q.nid && x.data === q.data; })) plan.queueSame++;
       else plan.queueAdd++;
@@ -601,6 +618,14 @@
        { label: 'Replace…', value: 'replace' },
        { label: 'Cancel', value: 'cancel' }], 'cancel');
     if (choice === 'cancel') { if (again) again(); return; }
+    if (choice === 'replace' && plan.blocked.length) {
+      await U.modal.ask('Replace stopped',
+        plan.blocked.length + ' file(s) on this device are from a newer Ultima and Replace would overwrite or delete them: ' +
+        plan.blocked.join(', ') + '. Nothing was imported. Merge keeps them, or update Ultima first.',
+        [{ label: 'OK', value: true, primary: true }], true);
+      if (again) again();
+      return;
+    }
     if (choice === 'replace') {
       var sure = await U.modal.ask('Replace this device\'s copy?',
         plan.differ.length + ' file(s) will be overwritten and ' + plan.localOnly.length +

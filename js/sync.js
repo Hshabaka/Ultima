@@ -22,7 +22,10 @@
        no deletions are read into this device and none propagate to the other store. Switching account,
        accepting the deletions, or re-uploading the missing files is always an explicit user choice.
    11. Resolving a conflict either way keeps the losing copy on this device for 5 days, reachable and
-       restorable from Settings > Delete > Recovered. */
+       restorable from Settings > Delete > Recovered.
+   12. Never downgrade (FORMAT.md): a file written by a newer Ultima (v above format.js FMT) is
+       read-only here. Pull, push and export carry it exactly as stored, but the data API refuses
+       any edit, delete or older restore that would rewrite it at this build's version. */
 (function () {
   'use strict';
   var U = window.Ultima, store = U.store;
@@ -186,6 +189,9 @@
       if (!U.session.signedIn()) throw new Error('Sign in before editing');
       var next = edit(r && !r.deleted ? r.content : null);
       if (next === undefined || (next === null && (!r || r.deleted))) return;
+      /* Never downgrade, checked against the freshest record in this transaction:
+         a newer-format file refuses edits, deletes and older restores alike. */
+      U.format.assertWritable(path, r && !r.deleted ? r.content : null, next);
       if (next === null && !r.uploading && !Object.values(r.revs).some(Boolean)) return null;
       r = r || { path: path, revs: {}, sv: {}, pulled: null, v: 0 };
       r.deleted = next === null;
@@ -802,6 +808,9 @@
     } else {
       var d = await R.api.download(rec.path);
       if (c.rev && d.rev !== c.rev) { var e = new Error('Remote version changed'); e.kind = 'conflict'; throw e; }
+      /* Never downgrade: "use mine" may not overwrite or delete a newer-format
+         store copy with this build's older one. "Use store version" still works. */
+      U.format.assertWritable(rec.path, d.text, rec.deleted ? null : rec.content);
       await keepBackup({ path: rec.path, content: d.text, deleted: false, kept: 'theirs', store: id, storeName: R.name });
     }
     if (rec.deleted) await R.api.remove(rec.path, c.rev);
@@ -872,6 +881,10 @@
               return finishRecord(cur);
             });
           } catch (x) { setStatus({ phase: 'error', error: x.message, kind: x.kind, store: R.name }); }
+        } else if (e.kind === 'format') {
+          /* The choice stays open (asked stays set, so it is not re-asked this open);
+             say plainly why "use mine" was refused. */
+          await U.modal.ask('Newer format', e.message + ' Choosing "Use ' + R.name + ' version" next time keeps the newer copy.', [{ label: 'OK', value: true, primary: true }], true);
         } else setStatus({ phase: e.kind === 'network' ? 'offline' : 'error', error: e.message, kind: e.kind, store: R.name });
       }
     }
