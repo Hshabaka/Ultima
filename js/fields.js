@@ -314,6 +314,10 @@
     var t0 = today();
     return iso < t0 ? 'overdue' : iso === t0 ? 'today' : '';
   }
+  /* The thin outline line only accents dates with a one-off reminder. */
+  function outlineDateState(day, reminder, repeat, done) {
+    return reminder && !repeat ? dateState(day, done) : '';
+  }
   /* The first Date field of a tag: the one rows, tiles and the calendar show. */
   function dateField(def0) {
     var fs = def0.fields || [];
@@ -335,7 +339,7 @@
     TYPES: TYPES, OPS: OPS,
     svg: svg, dot: dot,
     def: def, empty: empty, match: match, text: text,
-    dpart: dpart, tpart: tpart, remKey: remKey, repKey: repKey, dateTimeText: dateTimeText, timeText: timeText, isDone: isDone, nextDay: nextDay, dateState: dateState, dateField: dateField, pickDate: pickDate,
+    dpart: dpart, tpart: tpart, remKey: remKey, repKey: repKey, dateTimeText: dateTimeText, timeText: timeText, isDone: isDone, nextDay: nextDay, dateState: dateState, outlineDateState: outlineDateState, dateField: dateField, pickDate: pickDate,
     dateText: dateText, dayName: dayName, normText: normText, link: link, today: today, addDays: addDays, MONTHS: MONTHS, ltr: ltr
   };
 })();

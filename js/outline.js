@@ -715,7 +715,7 @@
               var trem = tvv[U.fields.remKey(r.def)] === 'at', trep = tvv[U.fields.repKey(r.def)] || '';
               /* overdue red wins for the date text, like the item page */
               var ttd = me.tagsOf(n.id).filter(function (g) { return g.id === r.tag; })[0];
-              var tsh = trem && !trep && ttd ? U.fields.dateState(U.fields.dpart(String(r.value)), U.fields.isDone(ttd, tvv, n)) : '';
+              var tsh = ttd ? U.fields.outlineDateState(U.fields.dpart(String(r.value)), trem, trep, U.fields.isDone(ttd, tvv, n)) : '';
               if (tsh) tcls += ' d-' + tsh;
               icons.push(['clock', !!U.fields.tpart(String(r.value))], ['bell', trem], ['repeat', !!trep]);
             }

@@ -59,21 +59,15 @@ test('Tasks hub gathers checkbox, capture-tab, task-tag and reminder lines from 
   assert.equal(ids[ids.length - 1], 'cb-done');   /* completed sorts last */
 });
 
-test('siblings at the top level stay within the same Home tab', () => {
-  const nodes = [
-    node('cap1', { tab: 'tasks', order: 2 }),
-    node('work1', { tab: 'work', order: 1 }),
-    node('cap2', { tab: 'tasks', order: 3 }),
-    node('kid1', { parent: 'work1', order: 1 }),
-    node('kid2', { parent: 'work1', order: 2 })
-  ];
-  const tree = treeOf(nodes);
-  tree.children = parent => nodes
-    .filter(n => (n.parent || null) === (parent || null) && !n.deleted)
-    .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1));
-  const { siblings } = hub();
-  assert.deepEqual(siblings(tree, tree.nodes.cap1).map(s => s.id), ['cap1', 'cap2']);
-  assert.deepEqual(siblings(tree, tree.nodes.kid1).map(s => s.id), ['kid1', 'kid2']);
+test('thin date lines only accent upcoming-today and overdue one-off reminders', () => {
+  const ctx = { window: { Ultima: {} } };
+  runInNewContext(script('fields'), ctx);
+  const { today, outlineDateState } = ctx.window.Ultima.fields;
+  assert.equal(outlineDateState('2000-01-01', true, '', false), 'overdue');
+  assert.equal(outlineDateState(today(), true, '', false), 'today');
+  assert.equal(outlineDateState('2000-01-01', false, '', false), '');
+  assert.equal(outlineDateState('2000-01-01', true, 'week', false), '');
+  assert.equal(outlineDateState('2000-01-01', true, '', true), '');
 });
 
 test('filter drop list toggles open and closed per button', () => {

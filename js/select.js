@@ -44,6 +44,7 @@
     { id: 'sel_down', icon: 'down', cls: 'sm', label: 'Move down', run: function () { return act('down'); } }
   ];
 
+  var hierarchy = [];
   ACTIONS.forEach(function (a) {
     var b = el('button', null, 'rbtn selb' + (a.cls ? ' ' + a.cls : ''));
     b.type = 'button'; b.id = a.id; b.setAttribute('aria-label', a.label); b.title = a.label;
@@ -56,6 +57,7 @@
       catch (e) { note('Could not finish', (e && e.message) || 'Try again.'); }
       finally { busy = false; }
     });
+    if (a.id === 'sel_out' || a.id === 'sel_in') hierarchy.push(b);
     bar.appendChild(b);
   });
 
@@ -261,8 +263,14 @@
     var line = item.querySelector(':scope > .oline');
     if (!line) { if (bar.parentNode) bar.remove(); return; }
     if (bar.parentNode !== item || bar.previousSibling !== line) line.insertAdjacentElement('afterend', bar);
-    if (o.hub) { o.refreshButtons(bar, chosen(o).ids); U.outline.connectRows(o.host); }
-    else Array.prototype.forEach.call(bar.querySelectorAll('button:disabled'), function (b) { b.disabled = false; });
+    if (o.hub) {
+      hierarchy.forEach(function (b) { b.remove(); });
+      o.refreshButtons(bar, chosen(o).ids);
+      U.outline.connectRows(o.host);
+    } else {
+      if (!hierarchy[0].parentNode) bar.prepend(hierarchy[0], hierarchy[1]);
+      Array.prototype.forEach.call(bar.querySelectorAll('button:disabled'), function (b) { b.disabled = false; });
+    }
   }
 
   /* The dots in view follow the selection without redrawing the page. */
