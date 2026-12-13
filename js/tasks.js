@@ -6,7 +6,7 @@
    - one of its tag Dates has Reminder on or a Repeat.
    It reads through the same data API as Search (tree, Home tabs, tag definitions, tag data).
    The shared selection bar works on these source lines. Up/Down changes only their
-   Tasks ranking (tk); Move, indent/outdent, tag and delete affect the source. */
+   Tasks ranking (tk); Move, tag and delete affect the source. */
 (function () {
   'use strict';
   var U = window.Ultima, el = U.el;
@@ -106,14 +106,6 @@
     var tree = parts[0], defs = parts[1], tdata = {}, tabs = parts[3];
     parts[2].forEach(function (r) { var d = U.tags.parseData(r); tdata[d.id] = d; });
     return { items: buildFrom(tree, defs, tdata, tabs), defs: defs, tree: tree };
-  }
-
-  /* Siblings a task moves among: same parent, and at the top level the same Home tab
-     (root lines of other tabs are not its neighbours). Sorted like the tree sorts them. */
-  function siblings(tree, node) {
-    return tree.children(node.parent || null).filter(function (s) {
-      return node.parent || (s.tab || '') === (node.tab || '');
-    });
   }
 
   /* Hub order comparison: a moved task (tk set) keeps its place ahead of never-moved ones
@@ -298,28 +290,6 @@
       });
       menuSlot.appendChild(menu);
     }
-    function orderAfter(tree0, parent, tab, after) {
-      var rows = tree0.children(parent).filter(function (r) { return parent || (r.tab || '') === tab; });
-      var i = after ? rows.findIndex(function (r) { return r.id === after; }) : rows.length - 1;
-      if (i < 0) return 0;
-      if (i === rows.length - 1) return rows[i].order + 1;
-      /* Reuse the source order unless inserting between two adjacent source lines. */
-      return (rows[i].order + rows[i + 1].order) / 2;
-    }
-    function structural(tree0, it, name) {
-      var n = it && tree0.get(it.id);
-      if (!n || !tree0.visible(n.id)) return null;
-      if (name === 'in') {
-        var sibs = siblings(tree0, n), idx = sibs.findIndex(function (r) { return r.id === n.id; });
-        var above = idx > 0 && sibs[idx - 1];
-        if (!above || !byId.has(above.id) || !U.outline.isRealPage(above)) return null;
-        return { parent: above.id, order: orderAfter(tree0, above.id, '', null) };
-      }
-      var parent = n.parent && tree0.get(n.parent);
-      if (!parent || !byId.has(parent.id)) return null;
-      var tab = parent.tab || '';
-      return { parent: parent.parent, tab: tab, order: orderAfter(tree0, parent.parent, tab, parent.id) };
-    }
     async function patchSource(fresh, it, patch) {
       var prev = fresh.get(it.id);
       if (it.captureOnly && (patch.parent || patch.tab !== 'tasks')) patch.cb = 1;
@@ -349,7 +319,8 @@
         if (dest && (!fresh.visible(dest) || fresh.path(dest).some(function (id) { return ids.indexOf(id) >= 0; }))) {
           throw new Error('That destination is no longer available.');
         }
-        var order = orderAfter(fresh, dest, tab, null);
+        var rows = fresh.children(dest).filter(function (r) { return dest || (r.tab || '') === tab; });
+        var order = rows.length ? rows[rows.length - 1].order + 1 : 0;
         for (var i = 0; i < ids.length; i++) {
           var it = byId.get(ids[i]);
           if (!it || !fresh.visible(it.id)) continue;
@@ -358,60 +329,17 @@
         await reload();
       },
       arrow: async function (name, ids) {
-        if (name === 'up' || name === 'down') {
-          var updates = rankUpdates(ids, name === 'up' ? -1 : 1);
-          for (var i = 0; i < updates.length; i++) {
-            var p = updates[i];
-            await U.tree.change(p.id, function (n) { return !n.deleted ? { tk: p.tk } : null; });
-          }
-        } else if (name === 'in' || name === 'out') {
-          /* The first selected sibling uses the immediately preceding unselected source task;
-             a selected preceding sibling moves with it, so resolve the group from the snapshot. */
-          var fresh = await U.tree.load(), writes = [];
-          ids.forEach(function (id) {
-            var it = byId.get(id), n = fresh.get(id);
-            if (!it || !n) return;
-            var patch = structural(fresh, it, name);
-            if (name === 'in') {
-              var sibs = siblings(fresh, n), idx = sibs.findIndex(function (r) { return r.id === id; });
-              while (idx > 0 && ids.indexOf(sibs[idx - 1].id) >= 0) idx--;
-              var above = idx > 0 && sibs[idx - 1];
-              patch = above && byId.has(above.id) && U.outline.isRealPage(above)
-                ? { parent: above.id, order: orderAfter(fresh, above.id, '', null) } : null;
-            }
-            if (patch) writes.push({ it: it, patch: patch });
-          });
-          /* For multiple children outdenting after one parent, share the same insertion
-             interval and keep their source order (not the hub ranking). */
-          var groups = new Map();
-          writes.forEach(function (w) {
-            var source = fresh.get(w.it.id), key = name === 'in' ? w.patch.parent : source.parent;
-            if (!groups.has(key)) groups.set(key, []);
-            groups.get(key).push(w);
-          });
-          for (var group of groups.values()) {
-            group.sort(function (a, b) { return fresh.get(a.it.id).order - fresh.get(b.it.id).order; });
-            var base = group[0].patch.order;
-            var room = name === 'in' ? group.length : base - fresh.get(group[0].it.parent).order;
-            for (var j = 0; j < group.length; j++) {
-              group[j].patch.order = name === 'in' ? base + j : base - room + room * (j + 1) / group.length;
-              await patchSource(fresh, group[j].it, group[j].patch);
-            }
-          }
-        } else return;
+        if (name !== 'up' && name !== 'down') return;
+        var updates = rankUpdates(ids, name === 'up' ? -1 : 1);
+        for (var i = 0; i < updates.length; i++) {
+          var p = updates[i];
+          await U.tree.change(p.id, function (n) { return !n.deleted ? { tk: p.tk } : null; });
+        }
         await reload();
       },
       refreshButtons: function (toolbar, ids) {
         toolbar.querySelector('#sel_up').disabled = !rankUpdates(ids, -1).length;
         toolbar.querySelector('#sel_down').disabled = !rankUpdates(ids, 1).length;
-        toolbar.querySelector('#sel_out').disabled = !ids.some(function (id) { return structural(tree, byId.get(id), 'out'); });
-        toolbar.querySelector('#sel_in').disabled = !ids.some(function (id) {
-          var n = tree.get(id), sibs = n ? siblings(tree, n) : [];
-          var idx = sibs.findIndex(function (r) { return r.id === id; });
-          while (idx > 0 && ids.indexOf(sibs[idx - 1].id) >= 0) idx--;
-          var above = idx > 0 && sibs[idx - 1];
-          return above && byId.has(above.id) && U.outline.isRealPage(above);
-        });
       }
     };
     list.taskSelection = ctx;
@@ -450,23 +378,34 @@
       heading.appendChild(title);
       it.tags.forEach(function (t) { heading.appendChild(tagChip(t)); });
       main.appendChild(heading);
-      var meta = el('div', null, 'tkmeta'); meta.dir = 'ltr';
+      var meta = el('div', null, 'tvals tkmeta'); meta.dir = 'ltr';
+      var textLine = el('span', null, 'tktextline');
       var path = el('span', null, 'tkpath');
       [it.tab].concat(it.path).filter(Boolean).forEach(function (segment, i) {
         if (i) path.appendChild(document.createTextNode(' › '));
         var text = el('bdi', segment); path.appendChild(text);
       });
-      meta.appendChild(path);
+      textLine.appendChild(path);
       if (it.due) {
-        var due = el('span', taskDate(it), 'tkdate' + (it.state === 'overdue' && !it.done ? ' tkover' : ''));
+        var shade = U.fields.outlineDateState(it.due.day, it.due.rem, it.due.rep, it.done);
+        var due = el('span', taskDate(it), 'tv tkdate' + (shade ? ' d-' + shade : ''));
         if (it.due.tag) due.title = it.due.tag.name;
-        meta.appendChild(due);
+        textLine.appendChild(due);
       }
       it.values.forEach(function (value) {
         var text = el('bdi', value.text, 'tkvalue');
         text.title = [value.tag, value.name].filter(Boolean).join(' / ');
-        meta.appendChild(text);
+        textLine.appendChild(text);
       });
+      meta.appendChild(textLine);
+      if (it.due) {
+        meta.style.setProperty('--c', col);
+        var icons = el('span', null, 'tvicons');
+        [['clock', it.due.time], ['bell', it.due.rem], ['repeat', it.due.rep]].forEach(function (state) {
+          icons.appendChild(U.fields.svg(state[0], 'tvi' + (state[1] ? ' on' : '')));
+        });
+        meta.appendChild(icons);
+      }
       main.appendChild(meta); row.appendChild(main); row.appendChild(U.select.dot(it.id));
       item.appendChild(row); host.appendChild(item);
       if (kids.length && !shut) {
@@ -509,6 +448,6 @@
     draw();
   }
 
-  U.tasksHub = { build: build, buildFrom: buildFrom, siblings: siblings, groupsOf: groupsOf, rankStep: rankStep, menuToggle: menuToggle };
+  U.tasksHub = { build: build, buildFrom: buildFrom, groupsOf: groupsOf, rankStep: rankStep, menuToggle: menuToggle };
   U.register({ id: 'tasks', title: 'Tasks', parent: 'home', render: render });
 })();
