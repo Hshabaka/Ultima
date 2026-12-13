@@ -1,5 +1,5 @@
 {
- "v": "66dfff2d3b",
+ "v": "7a032a35d5",
  "files": [
   "./",
   "index.html",
@@ -58,7 +58,7 @@
   "manifest.webmanifest": "984d12336fed3951955a200a4ef302740e0a69718a37edcf495481eaea511230",
   "sw.js": "25350e401b0fb650d2c0f086d84adb000b75a1713d939ef6a319034ba77f8a65",
   "viewer.html": "8a560425b26ee95cb71e62d98aff2a9f50113e5b1d96a5021f55ac8d51e250e7",
-  "css/app.css": "695c1a32780a5429fadb0b870c07129a02c77fe52df902ed583bdaec0cc5d1a9",
+  "css/app.css": "7654aae4015a68014bb8faa87303830664c3433a768d4444b5e3c1fb59a659d9",
   "css/viewer.css": "98d00c768e2ea9ce09fd8f70e4160339c0a75a71c394fb02f3b9f4444b0ff56a",
   "js/alerts.js": "8e5036e3045d4a514532459aeb22497946a9c49920d476281a1dd1bbf4ae16a1",
   "js/app.js": "0c87e7a43cac1bb75a3ade981f9167586ab7f2d13717ba6eaa8eeb149b8860d8",
@@ -90,7 +90,7 @@
   "js/select.js": "45f45452a70d1793b61258d64ebe4f4bb6da57040c041605ebac6a3332df96a3",
   "js/store.js": "76114d250d6da6599dfe1a9e3304adc9d255e326b365a94288cd728d3bbc90a9",
   "js/sync.js": "ba19d6ed16b86d72b7b99647f9b652a9fba2e3f68916e80e62b8cd3250b14e0f",
-  "js/tabswitch.js": "91cccb4d7da1ac34a6307f75acfad08d27f6bc10da82dd4e9170b42b21960388",
+  "js/tabswitch.js": "5374088e3560ed90f0aa9c116e3653b5c6bbcd13fc4348a647911b34e10823f0",
   "js/tagpage.js": "77f16ecca682d1f8456162e5c4b5ef91c9f35495864790802af84345aacd4f57",
   "js/tags.js": "645643cdd29c8a6ea0ec8a48d9e685535a4d573c4fae25a3b34a1e6923d50b73",
   "js/tagslist.js": "4ea8a9599a452f71963dfdde9a3c5f168da202a19c630dcb71a88c31f3897f05",
