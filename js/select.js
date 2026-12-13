@@ -1,14 +1,17 @@
 /* Ultima multi-select: a small dot at the right of every line selects it.
-   While one or more lines are selected, the five round buttons of the bottom bar are replaced by three
-   actions (Move, Delete, Tag) and the line actions bar shows above them, without the keyboard.
-   This file holds the selection and the bar swap. The actions are added step by step (see ACTIONS).
-   It never changes data by itself; leaving the page or deselecting the last dot restores the normal bar. */
+   While one or more lines are selected, the action bar (Move, Delete, Tag and the four arrows)
+   appears inline under the last-tapped line, pushing the content below it down - the same
+   placement as the Tasks page action bar. The bottom icon bar never changes or hides.
+   This file holds the selection and the inline bar. The actions are added step by step (see ACTIONS).
+   It never changes data by itself; leaving the page or deselecting the last dot removes the bar. */
 (function () {
   'use strict';
   var U = window.Ultima, el = U.el;
-  var sel = {}, bar = el('nav', null, 'selbar');
-  bar.id = 'selbar'; bar.setAttribute('aria-label', 'Selected lines');
-  document.body.appendChild(bar);
+  var sel = Object.create(null), taskView = null, busy = false, anchor = null;   /* anchor: the line the bar sits under (the last one tapped) */
+  var bar = el('div', null, 'selbar');
+  bar.id = 'selbar';
+  bar.setAttribute('role', 'toolbar');
+  bar.setAttribute('aria-label', 'Selected lines');
   var NS = 'http://www.w3.org/2000/svg';
 
   /* The three icons, one place, easy to swap. Each is the inside of a 24x24 stroke icon. */
@@ -32,13 +35,13 @@
 
   /* Actions: order on the bar is Move, Delete, Tag. Each gets the list of selected line ids. */
   var ACTIONS = [
-    { id: 'sel_out', icon: 'left', cls: 'sm', label: 'Outdent', run: function () { act('out'); } },
-    { id: 'sel_in', icon: 'right', cls: 'sm', label: 'Indent', run: function () { act('in'); } },
-    { id: 'selmove', icon: 'move', label: 'Move selected lines', run: function (ids) { doMove(ids); } },
-    { id: 'seldel', icon: 'trash', label: 'Delete selected lines', run: function (ids) { doDelete(ids); } },
-    { id: 'seltag', icon: 'tag', label: 'Tag selected lines', run: function (ids) { doTag(ids); } },
-    { id: 'sel_up', icon: 'up', cls: 'sm', label: 'Move up', run: function () { act('up'); } },
-    { id: 'sel_down', icon: 'down', cls: 'sm', label: 'Move down', run: function () { act('down'); } }
+    { id: 'sel_out', icon: 'left', cls: 'sm', label: 'Outdent', run: function () { return act('out'); } },
+    { id: 'sel_in', icon: 'right', cls: 'sm', label: 'Indent', run: function () { return act('in'); } },
+    { id: 'selmove', icon: 'move', label: 'Move selected lines', run: function (ids) { return doMove(ids); } },
+    { id: 'seldel', icon: 'trash', label: 'Delete selected lines', run: function (ids) { return doDelete(ids); } },
+    { id: 'seltag', icon: 'tag', label: 'Tag selected lines', run: function (ids) { return doTag(ids); } },
+    { id: 'sel_up', icon: 'up', cls: 'sm', label: 'Move up', run: function () { return act('up'); } },
+    { id: 'sel_down', icon: 'down', cls: 'sm', label: 'Move down', run: function () { return act('down'); } }
   ];
 
   ACTIONS.forEach(function (a) {
@@ -46,22 +49,31 @@
     b.type = 'button'; b.id = a.id; b.setAttribute('aria-label', a.label); b.title = a.label;
     b.appendChild(icon(a.icon));
     b.addEventListener('mousedown', function (e) { e.preventDefault(); });
-    b.addEventListener('click', function () { a.run(ids()); });
+    b.addEventListener('click', async function () {
+      if (busy) return;
+      busy = true;
+      try { await a.run(ids()); }
+      catch (e) { note('Could not finish', (e && e.message) || 'Try again.'); }
+      finally { busy = false; }
+    });
     bar.appendChild(b);
   });
 
 
   /* ---- helpers on the page's outline ---- */
-  function cur() { var o = U.outline && U.outline.current; return o && o.host.isConnected ? o : null; }
+  function cur() {
+    var o = U.current === 'tasks' ? taskView : U.outline && U.outline.current;
+    return o && o.host.isConnected ? o : null;
+  }
   /* selected lines in page order; a line whose parent is also selected is left out (it travels with it) */
-  function chosen(o) {
+  function chosen(o, includeChildren) {
     var order = o.host.querySelectorAll('.oitem'), out = [];
-    var set = {}; ids().forEach(function (x) { set[x] = 1; });
+    var set = Object.create(null); ids().forEach(function (x) { set[x] = 1; });
     Array.prototype.forEach.call(order, function (it) {
       var id = it.dataset.id; if (!set[id] || !o.nodes[id]) return;
       var up = false, n = o.nodes[id], g = 0;
       while (n && n.parent && g++ < 1000) { if (set[n.parent]) { up = true; break; } n = o.nodes[n.parent]; }
-      if (up) return;
+      if (up && !includeChildren) return;
       out.push(id);
     });
     return { ids: out };
@@ -81,8 +93,9 @@
     txt += ' They go to the Bin in Settings, where you can restore them.';
     var v = await U.modal.ask('Delete lines', txt, [{ label: 'Cancel', value: 'no' }, { label: 'Delete', value: 'yes', primary: true }], 'no');
     if (v !== 'yes') return;
-    c.ids.forEach(function (id) { o.removeLine(id); });
-    sel = {}; paint();
+    for (var i = 0; i < c.ids.length; i++) await o.removeLine(c.ids[i]);
+    if (o.hub) await o.draw();
+    sel = Object.create(null); paint();
   }
 
   /* The selection holds cloud file lines: pick a scope (line only / this device / the cloud), then delete.
@@ -118,16 +131,19 @@
         }
       } catch (x) { note('Could not delete', (x && x.message) || 'Some files were not deleted. Try again.'); return; }
     }
-    plainIds.forEach(function (id) { o.removeLine(id); });
+    for (i = 0; i < plainIds.length; i++) await o.removeLine(plainIds[i]);
     if (pick.scope === 'cloud') {
       for (i = 0; i < cloudIds.length; i++) {
         var id = cloudIds[i], n2 = o.nodes[id];
         try { await U.tree.patch(id, { deleted: true, dt: Date.now() }); await U.bin.purge(id); } catch (x2) { /* stays restorable in Deleted pages */ }
         if (n2) { n2.deleted = true; if (o.tdata && o.tdata[id]) delete o.tdata[id]; }
       }
-      o.draw();
-    } else cloudIds.forEach(function (id) { o.removeLine(id); });
-    sel = {}; paint();
+      await o.draw();
+    } else {
+      for (i = 0; i < cloudIds.length; i++) await o.removeLine(cloudIds[i]);
+      if (o.hub) await o.draw();
+    }
+    sel = Object.create(null); paint();
   }
 
   async function doMove() {
@@ -137,6 +153,7 @@
     var tabs = U.home && U.home.load ? await U.home.load() : [];
     var pick = await U.outline.pickPage(o.tree, null, { block: c.ids, home: true, tabs: tabs, pagesOnly: true, nofocus: true });
     if (!pick) return;
+    if (o.hub) { await o.moveTo(c.ids, pick); clear(); return; }
     if (pick.indexOf('__tab:') === 0) { moveToTab(o, c.ids, pick.slice(6) === 'nd' ? '' : pick.slice(6)); return; }
     var dest = pick === '__home' ? null : pick;
     if (c.ids.some(function (id) { return dest && o.inSubtree(dest, id); })) { note('Not possible', 'A page cannot move into itself or into a page under it.'); return; }
@@ -147,7 +164,7 @@
       n.parent = dest;
       o.save(id, ['parent', 'order']);
     });
-    sel = {}; o.draw(); paint();
+    sel = Object.create(null); o.draw(); paint();
   }
 
   /* A Home tab as the destination: the lines become root lines of that tab ('' = Not defined), at its end. */
@@ -161,12 +178,12 @@
       n.order = last; n.parent = null; n.tab = tab;
       o.save(id, ['parent', 'order', 'tab']);
     });
-    sel = {}; o.draw(); paint();
+    sel = Object.create(null); o.draw(); paint();
   }
 
   async function doTag() {
     var o = cur(); if (!o) return;
-    var c = chosen(o); if (!c.ids.length) return;
+    var c = chosen(o, true); if (!c.ids.length) return;
     var defs = o.defList || [];
     if (!defs.length) { note('No tags', 'There are no tags yet. Make one on the Tags page.'); return; }
     var pick = await new Promise(function (resolve) {
@@ -185,16 +202,17 @@
       U.modal.open('Tag', body, { cls: 'pick', onClose: function () { fin(null); } });
     });
     if (!pick) return;
-    c.ids.forEach(function (id) { o.addTag(id, pick); });
-    sel = {};
+    for (var i = 0; i < c.ids.length; i++) await o.addTag(c.ids[i], pick);
+    sel = Object.create(null);
     if (U.alerts) U.alerts.refresh();
-    o.draw(); paint();
+    await o.draw(); paint();
   }
 
   /* the line actions bar, applied to every selected line */
   function act(name) {
     var o = cur(); if (!o) return;
-    if (name === 'hash') { doTag(); return; }
+    if (name === 'hash') return doTag();
+    if (o.hub) return o.arrow(name, chosen(o).ids);
     if (name === 'slash' || name === 'at' || name === 'attach') return;   /* these work on one line */
     var c = chosen(o), list = c.ids.slice();
     if (!list.length) return;
@@ -218,29 +236,65 @@
   function ids() { return Object.keys(sel); }
   function count() { return ids().length; }
 
+  /* Put the bar under the anchor line of the current outline (or take it away).
+     Called by paint() and by the outline after every draw/redrawRow, because a
+     redraw rebuilds the rows and detaches the bar. */
+  function place() {
+    if (!count()) {
+      if (bar.parentNode) bar.remove();
+      document.body.classList.remove('selmode');
+      if (U.current === 'tasks' && taskView) U.outline.connectRows(taskView.host);
+      return;
+    }
+    document.body.classList.add('selmode');
+    var o = cur();
+    if (!o) { if (bar.parentNode) bar.remove(); return; }
+    /* the anchor first, then any selected line that is on this page */
+    var cand = anchor && sel[anchor] ? [anchor].concat(ids()) : ids();
+    var item = null;
+    var rows = o.host.querySelectorAll('.oitem[data-id]');
+    for (var i = 0; i < cand.length; i++) {
+      var it = Array.prototype.find.call(rows, function (row) { return row.dataset.id === cand[i]; });
+      if (it) { item = it; break; }
+    }
+    if (!item) { if (bar.parentNode) bar.remove(); return; }
+    var line = item.querySelector(':scope > .oline');
+    if (!line) { if (bar.parentNode) bar.remove(); return; }
+    if (bar.parentNode !== item || bar.previousSibling !== line) line.insertAdjacentElement('afterend', bar);
+    if (o.hub) { o.refreshButtons(bar, chosen(o).ids); U.outline.connectRows(o.host); }
+    else Array.prototype.forEach.call(bar.querySelectorAll('button:disabled'), function (b) { b.disabled = false; });
+  }
+
   /* The dots in view follow the selection without redrawing the page. */
   function paint() {
-    Array.prototype.forEach.call(document.querySelectorAll('.seldot'), function (d) {
+    Array.prototype.forEach.call(document.querySelectorAll('.oline > .seldot'), function (d) {
       var on = !!sel[d.dataset.id];
       d.classList.toggle('on', on);
       d.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
     var n = count();
-    document.body.classList.toggle('selmode', n > 0);
     /* leaving select mode also lifts the "current line" marker: the gray wash is part of picking, not of the line */
-    if (!n) { var co = cur(); if (co && co.sel) { var cr = co.rowOf(co.sel); if (cr) cr.classList.remove('sel'); co.sel = null; } }
+    if (!n) { var co = cur(); if (co && !co.hub && co.sel) { var cr = co.rowOf(co.sel); if (cr) cr.classList.remove('sel'); co.sel = null; } }
+    place();
     if (U.outline && U.outline.addbar) { U.outline.addbar.sync(); setTimeout(U.outline.addbar.sync, 0); }   /* the add bar is placed in the same frame, then once more after the redraw */
   }
 
   /* the keyboard never opens in select mode: a text box that has focus is released when a line is selected */
   function release() { var a = document.activeElement; if (a && /^(TEXTAREA|INPUT)$/.test(a.tagName)) a.blur(); }
-  function toggle(id) { if (sel[id]) delete sel[id]; else { sel[id] = 1; release(); } paint(); }
-  function clear() { if (!count()) return; sel = {}; paint(); }
+  function toggle(id) {
+    if (sel[id]) {
+      delete sel[id];
+      if (anchor === id) { var rest = ids(); anchor = rest.length ? rest[rest.length - 1] : null; }
+    } else { sel[id] = 1; anchor = id; release(); }
+    paint();
+  }
+  function clear() { if (!count()) return; sel = Object.create(null); anchor = null; paint(); }
 
   U.select = {
     has: function (id) { return !!sel[id]; },
     on: function () { return count() > 0; },
-    ids: ids, count: count, act: act, toggle: toggle, clear: clear, paint: paint, icon: icon, ICONS: ICONS,
+    setTaskView: function (view) { taskView = view; },
+    ids: ids, count: count, act: act, toggle: toggle, clear: clear, paint: paint, place: place, icon: icon, ICONS: ICONS,
     /* the dot a line carries; outline.js calls this for every line */
     dot: function (id) {
       var d = el('button', null, 'seldot' + (sel[id] ? ' on' : ''));
@@ -255,7 +309,7 @@
   document.addEventListener('click', function (e) {
     if (!count()) return;
     var t = e.target;
-    if (t && t.closest && t.closest('.oitem, .seldot, #selbar, #bbar, #hbar, #sets, #pop, button, a, input, textarea, select, [contenteditable=true]')) return;
+    if (t && t.closest && t.closest('.oitem, .seldot, .selbar, #bbar, #hbar, #sets, #pop, button, a, input, textarea, select, [contenteditable=true]')) return;
     clear();
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && count() && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) clear(); });

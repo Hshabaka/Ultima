@@ -29,7 +29,7 @@ const plainTag = { id: 'tg2', name: 'Note', color: '#888888', task: false, field
 
 test('Tasks hub gathers checkbox, capture-tab, task-tag and reminder lines from anywhere', () => {
   const today = new Date();
-  const iso = d => d.toISOString().slice(0, 10);
+  const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const nodes = [
     node('page', { title: 'Work page', tab: 'work' }),
     node('cb-open', { parent: 'page', cb: 1 }),
@@ -59,18 +59,6 @@ test('Tasks hub gathers checkbox, capture-tab, task-tag and reminder lines from 
   assert.equal(ids[ids.length - 1], 'cb-done');   /* completed sorts last */
 });
 
-test('moveOrder swaps a task with its neighbour and stops at the ends', () => {
-  const sibs = [{ id: 'a', order: 0 }, { id: 'b', order: 10 }, { id: 'c', order: 20 }];
-  const { moveOrder } = hub();
-  assert.equal(moveOrder(sibs, 'b', -1), -1);        /* before a */
-  assert.equal(moveOrder(sibs, 'b', 1), 21);          /* after c */
-  assert.equal(moveOrder(sibs, 'c', -1), 5);          /* between a and b */
-  assert.equal(moveOrder(sibs, 'a', 1), 15);          /* between b and c */
-  assert.equal(moveOrder(sibs, 'a', -1), null);       /* already first */
-  assert.equal(moveOrder(sibs, 'c', 1), null);        /* already last */
-  assert.equal(moveOrder([{ id: 'a', order: 0 }, { id: 'b', order: 0 }, { id: 'c', order: 0 }], 'c', -1), null); /* too tight: renumber first */
-});
-
 test('siblings at the top level stay within the same Home tab', () => {
   const nodes = [
     node('cap1', { tab: 'tasks', order: 2 }),
@@ -95,19 +83,25 @@ test('filter drop list toggles open and closed per button', () => {
   assert.equal(menuToggle('status', 'due'), 'due');     /* another button switches */
 });
 
-test('hubSwap trades places with the visible neighbour and stops at the visible ends', () => {
-  const { hubSwap } = hub();
-  const rows = [{ id: 'a', tk: null }, { id: 'b', tk: null }, { id: 'c', tk: null }];
-  /* first move assigns sequential hub order to the visible rows, then swaps */
-  assert.equal(JSON.stringify(hubSwap(rows, 'b', -1)),
-    JSON.stringify([{ id: 'a', tk: 1 }, { id: 'b', tk: 0 }, { id: 'c', tk: 2 }]));
-  assert.equal(JSON.stringify(hubSwap(rows, 'b', 1)),
-    JSON.stringify([{ id: 'a', tk: 0 }, { id: 'b', tk: 2 }, { id: 'c', tk: 1 }]));
-  assert.equal(hubSwap(rows, 'a', -1), null);
-  assert.equal(hubSwap(rows, 'c', 1), null);
-  /* once hub order is rising, only the two swapped rows change */
-  const moved = [{ id: 'b', tk: 0 }, { id: 'a', tk: 1 }, { id: 'c', tk: 2 }];
-  assert.equal(JSON.stringify(hubSwap(moved, 'a', 1)), JSON.stringify([{ id: 'a', tk: 2 }, { id: 'c', tk: 1 }]));
+test('Tasks-only rank moves a selected group past one sibling', () => {
+  const { rankStep } = hub();
+  const rows = ['a','b','c','d'].map((id, tk) => ({ id, tk, parent: 'page', order: tk + 10 }));
+  assert.deepEqual(JSON.parse(JSON.stringify(rankStep(rows, ['b','c'], -1))), [
+    {id:'b',tk:0}, {id:'c',tk:1}, {id:'a',tk:2}
+  ]);
+  assert.deepEqual(JSON.parse(JSON.stringify(rankStep(rows, ['b','c'], 1))), [
+    {id:'d',tk:1}, {id:'b',tk:2}, {id:'c',tk:3}
+  ]);
+  assert.equal(rankStep(rows, ['a'], -1).length, 0);
+  assert.equal(rows.map(r => r.order).join(','), '10,11,12,13');
+});
+
+test('Tasks nesting preserves direct parent, and filtered parents never hide matching children', () => {
+  const { groupsOf } = hub();
+  const p = {id:'p',parent:null,tk:2}, c = {id:'c',parent:'p',tk:0}, r = {id:'r',parent:null,tk:1};
+  assert.equal(groupsOf([p,c,r]).get(null).map(x => x.id).join(','), 'r,p');
+  assert.equal(groupsOf([p,c,r]).get('p')[0].id, 'c');
+  assert.equal(groupsOf([c,r]).get(null).map(x => x.id).join(','), 'c,r');
 });
 
 test('hub order sorts within a group, after done and due state', () => {
@@ -120,15 +114,4 @@ test('hub order sorts within a group, after done and due state', () => {
   const out = hub().buildFrom(treeOf(nodes), [], {}, tabs);
   /* moved tasks keep hub order ahead of never-moved ones; completed still last */
   assert.equal(out.map(x => x.id).join(','), 'moved-early,moved-late,plain-early,done-moved');
-});
-
-test('repeat completion advances one occurrence and snooze lands tomorrow', () => {
-  const h = hub();
-  assert.equal(h.advanceRepeat({ eff: '2026-12-13', rep: 'week', time: '09:00' }), '2026-12-20T09:00');
-  assert.equal(h.advanceRepeat({ eff: '2026-12-13', rep: '2:day', time: '' }), '2026-12-15');
-  assert.equal(h.advanceRepeat({ eff: '2026-01-31', rep: 'month', time: '' }), '2026-02-28');
-  assert.equal(h.advanceRepeat({ eff: '2026-12-13', rep: '', time: '' }), null);
-  assert.equal(h.snoozeValue({ eff: '2026-12-10', time: '23:00' }, '2026-12-13'), '2026-12-14T23:00');
-  assert.equal(h.snoozeValue({ eff: '2026-12-20', time: '' }, '2026-12-13'), '2026-12-21');
-  assert.equal(h.snoozeValue(null, '2026-12-13'), '2026-12-14');
 });

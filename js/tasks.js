@@ -5,10 +5,8 @@
    - it carries a task tag (a tag definition with task: true, e.g. #Task), or
    - one of its tag Dates has Reminder on or a Repeat.
    It reads through the same data API as Search (tree, Home tabs, tag definitions, tag data).
-   Filters are three icon buttons with drop lists. The circle at the right of a task (the outline
-   select dot) opens an action bar under it: tag or untag, move up or down, mark done or open.
-   Moving writes a hub order (node field tk) so the row visibly swaps with its neighbour in this
-   page, and also swaps sibling order at home. Completed tasks are hidden by default. */
+   The shared selection bar works on these source lines. Up/Down changes only their
+   Tasks ranking (tk); Move, indent/outdent, tag and delete affect the source. */
 (function () {
   'use strict';
   var U = window.Ultima, el = U.el;
@@ -26,7 +24,7 @@
 
   /* The due date to show: the earliest Reminder/Repeat date across the item's tags,
      else the first filled Date (so a plain dated task still sorts and filters by it). */
-  function dueOf(defs, td, node) {
+  function dueOf(defs, td) {
     var best = null, plain = null;
     defs.forEach(function (d) {
       var vals = (td && td.values && td.values[d.id]) || {};
@@ -41,6 +39,20 @@
       });
     });
     return { due: best || plain, reminded: !!best };
+  }
+
+  function fieldValues(tags, td, due, tree) {
+    var out = [];
+    tags.forEach(function (tag) {
+      var vals = td && td.values && td.values[tag.id] || {};
+      (tag.fields || []).forEach(function (field) {
+        if (due && due.tagId === tag.id && due.fieldId === field.id) return;
+        var value = vals[field.id], target = field.type === 'node' && tree.nodes[value];
+        var text = U.fields.text(field, value, target && !target.deleted ? target.title || 'Untitled' : '');
+        if (text !== '') out.push({ name: field.name, tag: tag.name, text: text });
+      });
+    });
+    return out;
   }
 
   /* Build the task list from what is on the device. Pure: the caller reads, this only classifies. */
@@ -61,7 +73,7 @@
       if (!visible(tree, id)) return;
       var td = tdata[id], tags = [];
       if (td) td.tags.forEach(function (tid) { if (byTag[tid]) tags.push(byTag[tid]); });
-      var d = dueOf(tags, td, n);
+      var d = dueOf(tags, td);
       var isTask = n.cb === 1 || n.cb === 2 || (!n.parent && n.tab === 'tasks') ||
         tags.some(function (t) { return t.task; }) || d.reminded;
       if (!isTask) return;
@@ -71,6 +83,8 @@
       var path = tree.path(id);
       out.push({
         id: id, title: n.title || '', cb: n.cb || 0, done: done, tags: tags, due: d.due, parent: n.parent || null,
+        values: fieldValues(tags, td, d.due, tree),
+        captureOnly: !n.parent && n.tab === 'tasks' && !n.cb && !tags.some(function (t) { return t.task; }) && !d.reminded,
         state: d.due ? (d.due.eff < t0 ? 'overdue' : d.due.eff === t0 ? 'today' : 'later') : 'nodate',
         tab: tabName(path),
         path: path.slice(0, -1).map(function (x) { return (tree.nodes[x] && tree.nodes[x].title) || 'Untitled'; }),
@@ -79,9 +93,9 @@
     });
     var rank = { overdue: 0, today: 1, later: 2, nodate: 3 };
     out.sort(function (a, b) {
+      var da = a.due ? a.due.eff + a.due.time : '', db = b.due ? b.due.eff + b.due.time : '';
       return (a.done - b.done) || (rank[a.state] - rank[b.state]) || hubCmp(a, b) ||
-        ((a.due ? a.due.eff + a.due.time : '') < (b.due ? b.due.eff + b.due.time : '') ? -1 : 1) ||
-        (a.order - b.order);
+        (da < db ? -1 : da > db ? 1 : 0) || (a.order - b.order) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
     });
     return out;
   }
@@ -102,23 +116,6 @@
     });
   }
 
-  /* The order value that moves id one step dir (-1 up, 1 down) among sorted siblings,
-     or null at the end. Midpoint between the new neighbours, like outline orderAfter. */
-  function moveOrder(sibs, id, dir) {
-    var i = sibs.findIndex(function (s) { return s.id === id; });
-    var j = i + dir;
-    if (i < 0 || j < 0 || j >= sibs.length) return null;
-    var rest = sibs.filter(function (s) { return s.id !== id; });
-    var at = dir < 0 ? j : j;   /* insert position in rest: before j going up, after j going down */
-    var a = at > 0 ? rest[at - 1].order : null;
-    var b = at < rest.length ? rest[at].order : null;
-    if (a == null && b == null) return 0;
-    if (a == null) return b - 1;
-    if (b == null) return a + 1;
-    if (b - a < 1e-7) return null;   /* too tight: caller renumbers the siblings first */
-    return (a + b) / 2;
-  }
-
   /* Hub order comparison: a moved task (tk set) keeps its place ahead of never-moved ones
      in the same group; two moved tasks compare by tk. */
   function hubCmp(a, b) {
@@ -128,49 +125,33 @@
     return 0;
   }
 
-  /* The tk assignments that swap id with its visible neighbour one step dir, or null at the
-     visible ends. When every visible row already carries a strictly rising tk, only the two
-     swapped rows change; otherwise the visible rows first get sequential tk in their current
-     order, so the swap is exactly the two neighbours trading places. */
-  function hubSwap(rows, id, dir) {
-    var i = rows.findIndex(function (r) { return r.id === id; });
-    var j = i + dir;
-    if (i < 0 || j < 0 || j >= rows.length) return null;
-    var rising = rows.every(function (r, k) { return r.tk != null && (k === 0 || r.tk > rows[k - 1].tk); });
-    if (rising) return [{ id: rows[i].id, tk: rows[j].tk }, { id: rows[j].id, tk: rows[i].tk }];
-    return rows.map(function (r, k) {
-      return { id: r.id, tk: k === i ? j : k === j ? i : k };
+  /* Group only real, directly related tasks. A filtered or non-task parent does not
+     hide a matching descendant, or make some other task into its parent. */
+  function groupsOf(rows) {
+    var seen = new Set(rows.map(function (r) { return r.id; })), groups = new Map();
+    rows.forEach(function (r) {
+      var key = seen.has(r.parent) ? r.parent : null;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(r);
     });
+    groups.forEach(function (g) { g.sort(hubCmp); });
+    return groups;
+  }
+
+  /* Move each selected item across one unselected sibling, keeping group order. */
+  function rankStep(group, selected, dir) {
+    var rows = group.slice(), set = new Set(selected), changed = false;
+    for (var i = dir < 0 ? 1 : rows.length - 2; i >= 0 && i < rows.length; i -= dir) {
+      var j = i + dir;
+      if (j < 0 || j >= rows.length || !set.has(rows[i].id) || set.has(rows[j].id)) continue;
+      var other = rows[j]; rows[j] = rows[i]; rows[i] = other; changed = true;
+    }
+    if (!changed) return [];
+    return rows.map(function (r, k) { return { id: r.id, tk: k }; }).filter(function (p, k) { return rows[k].tk !== p.tk; });
   }
 
   /* Which filter drop list a tap leaves open: tapping the open one closes it. */
   function menuToggle(open, key) { return open === key ? null : key; }
-
-  /* The stored date after completing a repeating task: the occurrence after
-     the one currently shown, keeping its time. Pure, for tests. */
-  function advanceRepeat(due) {
-    if (!due || !due.rep) return null;
-    var next = U.fields.nextDay(U.fields.addDays(due.eff, 1), due.rep);
-    /* nextDay only moves forward from a past anchor; anchor the new stored day
-       at the shown occurrence plus one step instead. */
-    var step = { day: 1, week: 7 };
-    var m = /^(\d{1,3}):(day|week|month|year)$/.exec(due.rep);
-    var n = m ? Math.max(1, +m[1]) : 1, unit = m ? m[2] : due.rep;
-    if (unit === 'day' || unit === 'week') next = U.fields.addDays(due.eff, n * step[unit]);
-    else {
-      var y = +due.eff.slice(0, 4), mo = +due.eff.slice(5, 7) - 1, d = +due.eff.slice(8, 10);
-      var ty = unit === 'month' ? y + Math.floor((mo + n) / 12) : y + n;
-      var tm = unit === 'month' ? (mo + n) % 12 : mo;
-      var x = new Date(ty, tm, Math.min(d, new Date(ty, tm + 1, 0).getDate()));
-      next = x.getFullYear() + '-' + ('0' + (x.getMonth() + 1)).slice(-2) + '-' + ('0' + x.getDate()).slice(-2);
-    }
-    return next + (due.time ? 'T' + due.time : '');
-  }
-  /* Snooze: tomorrow from the later of today and the shown day, keeping time. */
-  function snoozeValue(due, today) {
-    var base = due && due.eff > today ? due.eff : today;
-    return U.fields.addDays(base, 1) + (due && due.time ? 'T' + due.time : '');
-  }
 
   /* Filter choices survive leaving and returning, and across sessions on this
      device. Completed hidden by default. */
@@ -190,34 +171,28 @@
     return c;
   }
 
-  function dueText(it) {
-    if (!it.due) return '';
-    var when = it.state === 'overdue' ? 'Overdue \u00b7 ' + U.fields.dateText(it.due.eff)
-      : it.state === 'today' ? 'Today' : U.fields.dateText(it.due.eff);
-    if (it.due.time) when += ' \u00b7 ' + U.fields.timeText(it.due.time);
-    if (it.due.rep) when += ' \u00b7 repeats';
-    return when;
+  function taskDate(it) {
+    return U.fields.dateText(it.due.eff) + (it.due.time ? ', ' + U.fields.timeText(it.due.time) : '');
   }
 
-  var renderAbort = null;
+  var renderAbort = null, connectorObserver = null;
   async function render(box) {
     var wrap = el('div', null, 'srch tkwrap');
     var presetSlot = el('div', null, 'tkpresets');
     var bar = el('div', null, 'tkbar');
     var menuSlot = el('div', null, 'tkmenuslot');
     var note = el('p', '', 'srchnote');
-    var list = el('div', null, 'srchres');
-    wrap.appendChild(presetSlot); wrap.appendChild(bar); wrap.appendChild(menuSlot); wrap.appendChild(note); wrap.appendChild(list);
+    var list = el('div', null, 'srchres tklist');
+    wrap.appendChild(bar); wrap.appendChild(presetSlot); wrap.appendChild(menuSlot); wrap.appendChild(note); wrap.appendChild(list);
     box.appendChild(wrap);
     var data = await build(), items = data.items, defs = data.defs, tree = data.tree;
     var openMenu = null;    /* which filter drop list is open: 'status' | 'due' | 'source' */
-    var selId = null;       /* the task whose action bar is open */
-    var tagOpen = false;    /* the tag picker inside the action bar */
+    var folded = new Set();
+    var byId, visibleGroups, ctx;
     var shownCount = 100;   /* rows drawn at once; Show more adds another page (search caps at 100 too) */
 
     async function reload() {
       data = await build(); items = data.items; defs = data.defs; tree = data.tree;
-      if (selId && !items.some(function (it) { return it.id === selId; })) { selId = null; tagOpen = false; }
       draw();
     }
     function sources() {
@@ -323,188 +298,217 @@
       });
       menuSlot.appendChild(menu);
     }
-    function actBtn(icon, label, fn, disabled) {
-      var b = el('button', null, 'rbtn sm tkactb');
-      b.type = 'button'; b.title = label; b.setAttribute('aria-label', label);
-      if (disabled) b.disabled = true;
-      b.appendChild(U.select && U.select.ICONS && U.select.ICONS[icon] ? U.select.icon(icon) : U.fields.svg(icon));
-      b.addEventListener('click', function (e) { e.stopPropagation(); fn(); });
-      return b;
+    function orderAfter(tree0, parent, tab, after) {
+      var rows = tree0.children(parent).filter(function (r) { return parent || (r.tab || '') === tab; });
+      var i = after ? rows.findIndex(function (r) { return r.id === after; }) : rows.length - 1;
+      if (i < 0) return 0;
+      if (i === rows.length - 1) return rows[i].order + 1;
+      /* Reuse the source order unless inserting between two adjacent source lines. */
+      return (rows[i].order + rows[i + 1].order) / 2;
     }
-    async function toggleDone(it) {
-      if (!it.done && it.due && it.due.rep) {
-        /* Completing a repeating task advances it to its next occurrence and
-           keeps it open, instead of checking it off for good. */
-        await U.tags.setValue(it.id, it.due.tagId, it.due.fieldId, advanceRepeat(it.due));
-        if (it.cb === 2) await U.tree.change(it.id, function (n) { if (!n.deleted) return { cb: 1 }; });
-      } else if (it.done) {
-        /* Reopen: clear the line checkbox and any tag Checkbox field that
-           marked it done, so it truly comes back. */
-        await U.tree.change(it.id, function (n) { if (!n.deleted) return { cb: 1 }; });
-        for (var i = 0; i < it.tags.length; i++) {
-          var fields = it.tags[i].fields || [];
-          for (var j = 0; j < fields.length; j++) {
-            if (fields[j].type === 'checkbox') await U.tags.setValue(it.id, it.tags[i].id, fields[j].id, false);
-          }
+    function structural(tree0, it, name) {
+      var n = it && tree0.get(it.id);
+      if (!n || !tree0.visible(n.id)) return null;
+      if (name === 'in') {
+        var sibs = siblings(tree0, n), idx = sibs.findIndex(function (r) { return r.id === n.id; });
+        var above = idx > 0 && sibs[idx - 1];
+        if (!above || !byId.has(above.id) || !U.outline.isRealPage(above)) return null;
+        return { parent: above.id, order: orderAfter(tree0, above.id, '', null) };
+      }
+      var parent = n.parent && tree0.get(n.parent);
+      if (!parent || !byId.has(parent.id)) return null;
+      var tab = parent.tab || '';
+      return { parent: parent.parent, tab: tab, order: orderAfter(tree0, parent.parent, tab, parent.id) };
+    }
+    async function patchSource(fresh, it, patch) {
+      var prev = fresh.get(it.id);
+      if (it.captureOnly && (patch.parent || patch.tab !== 'tasks')) patch.cb = 1;
+      await U.tree.change(it.id, function (live) {
+        if (live.deleted || live.parent !== prev.parent || live.tab !== prev.tab || live.order !== prev.order) {
+          throw new Error('The line changed. Open Tasks again and retry.');
         }
-      } else {
-        await U.tree.change(it.id, function (n) { if (!n.deleted) return { cb: 2 }; });
-      }
-      if (U.alerts) U.alerts.refresh();
-      await reload();
-    }
-    async function snooze(it) {
-      if (!it.due) return;
-      await U.tags.setValue(it.id, it.due.tagId, it.due.fieldId, snoozeValue(it.due, U.fields.today()));
-      if (U.alerts) U.alerts.refresh();
-      await reload();
-    }
-    async function moveSibling(it, dir) {
-      var node = tree.get(it.id);
-      if (!node) return;
-      var sibs = siblings(tree, node);
-      var order = moveOrder(sibs, it.id, dir);
-      if (order == null) {
-        var i = sibs.findIndex(function (s) { return s.id === it.id; });
-        if (i + dir < 0 || i + dir >= sibs.length) return;
-        for (var k = 0; k < sibs.length; k++) {
-          if (sibs[k].order !== k) await U.tree.change(sibs[k].id, (function (v) {
-            return function (n) { if (!n.deleted) return { order: v }; };
-          })(k));
-        }
-        var fresh = await build(); tree = fresh.tree;
-        node = tree.get(it.id); sibs = siblings(tree, node);
-        order = moveOrder(sibs, it.id, dir);
-        if (order == null) return;
-      }
-      await U.tree.change(it.id, function (n) { if (!n.deleted) return { order: order }; });
-    }
-    /* Move visibly in this page: swap hub order with the adjacent visible row, keep the
-       sibling order at home in step, then reload once. */
-    async function move(it, dir) {
-      var rows = items.filter(shown);
-      var assign = hubSwap(rows, it.id, dir);
-      if (!assign) return;
-      for (var k = 0; k < assign.length; k++) {
-        await U.tree.change(assign[k].id, (function (v) {
-          return function (n) { if (!n.deleted) return { tk: v }; };
-        })(assign[k].tk));
-      }
-      await moveSibling(it, dir);
-      await reload();
-    }
-    function tagPicker(it) {
-      var pick = el('div', null, 'picklist tgl tktags');
-      if (!defs.length) {
-        pick.appendChild(el('p', 'There are no tags yet. Make one on the Tags page.', 'srchnote'));
-        return pick;
-      }
-      defs.forEach(function (d) {
-        var on = it.tags.some(function (t) { return t.id === d.id; });
-        var b = el('button', null, 'pkrow tgrow' + (on ? ' on' : ''));
-        b.type = 'button';
-        b.setAttribute('aria-pressed', on ? 'true' : 'false');
-        b.setAttribute('aria-label', (on ? 'Remove tag ' : 'Add tag ') + d.name);
-        var col = /^#[0-9a-f]{6}$/i.test(d.color || '') ? d.color : '#9aa0a6';
-        b.style.setProperty('--c', col); b.style.setProperty('--cs', col + '2e'); b.style.setProperty('--cb', col + '22');
-        b.appendChild(el('span', null, 'tgdot'));
-        b.appendChild(el('span', '# ' + d.name, 'chip tgchip'));
-        if (on) b.appendChild(U.fields.svg('check', 'tktagck'));
-        b.addEventListener('click', async function (e) {
-          e.stopPropagation();
-          if (on) await U.tags.untag(it.id, d.id); else await U.tags.tag(it.id, d.id);
-          if (U.alerts) U.alerts.refresh();
-          await reload();
-        });
-        pick.appendChild(b);
+        if (patch.cb && live.cb) delete patch.cb;
+        return patch;
       });
-      return pick;
     }
-    /* The bar under the selected task: tag, move up, move down, done/open. */
-    function actionBar(it, rows) {
-      var box2 = el('div', null, 'tkact');
-      var i = rows.findIndex(function (r) { return r.id === it.id; });
-      box2.appendChild(actBtn('tag', 'Tag', function () { tagOpen = !tagOpen; draw(); }));
-      box2.appendChild(actBtn('up', 'Move up', function () { move(it, -1); }, i <= 0));
-      box2.appendChild(actBtn('down', 'Move down', function () { move(it, 1); }, i < 0 || i >= rows.length - 1));
-      box2.appendChild(actBtn('date', 'Snooze to tomorrow', function () { snooze(it); }, !it.due || it.done));
-      var doneB = actBtn('check', it.done ? 'Mark open' : (it.due && it.due.rep ? 'Done, next occurrence' : 'Mark done'), function () { toggleDone(it); });
-      if (it.done) doneB.classList.add('on');
-      box2.appendChild(doneB);
-      var wrap2 = el('div', null, 'tkactwrap');
-      wrap2.appendChild(box2);
-      if (tagOpen) wrap2.appendChild(tagPicker(it));
-      return wrap2;
+    function rankUpdates(ids, dir) {
+      var updates = [];
+      visibleGroups.forEach(function (rows) { updates = updates.concat(rankStep(rows, ids, dir)); });
+      return updates;
+    }
+    ctx = {
+      hub: true, host: list,
+      kids: function (id) { return tree.children(id); },
+      draw: reload,
+      removeLine: function (id) { return U.tree.remove(id); },
+      addTag: function (id, def) { return U.tags.tag(id, def.id); },
+      moveTo: async function (ids, pick) {
+        var fresh = await U.tree.load(), dest = pick === '__home' || pick.indexOf('__tab:') === 0 ? null : pick;
+        var tab = !dest && pick.indexOf('__tab:') === 0 ? pick.slice(6) : '';
+        if (tab === 'nd') tab = '';
+        if (dest && (!fresh.visible(dest) || fresh.path(dest).some(function (id) { return ids.indexOf(id) >= 0; }))) {
+          throw new Error('That destination is no longer available.');
+        }
+        var order = orderAfter(fresh, dest, tab, null);
+        for (var i = 0; i < ids.length; i++) {
+          var it = byId.get(ids[i]);
+          if (!it || !fresh.visible(it.id)) continue;
+          await patchSource(fresh, it, { parent: dest, tab: tab, order: order++ });
+        }
+        await reload();
+      },
+      arrow: async function (name, ids) {
+        if (name === 'up' || name === 'down') {
+          var updates = rankUpdates(ids, name === 'up' ? -1 : 1);
+          for (var i = 0; i < updates.length; i++) {
+            var p = updates[i];
+            await U.tree.change(p.id, function (n) { return !n.deleted ? { tk: p.tk } : null; });
+          }
+        } else if (name === 'in' || name === 'out') {
+          /* The first selected sibling uses the immediately preceding unselected source task;
+             a selected preceding sibling moves with it, so resolve the group from the snapshot. */
+          var fresh = await U.tree.load(), writes = [];
+          ids.forEach(function (id) {
+            var it = byId.get(id), n = fresh.get(id);
+            if (!it || !n) return;
+            var patch = structural(fresh, it, name);
+            if (name === 'in') {
+              var sibs = siblings(fresh, n), idx = sibs.findIndex(function (r) { return r.id === id; });
+              while (idx > 0 && ids.indexOf(sibs[idx - 1].id) >= 0) idx--;
+              var above = idx > 0 && sibs[idx - 1];
+              patch = above && byId.has(above.id) && U.outline.isRealPage(above)
+                ? { parent: above.id, order: orderAfter(fresh, above.id, '', null) } : null;
+            }
+            if (patch) writes.push({ it: it, patch: patch });
+          });
+          /* For multiple children outdenting after one parent, share the same insertion
+             interval and keep their source order (not the hub ranking). */
+          var groups = new Map();
+          writes.forEach(function (w) {
+            var source = fresh.get(w.it.id), key = name === 'in' ? w.patch.parent : source.parent;
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key).push(w);
+          });
+          for (var group of groups.values()) {
+            group.sort(function (a, b) { return fresh.get(a.it.id).order - fresh.get(b.it.id).order; });
+            var base = group[0].patch.order;
+            var room = name === 'in' ? group.length : base - fresh.get(group[0].it.parent).order;
+            for (var j = 0; j < group.length; j++) {
+              group[j].patch.order = name === 'in' ? base + j : base - room + room * (j + 1) / group.length;
+              await patchSource(fresh, group[j].it, group[j].patch);
+            }
+          }
+        } else return;
+        await reload();
+      },
+      refreshButtons: function (toolbar, ids) {
+        toolbar.querySelector('#sel_up').disabled = !rankUpdates(ids, -1).length;
+        toolbar.querySelector('#sel_down').disabled = !rankUpdates(ids, 1).length;
+        toolbar.querySelector('#sel_out').disabled = !ids.some(function (id) { return structural(tree, byId.get(id), 'out'); });
+        toolbar.querySelector('#sel_in').disabled = !ids.some(function (id) {
+          var n = tree.get(id), sibs = n ? siblings(tree, n) : [];
+          var idx = sibs.findIndex(function (r) { return r.id === id; });
+          while (idx > 0 && ids.indexOf(sibs[idx - 1].id) >= 0) idx--;
+          var above = idx > 0 && sibs[idx - 1];
+          return above && byId.has(above.id) && U.outline.isRealPage(above);
+        });
+      }
+    };
+    list.taskSelection = ctx;
+    if (connectorObserver) connectorObserver.disconnect();
+    if (window.ResizeObserver) {
+      connectorObserver = new ResizeObserver(function () { U.outline.connectRows(list); });
+      connectorObserver.observe(list);
+    }
+
+    function renderRow(it, host, state) {
+      if (state.count >= shownCount) return;
+      state.count++;
+      var item = el('div', null, 'oitem tkitem'); item.dataset.id = it.id;
+      var row = el('div', null, 'oline');
+      var kids = visibleGroups.get(it.id) || [], shut = folded.has(it.id);
+      var arrow = el('button', null, 'arrowbtn' + (kids.length ? '' : ' none'));
+      arrow.type = 'button'; arrow.disabled = !kids.length;
+      arrow.setAttribute('aria-label', shut ? 'Show sub pages' : 'Hide sub pages');
+      arrow.setAttribute('aria-expanded', shut ? 'false' : 'true');
+      arrow.appendChild(U.fields.svg(shut ? 'chevr' : 'chevd'));
+      arrow.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (shut) folded.delete(it.id); else folded.add(it.id);
+        draw();
+      });
+      row.appendChild(arrow);
+      var bul = el('button', null, 'bul'); bul.type = 'button'; bul.setAttribute('aria-label', 'Open page');
+      var col = it.tags[0] && it.tags[0].color || '#9aa0a6';
+      bul.style.setProperty('--c', col); bul.style.setProperty('--cs', col + '2e');
+      function open() { U.go('p/' + it.id); }
+      bul.addEventListener('click', open); row.appendChild(bul);
+      var main = el('div', null, 'tkmain');
+      var heading = el('div', null, 'tkheading');
+      var title = el('button', it.title || 'Untitled', 'tktitle' + (it.done ? ' tkdone' : ''));
+      title.type = 'button'; title.setAttribute('dir', 'auto'); title.addEventListener('click', open);
+      heading.appendChild(title);
+      it.tags.forEach(function (t) { heading.appendChild(tagChip(t)); });
+      main.appendChild(heading);
+      var meta = el('div', null, 'tkmeta'); meta.dir = 'ltr';
+      var path = el('span', null, 'tkpath');
+      [it.tab].concat(it.path).filter(Boolean).forEach(function (segment, i) {
+        if (i) path.appendChild(document.createTextNode(' › '));
+        var text = el('bdi', segment); path.appendChild(text);
+      });
+      meta.appendChild(path);
+      if (it.due) {
+        var due = el('span', taskDate(it), 'tkdate' + (it.state === 'overdue' && !it.done ? ' tkover' : ''));
+        if (it.due.tag) due.title = it.due.tag.name;
+        meta.appendChild(due);
+      }
+      it.values.forEach(function (value) {
+        var text = el('bdi', value.text, 'tkvalue');
+        text.title = [value.tag, value.name].filter(Boolean).join(' / ');
+        meta.appendChild(text);
+      });
+      main.appendChild(meta); row.appendChild(main); row.appendChild(U.select.dot(it.id));
+      item.appendChild(row); host.appendChild(item);
+      if (kids.length && !shut) {
+        var nest = el('div', null, 'ochildren tknest'); item.appendChild(nest);
+        kids.forEach(function (child) { renderRow(child, nest, state); });
+      }
     }
     function draw() {
       drawBar();
-      var rows = items.filter(shown);
-      var open = items.filter(function (it) { return !it.done; }).length;
-      note.textContent = rows.length ? open + ' open \u00b7 ' + items.length + ' tasks in all'
+      var rows = items.filter(shown), open = items.filter(function (it) { return !it.done; }).length;
+      byId = new Map(items.map(function (it) { return [it.id, it]; }));
+      visibleGroups = groupsOf(rows);
+      ctx.tree = tree; ctx.nodes = tree.nodes; ctx.defList = defs;
+      note.textContent = rows.length ? open + ' open · ' + items.length + ' tasks in all'
         : items.length ? 'Nothing matches these filters.' : 'No tasks yet. Lines with a checkbox, a task tag or a reminder date gather here.';
       list.textContent = '';
-      rows.slice(0, shownCount).forEach(function (it) {
-        var row = el('div', null, 'srow tkitem' + (selId === it.id ? ' sel' : ''));
-        var cb = el('button', null, 'cbx' + (it.done ? ' on' : ''));
-        cb.type = 'button';
-        cb.setAttribute('role', 'checkbox');
-        cb.setAttribute('aria-checked', it.done ? 'true' : 'false');
-        cb.setAttribute('aria-label', 'Done');
-        cb.appendChild(U.fields.svg('check'));
-        cb.addEventListener('click', function () { toggleDone(it); });
-        var main = el('span', null, 'smain');
-        var title = el('span', it.title || 'Untitled', 'stitle' + (it.done ? ' tkdone' : ''));
-        title.setAttribute('dir', 'auto');
-        main.appendChild(title);
-        var sub = ['Home'].concat(it.tab ? [it.tab] : [], it.path).join(' > ');
-        var due = dueText(it);
-        main.appendChild(el('span', due ? sub + ' \u00b7 ' + due : sub, 'spath' + (it.state === 'overdue' && !it.done ? ' tkover' : '')));
-        if (it.tags.length) {
-          var tr = el('span', null, 'stags');
-          it.tags.forEach(function (t) { tr.appendChild(tagChip(t)); });
-          main.appendChild(tr);
-        }
-        main.addEventListener('click', function () { U.go('p/' + it.id); });
-        /* the outline select circle, at the far right: opens the action bar under this task */
-        var dot = el('button', null, 'seldot' + (selId === it.id ? ' on' : ''));
-        dot.type = 'button'; dot.dataset.id = it.id;
-        dot.setAttribute('aria-label', 'Task actions');
-        dot.setAttribute('aria-pressed', selId === it.id ? 'true' : 'false');
-        dot.addEventListener('click', function (e) {
-          e.stopPropagation();
-          if (selId === it.id) { selId = null; tagOpen = false; }
-          else { selId = it.id; tagOpen = false; }
-          draw();
-        });
-        row.appendChild(cb); row.appendChild(main); row.appendChild(dot);
-        list.appendChild(row);
-        if (selId === it.id) list.appendChild(actionBar(it, rows));
-      });
-      if (rows.length > shownCount) {
-        var more = el('button', 'Show more (' + (rows.length - shownCount) + ' more)', 'rbtn sm tkmore');
-        more.type = 'button';
-        more.addEventListener('click', function () { shownCount += 100; draw(); });
-        list.appendChild(more);
+      var state = { count: 0 };
+      (visibleGroups.get(null) || []).forEach(function (it) { renderRow(it, list, state); });
+      if (state.count === shownCount && rows.length > shownCount) {
+        var more = el('button', 'Show more', 'rbtn sm tkmore'); more.type = 'button';
+        more.addEventListener('click', function () { shownCount += 100; draw(); }); list.appendChild(more);
       }
+      U.select.place();
     }
-    /* tap outside the bar, menu or selected task closes them; Escape does the same */
+    /* Close the filters on an outside tap or Escape. Shared selection handles the action bar. */
     if (renderAbort) renderAbort.abort();
     renderAbort = typeof AbortController !== 'undefined' ? new AbortController() : null;
     var sig = renderAbort ? { signal: renderAbort.signal } : undefined;
     document.addEventListener('click', function (e) {
-      if (!wrap.isConnected || (!openMenu && !selId)) return;
+      if (!wrap.isConnected || !openMenu) return;
       var t = e.target;
       if (t && !t.isConnected) return;   /* a redraw detached it: the tap was inside, not outside */
-      if (t && t.closest && t.closest('.tkbar, .tkmenu, .tkactwrap, .seldot')) return;
-      openMenu = null; selId = null; tagOpen = false; draw();
+      if (t && t.closest && t.closest('.tkbar, .tkmenu, .selbar, .seldot')) return;
+      openMenu = null; draw();
     }, sig);
     document.addEventListener('keydown', function (e) {
-      if (!wrap.isConnected || e.key !== 'Escape' || (!openMenu && !selId)) return;
-      openMenu = null; selId = null; tagOpen = false; draw();
+      if (!wrap.isConnected || e.key !== 'Escape' || !openMenu) return;
+      openMenu = null; draw();
     }, sig);
     draw();
   }
 
-  U.tasksHub = { build: build, buildFrom: buildFrom, siblings: siblings, moveOrder: moveOrder, hubSwap: hubSwap, menuToggle: menuToggle, advanceRepeat: advanceRepeat, snoozeValue: snoozeValue };
+  U.tasksHub = { build: build, buildFrom: buildFrom, siblings: siblings, groupsOf: groupsOf, rankStep: rankStep, menuToggle: menuToggle };
   U.register({ id: 'tasks', title: 'Tasks', parent: 'home', render: render });
 })();

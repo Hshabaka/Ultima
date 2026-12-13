@@ -291,7 +291,7 @@ main#view{display:block;padding:0 0 calc(72px + env(safe-area-inset-bottom));hei
 .ltxt.done{text-decoration:line-through;color:var(--muted)}
 .ochildren{margin-left:22px;padding-left:6px}
 .outline{position:relative}
-.outline>svg.conn{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.outline>svg.conn,.tklist>svg.conn{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none}
 .conn path{fill:none;stroke-width:1.2;stroke-linecap:round;stroke-linejoin:round;opacity:.9}
 .ofields{padding:0 0 4px 46px}
 /* Tag fields under a title read as one thin values line; it sits dimmer until the line is hovered or current, and is not tappable. */
@@ -825,21 +825,27 @@ main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 .tkfbtn.on{border-color:var(--ring);box-shadow:0 0 0 1px var(--ring),var(--chsh);color:var(--fg)}
 .tkfbtn:hover{background:var(--act)}
 .tkmenu{margin:8px 6px 2px}
-.tkitem{cursor:default}
-.tkitem.sel{background:var(--hov)}
-.tkitem .smain{flex:1;cursor:pointer}
-.tkitem .cbx{margin-top:2px}
+/* Tasks rows reuse the outline dots, fold arrows and the inline selection bar. */
+.tkwrap{max-width:760px}
+.tkitem>.oline{min-width:0}
+.tkitem>.oline>.bul{align-self:flex-start}
+.tkmain{flex:1;min-width:0;padding:4px 2px 6px}
+.tkheading{display:flex;align-items:center;flex-wrap:wrap;gap:3px 8px}
+.tktitle{min-width:0;max-width:100%;padding:0;background:none;border:0;color:inherit;text-align:start;font:inherit;font-size:15.5px;overflow-wrap:anywhere;cursor:pointer}
 .tkdone{text-decoration:line-through;color:var(--muted)}
+.tkmeta{display:flex;flex-wrap:wrap;align-items:center;column-gap:10px;row-gap:1px;font-size:12px;line-height:1.45;color:var(--muted);margin-top:2px}
+.tkpath{min-width:0;overflow-wrap:anywhere}
+.tkdate{white-space:nowrap}
+.tkvalue{overflow-wrap:anywhere;min-width:0}
+.tkmeta>.tkdate ~ .tkvalue::before,.tkmeta>.tkvalue ~ .tkvalue::before,.oline:has(>.seldot.on) .tkmeta>:nth-child(2)::before{content:"·";margin-right:8px;color:var(--muted)}
 .tkover{color:var(--err)}
-/* action bar under the selected task, round buttons like the select bar */
-.tkactwrap{padding:2px 6px 10px;border-bottom:1px solid var(--line)}
-.tkact{display:flex;align-items:center;justify-content:center;gap:10px;padding:6px 0 2px}
-.tkact .rbtn{width:40px;height:40px}
-.tkact .rbtn svg{width:20px;height:20px}
-.tkact .rbtn.on{border-color:var(--ring);box-shadow:0 0 0 1px var(--ring),var(--chsh);color:var(--teal)}
-.tkact .rbtn:disabled{opacity:.35;cursor:default}
-.tktags{margin-top:8px}
-.tktagck{width:17px;height:17px;margin-left:auto;color:var(--teal);flex:none}
+.tklist{position:relative}
+.tkpath{display:none}
+.oline:has(>.seldot.on) .tkpath{display:inline}
+.tkmeta:not(:has(.tkdate,.tkvalue)){margin-top:0}
+.oline:has(>.seldot.on) .tkmeta{margin-top:2px}
+.selbar .rbtn:disabled{opacity:.35;cursor:default}
+
 .pkrow.tgrow.on{border-color:var(--ring)}
 
 /* Graph page */
@@ -885,25 +891,21 @@ main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 #pathbox:focus-within{border-color:var(--focus)}
 
 /* multi-select: a very faint dot at the right end of each line; three actions replace the five bottom buttons */
-.oline .seldot,.tkitem .seldot{order:10;flex:none;width:22px;height:29px;margin-left:2px;border:0;background:transparent;padding:0;cursor:pointer;display:grid;place-items:center;border-radius:6px}
-.oline .seldot::before,.tkitem .seldot::before{content:"";width:9px;height:9px;border-radius:50%;box-sizing:border-box;border:1px solid rgba(120,124,130,.28);background:transparent;transition:background .12s,border-color .12s}
-.oline .seldot.on::before,.tkitem .seldot.on::before{background:#5f6368;border-color:#5f6368}
-:root[data-theme=dark] .oline .seldot::before,:root[data-theme=oled] .oline .seldot::before,.tkitem .seldot::before{border-color:rgba(200,204,210,.22)}
-:root[data-theme=dark] .oline .seldot.on::before,:root[data-theme=oled] .oline .seldot.on::before,.tkitem .seldot.on::before{background:#b4b7bc;border-color:#b4b7bc}
+.oline .seldot{order:10;flex:none;width:22px;height:29px;margin-left:2px;border:0;background:transparent;padding:0;cursor:pointer;display:grid;place-items:center;border-radius:6px}
+.oline .seldot::before{content:"";width:9px;height:9px;border-radius:50%;box-sizing:border-box;border:1px solid rgba(120,124,130,.28);background:transparent;transition:background .12s,border-color .12s}
+.oline .seldot.on::before{background:#5f6368;border-color:#5f6368}
+:root[data-theme=dark] .oline .seldot::before,:root[data-theme=oled] .oline .seldot::before{border-color:rgba(200,204,210,.22)}
+:root[data-theme=dark] .oline .seldot.on::before,:root[data-theme=oled] .oline .seldot.on::before{background:#b4b7bc;border-color:#b4b7bc}
 .oline:has(.ltxt.head)>.seldot{height:34px}
-#selbar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(14px + env(safe-area-inset-bottom) + 44px);display:none;align-items:center;gap:12px;z-index:30}
-body.selmode #selbar{display:flex}
-body.selmode #bbar{display:none}
-#selbar .rbtn{width:40px;height:40px}
-#selbar .rbtn svg{width:20px;height:20px}
-/* slim line actions bar while lines are selected: narrow, centered, small icons */
-
-#selbar{bottom:calc(14px + env(safe-area-inset-bottom));gap:8px}
-#selbar .rbtn{width:44px;height:44px}
-#selbar .rbtn svg{width:22px;height:22px}
-#selbar .rbtn.sm{width:38px;height:38px}
-#selbar .rbtn.sm svg{width:19px;height:19px}
+/* the select action bar sits inline under the selected line, pushing the content below it down;
+   the bottom icon bar and the add bar never change while selecting */
+.selbar{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;padding:6px 8px 10px;border-bottom:1px solid var(--line)}
+.selbar .rbtn{width:44px;height:44px}
+.selbar .rbtn svg{width:22px;height:22px}
+.selbar .rbtn.sm{width:38px;height:38px}
+.selbar .rbtn.sm svg{width:19px;height:19px}
 body.selmode .otool{display:none !important}
+@media (max-width:520px){.selbar{gap:6px;padding:6px 4px 10px}.selbar .rbtn{width:40px;height:40px}.selbar .rbtn svg{width:20px;height:20px}.selbar .rbtn.sm{width:36px;height:36px}.selbar .rbtn.sm svg{width:18px;height:18px}}
 
 /* Add bar (fixed input above the bottom icon bar) */
 .addbar{position:fixed;left:12px;right:12px;margin:0 auto;max-width:736px;height:46px;border-radius:23px;background:var(--bg);border:0;box-shadow:0 6px 18px var(--shadow),inset 0 0 0 1px var(--line);display:flex;align-items:center;gap:10px;padding:0 6px;z-index:35;box-sizing:border-box}
@@ -914,7 +916,6 @@ body.selmode .otool{display:none !important}
 .addbar .abin::placeholder{color:var(--muted)}
 body.hasbar main#view{padding-bottom:calc(134px + env(safe-area-inset-bottom))}
 @media (min-width:900px){body.hasbar main#view{padding-bottom:128px}}
-body.selmode .addbar{display:none !important}
 
 /* Fields section under the page title: part of the page, opens by pushing the content down */
 .fsec{position:relative}
@@ -1028,9 +1029,10 @@ body.selmode .addbar{display:none !important}
 /* Center cloud-file controls with their outline bullet. */
 .oline .cl-line{margin-top:0}
 
-.tkpresets{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 8px}
-.tkpreset{height:32px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:var(--bg);color:var(--muted);font:inherit;font-size:13.5px;cursor:pointer}
-.tkpreset.on{color:var(--fg);border-color:var(--teal);font-weight:600}
+.tkpresets{display:flex;align-items:center;gap:12px;overflow-x:auto;margin:2px 6px 0;padding:2px 2px 3px;border-bottom:1px solid var(--line)}
+.tkpreset{flex:none;min-height:28px;padding:0;border:0;background:transparent;color:var(--muted);font:inherit;font-size:12px;white-space:nowrap;cursor:pointer}
+.tkpreset.on{color:var(--teal);font-weight:600}
+@media (max-width:520px){.tkbar{gap:5px}.tkfbtn{min-width:0;padding:0 5px;gap:3px;font-size:11px}.tkfbtn svg{width:14px;height:14px}.tkfbtn .tkfchev{width:11px;height:11px}.tkpresets{gap:10px}}
 .tkmore{display:block;margin:10px auto}
 
 .tkpreset:focus-visible,.tkfbtn:focus-visible,.seldot:focus-visible{outline:2px solid var(--focus);outline-offset:2px}

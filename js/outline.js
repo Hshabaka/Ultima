@@ -477,6 +477,7 @@
     if (window.ResizeObserver) { this.ro = new ResizeObserver(function () { if (wrap.offsetWidth + 'x' + wrap.offsetHeight !== me._cs) me.connect(); }); this.ro.observe(wrap); }
     if (spec) this.focusLine(spec.id, spec.pos);
     if (this.sel) { var r = this.rowOf(this.sel); if (r) r.classList.add('sel'); }
+    if (U.select && U.select.place) U.select.place();   /* the inline select bar rides along with the redrawn rows */
   };
 
   /* One row changed (check, fold, tag, field): rebuild only that row's subtree in place instead of the whole
@@ -496,19 +497,24 @@
     if (wrap.offsetWidth + 'x' + wrap.offsetHeight !== this._cs) this.connect();
     if (spec) this.focusLine(spec.id, spec.pos);
     if (this.sel) { var r = this.rowOf(this.sel); if (r) r.classList.add('sel'); }
+    if (U.select && U.select.place) U.select.place();   /* keep the inline select bar under its line */
   };
 
   /* Thin connectors: one line leaves the bottom centre of the parent's bullet, and each child gets a rounded
      branch with an arrowhead that ends at the left side of the child's bullet. Colour = the parent's bullet colour. */
   P.connect = function () {
-    var wrap = this.wrap;
+    if (!this.wrap || !this.wrap.isConnected) return;
+    this._cs = this.wrap.offsetWidth + 'x' + this.wrap.offsetHeight;
+    connectRows(this.wrap);
+  };
+
+  function connectRows(wrap) {
     if (!wrap || !wrap.isConnected) return;
     var NS = 'http://www.w3.org/2000/svg', old = wrap.querySelector(':scope > svg.conn');
     if (old) old.remove();
     var svg = document.createElementNS(NS, 'svg');
     svg.setAttribute('class', 'conn');
     svg.setAttribute('aria-hidden', 'true');
-    this._cs = wrap.offsetWidth + 'x' + wrap.offsetHeight;
     var w0 = wrap.getBoundingClientRect(), any = false;
     var Z = Zf();
     function ctr(b) { var r = b.getBoundingClientRect(); return { x: (r.left + r.width / 2 - w0.left) / Z, y: (r.top + r.height / 2 - w0.top) / Z }; }
@@ -537,7 +543,7 @@
       any = true;
     });
     if (any) wrap.insertBefore(svg, wrap.firstChild);
-  };
+  }
 
   P.rowOf = function (id) { return this.host.querySelector('.oitem[data-id="' + id + '"] > .oline'); };
   P.taOf = function (id) { return this.host.querySelector('.oitem[data-id="' + id + '"] > .oline textarea.ltxt'); };
@@ -1830,6 +1836,7 @@
 
   U.outline = {
     current: null,
+    connectRows: connectRows,
     saveTask: saveTask,
     flushAndCheck: flushAndCheck,
     addbar: addbar,
