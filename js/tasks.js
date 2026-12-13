@@ -246,6 +246,10 @@
           openMenu = null; shownCount = 100; saveFilter(); draw();
         });
         presetSlot.appendChild(b);
+        /* All open already gives the count. Add the total only when it includes completed tasks. */
+        if (pr.key === 'all' && items.length !== count) {
+          presetSlot.appendChild(el('span', items.length + ' total', 'tktotal'));
+        }
       });
     }
     function drawBar() {
@@ -415,12 +419,13 @@
     }
     function draw() {
       drawBar();
-      var rows = items.filter(shown), open = items.filter(function (it) { return !it.done; }).length;
+      var rows = items.filter(shown);
       byId = new Map(items.map(function (it) { return [it.id, it]; }));
       visibleGroups = groupsOf(rows);
       ctx.tree = tree; ctx.nodes = tree.nodes; ctx.defList = defs;
-      note.textContent = rows.length ? open + ' open · ' + items.length + ' tasks in all'
-        : items.length ? 'Nothing matches these filters.' : 'No tasks yet. Lines with a checkbox, a task tag or a reminder date gather here.';
+      note.hidden = rows.length > 0;
+      note.textContent = rows.length ? '' : items.length ? 'Nothing matches these filters.'
+        : 'No tasks yet. Lines with a checkbox, a task tag or a reminder date gather here.';
       list.textContent = '';
       var state = { count: 0 };
       (visibleGroups.get(null) || []).forEach(function (it) { renderRow(it, list, state); });

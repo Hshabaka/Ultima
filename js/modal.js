@@ -12,11 +12,14 @@
   var vv = window.visualViewport || null;
   function pin() {
     if (!vv || box.hidden) return;
+    /* Visual viewport measurements are screen CSS pixels. The overlay sits under Ultima's
+       root CSS zoom, so convert those measurements back to layout pixels. */
+    var z = parseFloat(document.documentElement.style.zoom) || 1;
     box.style.inset = 'auto';
-    box.style.top = vv.offsetTop + 'px';
-    box.style.left = vv.offsetLeft + 'px';
-    box.style.width = vv.width + 'px';
-    box.style.height = vv.height + 'px';
+    box.style.top = vv.offsetTop / z + 'px';
+    box.style.left = vv.offsetLeft / z + 'px';
+    box.style.width = vv.width / z + 'px';
+    box.style.height = vv.height / z + 'px';
   }
   function unpin() {
     if (vv) { vv.removeEventListener('resize', pin); vv.removeEventListener('scroll', pin); }
@@ -56,7 +59,7 @@
   }
 
   /* ask(title, text, [{label, value, primary}], valueIfClosed) -> promise of the chosen value. */
-  function ask(title, text, buttons, valueIfClosed) {
+  function ask(title, text, buttons, valueIfClosed, cls) {
     return new Promise(function (resolve) {
       var body = el('div'), bar = el('div', null, 'bar'), done = false;
       function finish(v) { if (!done) { done = true; resolve(v); } }
@@ -68,7 +71,7 @@
         bar.appendChild(e);
       });
       body.appendChild(bar);
-      open(title, body, { onClose: function () { finish(valueIfClosed); } });
+      open(title, body, { cls: cls, onClose: function () { finish(valueIfClosed); } });
     });
   }
 

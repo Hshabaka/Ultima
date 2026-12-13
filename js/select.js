@@ -93,7 +93,7 @@
     var txt = n === 1 ? 'Delete this line' : 'Delete these ' + n + ' lines';
     txt += kids ? ' and the ' + kids + ' line' + (kids === 1 ? '' : 's') + ' under ' + (n === 1 ? 'it' : 'them') + '?' : '?';
     txt += ' They go to the Bin in Settings, where you can restore them.';
-    var v = await U.modal.ask('Delete lines', txt, [{ label: 'Cancel', value: 'no' }, { label: 'Delete', value: 'yes', primary: true }], 'no');
+    var v = await U.modal.ask('Delete lines', txt, [{ label: 'Cancel', value: 'no' }, { label: 'Delete', value: 'yes', primary: true }], 'no', o.hub ? 'selectpick' : '');
     if (v !== 'yes') return;
     for (var i = 0; i < c.ids.length; i++) await o.removeLine(c.ids[i]);
     if (o.hub) await o.draw();
@@ -116,7 +116,7 @@
     }
     var entries = cloudIds.map(function (id) { return { id: id, item: U.cloudUI.valid(o.nodes[id].cloud), place: placeOf(id) }; });
     var pick;
-    try { pick = await U.cloudUI.deleteScope(entries, plainIds.length); }
+    try { pick = await U.cloudUI.deleteScope(entries, plainIds.length, o.hub ? 'selectpick' : ''); }
     catch (e) { note('Could not delete', (e && e.message) || 'Try again.'); return; }
     if (!pick) return;
     var fresh = {};
@@ -153,7 +153,7 @@
     var c = chosen(o); if (!c.ids.length) return;
     /* a page cannot go into itself or anything under it: those pages are not offered */
     var tabs = U.home && U.home.load ? await U.home.load() : [];
-    var pick = await U.outline.pickPage(o.tree, null, { block: c.ids, home: true, tabs: tabs, pagesOnly: true, nofocus: true });
+    var pick = await U.outline.pickPage(o.tree, null, { block: c.ids, home: true, tabs: tabs, pagesOnly: true, nofocus: true, selectPick: o.hub });
     if (!pick) return;
     if (o.hub) { await o.moveTo(c.ids, pick); clear(); return; }
     if (pick.indexOf('__tab:') === 0) { moveToTab(o, c.ids, pick.slice(6) === 'nd' ? '' : pick.slice(6)); return; }
@@ -201,7 +201,7 @@
         list.appendChild(b);
       });
       body.appendChild(list);
-      U.modal.open('Tag', body, { cls: 'pick', onClose: function () { fin(null); } });
+      U.modal.open('Tag', body, { cls: o.hub ? 'pick selectpick' : 'pick', onClose: function () { fin(null); } });
     });
     if (!pick) return;
     for (var i = 0; i < c.ids.length; i++) await o.addTag(c.ids[i], pick);

@@ -194,9 +194,9 @@
     updateOneDrive();
   }
 
-  /* ============ Bottom icons (Home shortcut and Settings > View) ============ */
-  var nav = document.getElementById('bbar'), navEditor = document.getElementById('navorderbtn');
-  var navDefault = Array.from(nav.children).filter(function (b) { return b !== navEditor; });
+  /* ============ Bottom icons (Settings > View) ============ */
+  var nav = document.getElementById('bbar');
+  var navDefault = Array.from(nav.children);
   var navKey = 'ultima.nav.order', navOrder = navDefault.slice();
   function loadNavOrder() {
     var stored;
@@ -211,12 +211,12 @@
   }
   function applyNavOrder(order) {
     navOrder = order;
-    order.forEach(function (b) { nav.insertBefore(b, navEditor); });
+    order.forEach(function (b) { nav.appendChild(b); });
   }
   applyNavOrder(loadNavOrder());
-  function navOrderSection(box, standalone) {
-    var sec = el('div', null, standalone ? 'navorder' : 'navorder stsec');
-    if (!standalone) sec.appendChild(el('div', 'Bottom icon order', 'stsechead'));
+  function navOrderSection(box) {
+    var sec = el('div', null, 'navorder stsec');
+    sec.appendChild(el('div', 'Bottom icon order', 'stsechead'));
     var list = el('div', null, 'navorder-list');
     var note = el('div', 'Top to bottom here means left to right in the bar. Saved on this device.', 'note');
     note.setAttribute('role', 'status');
@@ -266,17 +266,6 @@
     box.appendChild(sec);
     draw();
   }
-  navEditor.addEventListener('click', function () {
-    var body = el('div');
-    navOrderSection(body, true);
-    U.modal.open('Bottom icon order', body);
-  });
-  var refreshView = U.refresh;
-  U.refresh = function () {
-    var result = refreshView.apply(this, arguments);
-    navEditor.hidden = U.current !== 'home' || !U.session.signedIn();
-    return result;
-  };
 
   /* ============ Zoom (View tab) ============ */
   function getZoom() { var z = parseInt(localStorage.getItem('ultima.zoom'), 10); return z >= 50 && z <= 150 ? z : 100; }
@@ -515,7 +504,7 @@
       box.appendChild(row);
       box.appendChild(el('div', 'Saved on this device only, with the theme. Tap + or - to see the page behind; tap an empty spot to go back.', 'note'));
       /* Home tabs: icon, name, order, delete, add. Kept in /home-tabs.json so every device sees the same tabs. */
-      function drawIconOrder() { if (box.firstChild === row) navOrderSection(box, false); }
+      function drawIconOrder() { if (box.firstChild === row) navOrderSection(box); }
       if (U.home && U.home.settingsBuild) U.home.load().then(function () {
         if (box.firstChild !== row) return;
         U.home.settingsBuild(box, function () { openSettings('view'); });
@@ -542,6 +531,7 @@
         b.classList.toggle('on', on);
         b.setAttribute('aria-pressed', on ? 'true' : 'false');
       });
+      pane.dataset.tab = st.id;
       pane.textContent = '';
       st.build(pane);
     }

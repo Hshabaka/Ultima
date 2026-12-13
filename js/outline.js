@@ -199,7 +199,7 @@
       }
       q.addEventListener('input', draw);
       draw();
-      U.modal.open('Choose a page', body, { cls: 'pick', onClose: function () { finish(null); } });
+      U.modal.open('Choose a page', body, { cls: opts.selectPick ? 'pick selectpick movepick' : 'pick', onClose: function () { finish(null); } });
       if (!opts.nofocus && !matchMedia('(pointer: coarse)').matches) q.focus();
     });
   }
