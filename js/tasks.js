@@ -24,7 +24,7 @@
 
   /* The due date to show: the earliest Reminder/Repeat date across the item's tags,
      else the first filled Date (so a plain dated task still sorts and filters by it). */
-  function dueOf(defs, td, node) {
+  function dueOf(defs, td) {
     var best = null, plain = null;
     defs.forEach(function (d) {
       var vals = (td && td.values && td.values[d.id]) || {};
@@ -73,7 +73,7 @@
       if (!visible(tree, id)) return;
       var td = tdata[id], tags = [];
       if (td) td.tags.forEach(function (tid) { if (byTag[tid]) tags.push(byTag[tid]); });
-      var d = dueOf(tags, td, n);
+      var d = dueOf(tags, td);
       var isTask = n.cb === 1 || n.cb === 2 || (!n.parent && n.tab === 'tasks') ||
         tags.some(function (t) { return t.task; }) || d.reminded;
       if (!isTask) return;
