@@ -1153,3 +1153,19 @@ body:not(.kbopen)::before{
 .hts-dot{fill:var(--teal);stroke:var(--bg);stroke-width:2.5;opacity:0;transition:opacity .12s ease}
 .hts-dot.on{opacity:.96}
 .hts-dial:not(.hts-mouse) .hts-legend{bottom:calc(100% + 4px);left:50%!important}
+
+/* Keep the real Home button clickable through the desktop dial backdrop. */
+body:has(.hts-mouse:not([hidden])) #bbar{z-index:123;pointer-events:none}
+body:has(.hts-mouse:not([hidden])) #bbar>.rbtn{opacity:0}
+body:has(.hts-mouse:not([hidden])) #homebtn{pointer-events:auto}
+.hts-mouse .hts-choice:hover{background:var(--teal);color:#fff;border-color:var(--teal)}
+.hts-mouse .hts-choice:hover svg{color:currentColor!important}
+
+@media (pointer:fine){
+  :root{--hts-bar-width:301;--nav-home-height:calc(57px * var(--hts-unit,1))}
+  :root:not(:has(#signin.on)){--nav-home-height:57px}
+  #bbar .rbtn,body:has(#signin.on) #bbar .rbtn{flex:none;width:calc(49px * var(--hts-unit,1));height:calc(49px * var(--hts-unit,1))}
+  #bbar #homebtn,body:has(#signin.on) #bbar #homebtn{width:calc(57px * var(--hts-unit,1));height:calc(57px * var(--hts-unit,1))}
+  #bbar .rbtn svg{width:calc(24.5px * var(--hts-unit,1));height:calc(24.5px * var(--hts-unit,1))}
+  #bbar #homebtn svg{width:calc(28px * var(--hts-unit,1));height:calc(28px * var(--hts-unit,1))}
+}
