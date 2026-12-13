@@ -109,7 +109,19 @@ try {
       U.tree.load = async function () { const data = await actual(); await new Promise(r => setTimeout(r, 250)); return data; };
       return (await U.data.snapshot()).files.map(x => x.path+':'+x.content).sort();
     });
-    await p.locator('#homebtn').click(); await p.waitForURL(url => !url.hash);
+    if (mobile) {
+      await p.locator('#homebtn').tap();
+    } else {
+      await p.locator('#homebtn').click();
+      const dial = p.locator('#home-tab-dial');
+      await dial.waitFor({state:'visible'});
+      assert.equal(new URL(p.url()).hash, '#/search');
+      await dial.getByRole('button', {name:'Orchard Work', exact:true}).hover();
+      await p.waitForURL(new URL('#/h/work', base).href);
+      await dial.waitFor({state:'hidden'});
+      await p.locator('#pathbox').getByRole('button', {name:'Home', exact:true}).click();
+    }
+    await p.waitForURL(url => !url.hash);
     await p.locator('#searchbtn').click(); await search.fill('orchard');
     await p.locator('#graphbtn').click(); await p.waitForURL(new URL('#/graph',base).href);
     await p.locator('#searchbtn').click(); await query('Confirm hotel', 'Confirm hotel');
