@@ -1114,9 +1114,23 @@ body.hasbar main#view{padding-bottom:calc(134px + env(safe-area-inset-bottom))}
 body:has(#signin.on) #bbar{left:50%;gap:calc(12px * var(--hts-unit,1))}
 body:has(#signin.on) #bbar .rbtn{width:calc(40px * var(--hts-unit,1));height:calc(40px * var(--hts-unit,1))}
 #bbar .rbtn svg{width:calc(20px * var(--hts-unit,1));height:calc(20px * var(--hts-unit,1))}
+/* A full-width strip exactly as tall as the Home button. Keep the fitting row unchanged. */
+:root{--nav-home-height:calc(40px * var(--hts-unit,1))}
+:root:not(:has(#signin.on)){--nav-home-height:36px}
+body:not(.kbopen)::before{
+  content:"";position:fixed;left:0;right:0;bottom:calc(14px + env(safe-area-inset-bottom));
+  height:var(--nav-home-height);z-index:29;background:color-mix(in srgb,var(--bg) 52%,transparent);
+  -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
+}
+/* Remove the visual scrollbar on touch screens without changing any scroll container's overflow. */
+@media (pointer:coarse){
+  main#view,#sets .card,#sets .spane,#sets .bview,#pop,.tright,.picklist,.omenu,.alb,.dpanel{scrollbar-width:none}
+  :is(main#view,#sets .card,#sets .spane,#sets .bview,#pop,.tright,.picklist,.omenu,.alb,.dpanel)::-webkit-scrollbar{display:none}
+}
 /* Enlarge both the glyphs and the actual touch targets, without affecting mouse layouts. */
 @media (pointer:coarse){
   :root{--hts-bar-width:274}
+  :root,:root:not(:has(#signin.on)){--nav-home-height:calc(50px * var(--hts-unit,1))}
   #bbar,body:has(#signin.on) #bbar{gap:calc(12px * var(--hts-unit,1))}
   #bbar .rbtn,body:has(#signin.on) #bbar .rbtn{flex:none;width:calc(44px * var(--hts-unit,1));height:calc(44px * var(--hts-unit,1))}
   #bbar .rbtn svg{width:calc(22px * var(--hts-unit,1));height:calc(22px * var(--hts-unit,1))}
