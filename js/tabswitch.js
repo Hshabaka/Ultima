@@ -17,7 +17,8 @@
   var root = document.documentElement;
   function fitBar() {
     var z = Number(root.style.zoom) || 1;
-    var fit = Math.min(1, (window.innerWidth - 32) / (248 * z));
+    var barWidth = Number(getComputedStyle(root).getPropertyValue('--hts-bar-width')) || 248;
+    var fit = Math.min(1, (window.innerWidth - 32) / (barWidth * z));
     var unit = String(fit), inverse = String(1 / z);
     if (root.style.getPropertyValue('--hts-unit') !== unit) root.style.setProperty('--hts-unit', unit);
     if (root.style.getPropertyValue('--hts-inverse') !== inverse) root.style.setProperty('--hts-inverse', inverse);
@@ -40,7 +41,7 @@
   }
   var holdTimer = 0, edgeTimer = 0, tabTimer = 0;
   var pointer = null, allTabs = [], picks = [], highlight = null, page = 0, prev, next, origin, landing, selectionPreview, ray;
-  var touchX = 0, touchY = 0, edgeDirection = 0, pageLock = false;
+  var touchX = 0, touchY = 0, edgeDirection = 0, pageLock = false, homeRadius = 20;
   var bandGeo = null, dot = null;
   var mouse = false, generation = 0, blockTouchClick = false, held = false, clickPending = false;
   var S = 'http://www.w3.org/2000/svg';
@@ -59,6 +60,7 @@
     var allPages = Math.ceil(allTabs.length / perPage);
     var part = allTabs.slice(page * perPage, (page + 1) * perPage);
     var r = trigger.getBoundingClientRect(), cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
+    homeRadius = Math.max(20, r.width / 2);
     var viewportW = window.innerWidth;
     var w = Math.min(480, viewportW), left = Math.max(0, Math.min(cx - w/2, viewportW - w));
     var xmin = 53, xmax = w - xmin, wing = (xmax - xmin) * .39;
@@ -182,7 +184,7 @@
   }
   function directionalPick(dx, dy) {
     var distance = Math.hypot(dx, dy);
-    if (distance < (highlight ? 20 : 26) || dy > Math.max(7, Math.abs(dx) * .7)) return null;
+    if (distance < (highlight ? homeRadius : homeRadius + 6) || dy > Math.max(7, Math.abs(dx) * .7)) return null;
     var angle = Math.atan2(Math.max(0, -dy), dx);
     var best = picks.reduce(function (selected, pick) {
       return !selected || Math.abs(pick.angle - angle) < Math.abs(selected.angle - angle) ? pick : selected;
@@ -226,7 +228,7 @@
   function update(x, y) {
     if (dial.hidden) return;
     var dx = x - landing[0], dy = y - landing[1];
-    var nearPager = dy >= 8 && Math.abs(dx) >= 12 && dy >= Math.abs(dx) * .30;
+    var nearPager = Math.hypot(dx, dy) >= homeRadius && dy >= 8 && Math.abs(dx) >= 12 && dy >= Math.abs(dx) * .30;
     var direction = inside(prev,x,y) || (prev && nearPager && dx < 0) ? -1 :
       inside(next,x,y) || (next && nearPager && dx > 0) ? 1 : 0;
     if (!direction) pageLock = false;
