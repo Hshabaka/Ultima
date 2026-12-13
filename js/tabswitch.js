@@ -4,25 +4,30 @@
   var U = window.Ultima, el = U.el;
   var dial = el('div', null, 'hts-dial');
   var wash = el('div', null, 'hts-wash');
-  var trigger = el('button', null, 'rbtn hts-trigger');
-  trigger.appendChild(U.fields.svg('tiles'));
-  trigger.type = 'button';
-  trigger.setAttribute('aria-label', 'Switch Home tabs');
+  var trigger = document.getElementById('homebtn');
+  var marker = el('div', null, 'hts-origin');
+  marker.appendChild(trigger.querySelector('svg').cloneNode(true));
+  marker.setAttribute('aria-hidden', 'true');
   trigger.setAttribute('aria-expanded', 'false');
   dial.id = 'home-tab-dial';
   trigger.setAttribute('aria-controls', dial.id);
   dial.setAttribute('aria-label', 'Home tabs');
-  dial.hidden = wash.hidden = true;
-  document.body.append(wash, dial, trigger);
+  dial.hidden = wash.hidden = marker.hidden = true;
+  document.body.append(wash, dial, marker);
   var root = document.documentElement;
   function fitBar() {
     var z = Number(root.style.zoom) || 1;
-    var fit = Math.min(1, (window.innerWidth - 32) / (348 * z));
+    var fit = Math.min(1, (window.innerWidth - 32) / (248 * z));
     var unit = String(fit), inverse = String(1 / z);
     if (root.style.getPropertyValue('--hts-unit') !== unit) root.style.setProperty('--hts-unit', unit);
     if (root.style.getPropertyValue('--hts-inverse') !== inverse) root.style.setProperty('--hts-inverse', inverse);
   }
-  new MutationObserver(fitBar).observe(root, { attributes: true, attributeFilter: ['style'] });
+  var lastZoom = root.style.zoom;
+  new MutationObserver(function () {
+    if (lastZoom === root.style.zoom) return;
+    lastZoom = root.style.zoom; clearDial(); fitBar();
+  }).observe(root, { attributes: true, attributeFilter: ['style'] });
+  new MutationObserver(clearDial).observe(trigger.parentNode, { childList: true });
   fitBar();
 
   async function destinations() { return U.home.destinations(await U.home.load()); }
@@ -33,9 +38,10 @@
     b.setAttribute('aria-label', entry.tab.name);
     return b;
   }
-  var holdTimer = 0, edgeTimer = 0, hoverTimer = 0, closeTimer = 0;
-  var pointer = null, allTabs = [], picks = [], highlight = null, page = 0, prev, next, origin;
-  var mouse = false, generation = 0;
+  var holdTimer = 0, edgeTimer = 0, closeTimer = 0, openTimer = 0;
+  var pointer = null, allTabs = [], picks = [], highlight = null, page = 0, prev, next, origin, landing, selectionPreview, ray;
+  var touchX = 0, touchY = 0, edgeDirection = 0, pageLock = false;
+  var mouse = false, generation = 0, blockTouchClick = false, held = false, mouseMustLeave = false;
   var S = 'http://www.w3.org/2000/svg';
   function svg(tag, attrs) {
     var s = document.createElementNS(S, tag);
@@ -43,18 +49,31 @@
     return s;
   }
   function line(svgNode, x1, y1, x2, y2, cls) {
-    svgNode.appendChild(svg('line', { x1:x1, y1:y1, x2:x2, y2:y2, class:cls }));
+    return svgNode.appendChild(svg('line', { x1:x1, y1:y1, x2:x2, y2:y2, class:cls }));
   }
-  var perPage = 5;
   function layout() {
+    var perPage = mouse && window.innerWidth >= 520 ? 6 : 5;
     highlight = null; picks = []; prev = next = null;
     var allPages = Math.ceil(allTabs.length / perPage);
     var part = allTabs.slice(page * perPage, (page + 1) * perPage);
-    var w = Math.min(480, window.innerWidth - (mouse ? 16 : 0)), mid = w / 2;
-    var rx = Math.max(40, mid - 55), ry = Math.max(68, Math.min(142, rx * .96));
+    var r = trigger.getBoundingClientRect(), cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
+    var viewportW = window.innerWidth;
+    var w = Math.min(480, viewportW), left = Math.max(0, Math.min(cx - w/2, viewportW - w));
+    var xmin = 53, xmax = w - xmin, wing = (xmax - xmin) * .39;
+    var mid = Math.max(xmin + wing, Math.min(cx - left, xmax - wing));
+    var rxL = mid - xmin, rxR = xmax - mid;
+    var topRoom = Math.max(44, cy - 102);
+    var ry = Math.min(142, (xmax - xmin) * .64, topRoom);
     var h = Math.ceil(ry + 109), end = h - 53;
-    function point(angle, inset) { return [mid + (rx - inset) * Math.cos(angle), end - (ry - inset) * Math.sin(angle)]; }
-    function arc(inset) { return 'M' + (mid - rx + inset) + ' ' + end + ' A' + (rx-inset) + ' ' + (ry-inset) + ' 0 0 1 ' + (mid+rx-inset) + ' ' + end; }
+    function point(angle, inset) {
+      var c = Math.cos(angle), rx = c < 0 ? rxL : rxR;
+      return [mid + (rx - inset) * c, end - (ry - inset) * Math.sin(angle)];
+    }
+    function arc(inset) {
+      var y = end - ry + inset, l = rxL - inset, right = rxR - inset, v = ry - inset;
+      return 'M' + (mid - l) + ' ' + end + ' A' + l + ' ' + v + ' 0 0 1 ' + mid + ' ' + y +
+        ' A' + right + ' ' + v + ' 0 0 1 ' + (mid + right) + ' ' + end;
+    }
     var face = svg('svg', { viewBox:'0 0 ' + w + ' ' + h, class:'hts-face', 'aria-hidden':'true' });
     face.appendChild(svg('path',{d:arc(0),class:'hts-track'}));
     face.appendChild(svg('path',{d:arc(19),class:'hts-track-inner'}));
@@ -63,9 +82,20 @@
       line(face, o[0], o[1], f[0], f[1], i % 4 === 0 ? 'hts-tick major' : 'hts-tick');
     }
     dial.style.width = w + 'px'; dial.style.height = h + 'px';
+    dial.style.setProperty('--hts-card-max', Math.min(95, w * .24) + 'px');
+    dial.style.left = left + 'px'; dial.style.top = (cy + 17 - h) + 'px';
+    marker.style.left = r.left + 'px'; marker.style.top = r.top + 'px';
+    marker.style.width = r.width + 'px'; marker.style.height = r.height + 'px';
     dial.replaceChildren(face);
+    landing = [cx, cy];
+    ray = line(face, cx - left, h - 17, cx - left, h - 17, 'hts-ray');
+    selectionPreview = el('div', null, 'hts-choice hot hts-touch-preview');
+    selectionPreview.setAttribute('aria-hidden', 'true');
+    selectionPreview.hidden = true;
+
     var info = el('div', null, 'hts-legend');
-    info.append(el('div', 'Home tabs', 'hts-legend-title'), el('div', mouse ? 'Hover over a tab to open it' : 'Slide to a tab · release to open', 'hts-hint'));
+    info.style.left = mid + 'px';
+    info.append(el('div', 'Home tabs', 'hts-legend-title'), el('div', mouse ? 'Circle Home · click to open' : 'Nudge toward a tab · release to open', 'hts-hint'));
     dial.appendChild(info);
     part.forEach(function (d, j) {
       var angle = part.length === 1 ? Math.PI / 2 : Math.PI * (.985 - .97 * j / (part.length - 1));
@@ -73,21 +103,8 @@
       var b = destinationButton(d);
       b.style.left = p[0] + 'px'; b.style.top = p[1] + 'px';
       if (U.current === d.route) b.setAttribute('aria-current', 'true');
-      dial.appendChild(b); picks.push({button:b, route:d.route});
-      if (mouse) {
-        b.addEventListener('pointerenter', function (ev) {
-          if (ev.pointerType !== 'mouse') return;
-          b.classList.add('hot');
-          clearTimeout(hoverTimer);
-          hoverTimer = setTimeout(function () {
-            if (!mouse || dial.hidden || !b.matches(':hover')) return;
-            clearDial(); U.go(d.route);
-          }, 225);
-        });
-        b.addEventListener('pointerleave', function () {
-          b.classList.remove('hot'); clearTimeout(hoverTimer);
-        });
-      }
+      dial.appendChild(b); picks.push({ button:b, route:d.route, angle:angle, x:p[0], y:p[1] });
+      if (mouse) b.addEventListener('click', function () { clearDial(); U.go(d.route); });
     });
     if (allPages > 1) {
       info.appendChild(el('div', (page+1) + ' / ' + allPages, 'hts-page'));
@@ -96,8 +113,13 @@
       if (mouse) {
         bindMouseEdge(prev, -1);
         bindMouseEdge(next, 1);
+      } else {
+        if (prev) prev.setAttribute('aria-label', 'Previous tabs');
+        if (next) next.setAttribute('aria-label', 'More tabs');
+        info.appendChild(el('div', 'Hold ↙ / ↘ for more', 'hts-page'));
       }
     }
+    dial.appendChild(selectionPreview);
   }
   function bindMouseEdge(edge, direction) {
     if (!edge) return;
@@ -114,27 +136,53 @@
   function showDial(options, byMouse) {
     if (!U.session.signedIn() || document.body.classList.contains('kbopen')) return;
     mouse = byMouse;
+    if (mouse) mouseMustLeave = true;
     dial.classList.toggle('hts-mouse', mouse);
-    allTabs = options; page = 0; layout();
-    wash.hidden = dial.hidden = false;
+    allTabs = options; page = 0; pageLock = false; edgeDirection = 0; layout();
+    wash.hidden = dial.hidden = marker.hidden = false;
     trigger.setAttribute('aria-expanded', 'true');
   }
   function clearDial() {
     generation++;
-    clearTimeout(holdTimer); clearTimeout(edgeTimer); clearTimeout(hoverTimer); clearTimeout(closeTimer);
-    edgeTimer = 0; pointer = null; mouse = false;
-    dial.hidden = wash.hidden = true;
+    if (pointer !== null && held) blockTouchClick = true;
+    clearTimeout(holdTimer); clearTimeout(edgeTimer); clearTimeout(closeTimer);
+    clearTimeout(openTimer);
+    edgeTimer = 0; pointer = null; mouse = false; held = false; openTimer = 0;
+    dial.hidden = wash.hidden = marker.hidden = true;
     trigger.setAttribute('aria-expanded', 'false');
   }
-  function pickAt(x, y) {
-    var best = null, distance = Infinity;
-    picks.forEach(function (p) {
-      var r = p.button.getBoundingClientRect();
-      if (x < r.left - 12 || x > r.right + 12 || y < r.top - 14 || y > r.bottom + 14) return;
-      var dist = Math.hypot(x - (r.left+r.width/2), y - (r.top+r.height/2));
-      if (dist < distance) { best = p; distance = dist; }
-    });
+  function directionalPick(dx, dy) {
+    var distance = Math.hypot(dx, dy);
+    if (distance < (highlight ? 5 : 8) || dy > Math.max(7, Math.abs(dx) * .7)) return null;
+    var angle = Math.atan2(Math.max(0, -dy), dx);
+    var best = picks.reduce(function (selected, pick) {
+      return !selected || Math.abs(pick.angle - angle) < Math.abs(selected.angle - angle) ? pick : selected;
+    }, null);
+    // Hold the current sector through tiny changes near a boundary.
+    if (best && highlight && Math.abs(highlight.angle - angle) < Math.abs(best.angle - angle) + .09) return highlight;
     return best;
+  }
+  function paintSelection(pick) {
+    if (highlight === pick) return;
+    if (highlight) highlight.button.classList.remove('hot');
+    highlight = pick;
+    selectionPreview.hidden = !pick;
+    ray.classList.toggle('on', !!pick);
+    if (!pick) return;
+    pick.button.classList.add('hot');
+    ray.setAttribute('x2', pick.x); ray.setAttribute('y2', pick.y);
+    selectionPreview.replaceChildren.apply(selectionPreview, Array.from(pick.button.childNodes, function (node) { return node.cloneNode(true); }));
+    var x = +ray.getAttribute('x1'), y = +ray.getAttribute('y1');
+    var half = selectionPreview.getBoundingClientRect().width / 2 + 5;
+    x = Math.max(half, Math.min(x, dial.getBoundingClientRect().width - half));
+    selectionPreview.style.left = x + 'px'; selectionPreview.style.top = y + 'px';
+    if (selectionPreview.getAnimations) selectionPreview.getAnimations().forEach(function (a) { a.cancel(); });
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      selectionPreview.animate([
+        { transform:'translate(-50%,-50%) translate(' + (pick.x-x)*.69 + 'px,' + (pick.y-y)*.69 + 'px) scale(.8)', opacity:0 },
+        { transform:'translate(-50%,-50%)', opacity:1 }
+      ], { duration:145, easing:'cubic-bezier(.22,.8,.28,1)' });
+    }
   }
   function inside(node, x, y) {
     if (!node) return false;
@@ -143,69 +191,119 @@
   }
   function update(x, y) {
     if (dial.hidden) return;
-    var direction = inside(prev,x,y) ? -1 : inside(next,x,y) ? 1 : 0;
-    if (direction && !edgeTimer) edgeTimer = setTimeout(function () { edgeTimer = 0; page += direction; layout(); update(x,y); }, 430);
-    if (!direction && edgeTimer) { clearTimeout(edgeTimer); edgeTimer = 0; }
-    var p = pickAt(x, y);
-    if (highlight !== p) {
-      if (highlight) highlight.button.classList.remove('hot');
-      if (p) p.button.classList.add('hot');
-      highlight = p;
+    var dx = x - origin[0], dy = y - origin[1];
+    var nearPager = dy >= 8 && Math.abs(dx) >= 12 && dy >= Math.abs(dx) * .30;
+    var direction = inside(prev,x,y) || (prev && nearPager && dx < 0) ? -1 :
+      inside(next,x,y) || (next && nearPager && dx > 0) ? 1 : 0;
+    if (!direction) pageLock = false;
+    if (prev) prev.classList.toggle('hts-edge-hot', direction === -1);
+    if (next) next.classList.toggle('hts-edge-hot', direction === 1);
+    if (direction !== edgeDirection) {
+      clearTimeout(edgeTimer); edgeTimer = 0; edgeDirection = direction;
+      if (direction && !pageLock) edgeTimer = setTimeout(function () {
+        edgeTimer = 0; pageLock = true; page += direction; layout();
+      }, 430);
     }
+    paintSelection(direction || pageLock ? null : directionalPick(dx, dy));
   }
-  /* Track actual card entry, not the touch hit slop. The short hover dwell also
-     lets the pointer cross a card on its way to another one without opening it. */
-  trigger.addEventListener('pointerenter', async function (ev) {
-    if (ev.pointerType !== 'mouse' || pointer !== null || !dial.hidden || !U.session.signedIn()) return;
-    var pending = ++generation, options;
-    try { options = await destinations(); } catch (_) { return; }
-    if (pending === generation && trigger.matches(':hover')) showDial(options, true);
+  // On desktop Home opens after a deliberate dwell; steering never navigates.
+  trigger.addEventListener('pointerenter', function (ev) {
+    if (ev.pointerType !== 'mouse' || ev.buttons || mouseMustLeave || pointer !== null || !dial.hidden || !U.session.signedIn()) return;
+    var started = ++generation;
+    openTimer = setTimeout(async function () {
+      openTimer = 0;
+      var options;
+      try { options = await destinations(); } catch (_) { return; }
+      if (started === generation && trigger.matches(':hover')) showDial(options, true);
+    }, 475);
+  });
+  trigger.addEventListener('pointerleave', function (ev) {
+    if (ev.pointerType === 'mouse' && dial.hidden && pointer === null) clearDial();
   });
   function leaveMouseDial() {
     clearTimeout(closeTimer);
     closeTimer = setTimeout(clearDial, 360);
   }
   window.addEventListener('pointermove', function (ev) {
-    if (!mouse || ev.pointerType !== 'mouse') return;
-    if (inside(trigger, ev.clientX, ev.clientY) || inside(dial, ev.clientX, ev.clientY)) {
+    if (ev.pointerType !== 'mouse') return;
+    var onHome = inside(trigger, ev.clientX, ev.clientY);
+    if (!onHome) mouseMustLeave = false;
+    if (!mouse) return;
+    var dx = ev.clientX - landing[0], dy = ev.clientY - landing[1];
+    var near = Math.hypot(dx, dy) <= 62;
+    var onPager = inside(prev, ev.clientX, ev.clientY) || inside(next, ev.clientX, ev.clientY);
+    if (!onPager) paintSelection(near ? directionalPick(dx, dy) : null);
+    else paintSelection(null);
+    if (near || inside(dial, ev.clientX, ev.clientY)) {
       clearTimeout(closeTimer); closeTimer = 0;
     } else if (!closeTimer) leaveMouseDial();
   });
   window.addEventListener('pointerout', function (ev) {
-    if (mouse && ev.pointerType === 'mouse' && !ev.relatedTarget) leaveMouseDial();
+    if (ev.pointerType !== 'mouse' || ev.relatedTarget) return;
+    mouseMustLeave = false;
+    if (mouse) leaveMouseDial();
   });
-  wash.addEventListener('click', function () { if (mouse) clearDial(); });
-  trigger.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
-  trigger.addEventListener('pointerdown', function (ev) {
-    if (ev.pointerType === 'mouse' || !U.session.signedIn() || ev.button !== 0 || pointer !== null) return;
+  wash.addEventListener('click', function (ev) {
+    if (!mouse) return;
+    var pick = highlight && Math.hypot(ev.clientX - landing[0], ev.clientY - landing[1]) <= 62 && highlight;
+    var hitHome = inside(trigger, ev.clientX, ev.clientY);
     clearDial();
-    ev.preventDefault();
+    if (pick) U.go(pick.route);
+    else if (hitHome) trigger.click();
+  });
+  trigger.addEventListener('click', function (ev) {
+    var skip = blockTouchClick && ev.detail > 0 && ev.pointerType !== 'mouse';
+    blockTouchClick = false;
+    clearDial();
+    if (skip) { ev.preventDefault(); ev.stopImmediatePropagation(); }
+  }, true);
+  trigger.addEventListener('contextmenu', function (ev) {
+    if (pointer !== null || blockTouchClick) ev.preventDefault();
+  });
+  trigger.addEventListener('pointerdown', function (ev) {
+    if (ev.button !== 0 || pointer !== null) return;
+    blockTouchClick = false;
+    clearDial();
+    if (ev.pointerType === 'mouse' || !U.session.signedIn()) return;
     var id = ev.pointerId;
     trigger.setPointerCapture(id);
     var started = generation;
     pointer = id; origin = [ev.clientX,ev.clientY];
-    var pending = destinations();
-    pending.catch(function () {});
+    touchX = ev.clientX; touchY = ev.clientY;
     holdTimer = setTimeout(async function () {
+      held = true;
       var options;
-      try { options = await pending; } catch (_) { return; }
+      try { options = await destinations(); } catch (_) { return; }
       if (pointer !== id || started !== generation) return;
       showDial(options, false);
+      update(touchX, touchY);
     }, 290);
   });
   trigger.addEventListener('pointermove', function (ev) {
     if (ev.pointerId !== pointer) return;
-    if (dial.hidden && Math.hypot(ev.clientX-origin[0],ev.clientY-origin[1]) > 16) { clearDial(); return; }
-    update(ev.clientX,ev.clientY);
+    if (!held && Math.hypot(ev.clientX-origin[0],ev.clientY-origin[1]) > 16) {
+      blockTouchClick = true;
+      clearDial();
+      return;
+    }
+    touchX = ev.clientX; touchY = ev.clientY;
+    update(touchX, touchY);
   });
   trigger.addEventListener('pointerup', function (ev) {
     if (ev.pointerId !== pointer) return;
-    var chosen = !dial.hidden && pickAt(ev.clientX,ev.clientY);
+    update(ev.clientX, ev.clientY);
+    var chosen = !dial.hidden && highlight;
+    blockTouchClick = held;
     clearDial();
     if (chosen) U.go(chosen.route);
   });
-  trigger.addEventListener('pointercancel', clearDial);
-  trigger.addEventListener('lostpointercapture', clearDial);
+  function cancelTouch(ev) {
+    if (ev.pointerId !== pointer) return;
+    blockTouchClick = true;
+    clearDial();
+  }
+  trigger.addEventListener('pointercancel', cancelTouch);
+  trigger.addEventListener('lostpointercapture', cancelTouch);
   window.addEventListener('hashchange', clearDial);
   window.addEventListener('resize', function () { clearDial(); fitBar(); });
   window.addEventListener('blur', clearDial);
