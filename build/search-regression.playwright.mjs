@@ -112,14 +112,25 @@ try {
     if (mobile) {
       await p.locator('#homebtn').tap();
     } else {
-      await p.locator('#homebtn').click();
-      const dial = p.locator('#home-tab-dial');
+      const home = p.locator('#homebtn'), dial = p.locator('#home-tab-dial');
+      await home.hover();
       await dial.waitFor({state:'visible'});
       assert.equal(new URL(p.url()).hash, '#/search');
-      await dial.getByRole('button', {name:'Orchard Work', exact:true}).hover();
+      const target = dial.getByRole('button', {name:'Orchard Work', exact:true});
+      await target.waitFor();
+      const hb = await home.boundingBox(), tb = await target.boundingBox();
+      const hx = hb.x + hb.width/2, hy = hb.y + hb.height/2;
+      const tx = tb.x + tb.width/2, ty = tb.y + tb.height/2;
+      // Approach from the inside of the arc, without crossing another tab.
+      await p.mouse.move(hx, ty + 35, {steps:12});
+      await p.mouse.move(tx, ty + 35, {steps:12});
+      assert.equal(new URL(p.url()).hash, '#/search');
+      await p.mouse.move(tx, ty, {steps:12});
       await p.waitForURL(new URL('#/h/work', base).href);
       await dial.waitFor({state:'hidden'});
-      await p.locator('#pathbox').getByRole('button', {name:'Home', exact:true}).click();
+      await home.hover();
+      await dial.waitFor({state:'visible'});
+      await p.mouse.click(hx, hy);
     }
     await p.waitForURL(url => !url.hash);
     await p.locator('#searchbtn').click(); await search.fill('orchard');
