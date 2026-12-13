@@ -31,8 +31,8 @@
     b.appendChild(icons[icon] ? branded(icon) : U.fields.svg(icon, 'ic cl-icon'));
     b.appendChild(words(label, sub)); b.onclick = fn; return b;
   }
-  function heading(title, provider, body, close, extra) {
-    U.modal.open(title, body, { cls: 'cloud-panel', onClose: close });
+  function heading(title, provider, body, close, extra, cls) {
+    U.modal.open(title, body, { cls: 'cloud-panel' + (cls ? ' ' + cls : ''), onClose: close });
     var top = document.querySelector('#sets .top');
     if (!top) return;
     if (provider) { var h = top.querySelector('h2'); if (h) h.prepend(branded(provider)); }
@@ -324,7 +324,7 @@
   /* The delete choices for selected cloud lines (the selection bar's Delete opens these).
      -> null (cancelled), { scope: 'line' } or { scope: 'device' }, or { scope: 'cloud', items } where items
      parallels entries: a fresh reference, or null when the file is already gone from the cloud. */
-  async function deleteScope(entries, others) {
+  async function deleteScope(entries, others, cls) {
     var one = entries.length === 1, first = entries[0].item;
     var provs = []; entries.forEach(function (e) { if (provs.indexOf(e.item.provider) < 0) provs.push(e.item.provider); });
     var pname = provs.length === 1 ? names[provs[0]] : 'the cloud';
@@ -341,7 +341,7 @@
       add('Remove line only', 'Keep the cloud file and any download. Save the link.', 'node', { scope: 'line' });
       if (has) add('Delete from this device', 'Remove the download and the line. Keep the cloud file.', 'dl', { scope: 'device' });
       add('Delete from ' + pname, 'Delete the cloud original, the download and the line, for good. The line does not go to Deleted pages.', 'trash', { scope: 'cloud' }, true);
-      heading('Delete cloud file' + (one ? '' : 's'), provs.length === 1 ? provs[0] : null, body, function () { finish(null); });
+      heading('Delete cloud file' + (one ? '' : 's'), provs.length === 1 ? provs[0] : null, body, function () { finish(null); }, null, cls);
     });
     if (!pick || pick.scope !== 'cloud') return pick;
     /* cloud delete: re-read every file first, so a stale link never deletes blindly. A file already
