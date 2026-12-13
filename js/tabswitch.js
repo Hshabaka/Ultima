@@ -39,11 +39,11 @@
     b.setAttribute('aria-label', entry.tab.name);
     return b;
   }
-  var holdTimer = 0, edgeTimer = 0, tabTimer = 0;
+  var holdTimer = 0, edgeTimer = 0, hoverSequence = 0;
   var pointer = null, allTabs = [], picks = [], highlight = null, page = 0, prev, next, origin, landing, selectionPreview, ray;
   var touchX = 0, touchY = 0, edgeDirection = 0, pageLock = false, homeRadius = 20;
   var bandGeo = null, dot = null;
-  var mouse = false, generation = 0, blockTouchClick = false, held = false, clickPending = false;
+  var mouse = false, generation = 0, blockTouchClick = false, held = false;
   var S = 'http://www.w3.org/2000/svg';
   function svg(tag, attrs) {
     var s = document.createElementNS(S, tag);
@@ -54,7 +54,6 @@
     return svgNode.appendChild(svg('line', { x1:x1, y1:y1, x2:x2, y2:y2, class:cls }));
   }
   function layout() {
-    clearTimeout(tabTimer);
     var perPage = mouse && window.innerWidth >= 520 ? 6 : 5;
     highlight = null; picks = []; prev = next = null;
     var allPages = Math.ceil(allTabs.length / perPage);
@@ -120,13 +119,8 @@
       if (mouse) {
         b.addEventListener('pointerenter', function (ev) {
           if (ev.pointerType !== 'mouse' || ev.buttons) return;
-          clearTimeout(tabTimer);
-          b.classList.add('hot');
-          tabTimer = setTimeout(function () {
-            if (mouse && b.isConnected && b.matches(':hover')) { clearDial(); U.go(d.route); }
-          }, 210);
+          clearDial(); U.go(d.route);
         });
-        b.addEventListener('pointerleave', function () { clearTimeout(tabTimer); b.classList.remove('hot'); });
         b.addEventListener('click', function () { clearDial(); U.go(d.route); });
       }
     });
@@ -177,8 +171,8 @@
   function clearDial() {
     generation++;
     if (pointer !== null && held) blockTouchClick = true;
-    clearTimeout(holdTimer); clearTimeout(edgeTimer); clearTimeout(tabTimer);
-    edgeTimer = 0; pointer = null; mouse = false; held = false; clickPending = false;
+    clearTimeout(holdTimer); clearTimeout(edgeTimer); hoverSequence++;
+    edgeTimer = 0; pointer = null; mouse = false; held = false;
     dial.hidden = wash.hidden = marker.hidden = true;
     trigger.setAttribute('aria-expanded', 'false');
   }
@@ -256,22 +250,20 @@
       }
     }
   }
-  // Mouse click opens the dial; a short dwell on a visible tab opens that tab.
+  // Desktop Home opens the dial on mouse entry without a dwell timer.
   wash.addEventListener('click', function () { if (mouse) clearDial(); });
-  trigger.addEventListener('click', async function (ev) {
+  trigger.addEventListener('pointerenter', async function (ev) {
+    if (ev.pointerType !== 'mouse' || ev.buttons || !dial.hidden || !U.session.signedIn()) return;
+    var started = generation, hover = ++hoverSequence, options;
+    try { options = await destinations(); } catch (_) { return; }
+    if (started === generation && hover === hoverSequence && trigger.matches(':hover')) showDial(options, true);
+  });
+  trigger.addEventListener('pointerleave', function (ev) {
+    if (ev.pointerType === 'mouse') hoverSequence++;
+  });
+  trigger.addEventListener('click', function (ev) {
     var skip = blockTouchClick && ev.detail > 0 && ev.pointerType !== 'mouse';
     blockTouchClick = false;
-    if (ev.pointerType === 'mouse' && ev.detail > 0 && U.session.signedIn() && !document.body.classList.contains('kbopen')) {
-      ev.preventDefault(); ev.stopImmediatePropagation();
-      if (clickPending) { clearDial(); return; }
-      clearDial(); clickPending = true;
-      var started = generation, options;
-      try { options = await destinations(); } catch (_) { if (started === generation) clearDial(); return; }
-      if (started !== generation) return;
-      clickPending = false;
-      showDial(options, true);
-      return;
-    }
     clearDial();
     if (skip) { ev.preventDefault(); ev.stopImmediatePropagation(); }
   }, true);
