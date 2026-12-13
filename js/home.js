@@ -85,6 +85,13 @@
     return s;
   }
 
+  /* Render Home and both global switchers from the same ordered destination list. */
+  function destinations(tabs) {
+    return tabs.map(function (t) { return { tab: t, route: 'h/' + t.id }; }).concat([
+      { tab: { name: 'Tasks', icon: 'checkbox' }, route: 'tasks' }
+    ]);
+  }
+
   /* ---------- the landing (#/home): empty body, bar above the middle, tabs below ---------- */
   async function render(box) {
     var tabs = await load();
@@ -136,22 +143,14 @@
     });
 
     var hts = el('div', null, 'htabs');
-    tabs.forEach(function (t) {
+    destinations(tabs).forEach(function (d) {
       var b = el('button', null, 'htab');
       b.type = 'button';
-      b.appendChild(ticon(t));
-      b.appendChild(document.createTextNode(t.name));
-      b.addEventListener('click', function () { U.go('h/' + t.id); });
+      b.appendChild(ticon(d.tab));
+      b.appendChild(document.createTextNode(d.tab.name));
+      b.addEventListener('click', function () { U.go(d.route); });
       hts.appendChild(b);
     });
-    /* The built-in Tasks hub sits beside the user's tabs; it is a view (#/tasks), not a stored tab,
-       so tab settings and deletion never touch it. New captures are filed under tab "tasks". */
-    var tb = el('button', null, 'htab');
-    tb.type = 'button';
-    tb.appendChild(U.fields.svg('checkbox'));
-    tb.appendChild(document.createTextNode('Tasks'));
-    tb.addEventListener('click', function () { U.go('tasks'); });
-    hts.appendChild(tb);
     h6.appendChild(hts);
   }
 
@@ -305,5 +304,5 @@
     box.appendChild(sec);
   }
 
-  U.home = { effectiveTab: effectiveTab, ticon: ticon, render: render, renderTab: renderTab, settingsBuild: settingsBuild, load: load, decode: decode, encodeTabs: encodeTabs, editTabs: editTabs, TPATH: TPATH };
+  U.home = { destinations: destinations, effectiveTab: effectiveTab, ticon: ticon, render: render, renderTab: renderTab, settingsBuild: settingsBuild, load: load, decode: decode, encodeTabs: encodeTabs, editTabs: editTabs, TPATH: TPATH };
 })();
