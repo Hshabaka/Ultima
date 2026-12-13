@@ -131,14 +131,24 @@ try {
       await p.waitForTimeout(400);
       assert.equal(new URL(p.url()).hash, '#/search', 'passing over a tab does not navigate');
       await p.mouse.move(tx, ty);
-      await p.waitForTimeout(300);
+      await p.waitForTimeout(120);
       assert.equal(new URL(p.url()).hash, '#/search', 'hovering briefly does not navigate');
       await p.waitForURL(new URL('#/h/work', base).href);
+      const wash = p.locator('.hts-wash');
+      assert.equal(await p.locator('#view').getByText('Search across all tabs, folders, tasks, tags and fields.').isVisible(), true, 'outgoing view still mounted during delayed load');
+      assert.equal(await dial.isVisible(), true, 'the dial must not vanish while the old view is mounted');
+      assert.equal(await dial.evaluate(el => el.inert && !el.classList.contains('hts-reveal')), true);
+      assert.equal(await wash.evaluate(el => getComputedStyle(el).opacity), '1');
+      await p.locator('.oitem[data-id="completed"]').waitFor();
       await dial.waitFor({state:'hidden'});
       await p.locator('.hts-wash').waitFor({state:'hidden'});
       await home.hover();
       await dial.waitFor({state:'visible'});
       await p.mouse.click(hx, hy);
+      await p.waitForURL(url => !url.hash);
+      assert.equal(await dial.isVisible(), true, 'Home click keeps the handoff covered until Home has rendered');
+      await p.locator('.h6wrap .htabs').waitFor();
+      await dial.waitFor({state:'hidden'});
     }
     await p.waitForURL(url => !url.hash);
     await p.locator('#searchbtn').click(); await search.fill('orchard');

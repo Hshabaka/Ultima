@@ -121,11 +121,11 @@
           if (ev.pointerType !== 'mouse' || ev.buttons) return;
           clearTimeout(destinationTimer);
           destinationTimer = setTimeout(function () {
-            if (b.isConnected && b.matches(':hover')) openFromDial(d.route);
-          }, 500);
+            if (b.isConnected && b.matches(':hover')) openFromDial(d.route, b);
+          }, 250);
         });
         b.addEventListener('pointerleave', function () { clearTimeout(destinationTimer); });
-        b.addEventListener('click', function () { openFromDial(d.route); });
+        b.addEventListener('click', function () { openFromDial(d.route, b); });
       }
     });
     if (allPages > 1) {
@@ -155,7 +155,7 @@
   function bindMouseEdge(edge, direction) {
     if (!edge) return;
     edge.addEventListener('pointerenter', function (ev) {
-      if (ev.pointerType !== 'mouse') return;
+      if (ev.pointerType !== 'mouse' || pendingReveal) return;
       clearTimeout(edgeTimer);
       edgeTimer = setTimeout(function () {
         edgeTimer = 0;
@@ -165,27 +165,37 @@
     edge.addEventListener('pointerleave', function () { clearTimeout(edgeTimer); edgeTimer = 0; });
   }
   var pendingReveal = null, fadeTimer = 0;
-  function openFromDial(route) {
-    if (dial.hidden || !mouse) return;
-    var token = {};
+  function openFromDial(route, choice) {
+    if (dial.hidden || !mouse || (pendingReveal && (choice || pendingReveal.route === route))) return;
+    var token = { route: route };
     pendingReveal = token;
-    wash.classList.add('hts-settling');
-    clearDial();
+    clearTimeout(edgeTimer); clearTimeout(destinationTimer);
+    dial.inert = true;
+    var chosen = dial.querySelector('.hts-chosen');
+    if (chosen) chosen.classList.remove('hts-chosen');
+    if (choice) choice.classList.add('hts-chosen');
+    // Keep the dial painted while the outgoing view is still mounted. The router
+    // swaps the content before calling back, so the fade can only reveal the new view.
     U.go(route, function () {
       if (token !== pendingReveal) return;
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) { finishDial(); return; }
       wash.classList.add('hts-reveal');
-      fadeTimer = setTimeout(resetWash, 140);
+      dial.classList.add('hts-reveal');
+      marker.classList.add('hts-reveal');
+      fadeTimer = setTimeout(finishDial, 140);
     });
   }
-  function resetWash() {
+  function finishDial() {
     pendingReveal = null;
     clearTimeout(fadeTimer);
-    wash.classList.remove('hts-settling', 'hts-reveal');
-    wash.hidden = dial.hidden;
+    clearDial();
+    wash.classList.remove('hts-reveal');
+    dial.classList.remove('hts-reveal');
+    marker.classList.remove('hts-reveal');
+    dial.inert = false;
   }
   function showDial(options, byMouse) {
     if (!U.session.signedIn() || document.body.classList.contains('kbopen')) return;
-    resetWash();
     mouse = byMouse;
     dial.classList.toggle('hts-mouse', mouse);
     allTabs = options; page = 0; pageLock = false; edgeDirection = 0; layout();
@@ -193,12 +203,13 @@
     trigger.setAttribute('aria-expanded', 'true');
   }
   function clearDial() {
+    if (pendingReveal) return;
     generation++;
     if (pointer !== null && held) blockTouchClick = true;
     clearTimeout(holdTimer); clearTimeout(edgeTimer); clearTimeout(destinationTimer); hoverSequence++;
     edgeTimer = 0; pointer = null; mouse = false; held = false;
     dial.hidden = marker.hidden = true;
-    if (!pendingReveal) wash.hidden = true;
+    wash.hidden = true;
     trigger.setAttribute('aria-expanded', 'false');
   }
   function directionalPick(dx, dy) {
@@ -278,7 +289,7 @@
   // Desktop Home opens the dial on mouse entry without a dwell timer.
   wash.addEventListener('click', function () { if (mouse) clearDial(); });
   trigger.addEventListener('pointerenter', async function (ev) {
-    if (ev.pointerType !== 'mouse' || ev.buttons || !dial.hidden || (pendingReveal && !wash.classList.contains('hts-reveal')) || !U.session.signedIn()) return;
+    if (ev.pointerType !== 'mouse' || ev.buttons || !dial.hidden || !U.session.signedIn()) return;
     var started = generation, hover = ++hoverSequence, options;
     try { options = await destinations(); } catch (_) { return; }
     if (started === generation && hover === hoverSequence && trigger.matches(':hover')) showDial(options, true);
@@ -292,7 +303,8 @@
     if (mouse && !dial.hidden) {
       ev.preventDefault();
       ev.stopImmediatePropagation();
-      openFromDial('home');
+      if (!wash.classList.contains('hts-reveal')) openFromDial('home');
+      else { finishDial(); U.go('home'); }
       return;
     }
     clearDial();
@@ -302,7 +314,7 @@
     if (pointer !== null || blockTouchClick) ev.preventDefault();
   });
   trigger.addEventListener('pointerdown', function (ev) {
-    if (ev.button !== 0 || pointer !== null || ev.pointerType === 'mouse') return;
+    if (ev.button !== 0 || pointer !== null || ev.pointerType === 'mouse' || pendingReveal) return;
     blockTouchClick = false;
     clearDial();
     if (!U.session.signedIn()) return;
