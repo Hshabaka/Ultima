@@ -2,26 +2,20 @@
 (function () {
   'use strict';
   var U = window.Ultima, el = U.el;
-  var mouseMode = matchMedia('(hover: hover) and (pointer: fine)');
-  var home = document.getElementById('homebtn');
-  var desk = el('div', null, 'hts-desktop');
   var dial = el('div', null, 'hts-dial');
   var wash = el('div', null, 'hts-wash');
-  var mobile = el('button', null, 'rbtn hts-trigger');
-  mobile.appendChild(U.fields.svg('tiles'));
-  mobile.type = 'button';
-  mobile.title = 'Hold to switch Home tabs';
-  mobile.setAttribute('aria-label', mobile.title);
-  mobile.setAttribute('aria-expanded', 'false');
-  desk.id = 'home-tab-hover'; dial.id = 'home-tab-dial';
-  mobile.setAttribute('aria-controls', dial.id);
-  desk.setAttribute('aria-label', 'Home tabs');
+  var trigger = el('button', null, 'rbtn hts-trigger');
+  trigger.appendChild(U.fields.svg('tiles'));
+  trigger.type = 'button';
+  trigger.setAttribute('aria-label', 'Switch Home tabs');
+  trigger.setAttribute('aria-expanded', 'false');
+  dial.id = 'home-tab-dial';
+  trigger.setAttribute('aria-controls', dial.id);
   dial.setAttribute('aria-label', 'Home tabs');
-  desk.hidden = dial.hidden = wash.hidden = true;
-  document.body.append(desk, wash, dial, mobile);
+  dial.hidden = wash.hidden = true;
+  document.body.append(wash, dial, trigger);
   var root = document.documentElement;
   function fitBar() {
-    if (mouseMode.matches) return;
     var z = Number(root.style.zoom) || 1;
     var fit = Math.min(1, (window.innerWidth - 32) / (348 * z));
     var unit = String(fit), inverse = String(1 / z);
@@ -30,57 +24,18 @@
   }
   new MutationObserver(fitBar).observe(root, { attributes: true, attributeFilter: ['style'] });
   fitBar();
-  var hoverOn = false, overMenu = false, hoverTimer = 0, closeTimer = 0, desktopEpoch = 0;
 
   async function destinations() { return U.home.destinations(await U.home.load()); }
-  function destinationButton(entry, css) {
-    var b = el('button', null, css);
+  function destinationButton(entry) {
+    var b = el('button', null, 'hts-choice');
     b.type = 'button';
     b.append(U.home.ticon(entry.tab), el('bdi', entry.tab.name));
-    b.title = entry.tab.name;
+    b.setAttribute('aria-label', entry.tab.name);
     return b;
   }
-  function closeDesk() {
-    desktopEpoch++;
-    clearTimeout(hoverTimer); clearTimeout(closeTimer);
-    desk.hidden = true; overMenu = false;
-  }
-  async function showDesk() {
-    if (!mouseMode.matches || !hoverOn || !U.session.signedIn()) return;
-    var my = ++desktopEpoch, all;
-    try { all = await destinations(); } catch (_) { return; }
-    if (my !== desktopEpoch || !hoverOn) return;
-    desk.replaceChildren(el('div', 'Home tabs', 'hts-caption'));
-    all.forEach(function (d) {
-      var b = destinationButton(d, 'hts-item');
-      if (U.current === d.route) {
-        b.appendChild(U.fields.svg('check', 'hts-check'));
-        b.setAttribute('aria-current', 'true');
-      }
-      b.onclick = function () { closeDesk(); U.go(d.route); };
-      desk.appendChild(b);
-    });
-    var zoom = Number(document.documentElement.style.zoom) || 1;
-    var rect = home.getBoundingClientRect();
-    desk.style.left = Math.max(10, Math.min((rect.left + rect.width / 2) / zoom - 111, window.innerWidth / zoom - 232)) + 'px';
-    desk.style.bottom = (window.innerHeight - rect.top) / zoom + 6 + 'px';
-    desk.hidden = false;
-  }
-  function delayedClose() {
-    clearTimeout(closeTimer);
-    closeTimer = setTimeout(function () { if (!hoverOn && !overMenu) closeDesk(); }, 300);
-  }
-  home.addEventListener('pointerenter', function (ev) {
-    if (ev.pointerType !== 'mouse' || !mouseMode.matches) return;
-    hoverOn = true; clearTimeout(closeTimer);
-    if (desk.hidden) hoverTimer = setTimeout(showDesk, 130);
-  });
-  home.addEventListener('pointerleave', function () { hoverOn = false; clearTimeout(hoverTimer); delayedClose(); });
-  desk.addEventListener('pointerenter', function () { overMenu = true; clearTimeout(closeTimer); });
-  desk.addEventListener('pointerleave', function () { overMenu = false; delayedClose(); });
-  home.addEventListener('click', closeDesk);
-
-  var holdTimer = 0, edgeTimer = 0, pointer = null, allTabs = [], picks = [], highlight = null, page = 0, prev, next, origin;
+  var holdTimer = 0, edgeTimer = 0, hoverTimer = 0, closeTimer = 0;
+  var pointer = null, allTabs = [], picks = [], highlight = null, page = 0, prev, next, origin;
+  var mouse = false, generation = 0;
   var S = 'http://www.w3.org/2000/svg';
   function svg(tag, attrs) {
     var s = document.createElementNS(S, tag);
@@ -95,7 +50,7 @@
     highlight = null; picks = []; prev = next = null;
     var allPages = Math.ceil(allTabs.length / perPage);
     var part = allTabs.slice(page * perPage, (page + 1) * perPage);
-    var w = Math.min(480, window.innerWidth), mid = w / 2;
+    var w = Math.min(480, window.innerWidth - (mouse ? 16 : 0)), mid = w / 2;
     var rx = Math.max(40, mid - 55), ry = Math.max(68, Math.min(142, rx * .96));
     var h = Math.ceil(ry + 109), end = h - 53;
     function point(angle, inset) { return [mid + (rx - inset) * Math.cos(angle), end - (ry - inset) * Math.sin(angle)]; }
@@ -110,26 +65,66 @@
     dial.style.width = w + 'px'; dial.style.height = h + 'px';
     dial.replaceChildren(face);
     var info = el('div', null, 'hts-legend');
-    info.append(el('div', 'Home tabs', 'hts-legend-title'), el('div', 'Slide to a tab · release to open', 'hts-hint'));
+    info.append(el('div', 'Home tabs', 'hts-legend-title'), el('div', mouse ? 'Hover over a tab to open it' : 'Slide to a tab · release to open', 'hts-hint'));
     dial.appendChild(info);
     part.forEach(function (d, j) {
       var angle = part.length === 1 ? Math.PI / 2 : Math.PI * (.985 - .97 * j / (part.length - 1));
       var p = point(angle, 0);
-      var b = destinationButton(d, 'hts-choice');
+      var b = destinationButton(d);
       b.style.left = p[0] + 'px'; b.style.top = p[1] + 'px';
       if (U.current === d.route) b.setAttribute('aria-current', 'true');
       dial.appendChild(b); picks.push({button:b, route:d.route});
+      if (mouse) {
+        b.addEventListener('pointerenter', function (ev) {
+          if (ev.pointerType !== 'mouse') return;
+          b.classList.add('hot');
+          clearTimeout(hoverTimer);
+          hoverTimer = setTimeout(function () {
+            if (!mouse || dial.hidden || !b.matches(':hover')) return;
+            clearDial(); U.go(d.route);
+          }, 225);
+        });
+        b.addEventListener('pointerleave', function () {
+          b.classList.remove('hot'); clearTimeout(hoverTimer);
+        });
+      }
     });
     if (allPages > 1) {
       info.appendChild(el('div', (page+1) + ' / ' + allPages, 'hts-page'));
       if (page > 0) { prev = el('span', '‹', 'hts-edge prev'); dial.appendChild(prev); }
       if (page + 1 < allPages) { next = el('span', '›', 'hts-edge next'); dial.appendChild(next); }
+      if (mouse) {
+        bindMouseEdge(prev, -1);
+        bindMouseEdge(next, 1);
+      }
     }
   }
+  function bindMouseEdge(edge, direction) {
+    if (!edge) return;
+    edge.addEventListener('pointerenter', function (ev) {
+      if (ev.pointerType !== 'mouse') return;
+      clearTimeout(edgeTimer);
+      edgeTimer = setTimeout(function () {
+        edgeTimer = 0;
+        if (mouse && edge.matches(':hover')) { page += direction; layout(); }
+      }, 430);
+    });
+    edge.addEventListener('pointerleave', function () { clearTimeout(edgeTimer); edgeTimer = 0; });
+  }
+  function showDial(options, byMouse) {
+    if (!U.session.signedIn() || document.body.classList.contains('kbopen')) return;
+    mouse = byMouse;
+    dial.classList.toggle('hts-mouse', mouse);
+    allTabs = options; page = 0; layout();
+    wash.hidden = dial.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+  }
   function clearDial() {
-    clearTimeout(holdTimer); clearTimeout(edgeTimer); edgeTimer = 0; pointer = null;
+    generation++;
+    clearTimeout(holdTimer); clearTimeout(edgeTimer); clearTimeout(hoverTimer); clearTimeout(closeTimer);
+    edgeTimer = 0; pointer = null; mouse = false;
     dial.hidden = wash.hidden = true;
-    mobile.setAttribute('aria-expanded', 'false');
+    trigger.setAttribute('aria-expanded', 'false');
   }
   function pickAt(x, y) {
     var best = null, distance = Infinity;
@@ -158,38 +153,61 @@
       highlight = p;
     }
   }
-  mobile.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
-  mobile.addEventListener('pointerdown', function (ev) {
-    if (mouseMode.matches || !U.session.signedIn() || ev.button !== 0 || pointer !== null) return;
+  /* Track actual card entry, not the touch hit slop. The short hover dwell also
+     lets the pointer cross a card on its way to another one without opening it. */
+  trigger.addEventListener('pointerenter', async function (ev) {
+    if (ev.pointerType !== 'mouse' || pointer !== null || !dial.hidden || !U.session.signedIn()) return;
+    var pending = ++generation, options;
+    try { options = await destinations(); } catch (_) { return; }
+    if (pending === generation && trigger.matches(':hover')) showDial(options, true);
+  });
+  function leaveMouseDial() {
+    clearTimeout(closeTimer);
+    closeTimer = setTimeout(clearDial, 360);
+  }
+  window.addEventListener('pointermove', function (ev) {
+    if (!mouse || ev.pointerType !== 'mouse') return;
+    if (inside(trigger, ev.clientX, ev.clientY) || inside(dial, ev.clientX, ev.clientY)) {
+      clearTimeout(closeTimer); closeTimer = 0;
+    } else if (!closeTimer) leaveMouseDial();
+  });
+  window.addEventListener('pointerout', function (ev) {
+    if (mouse && ev.pointerType === 'mouse' && !ev.relatedTarget) leaveMouseDial();
+  });
+  wash.addEventListener('click', function () { if (mouse) clearDial(); });
+  trigger.addEventListener('contextmenu', function (ev) { ev.preventDefault(); });
+  trigger.addEventListener('pointerdown', function (ev) {
+    if (ev.pointerType === 'mouse' || !U.session.signedIn() || ev.button !== 0 || pointer !== null) return;
+    clearDial();
     ev.preventDefault();
     var id = ev.pointerId;
-    mobile.setPointerCapture(id);
+    trigger.setPointerCapture(id);
+    var started = generation;
     pointer = id; origin = [ev.clientX,ev.clientY];
     var pending = destinations();
     pending.catch(function () {});
     holdTimer = setTimeout(async function () {
       var options;
       try { options = await pending; } catch (_) { return; }
-      if (pointer !== id) return;
-      allTabs = options; page = 0;
-      layout(); wash.hidden = dial.hidden = false;
-      mobile.setAttribute('aria-expanded', 'true');
+      if (pointer !== id || started !== generation) return;
+      showDial(options, false);
     }, 290);
   });
-  mobile.addEventListener('pointermove', function (ev) {
+  trigger.addEventListener('pointermove', function (ev) {
     if (ev.pointerId !== pointer) return;
     if (dial.hidden && Math.hypot(ev.clientX-origin[0],ev.clientY-origin[1]) > 16) { clearDial(); return; }
     update(ev.clientX,ev.clientY);
   });
-  mobile.addEventListener('pointerup', function (ev) {
+  trigger.addEventListener('pointerup', function (ev) {
     if (ev.pointerId !== pointer) return;
     var chosen = !dial.hidden && pickAt(ev.clientX,ev.clientY);
     clearDial();
     if (chosen) U.go(chosen.route);
   });
-  mobile.addEventListener('pointercancel', clearDial);
-  mobile.addEventListener('lostpointercapture', clearDial);
-  window.addEventListener('hashchange', function () { clearDial(); closeDesk(); });
-  window.addEventListener('resize', function () { clearDial(); closeDesk(); fitBar(); });
-  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { clearDial(); closeDesk(); } });
+  trigger.addEventListener('pointercancel', clearDial);
+  trigger.addEventListener('lostpointercapture', clearDial);
+  window.addEventListener('hashchange', clearDial);
+  window.addEventListener('resize', function () { clearDial(); fitBar(); });
+  window.addEventListener('blur', clearDial);
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') clearDial(); });
 })();
