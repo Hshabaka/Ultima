@@ -1113,6 +1113,15 @@ body.hasbar main#view{padding-bottom:calc(134px + env(safe-area-inset-bottom))}
 body:has(#signin.on) #bbar{left:50%;gap:calc(12px * var(--hts-unit,1))}
 body:has(#signin.on) #bbar .rbtn{width:calc(40px * var(--hts-unit,1));height:calc(40px * var(--hts-unit,1))}
 #bbar .rbtn svg{width:calc(20px * var(--hts-unit,1));height:calc(20px * var(--hts-unit,1))}
+/* Enlarge both the glyphs and the actual touch targets, without affecting mouse layouts. */
+@media (pointer:coarse){
+  :root{--hts-bar-width:274}
+  #bbar,body:has(#signin.on) #bbar{gap:calc(12px * var(--hts-unit,1))}
+  #bbar .rbtn,body:has(#signin.on) #bbar .rbtn{flex:none;width:calc(44px * var(--hts-unit,1));height:calc(44px * var(--hts-unit,1))}
+  #bbar .rbtn svg{width:calc(22px * var(--hts-unit,1));height:calc(22px * var(--hts-unit,1))}
+  #bbar #homebtn,body:has(#signin.on) #bbar #homebtn{width:calc(50px * var(--hts-unit,1));height:calc(50px * var(--hts-unit,1))}
+  #bbar #homebtn svg{width:calc(25px * var(--hts-unit,1));height:calc(25px * var(--hts-unit,1))}
+}
 .hts-dial,.hts-wash,.hts-origin{zoom:var(--hts-inverse,1)}
 
 .hts-ray{stroke:var(--teal);stroke-width:1.5;stroke-dasharray:3 4;stroke-linecap:round;opacity:0}
