@@ -1822,7 +1822,6 @@
       if (!addbar.el) addbar.build();
       var show = !!addbar.cur() && !(tool.on && tool.el && !tool.el.hidden);
       addbar.el.hidden = !show;
-      document.body.classList.toggle('hasbar', !!addbar.cur());
       if (show) addbar.place();
     }
   };

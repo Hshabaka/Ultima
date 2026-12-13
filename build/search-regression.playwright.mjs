@@ -125,9 +125,17 @@ try {
       await p.mouse.move(hx, ty + 35, {steps:12});
       await p.mouse.move(tx, ty + 35, {steps:12});
       assert.equal(new URL(p.url()).hash, '#/search');
-      await p.mouse.move(tx, ty, {steps:12});
+      await p.mouse.move(tx, ty);
+      await p.waitForTimeout(200);
+      await p.mouse.move(tx, ty + 35);
+      await p.waitForTimeout(400);
+      assert.equal(new URL(p.url()).hash, '#/search', 'passing over a tab does not navigate');
+      await p.mouse.move(tx, ty);
+      await p.waitForTimeout(300);
+      assert.equal(new URL(p.url()).hash, '#/search', 'hovering briefly does not navigate');
       await p.waitForURL(new URL('#/h/work', base).href);
       await dial.waitFor({state:'hidden'});
+      await p.locator('.hts-wash').waitFor({state:'hidden'});
       await home.hover();
       await dial.waitFor({state:'visible'});
       await p.mouse.click(hx, hy);

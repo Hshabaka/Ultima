@@ -146,7 +146,7 @@
     function padBottom() {
       var bb = document.getElementById('bbar');
       if (!bb || !bb.offsetHeight) return 16;
-      return Math.max(16, cv.getBoundingClientRect().bottom - bb.getBoundingClientRect().top + 8);
+      return Math.max(16, cv.getBoundingClientRect().bottom - bb.getBoundingClientRect().top + 24);
     }
     function fitTarget() {
       var x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, pad = padBottom();

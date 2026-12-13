@@ -45,7 +45,20 @@
     return out;
   };
 
-  U.go = function (id) { location.hash = id === 'home' ? '' : '#/' + id; };
+  var afterSwap = null;
+  U.go = function (id, reveal) {
+    var hash = id === 'home' ? '' : '#/' + id;
+    if (hash === location.hash) { if (reveal) reveal(); return; }
+    if (reveal) afterSwap = reveal; // Keep the dial backdrop until the new content is in place.
+    location.hash = hash;
+  };
+  function finishSwap() {
+    U._fade = false;
+    if (!afterSwap) return;
+    var reveal = afterSwap;
+    afterSwap = null;
+    reveal();
+  }
 
   /* Draw the view named by the address. Called on address change and when the sign-in state changes.
      Three address forms:
@@ -72,6 +85,7 @@
       var gate = function () {
         if (seq !== U._renderSeq || U.session.signedIn()) return;
         box.textContent = '';
+        finishSwap();
         if (id === 'home') return;              /* nothing stored here: the landing stays blank */
         var card = el('div', null, 'gate');
         card.appendChild(el('p', 'Sign in to see this page.'));
@@ -90,7 +104,9 @@
           if (seq !== U._renderSeq || U.session.signedIn()) return;
           if (!has) { gate(); return; }
           box.textContent = '';
-          return U.backup.renderReadOnly(box);
+          return Promise.resolve(U.backup.renderReadOnly(box)).then(function () {
+            if (seq === U._renderSeq) finishSwap();
+          });
         }).catch(gate);
       } else gate();
       return;
@@ -105,7 +121,8 @@
         if (seq !== U._renderSeq) return;
         box.textContent = '';
         while (host.firstChild) box.appendChild(host.firstChild);
-        if (U._fade) { U._fade = false; box.classList.remove('vfade'); void box.offsetWidth; box.classList.add('vfade'); }   /* a short fade when the page changes, not on a redraw (class kept apart from .vin, the value-input style) */
+        if (afterSwap) box.classList.remove('vfade');
+        if (U._fade && !afterSwap) { box.classList.remove('vfade'); void box.offsetWidth; box.classList.add('vfade'); }   /* a short fade when the page changes, not on a redraw (class kept apart from .vin, the value-input style) */
         /* Selection can survive a refresh on this route; its new host was detached during draw. */
         if (U.select) {
           var list = id === 'tasks' && box.querySelector('.tklist');
@@ -114,12 +131,14 @@
         }
         /* The add bar reads the outline host's connected state, which is only true now that the host is in the page. */
         if (U.outline && U.outline.addbar) U.outline.addbar.sync();
+        finishSwap();
       };
       var fail = function () {
         if (seq !== U._renderSeq) return;
         box.textContent = '';
         box.appendChild(el('p', 'This page could not load.', 'gate'));
         if (U.outline && U.outline.addbar) U.outline.addbar.sync();
+        finishSwap();
       };
       var r;
       if (page) { if (U.page && U.page.render) r = U.page.render(host, { id: page }); }
@@ -130,6 +149,7 @@
     } catch (e) {
       box.textContent = '';
       box.appendChild(el('p', 'This page could not load.', 'gate'));
+      finishSwap();
     }
   };
   /* In-app navigation marker: every address the app itself opens gets a numbered history state, so a
