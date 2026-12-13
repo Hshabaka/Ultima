@@ -1082,9 +1082,8 @@ body.selmode .otool{display:none !important}
 .hts-dial:not([hidden]),.hts-wash:not([hidden]),.hts-origin:not([hidden]){display:grid}
 #homebtn{touch-action:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 .hts-wash{position:fixed;inset:0;z-index:121;background:color-mix(in srgb,var(--bg) 75%,transparent);-webkit-backdrop-filter:blur(17px);backdrop-filter:blur(17px)}
-.hts-wash.hts-settling{pointer-events:none;transition:opacity .12s ease-out}
-.hts-wash.hts-reveal{opacity:0}
-@media (prefers-reduced-motion:reduce){.hts-wash.hts-settling{transition:none}}
+.hts-reveal{opacity:0;transition:opacity .12s ease-out}
+.hts-wash.hts-reveal{pointer-events:none}
 .hts-dial{position:fixed;z-index:122;pointer-events:none;user-select:none}
 .hts-origin{position:fixed;z-index:123;box-sizing:border-box;place-items:center;pointer-events:none;border-radius:50%;background:var(--teal);color:#fff;box-shadow:0 0 0 4px color-mix(in srgb,var(--teal) 22%,transparent),var(--chsh)}
 .hts-origin svg{width:50%;height:50%}
@@ -1165,11 +1164,11 @@ body:not(.kbopen)::before{
 .hts-dial:not(.hts-mouse) .hts-legend{bottom:calc(100% + 4px);left:50%!important}
 
 /* Keep the real Home button clickable through the desktop dial backdrop. */
-body:has(.hts-mouse:not([hidden])) #bbar{z-index:123;pointer-events:none}
-body:has(.hts-mouse:not([hidden])) #bbar>.rbtn{opacity:0}
-body:has(.hts-mouse:not([hidden])) #homebtn{pointer-events:auto}
-.hts-mouse .hts-choice:hover{background:var(--teal);color:#fff;border-color:var(--teal)}
-.hts-mouse .hts-choice:hover svg{color:currentColor!important}
+body:has(.hts-mouse:not([hidden],.hts-reveal)) #bbar{z-index:123;pointer-events:none}
+body:has(.hts-mouse:not([hidden],.hts-reveal)) #bbar>.rbtn{opacity:0}
+body:has(.hts-mouse:not([hidden],.hts-reveal)) #homebtn{pointer-events:auto}
+.hts-mouse .hts-choice:is(:hover,.hts-chosen){background:var(--teal);color:#fff;border-color:var(--teal)}
+.hts-mouse .hts-choice:is(:hover,.hts-chosen) svg{color:currentColor!important}
 
 @media (pointer:fine){
   :root{--hts-bar-width:301;--nav-home-height:calc(57px * var(--hts-unit,1))}
@@ -1178,4 +1177,4 @@ body:has(.hts-mouse:not([hidden])) #homebtn{pointer-events:auto}
   #bbar #homebtn,body:has(#signin.on) #bbar #homebtn{width:calc(57px * var(--hts-unit,1));height:calc(57px * var(--hts-unit,1))}
   #bbar .rbtn svg{width:calc(24.5px * var(--hts-unit,1));height:calc(24.5px * var(--hts-unit,1))}
   #bbar #homebtn svg{width:calc(28px * var(--hts-unit,1));height:calc(28px * var(--hts-unit,1))}
-   }
+}
