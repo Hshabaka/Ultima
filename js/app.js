@@ -296,6 +296,10 @@
   }
   /* The settings list fades away; only the zoom control stays over the live page. A tap on an empty spot closes the control and stays on the page. */
   var zlayer = null;
+  function exitZoom() {
+    if (zlayer) { zlayer.remove(); zlayer = null; }
+    document.getElementById('sets').classList.remove('zfade');
+  }
   function enterZoom() {
     var sets = document.getElementById('sets');
     if (zlayer || !sets) return;
@@ -308,9 +312,7 @@
     zlayer.appendChild(c.node);
     zlayer.addEventListener('click', function (e) {
       if (c.node.contains(e.target)) return;
-      zlayer.remove(); zlayer = null;
-      sets.classList.remove('zfade');
-      U.modal.close();   /* back to the page itself, not to Settings; the zoom is already saved */
+      U.modal.close();   /* Settings onClose removes the zoom layer for every exit path. */
     });
     document.body.appendChild(zlayer);
   }
@@ -544,7 +546,7 @@
     });
     body.appendChild(tabs);
     body.appendChild(pane);
-    U.modal.open('Settings', body, { cls: 'st' });
+    U.modal.open('Settings', body, { cls: 'st', onClose: exitZoom });
     show(SETTINGS.filter(function (st) { return st.id === (tab || lastTab); })[0] || SETTINGS[0]);
   }
 
