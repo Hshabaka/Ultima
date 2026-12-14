@@ -59,13 +59,11 @@
   function buildFrom(tree, defs, tdata, tabs) {
     var byTag = {}, t0 = U.fields.today();
     defs.forEach(function (d) { byTag[d.id] = d; });
-    function tabName(path) {
-      var top = tree.nodes[path[0]];
-      if (top && top.tab === 'tasks') return 'Tasks';
-      if (!tabs.length) return '';
-      var k = top && top.tab ? top.tab : 'nd';
-      var t = tabs.filter(function (x) { return x.id === k; })[0] || tabs[0];
-      return t.name;
+    var byTab = new Map(tabs.map(function (t) { return [t.id, t]; }));
+    function sourceTab(path) {
+      var top = tree.nodes[path[0]], k = top && top.tab ? top.tab : 'nd';
+      if (k === 'tasks') return byTab.get(k) || { id: k, name: 'Tasks' };
+      return byTab.get(k) || byTab.get('nd') || null;
     }
     var out = [];
     Object.keys(tree.nodes).forEach(function (id) {
@@ -80,13 +78,13 @@
       var done = n.cb === 2 || tags.some(function (t) {
         return U.fields.isDone(t, (td && td.values && td.values[t.id]) || {}, n);
       });
-      var path = tree.path(id);
+      var path = tree.path(id), tab = sourceTab(path);
       out.push({
         id: id, title: n.title || '', cb: n.cb || 0, done: done, tags: tags, due: d.due, parent: n.parent || null,
         values: fieldValues(tags, td, d.due, tree),
         captureOnly: !n.parent && n.tab === 'tasks' && !n.cb && !tags.some(function (t) { return t.task; }) && !d.reminded,
         state: d.due ? (d.due.eff < t0 ? 'overdue' : d.due.eff === t0 ? 'today' : 'later') : 'nodate',
-        tab: tabName(path),
+        tab: tab ? tab.name : '', tabId: tab ? tab.id : '',
         path: path.slice(0, -1).map(function (x) { return (tree.nodes[x] && tree.nodes[x].title) || 'Untitled'; }),
         order: n.order || 0, tk: n.tk != null && isFinite(+n.tk) ? +n.tk : null
       });
@@ -105,7 +103,7 @@
       U.home && U.home.load ? U.home.load() : []]);
     var tree = parts[0], defs = parts[1], tdata = {}, tabs = parts[3];
     parts[2].forEach(function (r) { var d = U.tags.parseData(r); tdata[d.id] = d; });
-    return { items: buildFrom(tree, defs, tdata, tabs), defs: defs, tree: tree };
+    return { items: buildFrom(tree, defs, tdata, tabs), defs: defs, tree: tree, tabs: tabs };
   }
 
   /* Hub order comparison: a moved task (tk set) keeps its place ahead of never-moved ones
@@ -148,12 +146,13 @@
   /* Filter choices survive leaving and returning, and across sessions on this
      device. Completed hidden by default. */
   var filter = { status: 'open', due: 'all', source: 'all' };
+  var FILTER_KEY = 'ultima.tasks.filter.v2';
   try {
-    var savedFilter = JSON.parse(localStorage.getItem('ultima.tasks.filter') || 'null');
+    var savedFilter = JSON.parse(localStorage.getItem(FILTER_KEY) || localStorage.getItem('ultima.tasks.filter') || 'null');
     if (savedFilter && savedFilter.status && savedFilter.due && savedFilter.source) filter = savedFilter;
   } catch (e) { /* storage blocked */ }
   function saveFilter() {
-    try { localStorage.setItem('ultima.tasks.filter', JSON.stringify(filter)); } catch (e) { /* storage blocked */ }
+    try { localStorage.setItem(FILTER_KEY, JSON.stringify(filter)); } catch (e) { /* storage blocked */ }
   }
 
   function tagChip(d) {
@@ -209,13 +208,11 @@
       draw();
     }
     function sources() {
-      var seen = {}, out = [];
-      items.forEach(function (it) {
-        if (it.tab && !seen['tab:' + it.tab]) { seen['tab:' + it.tab] = 1; out.push({ key: 'tab:' + it.tab, label: it.tab }); }
-        it.tags.forEach(function (t) {
-          if (!seen['tag:' + t.id]) { seen['tag:' + t.id] = 1; out.push({ key: 'tag:' + t.id, label: '# ' + t.name }); }
-        });
-      });
+      var seen = new Set(), out = [];
+      function add(key, label) { if (!seen.has(key)) { seen.add(key); out.push({ key: key, label: label }); } }
+      data.tabs.forEach(function (t) { add('home:' + t.id, t.name); });
+      add('home:tasks', 'Tasks');
+      data.defs.forEach(function (t) { if (!t.deleted) add('tag:' + t.id, '# ' + t.name); });
       return out;
     }
     function shown(it) {
@@ -223,9 +220,9 @@
       if (filter.status === 'done' && !it.done) return false;
       if (filter.due !== 'all' && it.state !== filter.due) return false;
       if (filter.source !== 'all') {
-        var tab = filter.source.indexOf('tab:') === 0;
-        var want = filter.source.slice(4);
-        if (tab ? it.tab !== want : !it.tags.some(function (t) { return t.id === want; })) return false;
+        var tab = filter.source.indexOf('home:') === 0;
+        var want = filter.source.slice(tab ? 5 : 4);
+        if (tab ? it.tabId !== want : !it.tags.some(function (t) { return t.id === want; })) return false;
       }
       return true;
     }
@@ -246,7 +243,7 @@
     var PRESETS = [
       { key: 'today', label: 'Today', f: { status: 'open', due: 'today', source: 'all' } },
       { key: 'overdue', label: 'Overdue', f: { status: 'open', due: 'overdue', source: 'all' } },
-      { key: 'inbox', label: 'Inbox', f: { status: 'open', due: 'nodate', source: 'tab:Tasks' } },
+      { key: 'inbox', label: 'Inbox', f: { status: 'open', due: 'nodate', source: 'home:tasks' } },
       { key: 'all', label: 'All open', f: { status: 'open', due: 'all', source: 'all' } }
     ];
     function presetOn(pr) { return filter.status === pr.f.status && filter.due === pr.f.due && filter.source === pr.f.source; }
@@ -259,7 +256,7 @@
         return items.filter(function (it) {
           if (pr.f.status === 'open' && it.done) return false;
           if (pr.f.due !== 'all' && it.state !== pr.f.due) return false;
-          if (pr.f.source !== 'all' && it.tab !== pr.f.source.slice(4)) return false;
+          if (pr.f.source !== 'all' && it.tabId !== pr.f.source.slice(5)) return false;
           return true;
         }).length;
       });
@@ -457,6 +454,15 @@
       }
     }
     function draw() {
+      var available = sources();
+      if (filter.source.indexOf('tab:') === 0) {
+        var oldName = filter.source.slice(4);
+        var matches = available.filter(function (s) { return s.key.indexOf('home:') === 0 && s.label === oldName; });
+        filter.source = matches.length === 1 ? matches[0].key : 'all';
+        saveFilter();
+      } else if (filter.source !== 'all' && !available.some(function (s) { return s.key === filter.source; })) {
+        filter.source = 'all'; saveFilter();
+      }
       drawBar();
       var rows = items.filter(shown);
       byId = new Map(items.map(function (it) { return [it.id, it]; }));
