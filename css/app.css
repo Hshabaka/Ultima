@@ -839,9 +839,9 @@ main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 .srch mark{background:color-mix(in srgb,var(--focus) 28%,transparent);color:inherit;border-radius:3px;padding:0 1px}
 
 /* Tasks hub: three filter icon buttons with drop lists, over the search row look */
-.tkhead{position:sticky;top:0;z-index:6;background:var(--bg);margin:0 -12px;padding:0 12px 4px}
-.tkhead::before{content:'';position:absolute;left:0;right:0;bottom:100%;height:calc(var(--hh) + env(safe-area-inset-top));background:var(--bg);pointer-events:none}
-.tkhead{container-type:inline-size}
+/* Fixed below the top bar: position:sticky visibly lagged a few pixels behind a fling on the phone. */
+.tkhead{position:fixed;top:calc(var(--hh) + env(safe-area-inset-top));left:0;right:0;z-index:6;box-sizing:border-box;background:var(--bg);padding:0 12px 4px;container-type:inline-size}
+.tkhead>.tkrow,.tkhead>.tkmenuslot{max-width:736px;margin-inline:auto}
 @container (max-width:330px){
   .tkbar{flex-wrap:wrap}
   .tkbar .tkfbtn{flex:1 1 max-content;max-width:100%;height:auto;min-height:28px;padding:4px 6px}
@@ -1085,21 +1085,36 @@ body.selmode .otool{display:none !important}
 .tkcounts{flex:none}
 .tkcounts-inline{display:flex;align-items:center;gap:10px}
 .tkcounts-narrow{display:none}
-.tkcounts-toggle{box-sizing:border-box;min-height:30px;padding:6px 8px;border:1px solid var(--line);border-radius:999px;background:var(--chipbg);color:var(--fg);font-size:12px;cursor:pointer;list-style:none;white-space:nowrap}
-.tkcounts-toggle::-webkit-details-marker{display:none}
-.tkcounts-toggle::after{content:'⌄';margin-inline-start:4px;color:var(--muted)}
-.tkcounts-toggle:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
-.tkcounts-popup{position:absolute;inset-block-start:100%;inset-inline:8px;box-sizing:border-box;max-width:285px;display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:8px;border:1px solid var(--line);border-radius:12px;background:var(--bg);box-shadow:var(--chsh)}
-.tkcounts-popup .tkpreset{min-height:34px;text-align:start;padding:0 6px}
-.tkcounts-popup .tktotal{grid-column:1 / -1;border:0;border-top:1px solid var(--line);padding:6px}
-@container hb (max-width:625px){.tkcounts-inline{display:none}.tkcounts-narrow{display:block}}
+/* Narrow header: the presets as small stacked text, word above its number, no icon button. */
+.tkcounts-mini{align-items:center;gap:1px;min-width:0}
+.tkmini{flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0;padding:2px 3px;border:0;border-radius:7px;background:transparent;color:var(--muted);font:inherit;line-height:1.2;white-space:nowrap}
+button.tkmini{cursor:pointer}
+button.tkmini:hover{background:var(--act)}
+.tkmini .tkmini-lab{font-size:8.5px}
+.tkmini .tkmini-num{font-size:12px;font-weight:700;color:var(--fg);font-variant-numeric:tabular-nums}
+.tkmini.on,.tkmini.on .tkmini-num{color:var(--teal)}
+.tkmini:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+/* The hbar hosts the counts; it cannot be styled by its own container query, so this one is a media query. */
+@media (max-width:625px){#hbar:has(.tkcounts){padding-inline:6px;gap:5px}
+  #hbar:has(.tkcounts) #pathbox{padding-inline:6px;gap:1px}
+  #hbar:has(.tkcounts) #pathbox .pseg{padding-inline:3px}
+  #hbar:has(.tkcounts) #hright{gap:6px}}
+@container hb (max-width:625px){.tkcounts-inline{display:none}.tkcounts-narrow{display:flex}
+  #hbar:has(.tkcounts) .tkcounts{flex:none}
+  .tkcounts-mini{overflow-x:auto;scrollbar-width:none}
+  .tkcounts-mini::-webkit-scrollbar{display:none}
+  .tkmini{padding:2px 1px}
+  .tkmini .tkmini-lab{font-size:8px}
+  .tkmini .tkmini-num{font-size:11px}}
 @container hb (max-width:250px){
+  #hbar:has(.tkcounts) .tkcounts{flex:0 1 auto;min-width:0}
   #hbar:has(.tkcounts) #pathbox{padding-inline:3px}
   #hbar:has(.tkcounts) #pathbox .pseg{padding-inline:1px;font-size:11px}
   #hbar:has(.tkcounts) #hright{gap:4px}
   #hbar:has(.tkcounts) #hright .rbtn{width:30px;height:30px}
   #hbar:has(.tkcounts) #hright :is(#spin,#od-clock-ring){width:30px;height:30px}
-  .tkcounts-toggle{padding-inline:5px;font-size:11px}
+  .tkmini .tkmini-lab{font-size:7.5px}
+  .tkmini .tkmini-num{font-size:11px}
 }
 .tkpreset{flex:none;min-height:28px;padding:0;border:0;background:transparent;color:var(--muted);font:inherit;font-size:12px;white-space:nowrap;cursor:pointer}
 .tkpreset.on{color:var(--teal);font-weight:600}
