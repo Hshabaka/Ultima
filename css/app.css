@@ -766,7 +766,7 @@ textarea.vtxtarea{box-sizing:border-box;min-height:28px;padding:4px 6px}
 .tclk .tc-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
 
 
-/* ============ Header (path bar at the top left, bell and user at the top right) and bottom bar: Jarvis chips ============ */
+/* ============ Header (path bar at the top left, bell and user at the top right) and bottom bar: round chips ============ */
 :root{--hh:56px;--chsh:0 1px 4px rgba(0,0,0,.12)}
 main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 #hbar{position:fixed;top:0;left:0;right:0;z-index:24;box-sizing:border-box;height:calc(var(--hh) + env(safe-area-inset-top));padding:env(safe-area-inset-top) 10px 0 10px;display:flex;align-items:center;gap:8px;background:var(--bg)}
@@ -905,8 +905,10 @@ main#view:has(>.gwrap){padding-bottom:0}
 /* One ring color: the signed-in ring on the user icon and the current-page ring on the bottom bar share it */
 :root{--ring:var(--teal)}
 #hbar #signin.on{border-color:var(--ring)}
+/* Keep the Home footprint unchanged when the active-page highlight moves. */
+#bbar #homebtn:not(.cur){box-shadow:0 0 0 1px var(--line),var(--chsh)}
 #bbar .rbtn.cur{border-color:var(--ring);box-shadow:0 0 0 1px var(--ring),var(--chsh)}
-/* Settings buttons (Connect, Disconnect, Check, Review): same round chip look as the other Jarvis buttons */
+/* Settings buttons (Connect, Disconnect, Check, Review): same round chip look as the other round buttons */
 #sets .provider-row{justify-content:flex-start;align-items:center;gap:10px;flex-wrap:wrap}
 #sets .provider-mark{flex:none;width:34px;height:34px;box-sizing:border-box;border:1px solid var(--line);border-radius:50%;display:grid;place-items:center;color:var(--muted);background:var(--chipbg)}
 #sets .provider-mark svg{width:19px;height:19px;display:block}
@@ -1235,3 +1237,8 @@ body:has(.hts-mouse:not([hidden],.hts-reveal)) #homebtn{pointer-events:auto}
   #bbar .rbtn svg{width:calc(24.5px * var(--hts-unit,1));height:calc(24.5px * var(--hts-unit,1))}
   #bbar #homebtn svg{width:calc(28px * var(--hts-unit,1));height:calc(28px * var(--hts-unit,1))}
 }
+
+/* Home remains centred in the default order; custom orders centre their whole row. */
+#bbar:has(>#tagsbtn:first-child + #homebtn + #graphbtn + #searchbtn:last-child){padding-inline-start:calc(var(--nav-side-space,52px) * var(--hts-unit,1))}
+@media (pointer:coarse){#bbar{--nav-side-space:56px}}
+@media (pointer:fine){#bbar{--nav-side-space:61px}}
