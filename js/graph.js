@@ -19,6 +19,12 @@
 
   /* One of each for the whole app: a render replaces them, so revisiting the page never stacks them up. */
   var liveWake = null, ro = null;
+  var RKEY = 'ultima.graph.relations';
+  function relationMode() {
+    var saved;
+    try { saved = JSON.parse(localStorage.getItem(RKEY)); } catch (e) { /* storage blocked */ }
+    return { parent: saved?.parent !== false, link: saved?.link !== false, tag: saved?.tag !== false };
+  }
   document.addEventListener('visibilitychange', function () { if (!document.hidden && liveWake) liveWake(); });
 
   async function build(mode) {
@@ -131,11 +137,15 @@
   async function render(box) {
     var wrap = el('div', null, 'gwrap');
     var bar = el('div', null, 'gbar');
-    var show = { parent: true, link: true, tag: true }, chips = {};
+    var show = relationMode(), chips = {};
     [['parent', 'Parent'], ['link', 'Reference'], ['tag', 'Tags']].forEach(function (p) {
-      var b = el('button', p[1], 'gchip on'); b.type = 'button'; b.disabled = true; chips[p[0]] = b;
-      b.setAttribute('aria-pressed', 'true');
-      b.addEventListener('click', function () { show[p[0]] = !show[p[0]]; b.classList.toggle('on', show[p[0]]); b.setAttribute('aria-pressed', String(show[p[0]])); draw(); });
+      var b = el('button', p[1], 'gchip' + (show[p[0]] ? ' on' : '')); b.type = 'button'; b.disabled = true; chips[p[0]] = b;
+      b.setAttribute('aria-pressed', String(show[p[0]]));
+      b.addEventListener('click', function () {
+        show[p[0]] = !show[p[0]];
+        try { localStorage.setItem(RKEY, JSON.stringify(show)); } catch (e) { /* storage blocked */ }
+        b.classList.toggle('on', show[p[0]]); b.setAttribute('aria-pressed', String(show[p[0]])); draw();
+      });
       bar.appendChild(b);
     });
     /* One icon, same round look as the other icons: opens a small list for which tasks the map shows. The choice is kept on this device. */
