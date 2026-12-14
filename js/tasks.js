@@ -173,17 +173,14 @@
     var head = el('div', null, 'tkhead');
     var counts = el('div', null, 'tkcounts');
     var presetSlot = el('div', null, 'tkcounts-inline');
-    var details = el('details', null, 'tkcounts-narrow');
-    var summary = el('summary', 'Counts', 'tkcounts-toggle');
-    var popup = el('div', null, 'tkcounts-popup');
+    var miniSlot = el('div', null, 'tkcounts-mini tkcounts-narrow');
     var bar = el('div', null, 'tkbar');
     var menuSlot = el('div', null, 'tkmenuslot');
     var note = el('p', '', 'srchnote');
     var list = el('div', null, 'srchres tklist');
     var row = el('div', null, 'tkrow');
     row.appendChild(bar);
-    details.appendChild(summary); details.appendChild(popup);
-    counts.appendChild(presetSlot); counts.appendChild(details);
+    counts.appendChild(presetSlot); counts.appendChild(miniSlot);
     var hbarEl = document.getElementById('hbar'), hr = document.getElementById('hright');
     if (hbarEl) {
       var previous = hbarEl.querySelector('.tkcounts');
@@ -193,6 +190,14 @@
     head.appendChild(row); head.appendChild(menuSlot);
     wrap.appendChild(head); wrap.appendChild(note); wrap.appendChild(list);
     box.appendChild(wrap);
+    /* The filter strip is fixed below the top bar: a sticky strip visibly lagged a few
+       pixels behind a fling on the phone. Keep the same room free at the top of the list.
+       While a drop list is open the strip grows over the list instead of pushing it. */
+    function syncHeadSpace() {
+      if (openMenu || !head.isConnected) return;
+      wrap.style.paddingTop = head.offsetHeight + 'px';
+    }
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(syncHeadSpace).observe(row);
     var data = await build(), items = data.items, defs = data.defs, tree = data.tree;
     var openMenu = null;    /* which filter drop list is open: 'status' | 'due' | 'source' */
     var folded = new Set();
@@ -244,6 +249,11 @@
       { key: 'inbox', label: 'Inbox', f: { status: 'open', due: 'nodate', source: 'tab:Tasks' } },
       { key: 'all', label: 'All open', f: { status: 'open', due: 'all', source: 'all' } }
     ];
+    function presetOn(pr) { return filter.status === pr.f.status && filter.due === pr.f.due && filter.source === pr.f.source; }
+    function applyPreset(pr) {
+      filter = { status: pr.f.status, due: pr.f.due, source: pr.f.source };
+      openMenu = null; shownCount = 100; saveFilter(); draw();
+    }
     function drawPresets() {
       var tally = PRESETS.map(function (pr) {
         return items.filter(function (it) {
@@ -253,24 +263,32 @@
           return true;
         }).length;
       });
-      [presetSlot, popup].forEach(function (slot) {
-        slot.textContent = '';
-        PRESETS.forEach(function (pr, i) {
-          var on = filter.status === pr.f.status && filter.due === pr.f.due && filter.source === pr.f.source;
-          var b = el('button', pr.label + ' ' + tally[i], 'tkpreset' + (on ? ' on' : ''));
-          b.type = 'button';
-          b.setAttribute('aria-pressed', on ? 'true' : 'false');
-          b.addEventListener('click', function () {
-            var wasOpen = details.open;
-            details.open = false;
-            if (wasOpen) summary.focus();
-            filter = { status: pr.f.status, due: pr.f.due, source: pr.f.source };
-            openMenu = null; shownCount = 100; saveFilter(); draw();
-          });
-          slot.appendChild(b);
-        });
-        slot.appendChild(el('span', items.length + ' total', 'tktotal'));
+      presetSlot.textContent = '';
+      PRESETS.forEach(function (pr, i) {
+        var b = el('button', pr.label + ' ' + tally[i], 'tkpreset' + (presetOn(pr) ? ' on' : ''));
+        b.type = 'button';
+        b.setAttribute('aria-pressed', presetOn(pr) ? 'true' : 'false');
+        b.addEventListener('click', function () { applyPreset(pr); });
+        presetSlot.appendChild(b);
       });
+      presetSlot.appendChild(el('span', items.length + ' total', 'tktotal'));
+      /* Narrow header: the same four presets and the total as small stacked text,
+         word above its number, tappable in place - no icon button. */
+      miniSlot.textContent = '';
+      PRESETS.forEach(function (pr, i) {
+        var b = el('button', null, 'tkmini' + (presetOn(pr) ? ' on' : ''));
+        b.type = 'button';
+        b.setAttribute('aria-pressed', presetOn(pr) ? 'true' : 'false');
+        b.setAttribute('aria-label', pr.label + ' ' + tally[i]);
+        b.appendChild(el('span', pr.label, 'tkmini-lab'));
+        b.appendChild(el('span', String(tally[i]), 'tkmini-num'));
+        b.addEventListener('click', function () { applyPreset(pr); });
+        miniSlot.appendChild(b);
+      });
+      var tot = el('span', null, 'tkmini tkmini-total');
+      tot.appendChild(el('span', 'Total', 'tkmini-lab'));
+      tot.appendChild(el('span', String(items.length), 'tkmini-num'));
+      miniSlot.appendChild(tot);
     }
 
     function drawBar() {
@@ -291,7 +309,6 @@
           /* draw() rebuilds this button, detaching the tap target; without stopping the tap
              here it reaches the document handler as an outside tap and closes the list */
           e.stopPropagation();
-          details.open = false;
           openMenu = menuToggle(openMenu, g.key);
           draw();
         });
@@ -455,6 +472,7 @@
         var more = el('button', 'Show more', 'rbtn sm tkmore'); more.type = 'button';
         more.addEventListener('click', function () { shownCount += 100; draw(); }); list.appendChild(more);
       }
+      syncHeadSpace();
       U.select.place();
     }
     /* Close the filters on an outside tap or Escape. Shared selection handles the action bar. */
@@ -464,7 +482,6 @@
     document.addEventListener('click', function (e) {
       if (!wrap.isConnected) return;
       var t = e.target;
-      if (details.open && !details.contains(t)) details.open = false;
       if (!openMenu) return;
       if (t && !t.isConnected) return;   /* a redraw detached it: the tap was inside, not outside */
       if (t && t.closest && t.closest('.tkbar, .tkmenu, .selbar, .seldot')) return;
@@ -472,9 +489,9 @@
     }, sig);
     document.addEventListener('keydown', function (e) {
       if (!wrap.isConnected || e.key !== 'Escape') return;
-      if (details.open) { details.open = false; summary.focus(); }
       if (openMenu) { openMenu = null; draw(); }
     }, sig);
+    window.addEventListener('resize', syncHeadSpace, sig);
     draw();
   }
 
