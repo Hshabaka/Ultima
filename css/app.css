@@ -905,8 +905,8 @@ main#view:has(>.gwrap){padding-bottom:0}
 /* One ring color: the signed-in ring on the user icon and the current-page ring on the bottom bar share it */
 :root{--ring:var(--teal)}
 #hbar #signin.on{border-color:var(--ring)}
-/* Keep the Home footprint unchanged when the active-page highlight moves. */
-#bbar #homebtn:not(.cur){box-shadow:0 0 0 1px var(--line),var(--chsh)}
+/* Home is the primary navigation button: keep its outline and shadow the same in every view. */
+#bbar #homebtn{border-color:var(--ring);box-shadow:0 0 0 1px var(--ring),var(--chsh)}
 #bbar .rbtn.cur{border-color:var(--ring);box-shadow:0 0 0 1px var(--ring),var(--chsh)}
 /* Settings buttons (Connect, Disconnect, Check, Review): same round chip look as the other round buttons */
 #sets .provider-row{justify-content:flex-start;align-items:center;gap:10px;flex-wrap:wrap}
