@@ -12,17 +12,21 @@
   'use strict';
   var U = window.Ultima, el = U.el;
   var MAX = 300;
+  /* Which tasks the map shows: all (default), none, or only the ones not done yet. Kept on this device. */
+  var TKEY = 'ultima.graph.tasks', TMODES = ['all', 'none', 'open'];
+  function taskMode() { try { var v = localStorage.getItem(TKEY); return TMODES.indexOf(v) >= 0 ? v : 'all'; } catch (e) { return 'all'; } }
+  function setTaskMode(v) { try { localStorage.setItem(TKEY, v); } catch (e) { /* storage blocked */ } }
 
   /* One of each for the whole app: a render replaces them, so revisiting the page never stacks them up. */
   var liveWake = null, ro = null;
   document.addEventListener('visibilitychange', function () { if (!document.hidden && liveWake) liveWake(); });
 
-  async function build() {
+  async function build(mode) {
     var tree = await U.tree.load(), defs = await U.tags.list(), byTag = {};
     defs.forEach(function (d) { byTag[d.id] = d; });
     var recs = await U.data.list(U.tags.TDIR), tdata = {};
     recs.forEach(function (r) { var d = U.tags.parseData(r); tdata[d.id] = d; });
-    var live = {}, kids = {};
+    var live = {}, kids = {}, hide = {};
     Object.keys(tree.nodes).forEach(function (id) {
       var n = tree.nodes[id];
       if (n.deleted || n._recovered) return;
@@ -30,10 +34,23 @@
       while (p && p.parent && g++ < 1000) { p = tree.nodes[p.parent]; if (!p || p.deleted) { ok = false; break; } }
       if (!ok) return;
       live[id] = n;
-      if (n.parent) kids[n.parent] = (kids[n.parent] || 0) + 1;
     });
     /* Home tabs are the first level under Home: top-level pages hang on their tab (no tab field = Not defined). */
     var tabs = U.home && U.home.load ? await U.home.load() : [];
+    /* Task lines are the same ones the Tasks page lists. A hidden task drops out; its other children stay as dots but get no Parent line, since nothing in the data connects them to anyone else. */
+    if (mode !== 'all' && U.tasksHub && U.tasksHub.buildFrom) {
+      U.tasksHub.buildFrom(tree, defs, tdata, tabs).forEach(function (t) {
+        if (live[t.id] && (mode === 'none' || t.done)) hide[t.id] = 1;
+      });
+    }
+    /* The real parent, or null when the line is top level or its parent is hidden (no Parent line is drawn then). */
+    function par(id) { var p = live[id].parent; return p && !hide[p] ? p : null; }
+    function orphan(id) { var p = live[id].parent; return !!p && !!hide[p]; }
+    Object.keys(live).forEach(function (id) {
+      if (hide[id]) return;
+      var p = par(id);
+      if (p) kids[p] = (kids[p] || 0) + 1;
+    });
     function topKey(n) {
       if (!tabs.length) return 'root';
       var k = n.tab ? n.tab : 'nd';
@@ -41,6 +58,7 @@
     }
     var need = {}, links = [], tagEdges = [], seen = new Set();
     function refEdge(from, to) {
+      if (hide[to] || (from.charAt(0) === 'n' && hide[from.slice(1)])) return;
       var key = JSON.stringify([from, to]);
       if (from === 'n' + to || seen.has(key)) return;
       seen.add(key);
@@ -48,11 +66,12 @@
       need[to] = 1;
     }
     Object.keys(live).forEach(function (id) {
-      var n = live[id];
+      if (hide[id]) return;
+      var n = live[id], pid = par(id);
       if (kids[id] || U.outline.isRealPage(n)) need[id] = 1;
       if (n.t === 'ref' && n.ref && live[n.ref]) {
-        if (n.parent && live[n.parent]) { refEdge('n' + n.parent, n.ref); need[n.parent] = 1; }
-        else if (!n.parent) refEdge(topKey(n), n.ref);
+        if (pid) { refEdge('n' + pid, n.ref); need[pid] = 1; }
+        else if (!orphan(id)) refEdge(topKey(n), n.ref);
       }
       var td = tdata[id];
       if (td) td.tags.forEach(function (t) {
@@ -77,9 +96,9 @@
     defs.forEach(function (d) { add({ key: 't' + d.id, id: d.id, kind: 'tag', label: '#' + d.name, color: d.color, link: 't/' + d.id }); });
     var edges = [];
     Object.keys(need).forEach(function (id) {
-      var p = live[id].parent;
+      var p = par(id);
       if (p && need[p]) edges.push({ a: idx['n' + id], b: idx['n' + p], type: 'parent' });
-      else if (!p) edges.push({ a: idx['n' + id], b: idx[topKey(live[id])], type: 'parent' });
+      else if (!p && !orphan(id)) edges.push({ a: idx['n' + id], b: idx[topKey(live[id])], type: 'parent' });
     });
     tabs.forEach(function (t) { edges.push({ a: idx['h/' + t.id], b: idx['root'], type: 'parent' }); });
     links.forEach(function (l) { edges.push({ a: idx[l[0]], b: idx[l[1]], type: 'link' }); });
@@ -95,9 +114,9 @@
     var map = {}; nodes.forEach(function (n, i) { map[n.key] = i; });
     var E = [];
     Object.keys(need).forEach(function (id) {
-      var p = live[id].parent;
+      var p = par(id);
       if (p && map['n' + id] != null && map['n' + p] != null) E.push({ a: map['n' + id], b: map['n' + p], type: 'parent' });
-      else if (!p && map['n' + id] != null && map[topKey(live[id])] != null) E.push({ a: map['n' + id], b: map[topKey(live[id])], type: 'parent' });
+      else if (!p && !orphan(id) && map['n' + id] != null && map[topKey(live[id])] != null) E.push({ a: map['n' + id], b: map[topKey(live[id])], type: 'parent' });
     });
     tabs.forEach(function (t) { if (map['h/' + t.id] != null) E.push({ a: map['h/' + t.id], b: map['root'], type: 'parent' }); });
     links.forEach(function (l) { if (map[l[0]] != null && map[l[1]] != null) E.push({ a: map[l[0]], b: map[l[1]], type: 'link' }); });
@@ -119,11 +138,47 @@
       b.addEventListener('click', function () { show[p[0]] = !show[p[0]]; b.classList.toggle('on', show[p[0]]); b.setAttribute('aria-pressed', String(show[p[0]])); draw(); });
       bar.appendChild(b);
     });
+    /* One icon, same round look as the other icons: opens a small list for which tasks the map shows. The choice is kept on this device. */
+    var mode = taskMode(), NS = 'http://www.w3.org/2000/svg';
+    var tb = el('button', null, 'rbtn gtask'); tb.type = 'button'; tb.setAttribute('aria-haspopup', 'menu'); tb.setAttribute('aria-expanded', 'false');
+    tb.setAttribute('aria-label', 'Tasks in the graph'); tb.title = 'Tasks in the graph';
+    var sv = document.createElementNS(NS, 'svg');
+    ['viewBox', '0 0 24 24', 'fill', 'none', 'stroke', 'currentColor', 'stroke-width', '1.8', 'stroke-linecap', 'round', 'stroke-linejoin', 'round', 'aria-hidden', 'true'].forEach(function (v, i, a) { if (i % 2 === 0) sv.setAttribute(v, a[i + 1]); });
+    ['M4 6.5l1.6 1.6L8.5 5', 'M4 14.5l1.6 1.6 2.9-3.1', 'M12 6.5h8', 'M12 14.5h8', 'M4 20h16'].forEach(function (d) { var pa = document.createElementNS(NS, 'path'); pa.setAttribute('d', d); sv.appendChild(pa); });
+    tb.appendChild(sv);
+    var dot = el('span', null, 'gtdot'); tb.appendChild(dot);
+    var menu = el('div', null, 'gtmenu'); menu.hidden = true; menu.setAttribute('role', 'menu');
+    var opts = {};
+    [['all', 'All tasks'], ['none', 'Hide tasks'], ['open', 'Remaining only']].forEach(function (p) {
+      var o = el('button', p[1], 'gtopt'); o.type = 'button'; o.setAttribute('role', 'menuitemradio'); opts[p[0]] = o;
+      o.addEventListener('click', function () {
+        closeMenu();
+        if (p[0] === mode) return;
+        setTaskMode(p[0]);
+        U.refresh();                      /* draw the page again, the same way a visit does */
+      });
+      menu.appendChild(o);
+    });
+    function mark() {
+      Object.keys(opts).forEach(function (k) { opts[k].classList.toggle('on', k === mode); opts[k].setAttribute('aria-checked', String(k === mode)); });
+      dot.hidden = mode === 'all';
+      tb.title = 'Tasks in the graph: ' + (mode === 'all' ? 'all' : mode === 'none' ? 'hidden' : 'remaining only');
+    }
+    function closeMenu() { menu.hidden = true; tb.setAttribute('aria-expanded', 'false'); document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', esc, true); }
+    function away(ev) { if (!menu.contains(ev.target) && !tb.contains(ev.target)) closeMenu(); }
+    function esc(ev) { if (ev.key === 'Escape') closeMenu(); }
+    tb.addEventListener('click', function () {
+      if (!menu.hidden) { closeMenu(); return; }
+      menu.hidden = false; tb.setAttribute('aria-expanded', 'true');
+      document.addEventListener('pointerdown', away, true); document.addEventListener('keydown', esc, true);
+    });
+    mark();
+    bar.appendChild(tb); bar.appendChild(menu);
     var cv = el('canvas', null, 'gcv');
     var cap = el('p', 'Loading\u2026', 'gcap');
     wrap.appendChild(bar); wrap.appendChild(cv); wrap.appendChild(cap);
     box.appendChild(wrap);
-    var G = await build();
+    var G = await build(mode);
     var N = G.nodes, E = G.edges;
     var structural = new Set(E.filter(function (e) { return e.type === 'parent'; }).map(function (e) {
       return Math.min(e.a, e.b) + ':' + Math.max(e.a, e.b);
