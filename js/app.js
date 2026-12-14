@@ -754,20 +754,6 @@
   document.getElementById('homebtn').addEventListener('click', function () { U.go('home'); });
   document.getElementById('graphbtn').addEventListener('click', function () { U.go('graph'); });
   document.getElementById('searchbtn').addEventListener('click', function () { U.go('search'); });
-  /* Jarvis: opens Muse in a new tab and copies the current page context
-     (title + Ultima address) to the clipboard, visibly, so it can be pasted
-     into the chat. No data leaves the device except what the user pastes;
-     this is a link, not an embedded chat. */
-  document.getElementById('jarvisbtn').addEventListener('click', async function () {
-    var hash = location.hash || '#/home';
-    var title = (document.getElementById('pathbox') || {}).textContent || '';
-    title = title.replace(/\s+/g, ' ').trim();
-    var ctx = 'Ultima context: ' + (title ? title + ' ' : '') + '(' + hash + ')';
-    var copied = false;
-    try { await navigator.clipboard.writeText(ctx); copied = true; } catch (e) { /* clipboard blocked */ }
-    window.open('https://muse.ai', '_blank', 'noopener');
-    openPop(copied ? 'Jarvis opened. Page context copied — paste it in the chat.' : 'Jarvis opened. Context: ' + ctx);
-  });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') pop.hidden = true; });
 
   /* ============ Pull to refresh (touch, at the top of the view) ============
