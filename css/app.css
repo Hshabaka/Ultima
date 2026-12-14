@@ -1100,12 +1100,12 @@ button.tkmini:hover{background:var(--act)}
   #hbar:has(.tkcounts) #pathbox .pseg{padding-inline:3px}
   #hbar:has(.tkcounts) #hright{gap:6px}}
 @container hb (max-width:625px){.tkcounts-inline{display:none}.tkcounts-narrow{display:flex}
-  #hbar:has(.tkcounts) .tkcounts{flex:none}
-  .tkcounts-mini{overflow-x:auto;scrollbar-width:none}
+  #hbar:has(.tkcounts) .tkcounts{flex:1 1 auto;min-width:0}
+  .tkcounts-mini{overflow-x:auto;scrollbar-width:none;justify-content:space-around}
   .tkcounts-mini::-webkit-scrollbar{display:none}
-  .tkmini{padding:2px 1px}
-  .tkmini .tkmini-lab{font-size:8px}
-  .tkmini .tkmini-num{font-size:11px}}
+  .tkmini{padding:2px 2px}
+  .tkmini .tkmini-lab{font-size:9px}
+  .tkmini .tkmini-num{font-size:12.5px}}
 @container hb (max-width:250px){
   #hbar:has(.tkcounts) .tkcounts{flex:0 1 auto;min-width:0}
   #hbar:has(.tkcounts) #pathbox{padding-inline:3px}
