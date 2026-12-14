@@ -147,7 +147,7 @@
       var b = el('button', null, 'htab');
       b.type = 'button';
       b.appendChild(ticon(d.tab));
-      b.appendChild(document.createTextNode(d.tab.name));
+      b.appendChild(el('bdi', d.tab.name));
       b.addEventListener('click', function () { U.go(d.route); });
       hts.appendChild(b);
     });

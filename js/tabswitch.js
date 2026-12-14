@@ -166,9 +166,10 @@
   }
   var pendingReveal = null, fadeTimer = 0;
   function openFromDial(route, choice) {
-    if (dial.hidden || !mouse || (pendingReveal && (choice || pendingReveal.route === route))) return;
+    if (dial.hidden || (pendingReveal && (choice || pendingReveal.route === route))) return;
     var token = { route: route };
     pendingReveal = token;
+    pointer = null; // A committed gesture must not be cancelled by release of pointer capture.
     clearTimeout(edgeTimer); clearTimeout(destinationTimer);
     dial.inert = true;
     var chosen = dial.querySelector('.hts-chosen');
@@ -298,7 +299,7 @@
     if (ev.pointerType === 'mouse') hoverSequence++;
   });
   trigger.addEventListener('click', function (ev) {
-    var skip = blockTouchClick && ev.detail > 0 && ev.pointerType !== 'mouse';
+    var skip = blockTouchClick && ev.detail > 0;
     blockTouchClick = false;
     if (mouse && !dial.hidden) {
       ev.preventDefault();
@@ -314,7 +315,8 @@
     if (pointer !== null || blockTouchClick) ev.preventDefault();
   });
   trigger.addEventListener('pointerdown', function (ev) {
-    if (ev.button !== 0 || pointer !== null || ev.pointerType === 'mouse' || pendingReveal) return;
+    if (ev.pointerType === 'mouse') { blockTouchClick = false; return; }
+    if (ev.button !== 0 || pointer !== null || pendingReveal) return;
     blockTouchClick = false;
     clearDial();
     if (!U.session.signedIn()) return;
@@ -347,8 +349,8 @@
     update(ev.clientX, ev.clientY);
     var chosen = !dial.hidden && highlight;
     blockTouchClick = held;
-    clearDial();
-    if (chosen) U.go(chosen.route);
+    if (chosen) openFromDial(chosen.route, chosen.button);
+    else clearDial();
   });
   function cancelTouch(ev) {
     if (ev.pointerId !== pointer) return;
