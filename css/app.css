@@ -888,6 +888,16 @@ main#view:has(>.gwrap){padding-bottom:0}
 .gbar{display:flex;gap:6px;padding:2px 12px 6px;flex:none}
 .gchip{height:30px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--muted);font:inherit;font-size:13px;cursor:pointer}
 .gchip.on{background:var(--chipbg);color:var(--fg);box-shadow:var(--chsh)}
+.gbar{position:relative;align-items:center}
+.gbar .gtask{margin-left:auto;flex:none}
+.gtdot{position:absolute;top:3px;right:3px;width:8px;height:8px;border-radius:50%;background:var(--teal);border:1.5px solid var(--bg)}
+.gtdot[hidden]{display:none}
+.gtmenu{position:absolute;right:12px;top:100%;z-index:5;min-width:170px;padding:4px;border:1px solid var(--line);border-radius:14px;background:var(--bg);box-shadow:var(--chsh),0 6px 20px rgba(0,0,0,.18)}
+.gtmenu[hidden]{display:none}
+.gtopt{display:block;width:100%;text-align:left;padding:10px 14px;border:0;border-radius:10px;background:transparent;color:var(--fg);font:inherit;font-size:14px;cursor:pointer}
+.gtopt:hover{background:var(--act)}
+.gtopt.on{font-weight:600;color:var(--teal)}
+.gtopt.on::after{content:' \2713'}
 .gcv{flex:1;min-height:0;width:100%;touch-action:none;display:block}
 .gcap{flex:none;margin:0;padding:6px 14px;color:var(--muted);font-size:12.5px}
 #pathbox .psearch{flex:1 1 60px;width:60px;min-width:40px;max-width:none;padding:6px 5px;border:0;background:transparent;color:var(--fg);font:inherit;font-size:14px;font-weight:600;outline:none;text-overflow:clip;cursor:text}
