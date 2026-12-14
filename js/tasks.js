@@ -170,12 +170,18 @@
   var renderAbort = null, connectorObserver = null;
   async function render(box) {
     var wrap = el('div', null, 'srch tkwrap');
+    var head = el('div', null, 'tkhead');
     var presetSlot = el('div', null, 'tkpresets');
     var bar = el('div', null, 'tkbar');
     var menuSlot = el('div', null, 'tkmenuslot');
     var note = el('p', '', 'srchnote');
     var list = el('div', null, 'srchres tklist');
-    wrap.appendChild(bar); wrap.appendChild(presetSlot); wrap.appendChild(menuSlot); wrap.appendChild(note); wrap.appendChild(list);
+    /* One fixed strip: filter buttons with the saved-view counts beside them, then the open drop list.
+       The list below scrolls under it. */
+    var row = el('div', null, 'tkrow');
+    row.appendChild(bar); row.appendChild(presetSlot);
+    head.appendChild(row); head.appendChild(menuSlot);
+    wrap.appendChild(head); wrap.appendChild(note); wrap.appendChild(list);
     box.appendChild(wrap);
     var data = await build(), items = data.items, defs = data.defs, tree = data.tree;
     var openMenu = null;    /* which filter drop list is open: 'status' | 'due' | 'source' */
