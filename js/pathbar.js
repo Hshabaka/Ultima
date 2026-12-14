@@ -91,6 +91,8 @@
     var key = location.hash;
     if (key !== shownKey) { open = false; shownKey = key; }
     draw(list);
+    var counts = document.querySelector('#hbar .tkcounts');
+    if (counts && (U.current !== 'tasks' || !U.session.signedIn())) counts.remove();
     var cur = U.current === 'home' ? 'homebtn' : U.current === 'tags' || /^t\//.test(U.current) ? 'tagsbtn' : U.current === 'graph' ? 'graphbtn' : U.current === 'search' ? 'searchbtn' : '';
     ['homebtn', 'tagsbtn', 'graphbtn', 'searchbtn'].forEach(function (id) {
       var b = document.getElementById(id);

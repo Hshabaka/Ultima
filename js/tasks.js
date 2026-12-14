@@ -170,12 +170,28 @@
   var renderAbort = null, connectorObserver = null;
   async function render(box) {
     var wrap = el('div', null, 'srch tkwrap');
-    var presetSlot = el('div', null, 'tkpresets');
+    var head = el('div', null, 'tkhead');
+    var counts = el('div', null, 'tkcounts');
+    var presetSlot = el('div', null, 'tkcounts-inline');
+    var details = el('details', null, 'tkcounts-narrow');
+    var summary = el('summary', 'Counts', 'tkcounts-toggle');
+    var popup = el('div', null, 'tkcounts-popup');
     var bar = el('div', null, 'tkbar');
     var menuSlot = el('div', null, 'tkmenuslot');
     var note = el('p', '', 'srchnote');
     var list = el('div', null, 'srchres tklist');
-    wrap.appendChild(bar); wrap.appendChild(presetSlot); wrap.appendChild(menuSlot); wrap.appendChild(note); wrap.appendChild(list);
+    var row = el('div', null, 'tkrow');
+    row.appendChild(bar);
+    details.appendChild(summary); details.appendChild(popup);
+    counts.appendChild(presetSlot); counts.appendChild(details);
+    var hbarEl = document.getElementById('hbar'), hr = document.getElementById('hright');
+    if (hbarEl) {
+      var previous = hbarEl.querySelector('.tkcounts');
+      if (previous) previous.remove();
+      hbarEl.insertBefore(counts, hr);
+    }
+    head.appendChild(row); head.appendChild(menuSlot);
+    wrap.appendChild(head); wrap.appendChild(note); wrap.appendChild(list);
     box.appendChild(wrap);
     var data = await build(), items = data.items, defs = data.defs, tree = data.tree;
     var openMenu = null;    /* which filter drop list is open: 'status' | 'due' | 'source' */
@@ -229,29 +245,34 @@
       { key: 'all', label: 'All open', f: { status: 'open', due: 'all', source: 'all' } }
     ];
     function drawPresets() {
-      presetSlot.textContent = '';
-      PRESETS.forEach(function (pr) {
-        var on = filter.status === pr.f.status && filter.due === pr.f.due && filter.source === pr.f.source;
-        var count = items.filter(function (it) {
+      var tally = PRESETS.map(function (pr) {
+        return items.filter(function (it) {
           if (pr.f.status === 'open' && it.done) return false;
           if (pr.f.due !== 'all' && it.state !== pr.f.due) return false;
           if (pr.f.source !== 'all' && it.tab !== pr.f.source.slice(4)) return false;
           return true;
         }).length;
-        var b = el('button', pr.label + ' ' + count, 'tkpreset' + (on ? ' on' : ''));
-        b.type = 'button';
-        b.setAttribute('aria-pressed', on ? 'true' : 'false');
-        b.addEventListener('click', function () {
-          filter = { status: pr.f.status, due: pr.f.due, source: pr.f.source };
-          openMenu = null; shownCount = 100; saveFilter(); draw();
+      });
+      [presetSlot, popup].forEach(function (slot) {
+        slot.textContent = '';
+        PRESETS.forEach(function (pr, i) {
+          var on = filter.status === pr.f.status && filter.due === pr.f.due && filter.source === pr.f.source;
+          var b = el('button', pr.label + ' ' + tally[i], 'tkpreset' + (on ? ' on' : ''));
+          b.type = 'button';
+          b.setAttribute('aria-pressed', on ? 'true' : 'false');
+          b.addEventListener('click', function () {
+            var wasOpen = details.open;
+            details.open = false;
+            if (wasOpen) summary.focus();
+            filter = { status: pr.f.status, due: pr.f.due, source: pr.f.source };
+            openMenu = null; shownCount = 100; saveFilter(); draw();
+          });
+          slot.appendChild(b);
         });
-        presetSlot.appendChild(b);
-        /* All open already gives the count. Add the total only when it includes completed tasks. */
-        if (pr.key === 'all' && items.length !== count) {
-          presetSlot.appendChild(el('span', items.length + ' total', 'tktotal'));
-        }
+        slot.appendChild(el('span', items.length + ' total', 'tktotal'));
       });
     }
+
     function drawBar() {
       drawPresets();
       bar.textContent = '';
@@ -270,6 +291,7 @@
           /* draw() rebuilds this button, detaching the tap target; without stopping the tap
              here it reaches the document handler as an outside tap and closes the list */
           e.stopPropagation();
+          details.open = false;
           openMenu = menuToggle(openMenu, g.key);
           draw();
         });
@@ -440,15 +462,18 @@
     renderAbort = typeof AbortController !== 'undefined' ? new AbortController() : null;
     var sig = renderAbort ? { signal: renderAbort.signal } : undefined;
     document.addEventListener('click', function (e) {
-      if (!wrap.isConnected || !openMenu) return;
+      if (!wrap.isConnected) return;
       var t = e.target;
+      if (details.open && !details.contains(t)) details.open = false;
+      if (!openMenu) return;
       if (t && !t.isConnected) return;   /* a redraw detached it: the tap was inside, not outside */
       if (t && t.closest && t.closest('.tkbar, .tkmenu, .selbar, .seldot')) return;
       openMenu = null; draw();
     }, sig);
     document.addEventListener('keydown', function (e) {
-      if (!wrap.isConnected || e.key !== 'Escape' || !openMenu) return;
-      openMenu = null; draw();
+      if (!wrap.isConnected || e.key !== 'Escape') return;
+      if (details.open) { details.open = false; summary.focus(); }
+      if (openMenu) { openMenu = null; draw(); }
     }, sig);
     draw();
   }
