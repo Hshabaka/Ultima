@@ -11,7 +11,7 @@
 
   /* Dismissed = seen on this device. Kept per device, per page + field + the exact date and time shown:
      moving the date or the time brings the alert back, and a repeat comes back on its next day. */
-  function dkey(r) { return r.id + '|' + r.p.f.id + '|' + r.p.eff + 'T' + (r.p.time || ''); }
+  function dkey(r) { return [r.id, r.tag.id, r.p.f.id, r.p.eff + 'T' + (r.p.time || '')].join('|'); }
   /* A task that was checked is handled: dismissals against it are spent. Uncheck it later and a still-due alert comes back. */
   async function spendDone(ds) {
     var ids = {};
@@ -28,9 +28,12 @@
       if (node.cb === 2) { purge(ids[i]); continue; }
       var data = tdata[ids[i]] || { values: {} };
       for (var j = 0; j < defs.length; j++) {
-        if (defs[j].deleted || !U.fields.dateField(defs[j])) continue;
-        var vals = data.values[defs[j].id];
-        if (vals && U.fields.isDone(defs[j], vals, node)) { purge(ids[i]); break; }
+        var def = defs[j], vals = data.values[def.id];
+        if (def.deleted || !U.fields.dateField(def) || !vals || !U.fields.isDone(def, vals, node)) continue;
+        Object.keys(ds).forEach(function (k) {
+          var parts = k.split('|');
+          if (parts[0] === node.id && (parts[1] === def.id || (parts.length === 3 && def.fields.some(function (f) { return f.id === parts[1]; })))) { delete ds[k]; ch = true; }
+        });
       }
     }
     if (ch) dsave(ds);
@@ -87,9 +90,16 @@
         var d = byTag[tid];
         if (!d) return;
         var vals = (td.values && td.values[d.id]) || {};
-        var p = U.fields.pickDate(d, vals, node);
-        if (!p || U.fields.isDone(d, vals, node)) return;
-        out.push({ id: td.id, title: node.title || 'Untitled', tag: d, p: p, late: Math.max(0, days(p.eff, t0)), state: p.state });
+        if (U.fields.isDone(d, vals, node)) return;
+        d.fields.forEach(function (f) {
+          if (f.type !== 'date') return;
+          var value = vals[f.id], day = U.fields.dpart(value);
+          var rem = vals[U.fields.remKey(f)] === 'at', rep = vals[U.fields.repKey(f)] || '';
+          if (!day || (!rem && !rep)) return;
+          var eff = U.fields.nextDay(day, rep), state = U.fields.dateState(eff, false);
+          var p = { f: f, eff: eff, time: U.fields.tpart(value), rem: rem, rep: rep, state: state };
+          out.push({ id: td.id, title: node.title || 'Untitled', tag: d, p: p, late: Math.max(0, days(eff, t0)), state: state });
+        });
       });
     });
     return out;
@@ -108,10 +118,11 @@
   }
   async function notify(r) {
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
-    var key = r.id + '|' + r.p.f.id + '|' + r.p.eff + 'T' + (r.p.time || '09:00');
-    if (seen()[key]) return;
+    var key = dkey(r);
+    var prior = seen(), legacy = r.id + '|' + r.p.f.id + '|' + r.p.eff + 'T' + (r.p.time || '09:00');
+    if (prior[key] || prior[legacy]) return;
     mark(key);
-    var body = r.tag.name + ' \u00b7 ' + (r.p.time ? 'Due ' + U.fields.timeText(r.p.time) : 'Due today');
+    var body = r.tag.name + ' · ' + (r.p.f.name || 'Date') + ' · ' + (r.p.time ? 'Due ' + U.fields.timeText(r.p.time) : 'Due today');
     var o = { body: body, tag: dkey(r), data: { url: '#/p/' + r.id, key: dkey(r) }, actions: [{ action: 'dismiss', title: 'Dismiss' }] };
     try {
       var reg = navigator.serviceWorker && (await navigator.serviceWorker.getRegistration());
@@ -148,15 +159,15 @@
       if (dot) b.appendChild(dot);
       var tx = el('span', null, 'alt');
       tx.appendChild(el('b', r.title));
-      tx.appendChild(el('i', r.tag.name + ' \u00b7 ' + (r.state === 'overdue' ? r.late + (r.late === 1 ? ' day late' : ' days late') : 'Due today' + (r.p.time ? ', ' + U.fields.timeText(r.p.time) : ''))));
+      tx.appendChild(el('i', r.tag.name + ' · ' + (r.p.f.name || 'Date') + ' · ' + (r.state === 'overdue' ? r.late + (r.late === 1 ? ' day late' : ' days late') : 'Due today' + (r.p.time ? ', ' + U.fields.timeText(r.p.time) : ''))));
       b.appendChild(tx);
       var go = el('button', null, 'alo'); go.type = 'button'; go.setAttribute('aria-label', 'Open ' + r.title);
       go.appendChild(U.fields.svg('chevr', 'alc'));
       go.addEventListener('click', function () { close(); U.go('p/' + r.id); });
       tx.addEventListener('click', function () { close(); U.go('p/' + r.id); });
       b.appendChild(go);
-      if (r.p.rem) {
-        var dm = el('button', null, 'ald'); dm.type = 'button'; dm.setAttribute('aria-label', 'Dismiss');
+      if (r.p.rem || r.p.rep) {
+        var dm = el('button', null, 'ald'); dm.type = 'button'; dm.setAttribute('aria-label', 'Dismiss ' + (r.p.f.name || 'reminder'));
         dm.appendChild(U.fields.svg('x', 'aldx'));
         dm.addEventListener('click', function () { dismiss(r); });
         b.appendChild(dm);
@@ -275,8 +286,8 @@
       await spendDone(ds);
       rows = (await collect()).filter(function (r) {
         /* Keys saved before the exact-time change hold only the day: they still dismiss that day at any time. */
-        var k = dkey(r);
-        return (r.state || r.p.rem || r.p.rep) && !ds[k] && !ds[k.slice(0, k.lastIndexOf('T'))];
+        var k = dkey(r), legacy = r.id + '|' + r.p.f.id + '|' + r.p.eff;
+        return (r.state || r.p.rem || r.p.rep) && !ds[k] && !ds[legacy] && !ds[legacy + 'T' + (r.p.time || '')];
       });
       rows.forEach(function (r) { keep[dkey(r)] = 1; });
       closeSystem(keep);
