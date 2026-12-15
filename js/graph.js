@@ -492,7 +492,7 @@
       if (!drag.moved && Math.abs(p.x - drag.x) + Math.abs(p.y - drag.y) <= drag.threshold) return;
       drag.moved = true;
       if (drag.node) {
-        var w = world(p), n = drag.node;
+        var w = world(p);
         /* Preserve the grab point as the spring target; frame() eases the dot after it. */
         if (!isRelease) {
           var dt = Math.max(8, stamp - drag.sample), dx = (p.x - drag.lx) / dt, dy = (p.y - drag.ly) / dt;
