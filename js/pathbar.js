@@ -9,7 +9,7 @@
   var box = document.getElementById('pathbox');
   if (!box) return;
   var open = false, shownKey = '';
-  /* On the Search page the last part of the path is the search box itself: Home > what you type.
+  /* On the Search page the path is the search box alone - no Home part before it.
      It is one input kept for the whole session, so a redraw of the path never loses what was typed. */
   var sin = el('input', null, 'pseg pcur psearch');
   sin.type = 'text'; sin.placeholder = 'search'; sin.autocomplete = 'off'; sin.spellcheck = false;
@@ -31,6 +31,8 @@
     var h = location.hash, page = (h.match(/^#\/p\/([\w-]+)$/) || [])[1], tag = (h.match(/^#\/t\/([\w-]+)$/) || [])[1], htab = (h.match(/^#\/h\/([\w-]+)$/) || [])[1];
     var out = [{ t: 'Home', go: 'home' }];
     if (!U.session.signedIn()) return out;
+    /* Search, Graph and Tags stand alone in the bar: the view name is the whole path. */
+    if (U.current === 'search' || U.current === 'graph' || U.current === 'tags') return [{ t: U.views[U.current].title, go: null }];
     if (htab) {
       var tname = 'Not defined';
       if (U.home && U.home.load) {
@@ -46,8 +48,8 @@
     } else if (tag) {
       var def = null;
       try { def = await U.tags.get(tag); } catch (e) { /* unknown tag */ }
-      out.push({ t: 'Tags', go: 'tags' });
-      out.push({ t: (def && def.name) || 'Tag', go: 't/' + tag });
+      /* A tag page belongs to the standalone Tags view: Tags > Name, no Home part. */
+      return [{ t: 'Tags', go: 'tags' }, { t: (def && def.name) || 'Tag', go: null }];
     } else if (U.current && U.current !== 'home' && U.views[U.current]) {
       U.path(U.current).slice(1).forEach(function (id) { out.push({ t: U.views[id].title, go: id }); });
     }
@@ -93,6 +95,10 @@
     draw(list);
     var counts = document.querySelector('#hbar .tkcounts');
     if (counts && (U.current !== 'tasks' || !U.session.signedIn())) counts.remove();
+    var sfilters = document.querySelector('#hbar .srchfilters');
+    if (sfilters && (U.current !== 'search' || !U.session.signedIn())) sfilters.remove();
+    var gbar = document.querySelector('#hbar .gbar');
+    if (gbar && (U.current !== 'graph' || !U.session.signedIn())) gbar.remove();
     var cur = U.current === 'home' ? 'homebtn' : U.current === 'tags' || /^t\//.test(U.current) ? 'tagsbtn' : U.current === 'graph' ? 'graphbtn' : U.current === 'search' ? 'searchbtn' : '';
     ['homebtn', 'tagsbtn', 'graphbtn', 'searchbtn'].forEach(function (id) {
       var b = document.getElementById(id);
