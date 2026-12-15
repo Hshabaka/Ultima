@@ -889,18 +889,15 @@ body:has(#view>.gwrap)::before{display:none}
 body:has(#view>.gwrap) #bbar{bottom:calc(8px + env(safe-area-inset-bottom))}
 .gwrap{position:relative;height:100%;display:flex;flex-direction:column}
 .gbar{display:flex;flex-wrap:wrap;gap:4px 6px;padding:2px 12px 6px;flex:none}
-.gchip{height:30px;padding:0 clamp(5px,2%,14px);border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--muted);font:inherit;font-size:13px;cursor:pointer}
-.gchip.on{background:var(--chipbg);color:var(--fg);box-shadow:var(--chsh)}
+/* The graph chips share the filter-chip design (.tkfbtn) with the Search and Tasks bars:
+   a relation chip dims while it is off; the tasks chip lights up while it filters. */
+.gbar .gchip:not(.gtask).on{border-color:var(--line);box-shadow:var(--chsh);color:var(--f2)}
+.gbar .gchip:not(.gtask):not(.on){background:transparent;box-shadow:none;color:var(--muted)}
 .gbar{position:relative;align-items:center}
 .gbar .gtask{margin-left:auto;flex:none}
-.gtdot{position:absolute;top:3px;right:3px;width:8px;height:8px;border-radius:50%;background:var(--teal);border:1.5px solid var(--bg)}
-.gtdot[hidden]{display:none}
-.gtmenu{position:absolute;right:12px;top:100%;z-index:5;min-width:170px;padding:4px;border:1px solid var(--line);border-radius:14px;background:var(--bg);box-shadow:var(--chsh),0 6px 20px rgba(0,0,0,.18)}
+.gtmenu{position:absolute;right:12px;top:100%;z-index:5;min-width:170px;margin:8px 0 0}
 .gtmenu[hidden]{display:none}
-.gtopt{display:block;width:100%;text-align:left;padding:10px 14px;border:0;border-radius:10px;background:transparent;color:var(--fg);font:inherit;font-size:14px;cursor:pointer}
-.gtopt:hover{background:var(--act)}
-.gtopt.on{font-weight:600;color:var(--teal)}
-.gtopt.on::after{content:' \2713'}
+.gtmenu .gtopt{width:100%;border:0;background:none;font:inherit;text-align:start}
 .gcv{flex:1;min-height:0;width:100%;touch-action:none;display:block}
 .gcap{flex:none;margin:0;padding:6px 14px;color:var(--muted);font-size:12.5px}
 #pathbox .psearch{flex:1 1 60px;width:60px;min-width:40px;max-width:none;padding:6px 5px;border:0;background:transparent;color:var(--fg);font:inherit;font-size:14px;font-weight:600;outline:none;text-overflow:clip;cursor:text}
@@ -1249,48 +1246,22 @@ body:has(.hts-mouse:not([hidden],.hts-reveal)) #homebtn{pointer-events:auto}
 #bbar:has(>#tagsbtn:first-child + #homebtn + #graphbtn + #searchbtn:last-child){padding-inline-start:calc(var(--nav-side-space,52px) * var(--hts-unit,1))}
 @media (pointer:coarse){#bbar{--nav-side-space:56px}}
 @media (pointer:fine){#bbar{--nav-side-space:61px}}
-/* Graph relation chips and the tasks menu ride in the top bar beside the path, like the
-   Search filters; the menu opens right under the bar. */
-#hbar:has(.gbar) #pathbox{flex:0 1 auto}
-#hbar:has(.gbar) #hright{margin-inline-start:auto}
-#hbar .gbar{position:static;flex-wrap:nowrap;gap:4px;padding:0;flex:none}
+/* Search and Graph share the Tasks filter style. On phones match its two-row
+   layout so the title (especially the Search input) gets all remaining room. */
+#hbar .gbar{position:static;flex-wrap:nowrap;gap:6px;padding:0;flex:none}
 #hbar .gbar .gtask{margin-left:0}
-#hbar .gtmenu{position:fixed;top:calc(var(--hh) + 6px + env(safe-area-inset-top));right:10px;left:auto;z-index:36}
-@media (max-width:625px){#hbar:has(.gbar){padding-inline:6px;gap:5px}
-  #hbar:has(.gbar) #pathbox{padding-inline:6px}
-  #hbar:has(.gbar) #hright{gap:6px}
-  #hbar .gbar{min-width:0}
-  #hbar .gbar .gchip{height:28px;padding:0 8px;font-size:12px}
-  #hbar .gbar .gtask{width:30px;height:30px}
-  #hbar .gbar .gtask svg{width:17px;height:17px}}
-@media (max-width:420px){#hbar:has(.gbar) #hright .rbtn{width:30px;height:30px}
-  #hbar:has(.gbar) #hright :is(#spin,#od-clock-ring){width:30px;height:30px}
-  #hbar:has(.gbar) #pathbox{padding-inline:4px}
-  #hbar .gbar{gap:3px}
-  #hbar .gbar .gchip{padding:0 6px;font-size:11.5px}
-  #hbar .gbar .gtask{width:28px;height:28px}}
-/* Narrowest phones: the Relation chips shorten so the Graph title stays whole. */
-#hbar .gbar .glab-s{display:none}
-@media (max-width:380px){#hbar:has(.gbar){padding-inline:5px}
-  #hbar:has(.gbar) #hright{gap:5px}
-  #hbar .gbar .glab{display:none}
-  #hbar .gbar .glab-s{display:inline}
-  #hbar .gbar .gchip{font-size:11px}}
-/* Search filter chips ride in the top bar beside the search box (same idea as the Tasks counts);
-   their drop list opens right under the bar, above the results, wherever they scrolled to. */
-#hbar:has(.srchfilters) #pathbox{flex:0 1 auto}
-#hbar:has(.srchfilters) #hright{margin-inline-start:auto}
+#hbar .gtmenu{position:fixed;top:calc(var(--hh) + 6px + env(safe-area-inset-top));right:10px;left:auto;z-index:36;margin:0}
 .srchfilters{flex:none;display:flex;align-items:center;gap:6px}
 .srchmenu{position:fixed;top:calc(var(--hh) + 6px + env(safe-area-inset-top));left:10px;right:10px;z-index:36;margin:0}
-@media (max-width:625px){#hbar:has(.srchfilters){padding-inline:6px;gap:5px}
-  #hbar:has(.srchfilters) #pathbox{padding-inline:6px}
-  #hbar:has(.srchfilters) #hright{gap:6px}
-  .srchfilters{gap:4px;min-width:0}
-  .srchfilters .tkfbtn{padding:0 7px;gap:4px;height:28px;border-radius:14px;font-size:12px}
-  .srchfilters .tkfbtn svg{width:13px;height:13px}
-  .srchfilters .tkfbtn .tkfchev{display:none}}
-@media (max-width:420px){#hbar:has(.srchfilters) #hright .rbtn{width:30px;height:30px}
-  #hbar:has(.srchfilters) #hright :is(#spin,#od-clock-ring){width:30px;height:30px}}
+@media (max-width:768px){
+  body:has(#hbar>:is(.gbar,.srchfilters)){--hh:80px}
+  #hbar:has(>:is(.gbar,.srchfilters)){display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:48px 32px;gap:0 8px;padding-inline:4px;background:var(--bg)}
+  #hbar:has(>:is(.gbar,.srchfilters)) #pathbox{grid-area:1 / 1;margin-inline-start:2px}
+  #hbar:has(>:is(.gbar,.srchfilters)) #hright{grid-area:1 / 2;margin-inline-end:2px;gap:6px}
+  #hbar>:is(.gbar,.srchfilters){grid-area:2 / 1 / 3 / -1;min-width:0;gap:4px}
+  #hbar>:is(.gbar,.srchfilters)>.tkfbtn{flex:1 1 auto}
+}
+@media (max-width:338px){#hbar .gbar .tkfbtn{padding-inline:5px}}
 .sgroup{display:flex;align-items:center;gap:8px;padding:14px 6px 4px;color:var(--muted);font-size:12.5px;font-weight:600;letter-spacing:.02em}
 .sgroup-dot{flex:none;width:9px;height:9px;border-radius:50%;background:var(--c,#9aa0a6);box-shadow:0 0 0 3px color-mix(in srgb,var(--c,#9aa0a6) 22%,transparent)}
 .sgroup-lab{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

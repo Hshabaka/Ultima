@@ -103,7 +103,10 @@ try {
     assert.equal(await results.count(), 100); await more.click();
     assert.equal(await results.count(), 105); assert.equal(await more.isVisible(), false);
     await search.press('Escape'); await p.getByText('Search across all tabs, folders, tasks, tags and fields.').waitFor();
-    assert.equal(await results.count(), 0);
+    assert.equal(await search.inputValue(), '');
+    // Escape clears query results but keeps recent searches available as suggestions.
+    assert.equal(await p.locator('.srow:not(.srecent)').count(), 0);
+    assert(await p.locator('.srecent').count() > 0);
     const saved = await p.evaluate(async () => {
       const U = window.Ultima, actual = U.tree.load;
       U.tree.load = async function () { const data = await actual(); await new Promise(r => setTimeout(r, 250)); return data; };
