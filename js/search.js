@@ -47,7 +47,7 @@
 
   async function build() {
     var parts = await Promise.all([U.tree.load(), U.tags.list(), U.data.list(U.tags.TDIR), U.home.load()]);
-    var tree = parts[0], defs = parts[1], tabs = parts[3].slice(), items = [];
+    var tree = parts[0], defs = parts[1], homeTabs = parts[3].slice(), tabs = homeTabs.slice(), items = [];
     var byTag = new Map(defs.map(function (d) { return [d.id, d]; }));
     var tdata = new Map(), ids = Object.keys(tree.nodes).filter(function (id) { return visible(tree, id); });
     parts[2].forEach(function (r) { if (!r.deleted) { var d = U.tags.parseData(r); tdata.set(d.id, d); } });
@@ -96,6 +96,16 @@
       var title = n.title || ref || filename || n.url || extra[0] || 'Untitled';
       var showLine = !U.outline.isRealPage(n) && (!!n.parent || tab !== tasks);
       var done = n.cb === 2;
+      /* Same task definition as the Tasks hub: checkbox, Tasks-tab root,
+         task tag, or a date with Reminder/Repeat on. */
+      var isTask = n.cb === 1 || n.cb === 2 || (!n.parent && n.tab === 'tasks') ||
+        tags.some(function (d) { return d.task; });
+      if (!isTask && td) td.tags.forEach(function (tid) {
+        var d = byTag.get(tid), vals = td.values[tid] || {};
+        if (d) d.fields.forEach(function (f) {
+          if (f.type === 'date' && vals[f.id] && (vals[f.id + '~r'] === 'at' || vals[f.id + '~p'])) isTask = true;
+        });
+      });
       if (!done && td) td.tags.forEach(function (tid) {
         var d = byTag.get(tid), vals = td.values[tid] || {};
         if (d) d.fields.forEach(function (f) { if (f.type === 'checkbox' && vals[f.id]) done = true; });
@@ -104,11 +114,11 @@
         id: id, title: title, tags: tags, extra: extra, mediaIds: mediaIds,
         hay: norm(title), hayTags: norm(tags.map(function (d) { return d.name; }).join(' ')),
         hayX: norm(extra.concat(tab.name, parents, tags.map(function (d) { return d.name; })).join(' ')),
-        tab: tab.name, tabId: tab.id, done: done, order: n.order || 0, path: parents, line: showLine,
+        tab: tab.name, tabId: tab.id, done: done, isTask: isTask, order: n.order || 0, path: parents, line: showLine,
         route: !showLine ? 'p/' + id : n.parent ? 'p/' + n.parent : 'h/' + tab.id
       });
     });
-    return { items: items, defs: defs, tabs: tabs };
+    return { items: items, defs: defs, tabs: tabs, homeTabs: homeTabs };
   }
 
   /* Index attached filenames in the background after ordinary results are usable. The local
@@ -183,12 +193,52 @@
     return 0;
   }
 
+
+  /* Scope drop list, built from the Home tabs as they exist right now:
+     All, the fixed Tasks page, then every Home tab under its current name.
+     Renaming a tab on Home renames it here on the next visit - nothing is
+     stored or hardcoded. */
+  function scopeOptions(homeTabs) {
+    var opts = [
+      { key: 'all', label: 'All', hint: 'Everywhere' },
+      { key: 'tasks', label: 'Tasks', hint: 'Tasks page' }
+    ];
+    (homeTabs || []).forEach(function (t) {
+      if (t && t.id && t.id !== 'tasks') opts.push({ key: t.id, label: t.name || 'Untitled', hint: 'Home tab' });
+    });
+    return opts;
+  }
+
+  /* Group ranked results by each item's first tag; untagged last.
+     Rank order is preserved inside a group, groups are ordered by their
+     best result. Tag/tab pseudo-results never reach here (run() suppresses
+     them while grouping). */
+  function groupResults(res) {
+    var groups = [], byKey = new Map();
+    res.forEach(function (r) {
+      var tag = r.kind === 'item' && r.it.tags && r.it.tags.length ? r.it.tags[0] : null;
+      var key = tag ? 'tag:' + tag.id : 'untagged';
+      var g = byKey.get(key);
+      if (!g) {
+        g = { key: key, label: tag ? '# ' + tag.name : 'No tag', color: tag ? tag.color : '', rows: [] };
+        byKey.set(key, g); groups.push(g);
+      }
+      g.rows.push(r);
+    });
+    return groups.sort(function (a, b) {
+      if ((a.key === 'untagged') !== (b.key === 'untagged')) return a.key === 'untagged' ? 1 : -1;
+      return 0; /* stable: first-appearance order = best-result order */
+    });
+  }
+
   function run(idx, q, opts) {
     opts = opts || {};
+    var scope = opts.scope || (opts.tabId ? opts.tabId : 'all');
+    var hideCompleted = !!(opts.hideCompleted || opts.openOnly);
     var w = words(q), out = [];
     if (!w.length) return out;
     var plain = w.map(function (x) { return x.replace(/^#/, ''); }).join(' ');
-    if (!opts.openOnly && !opts.tabId) {
+    if (scope === 'all' && !opts.group) {
       idx.defs.forEach(function (d) {
         var title = norm(d.name);
         var fields = (d.fields || []).flatMap(function (f) { return [f.name].concat((f.options || []).map(function (o) { return o.label; })); });
@@ -203,8 +253,9 @@
       });
     }
     idx.items.forEach(function (it) {
-      if (opts.openOnly && it.done) return;
-      if (opts.tabId && it.tabId !== opts.tabId) return;
+      if (hideCompleted && it.done) return;
+      if (scope === 'tasks' && !it.isTask) return;
+      if (scope !== 'all' && scope !== 'tasks' && it.tabId !== scope) return;
       var score = 0, ok = true;
       for (var i = 0; i < w.length; i++) {
         var s = wordScore(it, w[i]);
@@ -303,21 +354,77 @@
     more.type = 'button'; more.hidden = true;
     wrap.appendChild(more);
     var limit = PAGE, loadingFiles = idx.items.some(function (it) { return it.mediaIds.length; });
-    var openOnly = false, tabId = '';
-    function chip(label, on, fn) {
-      var c = el('button', label, 'sfchip' + (on ? ' on' : ''));
-      c.type = 'button'; c.setAttribute('aria-pressed', on ? 'true' : 'false');
-      c.addEventListener('click', function () { fn(); limit = PAGE; drawFilters(); draw(); });
-      return c;
+    /* Professional filter bar: three drop lists in the Tasks-page style.
+       Scope options are read from the live Home tabs, so a renamed tab
+       renames itself here. */
+    var scope = 'all', group = 'none', completed = 'show', openMenu = null;
+    var menuSlot = el('div', null, 'srchmenuslot');
+    filters.after(menuSlot);
+    function filterGroups() {
+      return [
+        { key: 'scope', label: 'Search in', icon: 'home', value: scope, opts: scopeOptions(idx.homeTabs) },
+        { key: 'group', label: 'Group', icon: 'hash', value: group, opts: [
+          { key: 'none', label: 'No grouping', hint: 'Ranked' },
+          { key: 'tag', label: 'Group by tag', hint: 'Group' } ] },
+        { key: 'completed', label: 'Completed', icon: 'checkbox', value: completed, opts: [
+          { key: 'show', label: 'Show completed', hint: 'Completed' },
+          { key: 'hide', label: 'Hide completed', hint: 'Completed' } ] }
+      ];
+    }
+    function setFilter(key, value) {
+      if (key === 'scope') scope = value;
+      else if (key === 'group') group = value;
+      else completed = value;
     }
     function drawFilters() {
       filters.textContent = '';
-      filters.appendChild(chip('All', !openOnly && !tabId, function () { openOnly = false; tabId = ''; }));
-      filters.appendChild(chip('Open only', openOnly, function () { openOnly = !openOnly; }));
-      idx.tabs.forEach(function (t) {
-        filters.appendChild(chip(t.name, tabId === t.id, function () { tabId = tabId === t.id ? '' : t.id; }));
+      filterGroups().forEach(function (g) {
+        var cur = g.opts.filter(function (o) { return o.key === g.value; })[0] || g.opts[0];
+        var b = el('button', null, 'tkfbtn' + (g.value !== g.opts[0].key ? ' on' : ''));
+        b.type = 'button';
+        b.title = g.label + ': ' + cur.label;
+        b.setAttribute('aria-label', b.title);
+        b.setAttribute('aria-haspopup', 'listbox');
+        b.setAttribute('aria-expanded', openMenu === g.key ? 'true' : 'false');
+        if (U.fields && U.fields.svg) b.appendChild(U.fields.svg(g.icon));
+        b.appendChild(el('span', cur.label, 'tkflab'));
+        if (U.fields && U.fields.svg) b.appendChild(U.fields.svg('chevd', 'tkfchev'));
+        b.addEventListener('click', function (e) {
+          e.stopPropagation();
+          openMenu = openMenu === g.key ? null : g.key;
+          drawFilters();
+        });
+        filters.appendChild(b);
       });
+      menuSlot.textContent = '';
+      var g = filterGroups().filter(function (x) { return x.key === openMenu; })[0];
+      if (!g) return;
+      var menu = el('div', null, 'abpick srchmenu');
+      menu.style.display = 'block';
+      menu.setAttribute('role', 'listbox');
+      menu.setAttribute('aria-label', g.label);
+      g.opts.forEach(function (o) {
+        var r = el('div', null, 'abp-row' + (g.value === o.key ? ' on' : ''));
+        r.setAttribute('role', 'option');
+        r.setAttribute('aria-selected', g.value === o.key ? 'true' : 'false');
+        r.appendChild(el('span', null, 'abp-dot'));
+        var lab = el('span', o.label, 'abp-lab'); lab.dir = 'auto';
+        r.appendChild(lab);
+        r.appendChild(el('span', o.hint, 'abp-tag'));
+        r.addEventListener('click', function (e) {
+          e.stopPropagation();
+          setFilter(g.key, o.key); openMenu = null; limit = PAGE;
+          drawFilters(); draw();
+        });
+        menu.appendChild(r);
+      });
+      menuSlot.appendChild(menu);
     }
+    document.addEventListener('click', function (e) {
+      if (!openMenu || seq !== U._renderSeq) return;
+      if (e.target && e.target.closest && e.target.closest('.srchfilters, .srchmenu')) return;
+      openMenu = null; drawFilters();
+    });
     drawFilters();
     function draw() {
       if (seq !== U._renderSeq) return;
@@ -338,10 +445,24 @@
         });
         return;
       }
-      var res = run(idx, q, { openOnly: openOnly, tabId: tabId });
+      var res = run(idx, q, { scope: scope, hideCompleted: completed === 'hide', group: group === 'tag' });
       note.hidden = res.length > 0;
       if (!res.length) { note.textContent = loadingFiles ? 'Checking attachment names…' : 'No results.'; return; }
-      res.slice(0, limit).forEach(function (r) {
+      var shown = res.slice(0, limit);
+      var blocks = group === 'tag' ? groupResults(shown)
+        : [{ key: 'all', label: '', color: '', rows: shown }];
+      blocks.forEach(function (blk) {
+        if (blk.label) {
+          var head = el('div', null, 'sgroup');
+          var hd = el('span', null, 'sgroup-dot');
+          if (blk.color) hd.style.setProperty('--c', blk.color);
+          head.appendChild(hd);
+          var hl = el('span', blk.label, 'sgroup-lab'); hl.dir = 'auto';
+          head.appendChild(hl);
+          head.appendChild(el('span', String(blk.rows.length), 'sgroup-count'));
+          list.appendChild(head);
+        }
+        blk.rows.forEach(function (r) {
         var row = el('button', null, 'srow' + (r.done ? ' sdone' : ''));
         row.type = 'button';
         var dot = el('span', null, 'sdot');
@@ -372,6 +493,7 @@
         title.dir = 'auto';
         row.appendChild(dot); row.appendChild(main);
         list.appendChild(row);
+        });
       });
       more.hidden = limit >= res.length;
     }
@@ -387,6 +509,6 @@
     /* no auto focus: the keyboard opens only when the path bar is tapped */
   }
 
-  U.searchCore = { norm: norm, words: words, run: run };
+  U.searchCore = { norm: norm, words: words, run: run, scopeOptions: scopeOptions, groupResults: groupResults };
   U.register({ id: 'search', title: 'Search', parent: 'home', render: render });
 })();

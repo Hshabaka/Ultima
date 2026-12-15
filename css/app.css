@@ -1246,9 +1246,12 @@ body:has(.hts-mouse:not([hidden],.hts-reveal)) #homebtn{pointer-events:auto}
 #bbar:has(>#tagsbtn:first-child + #homebtn + #graphbtn + #searchbtn:last-child){padding-inline-start:calc(var(--nav-side-space,52px) * var(--hts-unit,1))}
 @media (pointer:coarse){#bbar{--nav-side-space:56px}}
 @media (pointer:fine){#bbar{--nav-side-space:61px}}
+/* Search filter bar: three drop lists in the Tasks-page filter style */
 .srchfilters{display:flex;flex-wrap:wrap;gap:6px;padding:10px 6px 2px}
-.sfchip{height:30px;padding:0 13px;border:1px solid var(--line);border-radius:999px;background:var(--chipbg);color:var(--fg);font:inherit;font-size:13px;cursor:pointer}
-.sfchip:hover{background:var(--hov)}
-.sfchip.on{background:var(--teal);border-color:var(--teal);color:#fff}
+.srchmenu{margin:8px 6px 2px}
+.sgroup{display:flex;align-items:center;gap:8px;padding:14px 6px 4px;color:var(--muted);font-size:12.5px;font-weight:600;letter-spacing:.02em}
+.sgroup-dot{flex:none;width:9px;height:9px;border-radius:50%;background:var(--c,#9aa0a6);box-shadow:0 0 0 3px color-mix(in srgb,var(--c,#9aa0a6) 22%,transparent)}
+.sgroup-lab{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sgroup-count{margin-inline-start:auto;font-weight:400}
 .srow.sdone .stitle{color:var(--muted);text-decoration:line-through}
 .srecent-ico{flex:none;width:18px;text-align:center;color:var(--muted);font-size:15px;line-height:1.4}
