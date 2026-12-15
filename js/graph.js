@@ -7,11 +7,13 @@
    Slash blocks without children, tags or links are left out.
    Big trees: only optional dots can be trimmed. The layout stops by itself when it settles
    (and when the page is left or hidden), so it does not drain the battery.
-   Tap a dot: opens that tab, page or tag. Drag a dot to move it, drag the background to pan, pinch or wheel to zoom. */
+   Tap a dot: opens that tab, page or tag. Drag a dot to move it, drag the background to pan, pinch or wheel to zoom.
+   Motion is time-based (fixed-step physics), dragging is elastic, and hovering or pressing a dot
+   highlights its neighbours while the rest fades, Obsidian-style. */
 (function () {
   'use strict';
   var U = window.Ultima, el = U.el;
-  var MAX = 300;
+  var MAX = 300, STEP_MS = 1000 / 60;
   /* Which tasks the map shows: all (default), none, or only the ones not done yet. Kept on this device. */
   var TKEY = 'ultima.graph.tasks', TMODES = ['all', 'none', 'open'];
   function taskMode() { try { var v = localStorage.getItem(TKEY); return TMODES.indexOf(v) >= 0 ? v : 'all'; } catch (e) { return 'all'; } }
@@ -211,6 +213,16 @@
     var structural = new Set(E.filter(function (e) { return e.type === 'parent'; }).map(function (e) {
       return Math.min(e.a, e.b) + ':' + Math.max(e.a, e.b);
     }));
+    var adj = N.map(function () { return []; });
+    E.forEach(function (e) { adj[e.a].push(e); adj[e.b].push(e); });
+    function setFocus(n) {
+      if (focus === n) return;
+      focus = n;
+      if (!n) { focusSet = null; wake(); return; }
+      var i = N.indexOf(n); focusSet = new Set([i]);
+      adj[i].forEach(function (e) { if (show[e.type]) focusSet.add(e.a === i ? e.b : e.a); });
+      wake();
+    }
 
     /* Deterministic starting positions are useful immediately. Settle them across paints, not while routing. */
     N.forEach(function (n, i) {
@@ -221,7 +233,13 @@
     });
     var ctx = cv.getContext('2d'), W = 0, H = 0, dpr = Math.min(2, window.devicePixelRatio || 1);
     var view = { x: 0, y: 0, k: 1 }, alpha = 0.72, raf = 0, drag = null;
-    var pts = new Map(), pinch = null, touched = false, ro = null, lastPhysics = 0;
+    var pts = new Map(), pinch = null, touched = false, ro = null;
+    /* Fixed-step clock: physics advances in 1/60s slices fed by real elapsed time, so the
+       motion is identical at 60Hz and 120Hz and a dropped frame is caught up, not a stutter. */
+    var STEP = 1000 / 60, acc = 0, lastFrame = 0;
+    /* Neighbour highlight: focus is the hovered/pressed dot, focusAmt eases the fade in/out. */
+    var focus = null, focusSet = null, focusAmt = 0;
+    function ease(dt, tau) { return 1 - Math.exp(-dt / tau); }
     var vel = { x: 0, y: 0 }, zt = null, coast = null;
 
     function size() {
@@ -310,7 +328,9 @@
         if (Math.max(a.x, b.x) < x0 - margin || Math.min(a.x, b.x) > x1 + margin ||
             Math.max(a.y, b.y) < y0 - margin || Math.min(a.y, b.y) > y1 + margin) return;
         ctx.lineWidth = (e.type === 'parent' ? 1.7 : e.type === 'link' ? 1.5 : 1.1) / view.k;
-        ctx.strokeStyle = mu; ctx.globalAlpha = e.type === 'parent' ? 0.84 : 0.34;
+        ctx.strokeStyle = mu;
+        var lit = !focusSet || (focusSet.has(e.a) && focusSet.has(e.b) && (N[e.a] === focus || N[e.b] === focus));
+        ctx.globalAlpha = (e.type === 'parent' ? 0.84 : 0.34) * (lit ? 1 : 1 - 0.88 * focusAmt);
         ctx.setLineDash(e.type === 'link' ? [6 / view.k, 4 / view.k] : []);
         var curve = e.type === 'link' && structural.has(Math.min(e.a, e.b) + ':' + Math.max(e.a, e.b));
         var kx = (a.x + b.x) / 2, ky = (a.y + b.y) / 2;
@@ -324,26 +344,33 @@
         if (e.type !== 'tag') {
           var from = b, to = a;
           var dx = to.x - (curve ? kx : from.x), dy = to.y - (curve ? ky : from.y), d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d, tx = to.x - ux * (rr(to) + 1), ty = to.y - uy * (rr(to) + 1), L = 8 / Math.max(view.k, 0.6);
-          ctx.globalAlpha = e.type === 'link' ? 0.48 : 0.8; ctx.fillStyle = mu; ctx.beginPath(); ctx.moveTo(tx, ty);
+          ctx.globalAlpha = (e.type === 'link' ? 0.48 : 0.8) * (lit ? 1 : 1 - 0.88 * focusAmt); ctx.fillStyle = mu; ctx.beginPath(); ctx.moveTo(tx, ty);
           ctx.lineTo(tx - ux * L + uy * L * 0.45, ty - uy * L - ux * L * 0.45); ctx.lineTo(tx - ux * L - uy * L * 0.45, ty - uy * L + ux * L * 0.45); ctx.closePath(); ctx.fill();
         }
       });
       ctx.setLineDash([]); ctx.globalAlpha = 1;
-      N.forEach(function (n) {
+      N.forEach(function (n, i) {
         if (n.x < x0 - margin || n.x > x1 + margin || n.y < y0 - margin || n.y > y1 + margin) return;
+        ctx.globalAlpha = !focusSet || focusSet.has(i) ? 1 : 1 - 0.85 * focusAmt;
         ctx.beginPath(); ctx.arc(n.x, n.y, rr(n), 0, 6.2832);
         ctx.fillStyle = n.kind === 'tag' ? n.color : n.kind === 'root' || n.kind === 'tab' ? tl : fg;
         if (n.kind === 'tab') ctx.fillStyle = tabFill;  /* shade of Home, opaque so lines do not show through */
         ctx.fill();
+        if (n === focus && focusAmt > 0.02) {
+          ctx.globalAlpha = focusAmt; ctx.lineWidth = 1.6 / view.k; ctx.strokeStyle = tl;
+          ctx.beginPath(); ctx.arc(n.x, n.y, rr(n) + 4 / view.k, 0, 6.2832); ctx.stroke();
+        }
       });
+      ctx.globalAlpha = 1;
       /* 11px at and above 1.5x zoom; below that the label shrinks with the dots, whose screen size
          follows the same curve (steady past 1.5x, linear under it). */
       var labelScale = Math.min(1, k / 1.5), labelOpacity = N.length < 40 ? 1 : Math.min(1, Math.max(0, (k - 0.36) / 0.20));
       if (labelOpacity > 0) {
         ctx.font = (11 * labelScale / k) + 'px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
         ctx.lineWidth = 3 * labelScale / k; ctx.strokeStyle = bg; ctx.globalAlpha = labelOpacity;
-        N.forEach(function (n) {
+        N.forEach(function (n, i) {
           if (n.x < x0 - 145 / k || n.x > x1 + 145 / k || n.y < y0 - margin || n.y > y1) return;
+          ctx.globalAlpha = labelOpacity * (!focusSet || focusSet.has(i) ? 1 : 1 - 0.9 * focusAmt);
           var y = n.y + rr(n) + 2;
           ctx.strokeText(n.text, n.x, y);
           ctx.fillStyle = n.kind === 'tag' ? n.color : fg; ctx.fillText(n.text, n.x, y);
@@ -355,33 +382,56 @@
     function frame(now) {
       raf = 0;
       if (!cv.isConnected) { stop(); return; }
-      if (document.hidden) return;
+      if (document.hidden) { lastFrame = 0; return; }
+      var dt = lastFrame ? Math.min(100, Math.max(0, now - lastFrame)) : STEP;
+      lastFrame = now;
       if (coast) {
-        var dt = Math.min(32, Math.max(0, now - coast.t));
+        var cdt = Math.min(32, Math.max(0, now - coast.t));
         coast.t = now;
-        var decay = Math.exp(-dt / 65), dist = 65 * (1 - decay) / view.k;
+        var decay = Math.exp(-cdt / 65), dist = 65 * (1 - decay) / view.k;
         coast.node.x += coast.x * dist; coast.node.y += coast.y * dist;
         coast.x *= decay; coast.y *= decay;
         if (Math.hypot(coast.x, coast.y) < 0.016) coast = null;
       }
-      if (alpha > 0.025 && now - lastPhysics >= 15) {
-        var until = performance.now() + 3, steps = touched || N.length > MAX ? 1 : 3;
-        do { step(); alpha *= touched ? 0.945 : 0.965; } while (--steps && performance.now() < until);
-        lastPhysics = now;
-        if (!touched) fit(0.16);
+      /* Elastic drag: the dot springs after the pointer instead of teleporting to it,
+         so its neighbours are pulled along smoothly. */
+      if (drag && drag.node && drag.moved) {
+        var dn = drag.node, pull = ease(dt, 45);
+        dn.x += (drag.tx - dn.x) * pull; dn.y += (drag.ty - dn.y) * pull;
+        alpha = Math.max(alpha, 0.23);
+      }
+      if (alpha > 0.025) {
+        acc += dt;
+        var until = performance.now() + 3, sub = touched || N.length > MAX ? 1 : 3, ran = false;
+        while (acc >= STEP) {
+          for (var q = 0; q < sub; q++) { step(); alpha *= touched ? 0.945 : 0.965; }
+          acc -= STEP; ran = true;
+          if (performance.now() >= until) { acc = 0; break; }  /* budget guard: drop the backlog, never spiral */
+        }
+        if (ran && !touched) fit(ease(dt, 95));
+      } else acc = 0;
+      var focusTarget = focus ? 1 : 0;
+      if (focusAmt !== focusTarget) {
+        focusAmt += (focusTarget - focusAmt) * ease(dt, 110);
+        if (Math.abs(focusTarget - focusAmt) < 0.01) focusAmt = focusTarget;
       }
       if (!drag && !pinch && (Math.abs(vel.x) > 0.15 || Math.abs(vel.y) > 0.15)) {
-        view.x += vel.x; view.y += vel.y; vel.x *= 0.92; vel.y *= 0.92;
+        var vf = dt / STEP;
+        view.x += vel.x * vf; view.y += vel.y * vf;
+        var vd = Math.pow(0.92, vf); vel.x *= vd; vel.y *= vd;
       } else if (!drag) { vel.x = 0; vel.y = 0; }
       if (zt) {
         var done = Math.abs(zt.k - view.k) < 0.002 && Math.abs(zt.px - zt.wx * zt.k - view.x) < 0.25 && Math.abs(zt.py - zt.wy * zt.k - view.y) < 0.25;
-        view.k += (zt.k - view.k) * (done ? 1 : 0.28);
-        view.x += (zt.px - zt.wx * view.k - view.x) * (done ? 1 : 0.28);
-        view.y += (zt.py - zt.wy * view.k - view.y) * (done ? 1 : 0.28);
+        var zf = done ? 1 : 1 - Math.pow(1 - 0.28, dt / STEP);
+        view.k += (zt.k - view.k) * zf;
+        view.x += (zt.px - zt.wx * view.k - view.x) * zf;
+        view.y += (zt.py - zt.wy * view.k - view.y) * zf;
         if (done) zt = null;
       }
       draw();
-      if (alpha > 0.025 || coast || zt || (!drag && (Math.abs(vel.x) > 0.15 || Math.abs(vel.y) > 0.15))) wake();
+      if (alpha > 0.025 || coast || zt || focusAmt !== focusTarget ||
+          (drag && drag.node && drag.moved) ||
+          (!drag && (Math.abs(vel.x) > 0.15 || Math.abs(vel.y) > 0.15))) wake();
     }
     function wake() { if (!raf && cv.isConnected && !document.hidden) raf = requestAnimationFrame(frame); }
     function leaving() { if (location.hash !== '#/graph') stop(); }
@@ -428,12 +478,14 @@
       if (pts.size === 2) {
         var [a, b] = pts.values(), d = Math.hypot(a.x - b.x, a.y - b.y);
         pinch = { d: d, k: view.k, anchor: world({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }) };
-        releaseNode(ev.timeStamp, false); drag = null; lastTap = 0; wake(); return;
+        releaseNode(ev.timeStamp, false); drag = null; lastTap = 0; setFocus(null); wake(); return;
       }
       var n = hit(p), w = world(p);
+      setFocus(n);
       drag = { pointer: ev.pointerId, node: n, x: p.x, y: p.y, vx: view.x, vy: view.y, lx: p.x, ly: p.y,
         threshold: ev.pointerType === 'mouse' ? 1 : 4, sx: 0, sy: 0, sample: ev.timeStamp,
-        lastMove: -Infinity, moved: false, ox: n ? n.x - w.x : 0, oy: n ? n.y - w.y : 0 };
+        lastMove: -Infinity, moved: false, ox: n ? n.x - w.x : 0, oy: n ? n.y - w.y : 0,
+        tx: n ? n.x : 0, ty: n ? n.y : 0 };
       wake();   /* answer the grab at once, even if the loop had gone to sleep */
     });
     function moveDrag(p, stamp, isRelease) {
@@ -441,14 +493,14 @@
       drag.moved = true;
       if (drag.node) {
         var w = world(p), n = drag.node;
-        /* Preserve the grab point and track it directly. Paint once next frame, even if many input events arrive. */
+        /* Preserve the grab point as the spring target; frame() eases the dot after it. */
         if (!isRelease) {
           var dt = Math.max(8, stamp - drag.sample), dx = (p.x - drag.lx) / dt, dy = (p.y - drag.ly) / dt;
           var scale = Math.max(1, Math.hypot(dx, dy) / 0.38);
           drag.sx = dx / scale; drag.sy = dy / scale;
           drag.lx = p.x; drag.ly = p.y; drag.sample = drag.lastMove = stamp;
         }
-        n.x = w.x + drag.ox; n.y = w.y + drag.oy;
+        drag.tx = w.x + drag.ox; drag.ty = w.y + drag.oy;
         alpha = Math.max(alpha, 0.23);
       } else {
         view.x = drag.vx + p.x - drag.x; view.y = drag.vy + p.y - drag.y;
@@ -460,7 +512,13 @@
       wake();
     }
     cv.addEventListener('pointermove', function (ev) {
-      if (!pts.has(ev.pointerId)) return;
+      if (!pts.has(ev.pointerId)) {
+        if (ev.pointerType === 'mouse' && !ev.buttons) {
+          var hn = hit(pos(ev)); setFocus(hn);
+          cv.style.cursor = hn ? 'pointer' : '';
+        }
+        return;
+      }
       var p = pos(ev); pts.set(ev.pointerId, p);
       if (pinch && pts.size === 2) {
         var [a, b] = pts.values(), d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
@@ -480,6 +538,7 @@
       if (!canceled) moveDrag(pos(ev), ev.timeStamp, true);
       var was = drag;
       releaseNode(ev.timeStamp, !canceled); drag = null;
+      if (ev.pointerType !== 'mouse') setFocus(null);
       if (canceled || ev.timeStamp - was.lastMove > 80) { vel.x = 0; vel.y = 0; }
       if (!canceled && !was.moved) {
         if (was.node) { U.go(was.node.link); return; }
@@ -491,6 +550,7 @@
       wake();
     }
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('lostpointercapture', up);
+    cv.addEventListener('pointerleave', function () { if (!drag) { setFocus(null); cv.style.cursor = ''; } });
     cv.addEventListener('wheel', function (ev) {
       ev.preventDefault();
       if (pts.size) return;
@@ -500,8 +560,9 @@
       var p = pos(ev), w = world(p), k0 = zt ? zt.k : view.k, k = clamp(k0 * (ev.deltaY < 0 ? 1.12 : 1 / 1.12));
       zt = { k: k, px: p.x, py: p.y, wx: w.x, wy: w.y }; wake();
     }, { passive: false });
-    return wake;
+    return function () { if (focus) { var n = focus; focus = null; setFocus(n); } wake(); };
   }
 
+  U.graphMotion = { stepMs: STEP_MS, ease: function (dt, tau) { return 1 - Math.exp(-dt / tau); } };
   U.register({ id: 'graph', title: 'Graph', parent: 'home', render: render });
 })();
