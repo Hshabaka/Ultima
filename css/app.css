@@ -1246,3 +1246,9 @@ body:has(.hts-mouse:not([hidden],.hts-reveal)) #homebtn{pointer-events:auto}
 #bbar:has(>#tagsbtn:first-child + #homebtn + #graphbtn + #searchbtn:last-child){padding-inline-start:calc(var(--nav-side-space,52px) * var(--hts-unit,1))}
 @media (pointer:coarse){#bbar{--nav-side-space:56px}}
 @media (pointer:fine){#bbar{--nav-side-space:61px}}
+.srchfilters{display:flex;flex-wrap:wrap;gap:6px;padding:10px 6px 2px}
+.sfchip{height:30px;padding:0 13px;border:1px solid var(--line);border-radius:999px;background:var(--chipbg);color:var(--fg);font:inherit;font-size:13px;cursor:pointer}
+.sfchip:hover{background:var(--hov)}
+.sfchip.on{background:var(--teal);border-color:var(--teal);color:#fff}
+.srow.sdone .stitle{color:var(--muted);text-decoration:line-through}
+.srecent-ico{flex:none;width:18px;text-align:center;color:var(--muted);font-size:15px;line-height:1.4}

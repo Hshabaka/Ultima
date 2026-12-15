@@ -95,11 +95,16 @@
       var parents = path.slice(0, -1).map(function (x) { return tree.nodes[x].title || 'Untitled'; });
       var title = n.title || ref || filename || n.url || extra[0] || 'Untitled';
       var showLine = !U.outline.isRealPage(n) && (!!n.parent || tab !== tasks);
+      var done = n.cb === 2;
+      if (!done && td) td.tags.forEach(function (tid) {
+        var d = byTag.get(tid), vals = td.values[tid] || {};
+        if (d) d.fields.forEach(function (f) { if (f.type === 'checkbox' && vals[f.id]) done = true; });
+      });
       items.push({
         id: id, title: title, tags: tags, extra: extra, mediaIds: mediaIds,
         hay: norm(title), hayTags: norm(tags.map(function (d) { return d.name; }).join(' ')),
         hayX: norm(extra.concat(tab.name, parents, tags.map(function (d) { return d.name; })).join(' ')),
-        tab: tab.name, path: parents, line: showLine,
+        tab: tab.name, tabId: tab.id, done: done, order: n.order || 0, path: parents, line: showLine,
         route: !showLine ? 'p/' + id : n.parent ? 'p/' + n.parent : 'h/' + tab.id
       });
     });
@@ -135,31 +140,91 @@
 
   function words(q) { return norm(q).replace(/#\s+(?=\S)/g, '#').split(/\s+/).filter(function (x) { return x && x !== '#'; }); }
 
-  function run(idx, q) {
+  /* One-typo tolerance: a word of 4+ letters matches a token one edit away
+     (missing, extra, substituted or swapped letter). Short words stay exact
+     so results do not flood. */
+  function oneEdit(a, b) {
+    var la = a.length, lb = b.length;
+    if (Math.abs(la - lb) > 1) return false;
+    var i = 0, j = 0, edits = 0;
+    while (i < la && j < lb) {
+      if (a[i] === b[j]) { i++; j++; continue; }
+      if (++edits > 1) return false;
+      if (la === lb) {
+        if (a[i + 1] === b[j] && a[i] === b[j + 1]) { i += 2; j += 2; }  /* swapped pair */
+        else { i++; j++; }
+      } else if (la > lb) i++; else j++;
+    }
+    return edits + (la - i) + (lb - j) <= 1;
+  }
+  function typoIn(hay, x) {
+    if (x.length < 4) return false;
+    var toks = hay.split(/[^\p{L}\p{N}#]+/u);
+    for (var i = 0; i < toks.length; i++) if (toks[i] && oneEdit(x, toks[i])) return true;
+    return false;
+  }
+  /* Per-word score: exact title > title prefix > title substring > tag > extra;
+     a typo match scores below every exact match. */
+  function wordScore(it, x) {
+    if (x[0] === '#') {
+      var tag = x.slice(1);
+      if ((it.hayTags || '').split(' ').includes(tag)) return 45;
+      if ((it.hayTags || '').includes(tag)) return 40;
+      return typoIn(it.hayTags || '', tag) ? 8 : 0;
+    }
+    if (it.hay === x) return 100;
+    if (it.hay.startsWith(x)) return 80;
+    if (it.hay.split(/[^\p{L}\p{N}]+/u).some(function (t) { return t.startsWith(x); })) return 65;
+    if (it.hay.includes(x)) return 55;
+    if ((it.hayTags || '').includes(x)) return 40;
+    if (it.hayX.includes(x)) return 20;
+    if (typoIn(it.hay, x)) return 12;
+    if (typoIn(it.hayTags || '', x) || typoIn(it.hayX, x)) return 6;
+    return 0;
+  }
+
+  function run(idx, q, opts) {
+    opts = opts || {};
     var w = words(q), out = [];
     if (!w.length) return out;
-    idx.defs.forEach(function (d) {
-      var title = norm(d.name);
-      var fields = (d.fields || []).flatMap(function (f) { return [f.name].concat((f.options || []).map(function (o) { return o.label; })); });
-      var all = norm([d.name].concat(fields).join(' '));
-      if (w.every(function (x) { return (x[0] === '#' ? title : all).includes(x.replace(/^#/, '')); })) {
-        out.push({ kind: 'tag', def: d, score: w.every(function (x) { return title.includes(x.replace(/^#/, '')); }) ? 4 : 1 });
-      }
-    });
-    idx.tabs.forEach(function (t) {
-      var h = norm(t.name);
-      if (w.every(function (x) { return h.includes(x); })) out.push({ kind: 'tab', tab: t, score: 4 });
-    });
-    idx.items.forEach(function (it) {
-      var inT = 0;
-      var ok = w.every(function (x) {
-        if (x[0] === '#') return (it.hayTags || '').includes(x.slice(1));
-        if (it.hay.includes(x)) { inT++; return true; }
-        return it.hayX.includes(x);
+    var plain = w.map(function (x) { return x.replace(/^#/, ''); }).join(' ');
+    if (!opts.openOnly && !opts.tabId) {
+      idx.defs.forEach(function (d) {
+        var title = norm(d.name);
+        var fields = (d.fields || []).flatMap(function (f) { return [f.name].concat((f.options || []).map(function (o) { return o.label; })); });
+        var all = norm([d.name].concat(fields).join(' '));
+        if (w.every(function (x) { return (x[0] === '#' ? title : all).includes(x.replace(/^#/, '')); })) {
+          out.push({ kind: 'tag', def: d, score: title === plain ? 95 : w.every(function (x) { return title.includes(x.replace(/^#/, '')); }) ? 70 : 25, done: false, ord: 0, key: 'tag:' + d.id });
+        }
       });
-      if (ok) out.push({ kind: 'item', it: it, score: inT === w.length ? (it.hay.startsWith(w[0]) ? 3 : 2) : 1 });
+      idx.tabs.forEach(function (t) {
+        var h = norm(t.name);
+        if (w.every(function (x) { return h.includes(x); })) out.push({ kind: 'tab', tab: t, score: h === plain ? 95 : 70, done: false, ord: 0, key: 'tab:' + t.id });
+      });
+    }
+    idx.items.forEach(function (it) {
+      if (opts.openOnly && it.done) return;
+      if (opts.tabId && it.tabId !== opts.tabId) return;
+      var score = 0, ok = true;
+      for (var i = 0; i < w.length; i++) {
+        var s = wordScore(it, w[i]);
+        if (!s) { ok = false; break; }
+        score += s;
+      }
+      if (!ok) return;
+      if (it.hay === plain) score += 50;
+      else if (w.length > 1 && it.hay.startsWith(plain)) score += 30;
+      /* Mild recency: capture order values are epoch seconds; sibling orders are
+         small. Only the epoch-like ones count, capped so it never outranks a
+         better textual match. */
+      if (it.order > 1e9) score += Math.min(5, Math.max(0, (it.order - 1.7e9) / 1e8));
+      out.push({ kind: 'item', it: it, score: score, done: !!it.done, ord: it.order || 0, key: 'item:' + it.id });
     });
-    return out.sort(function (a, b) { return b.score - a.score; });
+    /* Done items sink below open ones; then score; then deterministic ties. */
+    return out.sort(function (a, b) {
+      return (a.done - b.done) || (b.score - a.score) || (b.ord - a.ord) ||
+        (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+    });
   }
 
   /* A slash-made line has no page of its own. Open its containing outline and show that line,
@@ -207,6 +272,19 @@
     return c;
   }
 
+  var RKEY = 'ultima.searchRecent';
+  function recents() {
+    try { var r = JSON.parse(localStorage.getItem(RKEY) || '[]'); return Array.isArray(r) ? r.filter(function (x) { return typeof x === 'string' && x; }).slice(0, 8) : []; }
+    catch (e) { return []; }
+  }
+  function remember(q) {
+    q = String(q || '').trim();
+    if (q.length < 2) return;
+    var r = recents().filter(function (x) { return norm(x) !== norm(q); });
+    r.unshift(q);
+    try { localStorage.setItem(RKEY, JSON.stringify(r.slice(0, 8))); } catch (e) { /* storage blocked */ }
+  }
+
   async function render(box) {
     var seq = U._renderSeq;
     var wrap = el('div', null, 'srch');
@@ -214,7 +292,8 @@
     inp.value = (history.state && history.state.searchQuery) || '';
     var list = el('div', null, 'srchres');
     var note = el('p', PROMPT, 'srchnote');
-    wrap.appendChild(note); wrap.appendChild(list);
+    var filters = el('div', null, 'srchfilters');
+    wrap.appendChild(filters); wrap.appendChild(note); wrap.appendChild(list);
     box.appendChild(wrap);
     var idx = await build(), t = 0;
     /* The router swaps the detached host in only after render resolves. Use its generation,
@@ -224,17 +303,46 @@
     more.type = 'button'; more.hidden = true;
     wrap.appendChild(more);
     var limit = PAGE, loadingFiles = idx.items.some(function (it) { return it.mediaIds.length; });
+    var openOnly = false, tabId = '';
+    function chip(label, on, fn) {
+      var c = el('button', label, 'sfchip' + (on ? ' on' : ''));
+      c.type = 'button'; c.setAttribute('aria-pressed', on ? 'true' : 'false');
+      c.addEventListener('click', function () { fn(); limit = PAGE; drawFilters(); draw(); });
+      return c;
+    }
+    function drawFilters() {
+      filters.textContent = '';
+      filters.appendChild(chip('All', !openOnly && !tabId, function () { openOnly = false; tabId = ''; }));
+      filters.appendChild(chip('Open only', openOnly, function () { openOnly = !openOnly; }));
+      idx.tabs.forEach(function (t) {
+        filters.appendChild(chip(t.name, tabId === t.id, function () { tabId = tabId === t.id ? '' : t.id; }));
+      });
+    }
+    drawFilters();
     function draw() {
       if (seq !== U._renderSeq) return;
       more.hidden = true;
       list.textContent = '';
       var q = inp.value, w = words(q);
-      if (!w.length) { note.textContent = PROMPT; note.hidden = false; return; }
-      var res = run(idx, q);
+      if (!w.length) {
+        note.textContent = PROMPT; note.hidden = false;
+        recents().forEach(function (r) {
+          var row = el('button', null, 'srow srecent');
+          row.type = 'button';
+          row.appendChild(el('span', '↺', 'srecent-ico'));
+          var main = el('span', null, 'smain');
+          main.appendChild(el('span', r, 'stitle'));
+          row.appendChild(main);
+          row.addEventListener('click', function () { inp.value = r; limit = PAGE; saveQuery(); draw(); });
+          list.appendChild(row);
+        });
+        return;
+      }
+      var res = run(idx, q, { openOnly: openOnly, tabId: tabId });
       note.hidden = res.length > 0;
       if (!res.length) { note.textContent = loadingFiles ? 'Checking attachment names…' : 'No results.'; return; }
       res.slice(0, limit).forEach(function (r) {
-        var row = el('button', null, 'srow');
+        var row = el('button', null, 'srow' + (r.done ? ' sdone' : ''));
         row.type = 'button';
         var dot = el('span', null, 'sdot');
         var main = el('span', null, 'smain');
@@ -243,11 +351,11 @@
           dot.style.setProperty('--c', r.def.color);
           title.appendChild(mark('#' + r.def.name, w.map(function (x) { return x.replace(/^#/, ''); })));
           main.appendChild(title); main.appendChild(el('span', 'Tag', 'spath'));
-          row.addEventListener('click', function () { U.go('t/' + r.def.id); });
+          row.addEventListener('click', function () { remember(q); U.go('t/' + r.def.id); });
         } else if (r.kind === 'tab') {
           title.appendChild(mark(r.tab.name, w));
           main.appendChild(title); main.appendChild(el('span', 'Home tab', 'spath'));
-          row.addEventListener('click', function () { U.go(r.tab.route || 'h/' + r.tab.id); });
+          row.addEventListener('click', function () { remember(q); U.go(r.tab.route || 'h/' + r.tab.id); });
         } else {
           var it = r.it;
           dot.style.setProperty('--c', it.tags.length ? it.tags[0].color : '#9aa0a6');
@@ -259,7 +367,7 @@
           var extraHit = it.extra.filter(function (x) { return w.some(function (y) { return norm(x).indexOf(y) >= 0; }) && !(it.hay.indexOf(w[0]) >= 0 && w.length === 1); })[0];
           if (extraHit) { var ex = el('span', null, 'sextra'); ex.appendChild(mark(extraHit.length > 90 ? extraHit.slice(0, 90) + '\u2026' : extraHit, w)); main.appendChild(ex); }
           if (it.tags.length) { var tr = el('span', null, 'stags'); it.tags.forEach(function (d) { tr.appendChild(tagChip(d)); }); main.appendChild(tr); }
-          row.addEventListener('click', function () { openItem(it); });
+          row.addEventListener('click', function () { remember(q); openItem(it); });
         }
         title.dir = 'auto';
         row.appendChild(dot); row.appendChild(main);
@@ -270,7 +378,7 @@
     more.addEventListener('click', function () { limit += PAGE; draw(); });
     function saveQuery() { history.replaceState(Object.assign({}, history.state, { searchQuery: inp.value }), ''); }
     inp.oninput = function () { limit = PAGE; saveQuery(); clearTimeout(t); t = setTimeout(draw, 100); };
-    inp.onkeydown = function (e) { if (e.key === 'Escape') { inp.value = ''; limit = PAGE; saveQuery(); clearTimeout(t); draw(); } };
+    inp.onkeydown = function (e) { if (e.key === 'Enter') remember(inp.value); if (e.key === 'Escape') { inp.value = ''; limit = PAGE; saveQuery(); clearTimeout(t); draw(); } };
     saveQuery(); draw();
     if (loadingFiles) addMedia(idx, function () { return seq === U._renderSeq; }).then(function () {
       loadingFiles = false;

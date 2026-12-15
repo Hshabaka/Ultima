@@ -47,3 +47,50 @@ test('fields normText and nextDay month-end clamp', () => {
   const iso = past.toISOString().slice(0, 10);
   assert.ok(Ultima.fields.nextDay(iso, 'month') >= new Date().toISOString().slice(0, 10));
 });
+
+function item(norm, id, title, extra = {}) {
+  return { id, title, extra: extra.extra || [], hay: norm(title),
+    hayTags: norm((extra.tags || []).join(' ')),
+    hayX: norm((extra.extra || []).concat(extra.tags || []).join(' ')),
+    done: !!extra.done, tabId: extra.tabId || '', order: extra.order || 0 };
+}
+
+test('ranking: exact > prefix > substring > tag > extra, done sinks last', () => {
+  const { run, norm } = core();
+  const idx = { defs: [], tabs: [], items: [
+    item(norm, 'extra', 'Groceries', { extra: ['dentist receipt'] }),
+    item(norm, 'tag', 'Appointment', { tags: ['Dentist'] }),
+    item(norm, 'sub', 'Call the dentist office'),
+    item(norm, 'prefix', 'Dentist appointment'),
+    item(norm, 'exact', 'Dentist'),
+    item(norm, 'doneExact', 'Dentist', { done: true })
+  ] };
+  assert.equal(run(idx, 'dentist').map(r => r.it.id).join(','),
+    'exact,prefix,sub,tag,extra,doneExact');
+});
+
+test('one-typo tolerance finds close matches below exact, short words stay exact', () => {
+  const { run, norm } = core();
+  const idx = { defs: [], tabs: [], items: [
+    item(norm, 'mahmoud', 'Call Mahmoud Raafat'),
+    item(norm, 'exact', 'Mahmod notes'),
+    item(norm, 'car', 'Car check')
+  ] };
+  const res = run(idx, 'mahmod');
+  assert.equal(res[0].it.id, 'exact');
+  assert.ok(res.some(r => r.it.id === 'mahmoud'));
+  assert.ok(run(idx, 'mhamoud').some(r => r.it.id === 'mahmoud')); /* swapped */
+  assert.equal(run(idx, 'cra').length, 0); /* 3 letters: no typo flood */
+});
+
+test('filters: openOnly and tabId, #tag still works', () => {
+  const { run, norm } = core();
+  const idx = { defs: [], tabs: [], items: [
+    item(norm, 'a', 'Dentist', { tabId: 'work', tags: ['Health'] }),
+    item(norm, 'b', 'Dentist', { tabId: 'home', done: true, tags: ['Health'] })
+  ] };
+  assert.equal(run(idx, 'dentist', { openOnly: true }).map(r => r.it.id).join(','), 'a');
+  assert.equal(run(idx, 'dentist', { tabId: 'home' }).map(r => r.it.id).join(','), 'b');
+  assert.equal(run(idx, '#health').length, 2);
+  assert.equal(run(idx, '#dentist').length, 0);
+});
