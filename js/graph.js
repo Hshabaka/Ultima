@@ -136,11 +136,11 @@
     var wrap = el('div', null, 'gwrap');
     var bar = el('div', null, 'gbar');
     var show = relationMode(), chips = {}, repaint;
-    /* Full label, then a short one only the narrowest header shows, so the path keeps its room. */
-    [['parent', 'Parent', 'Parent'], ['link', 'Reference', 'Refs'], ['tag', 'Tags', 'Tags']].forEach(function (p) {
-      var b = el('button', null, 'gchip' + (show[p[0]] ? ' on' : '')); b.type = 'button'; b.disabled = true; chips[p[0]] = b;
-      b.appendChild(el('span', p[1], 'glab'));
-      b.appendChild(el('span', p[2], 'glab-s'));
+    /* Relation chips reuse the Tasks filter style but still toggle without opening a menu. */
+    [['parent', 'Parent', 'up'], ['link', 'Reference', 'url'], ['tag', 'Tags', 'tag']].forEach(function (p) {
+      var b = el('button', null, 'tkfbtn gchip' + (show[p[0]] ? ' on' : '')); b.type = 'button'; b.disabled = true; chips[p[0]] = b;
+      if (U.fields && U.fields.svg) b.appendChild(U.fields.svg(p[2]));
+      b.appendChild(el('span', p[1], 'tkflab'));
       b.setAttribute('aria-label', p[1]); b.title = p[1];
       b.setAttribute('aria-pressed', String(show[p[0]]));
       b.addEventListener('click', function () {
@@ -150,19 +150,23 @@
       });
       bar.appendChild(b);
     });
-    /* One icon, same round look as the other icons: opens a small list for which tasks the map shows. The choice is kept on this device. */
-    var mode = taskMode(), NS = 'http://www.w3.org/2000/svg';
-    var tb = el('button', null, 'rbtn gtask'); tb.type = 'button'; tb.disabled = true; tb.setAttribute('aria-haspopup', 'menu'); tb.setAttribute('aria-expanded', 'false');
+    /* The tasks filter is a chip like its siblings: it opens a small list for which tasks the
+       map shows, and lights up like any non-default filter. The choice is kept on this device. */
+    var mode = taskMode();
+    var tb = el('button', null, 'tkfbtn gchip gtask'); tb.type = 'button'; tb.disabled = true; tb.setAttribute('aria-haspopup', 'menu'); tb.setAttribute('aria-expanded', 'false');
     tb.setAttribute('aria-label', 'Tasks in the graph'); tb.title = 'Tasks in the graph';
-    var sv = document.createElementNS(NS, 'svg');
-    ['viewBox', '0 0 24 24', 'fill', 'none', 'stroke', 'currentColor', 'stroke-width', '1.8', 'stroke-linecap', 'round', 'stroke-linejoin', 'round', 'aria-hidden', 'true'].forEach(function (v, i, a) { if (i % 2 === 0) sv.setAttribute(v, a[i + 1]); });
-    ['M4 6.5l1.6 1.6L8.5 5', 'M4 14.5l1.6 1.6 2.9-3.1', 'M12 6.5h8', 'M12 14.5h8', 'M4 20h16'].forEach(function (d) { var pa = document.createElementNS(NS, 'path'); pa.setAttribute('d', d); sv.appendChild(pa); });
-    tb.appendChild(sv);
-    var dot = el('span', null, 'gtdot'); tb.appendChild(dot);
-    var menu = el('div', null, 'gtmenu'); menu.hidden = true; menu.setAttribute('role', 'menu');
+    if (U.fields && U.fields.svg) tb.appendChild(U.fields.svg('checkbox'));
+    tb.appendChild(el('span', 'Tasks', 'tkflab'));
+    if (U.fields && U.fields.svg) tb.appendChild(U.fields.svg('chevd', 'tkfchev'));
+    /* The drop list is the shared pick list (plain rows, the current choice dotted), like the
+       Search and Tasks filter lists. */
+    var menu = el('div', null, 'abpick gtmenu'); menu.hidden = true; menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-label', 'Tasks in the graph');
     var opts = {};
     [['all', 'All tasks'], ['none', 'Hide tasks'], ['open', 'Remaining only']].forEach(function (p) {
-      var o = el('button', p[1], 'gtopt'); o.type = 'button'; o.setAttribute('role', 'menuitemradio'); opts[p[0]] = o;
+      var o = el('button', null, 'abp-row gtopt'); o.type = 'button'; o.setAttribute('role', 'menuitemradio'); opts[p[0]] = o;
+      o.appendChild(el('span', null, 'abp-dot'));
+      o.appendChild(el('span', p[1], 'abp-lab'));
       o.addEventListener('click', function () {
         closeMenu();
         if (p[0] === mode) return;
@@ -173,7 +177,7 @@
     });
     function mark() {
       Object.keys(opts).forEach(function (k) { opts[k].classList.toggle('on', k === mode); opts[k].setAttribute('aria-checked', String(k === mode)); });
-      dot.hidden = mode === 'all';
+      tb.classList.toggle('on', mode !== 'all');
       tb.title = 'Tasks in the graph: ' + (mode === 'all' ? 'all' : mode === 'none' ? 'hidden' : 'remaining only');
     }
     function closeMenu() { menu.hidden = true; tb.setAttribute('aria-expanded', 'false'); document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', esc, true); }
