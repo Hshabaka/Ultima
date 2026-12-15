@@ -883,10 +883,13 @@ main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 
 /* Graph page */
 /* The graph fills the viewport beneath the header; the nav floats over the canvas. */
-main#view:has(>.gwrap){padding-bottom:0}
+/* The Graph canvas ends before the nav row. Its live pixels must not feed the footer blur. */
+main#view:has(>.gwrap){padding-bottom:calc(8px + var(--nav-home-height) + env(safe-area-inset-bottom));overflow:hidden}
+body:has(#view>.gwrap)::before{display:none}
+body:has(#view>.gwrap) #bbar{bottom:calc(8px + env(safe-area-inset-bottom))}
 .gwrap{position:relative;height:100%;display:flex;flex-direction:column}
-.gbar{display:flex;gap:6px;padding:2px 12px 6px;flex:none}
-.gchip{height:30px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--muted);font:inherit;font-size:13px;cursor:pointer}
+.gbar{display:flex;flex-wrap:wrap;gap:4px 6px;padding:2px 12px 6px;flex:none}
+.gchip{height:30px;padding:0 clamp(5px,2%,14px);border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--muted);font:inherit;font-size:13px;cursor:pointer}
 .gchip.on{background:var(--chipbg);color:var(--fg);box-shadow:var(--chsh)}
 .gbar{position:relative;align-items:center}
 .gbar .gtask{margin-left:auto;flex:none}
