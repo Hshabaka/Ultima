@@ -136,8 +136,12 @@
     var wrap = el('div', null, 'gwrap');
     var bar = el('div', null, 'gbar');
     var show = relationMode(), chips = {}, repaint;
-    [['parent', 'Parent'], ['link', 'Reference'], ['tag', 'Tags']].forEach(function (p) {
-      var b = el('button', p[1], 'gchip' + (show[p[0]] ? ' on' : '')); b.type = 'button'; b.disabled = true; chips[p[0]] = b;
+    /* Full label, then a short one only the narrowest header shows, so the path keeps its room. */
+    [['parent', 'Parent', 'Parent'], ['link', 'Reference', 'Refs'], ['tag', 'Tags', 'Tags']].forEach(function (p) {
+      var b = el('button', null, 'gchip' + (show[p[0]] ? ' on' : '')); b.type = 'button'; b.disabled = true; chips[p[0]] = b;
+      b.appendChild(el('span', p[1], 'glab'));
+      b.appendChild(el('span', p[2], 'glab-s'));
+      b.setAttribute('aria-label', p[1]); b.title = p[1];
       b.setAttribute('aria-pressed', String(show[p[0]]));
       b.addEventListener('click', function () {
         show[p[0]] = !show[p[0]];
