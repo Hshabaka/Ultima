@@ -1249,9 +1249,38 @@ body:has(.hts-mouse:not([hidden],.hts-reveal)) #homebtn{pointer-events:auto}
 #bbar:has(>#tagsbtn:first-child + #homebtn + #graphbtn + #searchbtn:last-child){padding-inline-start:calc(var(--nav-side-space,52px) * var(--hts-unit,1))}
 @media (pointer:coarse){#bbar{--nav-side-space:56px}}
 @media (pointer:fine){#bbar{--nav-side-space:61px}}
-/* Search filter bar: three drop lists in the Tasks-page filter style */
-.srchfilters{display:flex;flex-wrap:wrap;gap:6px;padding:10px 6px 2px}
-.srchmenu{margin:8px 6px 2px}
+/* Graph relation chips and the tasks menu ride in the top bar beside the path, like the
+   Search filters; the menu opens right under the bar. */
+#hbar:has(.gbar) #pathbox{flex:0 1 auto}
+#hbar:has(.gbar) #hright{margin-inline-start:auto}
+#hbar .gbar{position:static;flex-wrap:nowrap;gap:4px;padding:0;flex:none}
+#hbar .gbar .gtask{margin-left:0}
+#hbar .gtmenu{position:fixed;top:calc(var(--hh) + 6px + env(safe-area-inset-top));right:10px;left:auto;z-index:36}
+@media (max-width:625px){#hbar:has(.gbar){padding-inline:6px;gap:5px}
+  #hbar:has(.gbar) #pathbox{padding-inline:6px}
+  #hbar:has(.gbar) #hright{gap:6px}
+  #hbar .gbar{min-width:0}
+  #hbar .gbar .gchip{height:28px;padding:0 8px;font-size:12px}
+  #hbar .gbar .gtask{width:30px;height:30px}
+  #hbar .gbar .gtask svg{width:17px;height:17px}}
+@media (max-width:420px){#hbar:has(.gbar) #hright .rbtn{width:30px;height:30px}
+  #hbar:has(.gbar) #hright :is(#spin,#od-clock-ring){width:30px;height:30px}
+  #hbar .gbar .gchip{padding:0 7px;font-size:11.5px}}
+/* Search filter chips ride in the top bar beside the search box (same idea as the Tasks counts);
+   their drop list opens right under the bar, above the results, wherever they scrolled to. */
+#hbar:has(.srchfilters) #pathbox{flex:0 1 auto}
+#hbar:has(.srchfilters) #hright{margin-inline-start:auto}
+.srchfilters{flex:none;display:flex;align-items:center;gap:6px}
+.srchmenu{position:fixed;top:calc(var(--hh) + 6px + env(safe-area-inset-top));left:10px;right:10px;z-index:36;margin:0}
+@media (max-width:625px){#hbar:has(.srchfilters){padding-inline:6px;gap:5px}
+  #hbar:has(.srchfilters) #pathbox{padding-inline:6px}
+  #hbar:has(.srchfilters) #hright{gap:6px}
+  .srchfilters{gap:4px;min-width:0}
+  .srchfilters .tkfbtn{padding:0 7px;gap:4px;height:28px;border-radius:14px;font-size:12px}
+  .srchfilters .tkfbtn svg{width:13px;height:13px}
+  .srchfilters .tkfbtn .tkfchev{display:none}}
+@media (max-width:420px){#hbar:has(.srchfilters) #hright .rbtn{width:30px;height:30px}
+  #hbar:has(.srchfilters) #hright :is(#spin,#od-clock-ring){width:30px;height:30px}}
 .sgroup{display:flex;align-items:center;gap:8px;padding:14px 6px 4px;color:var(--muted);font-size:12.5px;font-weight:600;letter-spacing:.02em}
 .sgroup-dot{flex:none;width:9px;height:9px;border-radius:50%;background:var(--c,#9aa0a6);box-shadow:0 0 0 3px color-mix(in srgb,var(--c,#9aa0a6) 22%,transparent)}
 .sgroup-lab{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

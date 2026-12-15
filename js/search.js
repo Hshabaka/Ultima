@@ -344,8 +344,19 @@
     var list = el('div', null, 'srchres');
     var note = el('p', PROMPT, 'srchnote');
     var filters = el('div', null, 'srchfilters');
-    wrap.appendChild(filters); wrap.appendChild(note); wrap.appendChild(list);
+    var menuSlot = el('div', null, 'srchmenuslot');
+    wrap.appendChild(menuSlot); wrap.appendChild(note); wrap.appendChild(list);
     box.appendChild(wrap);
+    /* The filter chips ride in the top bar, next to the search box, like the
+       Tasks counts; the path bar drops them again once the view changes. */
+    var hbarEl = document.getElementById('hbar'), hright = document.getElementById('hright');
+    if (hbarEl && hright) {
+      var oldFilters = hbarEl.querySelector('.srchfilters');
+      if (oldFilters) oldFilters.remove();
+      hbarEl.insertBefore(filters, hright);
+    } else {
+      wrap.insertBefore(filters, menuSlot);
+    }
     var idx = await build(), t = 0;
     /* The router swaps the detached host in only after render resolves. Use its generation,
        not DOM attachment, to tell whether a later navigation replaced this render. */
@@ -358,15 +369,14 @@
        Scope options are read from the live Home tabs, so a renamed tab
        renames itself here. */
     var scope = 'all', group = 'none', completed = 'show', openMenu = null;
-    var menuSlot = el('div', null, 'srchmenuslot');
-    filters.after(menuSlot);
+    /* Chip names stay short (All, Group, Done); the drop list keeps the full wording. */
     function filterGroups() {
       return [
         { key: 'scope', label: 'Search in', icon: 'home', value: scope, opts: scopeOptions(idx.homeTabs) },
-        { key: 'group', label: 'Group', icon: 'hash', value: group, opts: [
+        { key: 'group', label: 'Group', short: 'Group', icon: 'hash', value: group, opts: [
           { key: 'none', label: 'No grouping', hint: 'Ranked' },
           { key: 'tag', label: 'Group by tag', hint: 'Group' } ] },
-        { key: 'completed', label: 'Completed', icon: 'checkbox', value: completed, opts: [
+        { key: 'completed', label: 'Completed', short: 'Done', icon: 'checkbox', value: completed, opts: [
           { key: 'show', label: 'Show completed', hint: 'Completed' },
           { key: 'hide', label: 'Hide completed', hint: 'Completed' } ] }
       ];
@@ -387,7 +397,7 @@
         b.setAttribute('aria-haspopup', 'listbox');
         b.setAttribute('aria-expanded', openMenu === g.key ? 'true' : 'false');
         if (U.fields && U.fields.svg) b.appendChild(U.fields.svg(g.icon));
-        b.appendChild(el('span', cur.label, 'tkflab'));
+        b.appendChild(el('span', g.short || cur.label, 'tkflab'));
         if (U.fields && U.fields.svg) b.appendChild(U.fields.svg('chevd', 'tkfchev'));
         b.addEventListener('click', function (e) {
           e.stopPropagation();

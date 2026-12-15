@@ -184,7 +184,17 @@
     bar.appendChild(tb); bar.appendChild(menu);
     var cv = el('canvas', null, 'gcv');
     var cap = el('p', 'Loading\u2026', 'gcap');
-    wrap.appendChild(bar); wrap.appendChild(cv); wrap.appendChild(cap);
+    /* The relation chips and the tasks menu ride in the top bar beside the path,
+       like the Search filters; the path bar drops them again once the view changes. */
+    var hbarEl = document.getElementById('hbar'), hright = document.getElementById('hright');
+    if (hbarEl && hright) {
+      var oldBar = hbarEl.querySelector('.gbar');
+      if (oldBar) oldBar.remove();
+      hbarEl.insertBefore(bar, hright);
+    } else {
+      wrap.appendChild(bar);
+    }
+    wrap.appendChild(cv); wrap.appendChild(cap);
     box.appendChild(wrap);
     /* Give the route a paint before reading the local graph, including on large stores. */
     requestAnimationFrame(function () {
