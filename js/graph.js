@@ -192,6 +192,7 @@
         if (!cv.isConnected) return;
         try {
           var G = await build(mode);
+          await new Promise(function (ready) { requestAnimationFrame(ready); });
           if (!cv.isConnected) return;
           cap.hidden = true;
           repaint = mount(cv, G, show, closeMenu);
@@ -352,7 +353,6 @@
       raf = 0;
       if (!cv.isConnected) { stop(); return; }
       if (document.hidden) return;
-      if (!W) { size(); draw(); wake(); return; }
       if (alpha > 0.025 && now - lastPhysics >= 15) {
         var until = performance.now() + 3, steps = touched || N.length > MAX ? 1 : 3;
         do { step(now); alpha *= touched ? 0.945 : 0.965; } while (--steps && performance.now() < until);
@@ -382,7 +382,7 @@
     stopView = stop; liveWake = wake;
     window.addEventListener('hashchange', leaving);
     if (window.ResizeObserver) {
-      ro = new ResizeObserver(function () { if (cv.isConnected) { if (W) size(); wake(); } else stop(); });
+      ro = new ResizeObserver(function () { if (cv.isConnected) { size(); wake(); } else stop(); });
       ro.observe(cv);
     }
     wake();
