@@ -1265,7 +1265,17 @@ body:has(.hts-mouse:not([hidden],.hts-reveal)) #homebtn{pointer-events:auto}
   #hbar .gbar .gtask svg{width:17px;height:17px}}
 @media (max-width:420px){#hbar:has(.gbar) #hright .rbtn{width:30px;height:30px}
   #hbar:has(.gbar) #hright :is(#spin,#od-clock-ring){width:30px;height:30px}
-  #hbar .gbar .gchip{padding:0 7px;font-size:11.5px}}
+  #hbar:has(.gbar) #pathbox{padding-inline:4px}
+  #hbar .gbar{gap:3px}
+  #hbar .gbar .gchip{padding:0 6px;font-size:11.5px}
+  #hbar .gbar .gtask{width:28px;height:28px}}
+/* Narrowest phones: the Relation chips shorten so the Graph title stays whole. */
+#hbar .gbar .glab-s{display:none}
+@media (max-width:380px){#hbar:has(.gbar){padding-inline:5px}
+  #hbar:has(.gbar) #hright{gap:5px}
+  #hbar .gbar .glab{display:none}
+  #hbar .gbar .glab-s{display:inline}
+  #hbar .gbar .gchip{font-size:11px}}
 /* Search filter chips ride in the top bar beside the search box (same idea as the Tasks counts);
    their drop list opens right under the bar, above the results, wherever they scrolled to. */
 #hbar:has(.srchfilters) #pathbox{flex:0 1 auto}
