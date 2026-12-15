@@ -1189,9 +1189,12 @@ body:has(>.addbar:not([hidden])){--view-bottom:calc(78px + var(--nav-home-height
 /* The shared scroll inset already clears the fixed composer; do not stack the old view spacers on it. */
 body:has(>.addbar:not([hidden])) #view :is(.home:has(.outline),.outline){padding-bottom:0}
 body:has(>.otool:not([hidden])){--view-bottom:calc(86px + var(--nav-home-height) + env(safe-area-inset-bottom))}
+/* The strip also seals the gap below the icons: an opaque page-colour band runs to the
+   screen edge, so scrolling text never shows sharp below the bar. */
 body:not(.kbopen)::before{
-  content:"";position:fixed;left:0;right:0;bottom:calc(14px + env(safe-area-inset-bottom));
-  height:var(--nav-home-height);z-index:29;pointer-events:none;background:color-mix(in srgb,var(--bg) 52%,transparent);
+  content:"";position:fixed;left:0;right:0;bottom:0;
+  height:calc(14px + env(safe-area-inset-bottom) + var(--nav-home-height));z-index:29;pointer-events:none;
+  background:linear-gradient(to top,var(--bg) 0,var(--bg) calc(14px + env(safe-area-inset-bottom)),color-mix(in srgb,var(--bg) 52%,transparent) calc(14px + env(safe-area-inset-bottom)));
   -webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
 }
 /* Remove the visual scrollbar on touch screens without changing any scroll container's overflow. */
