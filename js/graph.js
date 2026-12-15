@@ -18,7 +18,7 @@
   function setTaskMode(v) { try { localStorage.setItem(TKEY, v); } catch (e) { /* storage blocked */ } }
 
   /* One of each for the whole app: a render replaces them, so revisiting the page never stacks them up. */
-  var liveWake = null, ro = null;
+  var liveWake = null, stopView = null;
   var RKEY = 'ultima.graph.relations';
   function relationMode() {
     var saved;
@@ -28,9 +28,10 @@
   document.addEventListener('visibilitychange', function () { if (!document.hidden && liveWake) liveWake(); });
 
   async function build(mode) {
-    var tree = await U.tree.load(), defs = await U.tags.list(), byTag = {};
+    var [tree, defs, recs, tabs] = await Promise.all([U.tree.load(), U.tags.list(), U.data.list(U.tags.TDIR),
+      U.home && U.home.load ? U.home.load() : []]);
+    var byTag = {}, tdata = {};
     defs.forEach(function (d) { byTag[d.id] = d; });
-    var recs = await U.data.list(U.tags.TDIR), tdata = {};
     recs.forEach(function (r) { var d = U.tags.parseData(r); tdata[d.id] = d; });
     var live = {}, kids = {}, hide = {};
     Object.keys(tree.nodes).forEach(function (id) {
@@ -41,8 +42,6 @@
       if (!ok) return;
       live[id] = n;
     });
-    /* Home tabs are the first level under Home: top-level pages hang on their tab (no tab field = Not defined). */
-    var tabs = U.home && U.home.load ? await U.home.load() : [];
     /* Task lines are the same ones the Tasks page lists. A hidden task drops out; its other children stay as dots but get no Parent line, since nothing in the data connects them to anyone else. */
     if (mode !== 'all' && U.tasksHub && U.tasksHub.buildFrom) {
       U.tasksHub.buildFrom(tree, defs, tdata, tabs).forEach(function (t) {
@@ -110,13 +109,12 @@
     links.forEach(function (l) { edges.push({ a: idx[l[0]], b: idx[l[1]], type: 'link' }); });
     tagEdges.forEach(function (e) { edges.push({ a: idx['n' + e[0]], b: idx['t' + e[1]], type: 'tag' }); });
     edges.forEach(function (e) { nodes[e.a].deg++; nodes[e.b].deg++; });
-    if (nodes.length > MAX) {
-      var keep = [], optional = [];
-      nodes.forEach(function (n) { (n.required || n.kind === 'root' || n.kind === 'tab' ? keep : optional).push(n); });
-      optional.sort(function (a, b) { return b.deg - a.deg; });
-      nodes = keep.concat(optional.slice(0, Math.max(0, MAX - keep.length)));
-    }
-    /* rebuild index and edges (works for capped and uncapped) */
+    if (nodes.length <= MAX) return { nodes: nodes, edges: edges };
+    var keep = [], optional = [];
+    nodes.forEach(function (n) { (n.required || n.kind === 'root' || n.kind === 'tab' ? keep : optional).push(n); });
+    optional.sort(function (a, b) { return b.deg - a.deg; });
+    nodes = keep.concat(optional.slice(0, Math.max(0, MAX - keep.length)));
+    /* Rebuild index and edges only for the capped graph. */
     var map = {}; nodes.forEach(function (n, i) { map[n.key] = i; });
     var E = [];
     Object.keys(need).forEach(function (id) {
@@ -129,28 +127,26 @@
     tagEdges.forEach(function (e) { if (map['n' + e[0]] != null && map['t' + e[1]] != null) E.push({ a: map['n' + e[0]], b: map['t' + e[1]], type: 'tag' }); });
     nodes.forEach(function (n) { n.deg = 0; });
     E.forEach(function (e) { nodes[e.a].deg++; nodes[e.b].deg++; });
-    return { nodes: nodes, edges: E, current: null };
+    return { nodes: nodes, edges: E };
   }
 
-  function css(name, fb) { var v = getComputedStyle(document.documentElement).getPropertyValue(name).trim(); return v || fb; }
-
-  async function render(box) {
+  function render(box) {
     var wrap = el('div', null, 'gwrap');
     var bar = el('div', null, 'gbar');
-    var show = relationMode(), chips = {};
+    var show = relationMode(), chips = {}, repaint;
     [['parent', 'Parent'], ['link', 'Reference'], ['tag', 'Tags']].forEach(function (p) {
       var b = el('button', p[1], 'gchip' + (show[p[0]] ? ' on' : '')); b.type = 'button'; b.disabled = true; chips[p[0]] = b;
       b.setAttribute('aria-pressed', String(show[p[0]]));
       b.addEventListener('click', function () {
         show[p[0]] = !show[p[0]];
         try { localStorage.setItem(RKEY, JSON.stringify(show)); } catch (e) { /* storage blocked */ }
-        b.classList.toggle('on', show[p[0]]); b.setAttribute('aria-pressed', String(show[p[0]])); draw();
+        b.classList.toggle('on', show[p[0]]); b.setAttribute('aria-pressed', String(show[p[0]])); repaint();
       });
       bar.appendChild(b);
     });
     /* One icon, same round look as the other icons: opens a small list for which tasks the map shows. The choice is kept on this device. */
     var mode = taskMode(), NS = 'http://www.w3.org/2000/svg';
-    var tb = el('button', null, 'rbtn gtask'); tb.type = 'button'; tb.setAttribute('aria-haspopup', 'menu'); tb.setAttribute('aria-expanded', 'false');
+    var tb = el('button', null, 'rbtn gtask'); tb.type = 'button'; tb.disabled = true; tb.setAttribute('aria-haspopup', 'menu'); tb.setAttribute('aria-expanded', 'false');
     tb.setAttribute('aria-label', 'Tasks in the graph'); tb.title = 'Tasks in the graph';
     var sv = document.createElementNS(NS, 'svg');
     ['viewBox', '0 0 24 24', 'fill', 'none', 'stroke', 'currentColor', 'stroke-width', '1.8', 'stroke-linecap', 'round', 'stroke-linejoin', 'round', 'aria-hidden', 'true'].forEach(function (v, i, a) { if (i % 2 === 0) sv.setAttribute(v, a[i + 1]); });
@@ -188,23 +184,54 @@
     var cap = el('p', 'Loading\u2026', 'gcap');
     wrap.appendChild(bar); wrap.appendChild(cv); wrap.appendChild(cap);
     box.appendChild(wrap);
-    var G = await build(mode);
+    /* Give the route a paint before reading the local graph, including on large stores. */
+    requestAnimationFrame(function () {
+      if (!cv.isConnected) return;
+      if (stopView) stopView();
+      setTimeout(async function () {
+        if (!cv.isConnected) return;
+        try {
+          var G = await build(mode);
+          await new Promise(function (ready) { requestAnimationFrame(ready); });
+          if (!cv.isConnected) return;
+          cap.hidden = true;
+          repaint = mount(cv, G, show, closeMenu);
+          Object.keys(chips).forEach(function (key) { chips[key].disabled = false; });
+          tb.disabled = false;
+        } catch (e) {
+          if (!cv.isConnected) return;
+          cv.hidden = true; cap.hidden = false; cap.textContent = 'Graph could not load.';
+        }
+      }, 0);
+    });
+  }
+
+  function mount(cv, G, show, closeMenu) {
     var N = G.nodes, E = G.edges;
     var structural = new Set(E.filter(function (e) { return e.type === 'parent'; }).map(function (e) {
       return Math.min(e.a, e.b) + ':' + Math.max(e.a, e.b);
     }));
-    if (!N.length) { cap.textContent = 'Nothing to connect yet.'; cv.hidden = true; return; }
-    cap.hidden = true;                                       /* no count strip: the map takes the space */
 
-    /* start positions: spread on a ring, repeatable */
-    N.forEach(function (n, i) { var a = i * 2.399963, r = 14 * Math.sqrt(i + 1); n.x = Math.cos(a) * r; n.y = Math.sin(a) * r; n.vx = 0; n.vy = 0; n.r = n.kind === 'root' ? 10 : n.kind === 'tab' ? 8 : n.kind === 'tag' ? 6 : 4 + Math.min(7, Math.sqrt(n.deg) * 2); });
+    /* Deterministic starting positions are useful immediately. Settle them across paints, not while routing. */
+    N.forEach(function (n, i) {
+      var a = i * 2.399963, r = 14 * Math.sqrt(i + 1);
+      n.x = Math.cos(a) * r; n.y = Math.sin(a) * r; n.vx = 0; n.vy = 0;
+      n.r = n.kind === 'root' ? 10 : n.kind === 'tab' ? 8 : n.kind === 'tag' ? 6 : 4 + Math.min(7, Math.sqrt(n.deg) * 2);
+      n.text = n.label.length > 22 ? n.label.slice(0, 21) + '\u2026' : n.label;
+    });
     var ctx = cv.getContext('2d'), W = 0, H = 0, dpr = Math.min(2, window.devicePixelRatio || 1);
-    var view = { x: 0, y: 0, k: 1 }, alpha = 1, running = false, drag = null, moved = 0;
-    var pts = {}, pinch = null, sel = null, touched = false;
+    var view = { x: 0, y: 0, k: 1 }, alpha = 0.72, raf = 0, drag = null;
+    var pts = new Map(), pinch = null, touched = false, ro = null, lastPhysics = 0;
+    var vel = { x: 0, y: 0 }, zt = null;
 
     function size() {
-      var r = cv.getBoundingClientRect(); W = Math.max(1, r.width); H = Math.max(1, r.height);
+      var r = cv.getBoundingClientRect(), w = Math.max(1, r.width), h = Math.max(1, r.height);
+      if (W === w && H === h) return;
+      var first = !W;
+      if (!first && touched) { view.x += (w - W) / 2; view.y += (h - H) / 2; zt = null; }
+      W = w; H = h;
       cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+      if (first || !touched) fit();
     }
     /* where the whole map sits centered: the zoom and the map point that belongs at the middle of the canvas */
     /* the canvas runs to the bottom of the screen, under the floating icons: the map centers in the safe area above them */
@@ -219,11 +246,12 @@
       var w = Math.max(60, x1 - x0), h = Math.max(60, y1 - y0);
       return { k: Math.max(0.1, Math.min(2.2, Math.min((W - 150) / w, (H - pad - 16) / h))), cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, px: W / 2, py: (H - pad) / 2 };
     }
-    function fit() {
-      var t = fitTarget();
-      view.k = t.k; view.x = t.px - t.cx * view.k; view.y = t.py - t.cy * view.k;
+    function fit(amount) {
+      var t = fitTarget(), a = amount == null ? 1 : amount;
+      view.k += (t.k - view.k) * a;
+      view.x += (t.px - t.cx * t.k - view.x) * a; view.y += (t.py - t.cy * t.k - view.y) * a;
     }
-    function step() {
+    function step(now) {
       var i, j, a, b, dx, dy, d, f, n = N.length;
       function repel(a, b) {
         var dx = b.x - a.x, dy = b.y - a.y, d2 = dx * dx + dy * dy + 0.01;
@@ -250,30 +278,36 @@
         a = N[e.a]; b = N[e.b]; dx = b.x - a.x; dy = b.y - a.y; d = Math.sqrt(dx * dx + dy * dy) + 0.01;
         /* Tighten only the stretched springs attached to the dot being dragged. */
         f = (d - (e.type === 'tag' ? 70 : 50)) * 0.03;
-        if (f > 0 && drag && drag.tx != null && (a === drag.node || b === drag.node)) f *= 1.15;
+        if (f > 0 && drag && drag.moved && (a === drag.node || b === drag.node)) f *= 1.15;
         dx = dx / d * f; dy = dy / d * f;
         a.vx += dx; a.vy += dy; b.vx -= dx; b.vy -= dy;
       });
-      var e2 = 0;
       N.forEach(function (p) {
-        p.vx -= p.x * 0.004; p.vy -= p.y * 0.004;
-        if (p === (drag && drag.node)) { p.vx = 0; p.vy = 0; return; }
-        p.vx *= 0.8; p.vy *= 0.8;
-        if (p.vx > 6) p.vx = 6; else if (p.vx < -6) p.vx = -6; if (p.vy > 6) p.vy = 6; else if (p.vy < -6) p.vy = -6;
-        p.x += p.vx * alpha; p.y += p.vy * alpha; e2 += p.vx * p.vx + p.vy * p.vy;
+        if (drag && p === drag.node) { p.vx = 0; p.vy = 0; return; }
+        /* Restore the spring force over several frames after letting go, rather than yanking the dot back. */
+        var release = p.releasedAt == null ? 1 : Math.min(1, (now - p.releasedAt) / 340);
+        if (release === 1) p.releasedAt = null;
+        var ease = release * release;
+        p.vx = Math.max(-6, Math.min(6, (p.vx - p.x * 0.004) * 0.8)) * ease;
+        p.vy = Math.max(-6, Math.min(6, (p.vy - p.y * 0.004) * 0.8)) * ease;
+        p.x += p.vx * alpha; p.y += p.vy * alpha;
       });
-      return e2 / N.length;
     }
     /* dots grow with the zoom only up to 1.5x, so zooming in does not turn them into huge discs */
     function rr(n) { return view.k > 1.5 ? n.r * 1.5 / view.k : n.r; }
     function draw() {
+      var style = getComputedStyle(document.documentElement);
+      function css(name, fb) { return style.getPropertyValue(name).trim() || fb; }
       var fg = css('--fg', '#1b1c1e'), mu = css('--muted', '#5a5d62'), tl = css('--teal', '#0b625b'), bg = css('--bg', '#f3f3f1');
       var tabFill = 'color-mix(in srgb, ' + tl + ' 76%, ' + bg + ')';
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
-      ctx.translate(view.x, view.y); ctx.scale(view.k, view.k);
+      var k = view.k, x0 = -view.x / k, x1 = (W - view.x) / k, y0 = -view.y / k, y1 = (H - view.y) / k, margin = 24 / k + 18;
+      ctx.translate(view.x, view.y); ctx.scale(k, k);
       E.forEach(function (e) {
         if (!show[e.type]) return;
         var a = N[e.a], b = N[e.b];
+        if (Math.max(a.x, b.x) < x0 - margin || Math.min(a.x, b.x) > x1 + margin ||
+            Math.max(a.y, b.y) < y0 - margin || Math.min(a.y, b.y) > y1 + margin) return;
         ctx.lineWidth = (e.type === 'parent' ? 1.7 : e.type === 'link' ? 1.5 : 1.1) / view.k;
         ctx.strokeStyle = mu; ctx.globalAlpha = e.type === 'parent' ? 0.84 : 0.34;
         ctx.setLineDash(e.type === 'link' ? [6 / view.k, 4 / view.k] : []);
@@ -299,54 +333,58 @@
         ctx.fillStyle = n.kind === 'tag' ? n.color : n.kind === 'root' || n.kind === 'tab' ? tl : fg;
         if (n.kind === 'tab') ctx.fillStyle = tabFill;  /* shade of Home, opaque so lines do not show through */
         ctx.fill();
-        if (n === sel || (G.current && n.kind === 'page' && G.current === n.id)) { ctx.lineWidth = 2 / view.k; ctx.strokeStyle = tl; ctx.beginPath(); ctx.arc(n.x, n.y, rr(n) + 3, 0, 6.2832); ctx.stroke(); }
       });
-      if (view.k > 0.7 || N.length < 40) {
-        ctx.font = (11 / Math.max(view.k, 0.9)) + 'px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      /* 11px at normal size; the canvas transform also scales the label and its outline when zooming out. */
+      var labelScale = Math.min(k, 1), labelOpacity = N.length < 40 ? 1 : Math.min(1, Math.max(0, (k - 0.36) / 0.20));
+      if (labelOpacity > 0) {
+        ctx.font = (11 * labelScale / k) + 'px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+        ctx.lineWidth = 3 * labelScale / k; ctx.strokeStyle = bg; ctx.globalAlpha = labelOpacity;
         N.forEach(function (n) {
-          var t = n.label.length > 22 ? n.label.slice(0, 21) + '\u2026' : n.label;
-          ctx.lineWidth = 3 / view.k; ctx.strokeStyle = bg; ctx.strokeText(t, n.x, n.y + rr(n) + 2);
-          ctx.fillStyle = n.kind === 'tag' ? n.color : fg; ctx.fillText(t, n.x, n.y + rr(n) + 2);
+          if (n.x < x0 - 145 / k || n.x > x1 + 145 / k || n.y < y0 - margin || n.y > y1) return;
+          var y = n.y + rr(n) + 2;
+          ctx.strokeText(n.text, n.x, y);
+          ctx.fillStyle = n.kind === 'tag' ? n.color : fg; ctx.fillText(n.text, n.x, y);
         });
+        ctx.globalAlpha = 1;
       }
     }
-    var frames = 0;
-    var vel = { x: 0, y: 0 }, zt = null;
-    /* One animation loop at the screen's own rate. It draws once per frame, eases everything (dragged dot, pan, zoom)
-       and stops by itself when the map is still, the page is left or the app is hidden. Any touch wakes it again. */
-    function frame() {
-      if (!cv.isConnected || document.hidden) { running = false; return; }
-      step(); var busy = !!drag || !!pinch;
-      alpha = Math.max(0.02, alpha * 0.99);
-      frames++;
-      if (drag && drag.node && drag.tx != null) {                    /* the dragged dot follows the finger smoothly */
-        var dn = drag.node; dn.x += (drag.tx - dn.x) * 0.3; dn.y += (drag.ty - dn.y) * 0.3;
+    /* One paint at most per frame; never do a long pre-settle loop on the Home-to-Graph path. */
+    function frame(now) {
+      raf = 0;
+      if (!cv.isConnected) { stop(); return; }
+      if (document.hidden) return;
+      if (alpha > 0.025 && now - lastPhysics >= 15) {
+        var until = performance.now() + 3, steps = touched || N.length > MAX ? 1 : 3;
+        do { step(now); alpha *= touched ? 0.945 : 0.965; } while (--steps && performance.now() < until);
+        lastPhysics = now;
+        if (!touched) fit(0.16);
       }
-      if (!drag && (Math.abs(vel.x) > 0.15 || Math.abs(vel.y) > 0.15)) {   /* the pan keeps gliding a little after release */
-        view.x += vel.x; view.y += vel.y; vel.x *= 0.92; vel.y *= 0.92; busy = true;
+      if (!drag && !pinch && (Math.abs(vel.x) > 0.15 || Math.abs(vel.y) > 0.15)) {
+        view.x += vel.x; view.y += vel.y; vel.x *= 0.92; vel.y *= 0.92;
       } else if (!drag) { vel.x = 0; vel.y = 0; }
       if (zt) {
-        view.k += (zt.k - view.k) * 0.28; view.x = zt.px - zt.wx * view.k; view.y = zt.py - zt.wy * view.k;
-        if (Math.abs(zt.k - view.k) < 0.002) zt = null; else busy = true;
+        var done = Math.abs(zt.k - view.k) < 0.002 && Math.abs(zt.px - zt.wx * zt.k - view.x) < 0.25 && Math.abs(zt.py - zt.wy * zt.k - view.y) < 0.25;
+        view.k += (zt.k - view.k) * (done ? 1 : 0.28);
+        view.x += (zt.px - zt.wx * view.k - view.x) * (done ? 1 : 0.28);
+        view.y += (zt.py - zt.wy * view.k - view.y) * (done ? 1 : 0.28);
+        if (done) zt = null;
       }
       draw();
-      if (!busy && alpha < 0.05 && frames > 10) { running = false; return; }
-      requestAnimationFrame(frame);
+      if (alpha > 0.025 || zt || (!drag && (Math.abs(vel.x) > 0.15 || Math.abs(vel.y) > 0.15))) wake();
     }
-    function wake() { if (!running && cv.isConnected) { running = true; requestAnimationFrame(frame); } }
-    liveWake = wake;
-
-    size(); fit();
+    function wake() { if (!raf && cv.isConnected && !document.hidden) raf = requestAnimationFrame(frame); }
+    function leaving() { if (location.hash !== '#/graph') stop(); }
+    function stop() {
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0; if (ro) ro.disconnect(); closeMenu(); window.removeEventListener('hashchange', leaving);
+      if (stopView === stop) { stopView = null; liveWake = null; }
+    }
+    stopView = stop; liveWake = wake;
+    window.addEventListener('hashchange', leaving);
     if (window.ResizeObserver) {
-      if (ro) ro.disconnect();
-      ro = new ResizeObserver(function () { if (!cv.isConnected) return; size(); if (!touched) fit(); draw(); });
+      ro = new ResizeObserver(function () { if (cv.isConnected) { size(); wake(); } else stop(); });
       ro.observe(cv);
     }
-    setTimeout(function () { size(); if (!touched) fit(); draw(); }, 60);
-    /* settle without animation first for small maps, so there is something steady to look at at once */
-    for (var s = 0, warm = N.length > MAX ? 4 : 220; s < warm; s++) { step(); alpha = Math.max(0.05, alpha * 0.985); }
-    fit(); alpha = 0.05; draw();
-    Object.keys(chips).forEach(function (key) { chips[key].disabled = false; });
     wake();
 
     function pos(ev) { var r = cv.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; }
@@ -356,52 +394,90 @@
       N.forEach(function (n) { var dx = n.x - w.x, dy = n.y - w.y, d = Math.sqrt(dx * dx + dy * dy); if (d < rr(n) + 16 / view.k && d < bd) { bd = d; best = n; } });
       return best;
     }
+    function clamp(k) { return Math.max(0.1, Math.min(3, k)); }
+    function releaseNode() {
+      if (drag && drag.node && drag.moved) {
+        drag.node.releasedAt = performance.now();
+        drag.node.vx = 0; drag.node.vy = 0;
+        alpha = Math.max(alpha, 0.20);
+      }
+    }
     cv.addEventListener('pointerdown', function (ev) {
-      touched = true; cv.setPointerCapture(ev.pointerId); pts[ev.pointerId] = pos(ev);
-      var ids = Object.keys(pts);
-      if (ids.length === 2) { var a = pts[ids[0]], b = pts[ids[1]]; var pd = Math.hypot(a.x - b.x, a.y - b.y); pinch = pd > 0 ? { d: pd, k: view.k } : null; drag = null; return; } /* d=0 would divide by zero below */
-      var p = pos(ev), n = hit(p); moved = 0;
+      if (ev.button !== 0 || pts.size >= 2) return;
+      if (!W) size();
+      if (!touched) alpha = Math.min(alpha, 0.22);
+      touched = true;
+      var p = pos(ev);
+      cv.setPointerCapture(ev.pointerId); pts.set(ev.pointerId, p);
       vel.x = 0; vel.y = 0; zt = null;
-      drag = { node: n, x: p.x, y: p.y, vx: view.x, vy: view.y, lx: p.x, ly: p.y, tx: null, ty: null };
-      wake();
+      if (pts.size === 2) {
+        var [a, b] = pts.values(), d = Math.hypot(a.x - b.x, a.y - b.y);
+        pinch = { d: d, k: view.k, anchor: world({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }) };
+        releaseNode(); drag = null; lastTap = 0; wake(); return;
+      }
+      var n = hit(p), w = world(p);
+      drag = { pointer: ev.pointerId, node: n, x: p.x, y: p.y, vx: view.x, vy: view.y, lx: p.x, ly: p.y,
+        lastMove: -Infinity, moved: false, ox: n ? n.x - w.x : 0, oy: n ? n.y - w.y : 0 };
     });
-    cv.addEventListener('pointermove', function (ev) {
-      if (!pts[ev.pointerId]) return;
-      pts[ev.pointerId] = pos(ev);
-      if (pinch && Object.keys(pts).length === 2) {
-        var ids = Object.keys(pts), a = pts[ids[0]], b = pts[ids[1]], d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
-        if (!d || !pinch.d) return; /* both fingers on one point: no scale, and NaN would stick in view.k */
-        var k = Math.max(0.15, Math.min(3, pinch.k * d / pinch.d)), w = world({ x: cx, y: cy });
-        view.k = k; view.x = cx - w.x * k; view.y = cy - w.y * k; wake(); return;
-      }
-      if (!drag) return;
-      var p = pos(ev); moved = Math.max(moved, Math.abs(p.x - drag.x) + Math.abs(p.y - drag.y));
-      if (drag.node && moved > 4) { var w2 = world(p); drag.tx = w2.x; drag.ty = w2.y; alpha = Math.max(alpha, 0.35); wake(); }
-      else if (!drag.node) {
+    function moveDrag(p, stamp, isRelease) {
+      if (!drag.moved && Math.abs(p.x - drag.x) + Math.abs(p.y - drag.y) <= 4) return;
+      drag.moved = true;
+      if (drag.node) {
+        var w = world(p), n = drag.node;
+        /* Preserve the grab point and track it directly. Paint once next frame, even if many input events arrive. */
+        n.x = w.x + drag.ox; n.y = w.y + drag.oy;
+        alpha = Math.max(alpha, 0.23);
+      } else {
         view.x = drag.vx + p.x - drag.x; view.y = drag.vy + p.y - drag.y;
-        vel.x = 0.6 * vel.x + 0.4 * (p.x - drag.lx); vel.y = 0.6 * vel.y + 0.4 * (p.y - drag.ly); drag.lx = p.x; drag.ly = p.y; wake();
+        if (!isRelease) {
+          vel.x = 0.6 * vel.x + 0.4 * (p.x - drag.lx); vel.y = 0.6 * vel.y + 0.4 * (p.y - drag.ly);
+          drag.lx = p.x; drag.ly = p.y; drag.lastMove = stamp;
+        }
       }
+      wake();
+    }
+    cv.addEventListener('pointermove', function (ev) {
+      if (!pts.has(ev.pointerId)) return;
+      var p = pos(ev); pts.set(ev.pointerId, p);
+      if (pinch && pts.size === 2) {
+        var [a, b] = pts.values(), d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2;
+        if (!d) return;
+        if (!pinch.d) { pinch.d = d; pinch.anchor = world({ x: cx, y: cy }); }
+        var k = clamp(pinch.k * d / pinch.d);
+        view.k = k; view.x = cx - pinch.anchor.x * k; view.y = cy - pinch.anchor.y * k; wake(); return;
+      }
+      if (drag && drag.pointer === ev.pointerId) moveDrag(p, ev.timeStamp, false);
     });
     var lastTap = 0;
     function up(ev) {
-      var was = drag; delete pts[ev.pointerId];
-      if (Object.keys(pts).length < 2) pinch = null;
-      if (was && was.node && moved <= 4) { sel = was.node; draw(); U.go(was.node.link); }
-      if (was && !was.node && moved <= 4) {
-        vel.x = 0; vel.y = 0;
-        /* a second tap on empty space soon after the first glides the whole map back to the middle */
+      if (!pts.delete(ev.pointerId)) return;
+      if (pts.size < 2) pinch = null;
+      if (!drag || drag.pointer !== ev.pointerId) return;
+      var canceled = ev.type !== 'pointerup';
+      if (!canceled) moveDrag(pos(ev), ev.timeStamp, true);
+      var was = drag;
+      releaseNode(); drag = null;
+      if (canceled || ev.timeStamp - was.lastMove > 80) { vel.x = 0; vel.y = 0; }
+      if (!canceled && !was.moved) {
+        if (was.node) { U.go(was.node.link); return; }
+        /* Double-tap on empty space glides the whole map back to the middle. */
         var now = Date.now();
         if (lastTap && now - lastTap < 350) { var t = fitTarget(); zt = { k: t.k, px: t.px, py: t.py, wx: t.cx, wy: t.cy }; lastTap = 0; }
         else lastTap = now;
-      }
-      drag = null; wake();
+      } else lastTap = 0;
+      wake();
     }
-    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('lostpointercapture', up);
     cv.addEventListener('wheel', function (ev) {
-      ev.preventDefault(); touched = true;
-      var p = pos(ev), w = world(p), k0 = zt ? zt.k : view.k, k = Math.max(0.15, Math.min(3, k0 * (ev.deltaY < 0 ? 1.12 : 1 / 1.12)));
+      ev.preventDefault();
+      if (pts.size) return;
+      if (!W) size();
+      if (!touched) alpha = Math.min(alpha, 0.22);
+      touched = true; vel.x = 0; vel.y = 0;
+      var p = pos(ev), w = world(p), k0 = zt ? zt.k : view.k, k = clamp(k0 * (ev.deltaY < 0 ? 1.12 : 1 / 1.12));
       zt = { k: k, px: p.x, py: p.y, wx: w.x, wy: w.y }; wake();
     }, { passive: false });
+    return wake;
   }
 
   U.register({ id: 'graph', title: 'Graph', parent: 'home', render: render });
