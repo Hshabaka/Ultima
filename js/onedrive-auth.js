@@ -179,7 +179,7 @@
     return null;
   }
   async function completeManual(text) {
-    if (!loadPending()) throw new Error('Start sign-in again');
+    if (!loadPending()) { var e0 = new Error('دوس Connect الأول عشان تبدأ الربط، وبعدين الصق الرابط هنا.'); e0.kind = 'no-pending'; throw e0; }
     var got = parsePasted(text);
     if (!got) throw new Error('That does not look like the copied address');
     if (got.error) throw new Error('Microsoft sign-in was not completed (' + got.error + ')');
@@ -317,6 +317,21 @@
         code_challenge: b64u(hash), code_challenge_method: 'S256', state: state, prompt: 'select_account'
       });
       location.href = BASE + '/authorize?' + q;
+    },
+    /* Single-file Settings paste box: the always-findable completion path.
+       It completes the SAME pending attempt Connect started; it never
+       regenerates verifier/state, so an address already copied stays valid. */
+    manualMode: function () { return isFile; },
+    hasPendingManual: function () { return isFile && !!loadPending(); },
+    completeManualPaste: async function (text) {
+      await completeManual(text);
+      var w = pendingWaiter; pendingWaiter = null; pendingPromise = null;
+      if (w) w.resolve();
+    },
+    cancelManual: function () {
+      clearPending();
+      var w = pendingWaiter; pendingWaiter = null; pendingPromise = null;
+      if (w) w.reject(new Error('OneDrive sign-in cancelled'));
     },
     /* The name and email come with the sign-in, so there is nothing to load. */
     loadAccount: async function () { return bridge ? bridgeAccount() : jget(AC); },
