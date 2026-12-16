@@ -337,6 +337,7 @@
           ? 'مزامنة OneDrive: سجّل دخول مرة واحدة، وبعدها تعديلاتك تتزامن مع نسخة الويب. التطبيق يشتغل أوفلاين ومن غير حساب عادي.'
           : 'مزامنة OneDrive من الملف المحلي: سجّل دخول مرة واحدة بلصق عنوان الرجوع، وبعدها تعديلاتك تتزامن مع الأبليكيشن والويب. الملف يشتغل أوفلاين ومن غير حساب عادي، واحفظه بعد المزامنة عشان البيانات الجديدة تفضل جواه.', 'note'));
       }
+      var manualPasteField = null;
       U.remotes.filter(function (r) { return !U.singleFile || r.id === 'od'; }).forEach(function (r) {
         var on = r.auth.signedIn(), a = on ? r.auth.account() : null;
         var expired = on && U.sync.status.kind === 'auth' && U.sync.status.store === r.name;
@@ -356,10 +357,19 @@
           gb.onclick = function () { reviewGuardsFromSettings('login'); };
           row.appendChild(gb);
         }
-        var b = el('button', expired ? 'Sign in again' : on ? 'Disconnect' : 'Connect');
+        var pendingManual = r.id === 'od' && U.odAuth.manualMode && U.odAuth.manualMode() && U.odAuth.hasPendingManual();
+        var b = el('button', expired ? 'Sign in again' : on ? 'Disconnect' : pendingManual ? 'أكمل الربط باللصق' : 'Connect');
         b.type = 'button';
         b.onclick = async function () {
           if (on && !expired) { disconnect(r); return; }
+          /* A sign-in is already pending: Connect must not restart it or
+             invalidate the address already copied. Go straight to the
+             separate paste box below. */
+          if (r.id === 'od' && U.odAuth.hasPendingManual && U.odAuth.hasPendingManual() && manualPasteField && manualPasteField.isConnected) {
+            manualPasteField.scrollIntoView({ block: 'center' });
+            manualPasteField.focus();
+            return;
+          }
           b.disabled = true;
           try {
             var a = document.activeElement;
@@ -377,6 +387,64 @@
         };
         row.appendChild(b);
         box.appendChild(row);
+        /* Separate, always-findable paste box for the local-file flow.
+           Shown whenever signed out (or expired) in single-file mode, so
+           returning from Microsoft's error page never depends on finding
+           a dialog or banner: Settings -> paste here -> إكمال الربط. */
+        if (r.id === 'od' && U.singleFile && !U.singleFile.android && (!on || expired) &&
+            U.odAuth.manualMode && U.odAuth.manualMode()) {
+          var pasteBox = el('div', null, 'od-manual-paste');
+          pasteBox.style.cssText = 'margin:10px 0 4px;padding:12px;border:2px solid #16a34a;border-radius:12px';
+          var pasteLab = el('p', 'الصق رابط الربط هنا', 'ptext');
+          pasteLab.style.cssText = 'margin:0 0 6px;font-weight:700;font-size:16px';
+          pasteBox.appendChild(pasteLab);
+          pasteBox.appendChild(el('div', pendingManual
+            ? 'الربط بدأ خلاص. الصق عنوان صفحة الخطأ كله هنا ودوس «إكمال الربط» — ما تدوسش Connect تاني.'
+            : 'دوس Connect الأول، سجّل دخولك عند Microsoft، انسخ عنوان صفحة الخطأ كله، وارجع الصقه هنا.', 'note'));
+          var pasteTa = el('textarea', null, 'vtxtarea');
+          pasteTa.id = 'ultima-od-settings-paste';
+          pasteTa.rows = 3;
+          pasteTa.placeholder = 'http://localhost/ultima-auth?code=...';
+          pasteTa.style.cssText = 'width:100%;margin-top:8px;direction:ltr;text-align:left;border:2px solid #16a34a;border-radius:10px;padding:10px;box-sizing:border-box';
+          pasteTa.setAttribute('aria-label', 'الصق رابط الربط هنا');
+          pasteBox.appendChild(pasteTa);
+          manualPasteField = pasteTa;
+          var pasteMsg = el('div', '', 'note');
+          pasteMsg.setAttribute('aria-live', 'polite');
+          pasteBox.appendChild(pasteMsg);
+          var pasteBar = el('div', null, 'bar');
+          var pasteGo = el('button', 'إكمال الربط', 'ubtn pri');
+          pasteGo.type = 'button';
+          pasteGo.id = 'ultima-od-settings-complete';
+          pasteGo.onclick = async function () {
+            pasteGo.disabled = true;
+            pasteMsg.textContent = 'جارٍ إكمال الربط…';
+            try {
+              await U.odAuth.completeManualPaste(pasteTa.value);
+              paint(); openSettings('login'); schedule();
+              U.runSync(true).then(function () { paint(); U.refresh(); });
+            } catch (e) {
+              /* Keep the pasted text exactly as-is so nothing is lost. */
+              pasteMsg.textContent = e && e.kind === 'no-pending'
+                ? e.message
+                : 'ما كملش: ' + (e && e.message || e) + ' — اتأكد إنك نسخت العنوان كله بعد الموافقة، والنص اللي لصقته لسه موجود هنا.';
+              pasteGo.disabled = false;
+              pasteTa.focus();
+            }
+          };
+          pasteBar.appendChild(pasteGo);
+          if (pendingManual) {
+            var restart = el('button', 'بدء ربط جديد', 'ubtn');
+            restart.type = 'button';
+            restart.onclick = function () {
+              U.odAuth.cancelManual();
+              openSettings('login');
+            };
+            pasteBar.appendChild(restart);
+          }
+          pasteBox.appendChild(pasteBar);
+          box.appendChild(pasteBox);
+        }
       });
       if (!U.singleFile) {
         var lo = el('button', 'Log out', 'ubtn lout');
