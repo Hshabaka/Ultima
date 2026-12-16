@@ -33,7 +33,13 @@
      file:// page cannot read its response; token + Graph endpoints do send
      Access-Control-Allow-Origin: *, which is what makes this route work. */
   var FILE_REDIRECT = 'http://localhost/ultima-auth';
-  var isFile = !bridge && !!window.__ULTIMA_SINGLE_FILE__ && location.protocol === 'file:';
+  /* Local single file in ANY non-hosted context: file:// on desktop, but
+     also content:// when Android opens the downloaded HTML from Files/
+     WhatsApp (Hossam's phone, 2026-12-16: Settings showed Connect with no
+     paste box because this check demanded file:). Hosted http(s) keeps
+     the normal SPA redirect; the Android app shell uses the bridge. */
+  var isFile = !bridge && !!window.__ULTIMA_SINGLE_FILE__ &&
+    location.protocol !== 'http:' && location.protocol !== 'https:';
   /* Pending manual sign-in (file:// paste flow). Kept in sessionStorage so switching
      tabs, closing the dialog, or reloading the file never loses the paste step:
      a persistent banner offers the way back until it completes, is cancelled,

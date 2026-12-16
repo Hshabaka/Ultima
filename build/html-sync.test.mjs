@@ -5,11 +5,11 @@ import { runInNewContext } from 'node:vm';
 import { webcrypto } from 'node:crypto';
 const script = n => readFileSync(new URL(`../js/${n}.js`, import.meta.url), 'utf8');
 const J = o => JSON.stringify(o);
-function make(fetchImpl) {
+function make(fetchImpl, protocol='file:') {
   const Ultima = {}; const store = new Map();
   const ls = { getItem:k=>store.has(k)?store.get(k):null, setItem:(k,v)=>store.set(k,String(v)), removeItem:k=>store.delete(k) };
   const ctx = { window:{Ultima,__ULTIMA_SINGLE_FILE__:true}, localStorage:ls, sessionStorage:ls,
-    location:{protocol:'file:',origin:'null',pathname:'/C:/Ultima.html',search:''}, history:{replaceState(){}},
+    location:{protocol,origin:'null',pathname:'/C:/Ultima.html',search:''}, history:{replaceState(){}},
     crypto:webcrypto, TextEncoder, URLSearchParams, URL, atob, btoa, fetch:fetchImpl, console };
   ctx.window.crypto = webcrypto;
   runInNewContext(script('onedrive-auth'), ctx);
@@ -84,4 +84,12 @@ test('file auth: Settings paste API completes same pending attempt; no-pending p
   await U.odAuth.completeManualPaste('http://localhost/ultima-auth?code=c3&state=state-3');
   assert.equal(U.odAuth.signedIn(),true);
   assert.equal(U.odAuth.hasPendingManual(),false);
+});
+
+test('local auth: content:// (Android Files/WhatsApp) is manual mode too, hosted https is not', () => {
+  const noFetch = async()=>{throw new Error('no')};
+  assert.equal(make(noFetch,'content:').U.odAuth.manualMode(),true,'content:// shows Settings paste box');
+  assert.equal(make(noFetch,'file:').U.odAuth.manualMode(),true);
+  assert.equal(make(noFetch,'https:').U.odAuth.manualMode(),false,'hosted web keeps SPA redirect');
+  assert.equal(make(noFetch,'http:').U.odAuth.manualMode(),false);
 });
