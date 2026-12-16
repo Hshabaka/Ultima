@@ -94,7 +94,11 @@
     if (key !== shownKey) { open = false; shownKey = key; }
     draw(list);
     var counts = document.querySelector('#hbar .tkcounts');
-    if (counts && (U.current !== 'tasks' || !U.session.signedIn())) counts.remove();
+    if (U.current !== 'tasks' || !U.session.signedIn()) {
+      if (counts) counts.remove();
+      var taskBar = document.querySelector('#hbar .tkbar');
+      if (taskBar) taskBar.remove();
+    }
     var sfilters = document.querySelector('#hbar .srchfilters');
     if (sfilters && (U.current !== 'search' || !U.session.signedIn())) sfilters.remove();
     var gbar = document.querySelector('#hbar .gbar');

@@ -168,6 +168,7 @@
 
   var renderAbort = null, connectorObserver = null;
   async function render(box) {
+    var seq = U._renderSeq;
     var wrap = el('div', null, 'srch tkwrap');
     var head = el('div', null, 'tkhead');
     var counts = el('div', null, 'tkcounts');
@@ -181,9 +182,12 @@
     row.appendChild(bar);
     counts.appendChild(presetSlot); counts.appendChild(miniSlot);
     var hbarEl = document.getElementById('hbar'), hr = document.getElementById('hright');
+    var desktop = window.matchMedia && window.matchMedia('(min-width: 900px) and (pointer: fine)');
     if (hbarEl) {
       var previous = hbarEl.querySelector('.tkcounts');
       if (previous) previous.remove();
+      var oldBar = hbarEl.querySelector('.tkbar');
+      if (oldBar) oldBar.remove();
       hbarEl.insertBefore(counts, hr);
     }
     head.appendChild(row); head.appendChild(menuSlot);
@@ -196,8 +200,14 @@
       if (openMenu || !head.isConnected) return;
       wrap.style.paddingTop = head.offsetHeight + 'px';
     }
+    function placeBar() {
+      var wide = !!(desktop && desktop.matches && hbarEl && hr);
+      if (wide && bar.parentNode !== hbarEl) hbarEl.insertBefore(bar, counts);
+      if (!wide && bar.parentNode !== row) row.appendChild(bar);
+    }
     if (typeof ResizeObserver !== 'undefined') new ResizeObserver(syncHeadSpace).observe(row);
     var data = await build(), items = data.items, defs = data.defs, tree = data.tree;
+    if (seq !== U._renderSeq) return;
     var openMenu = null;    /* which filter drop list is open: 'status' | 'due' | 'source' */
     var folded = new Set();
     var byId, visibleGroups, ctx;
@@ -291,6 +301,7 @@
     function drawBar() {
       drawPresets();
       bar.textContent = '';
+      var activeAnchor = null;
       groups().forEach(function (g) {
         var cur = g.opts.filter(function (o) { return o.key === filter[g.key]; })[0] || g.opts[0];
         var b = el('button', null, 'tkfbtn' + (filter[g.key] !== g.opts[0].key ? ' on' : ''));
@@ -309,7 +320,9 @@
           openMenu = menuToggle(openMenu, g.key);
           draw();
         });
-        bar.appendChild(b);
+        var anchor = el('div', null, 'tool-anchor');
+        anchor.appendChild(b); bar.appendChild(anchor);
+        if (openMenu === g.key) activeAnchor = anchor;
       });
       menuSlot.textContent = '';
       var g = groups().filter(function (x) { return x.key === openMenu; })[0];
@@ -328,7 +341,7 @@
         r.addEventListener('click', function (e) { e.stopPropagation(); filter[g.key] = o.key; openMenu = null; shownCount = 100; saveFilter(); draw(); });
         menu.appendChild(r);
       });
-      menuSlot.appendChild(menu);
+      (bar.parentNode === hbarEl && activeAnchor ? activeAnchor : menuSlot).appendChild(menu);
     }
     async function patchSource(fresh, it, patch) {
       var prev = fresh.get(it.id);
@@ -498,7 +511,11 @@
       if (openMenu) { openMenu = null; draw(); }
     }, sig);
     window.addEventListener('resize', syncHeadSpace, sig);
-    draw();
+    if (desktop) desktop.addEventListener('change', function () {
+      if (!wrap.isConnected) return;
+      placeBar(); draw();
+    }, sig);
+    placeBar(); draw();
   }
 
   U.tasksHub = { build: build, buildFrom: buildFrom, groupsOf: groupsOf, rankStep: rankStep, menuToggle: menuToggle };

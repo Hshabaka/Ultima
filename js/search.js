@@ -417,7 +417,13 @@
             drawFilters();
           });
         }
-        filters.appendChild(b);
+        if (g.toggle) filters.appendChild(b);
+        else {
+          var anchor = el('div', null, 'tool-anchor');
+          anchor.appendChild(b);
+          if (hbarEl && hright) anchor.appendChild(menuSlot);
+          filters.appendChild(anchor);
+        }
       });
       menuSlot.textContent = '';
       var g = filterGroups().filter(function (x) { return x.key === openMenu; })[0];
@@ -447,6 +453,12 @@
       if (!openMenu || seq !== U._renderSeq) return;
       if (e.target && e.target.closest && e.target.closest('.srchfilters, .srchmenu')) return;
       openMenu = null; drawFilters();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape' || !openMenu || seq !== U._renderSeq) return;
+      openMenu = null; drawFilters();
+      var scopeButton = filters.querySelector('[aria-haspopup]');
+      if (scopeButton) scopeButton.focus();
     });
     drawFilters();
     function draw() {
