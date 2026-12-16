@@ -186,7 +186,7 @@
   async function changeFile(path, edit, raw) {
     if (raw ? !isRestorable(path) : !isSynced(path)) throw new Error('only .json files are synced');
     var result = await store.mutateFile(path, function (r) {
-      if (!U.session.signedIn()) throw new Error('Sign in before editing');
+      if (!U.session.signedIn() && !U.singleFile) throw new Error('Sign in before editing');
       var next = edit(r && !r.deleted ? r.content : null);
       if (next === undefined || (next === null && (!r || r.deleted))) return;
       /* Never downgrade, checked against the freshest record in this transaction:
@@ -248,7 +248,7 @@
        a different recording for the same line is kept beside it (audio.js uploads both,
        the later upload wins in the cloud, nothing is silently dropped here). */
     restoreQueue: async function (item) {
-      if (!U.session.signedIn()) throw new Error('Sign in before importing');
+      if (!U.session.signedIn() && !U.singleFile) throw new Error('Sign in before importing');
       var waiting = await store.queueAll();
       if (waiting.some(function (x) { return x.nid === item.nid && x.data === item.data; })) return 'same';
       await store.addQueue({ nid: item.nid, data: item.data });

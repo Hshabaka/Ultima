@@ -741,7 +741,7 @@
   }
   var autoBusy = false;
   async function maybeAutoSnapshot() {
-    if (autoBusy || !U.session.signedIn()) return false;
+    if (autoBusy || U.singleFile || !U.session.signedIn()) return false;
     var mode = autoMode();
     if (mode === 'off') return false;
     var last = 0;

@@ -7,7 +7,7 @@
      and never when the app is already current. Refresh loads the new version; the x just hides it. */
 (function () {
   'use strict';
-  if (!('serviceWorker' in navigator)) return;
+  if (window.__ULTIMA_SINGLE_FILE__ || !('serviceWorker' in navigator)) return;
   var U = window.Ultima, el = U.el;
   var shown = false;
 
