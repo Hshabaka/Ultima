@@ -42,3 +42,33 @@ test('file auth: manual code exchange stores token in browser storage only, stat
   assert.equal(U.odAuth.signedIn(),false);
   assert.equal(ls.getItem('ultima.od.token'),null);
 });
+test('file auth: pending paste state survives reload, expires when stale, clears on complete', async () => {
+  const shared = new Map();
+  const ss = { getItem:k=>shared.has(k)?shared.get(k):null, setItem:(k,v)=>shared.set(k,String(v)), removeItem:k=>shared.delete(k) };
+  const mk = fetchImpl => {
+    const Ultima = {}; const store = new Map();
+    const ls = { getItem:k=>store.has(k)?store.get(k):null, setItem:(k,v)=>store.set(k,String(v)), removeItem:k=>store.delete(k) };
+    const ctx = { window:{Ultima,__ULTIMA_SINGLE_FILE__:true}, localStorage:ls, sessionStorage:ss,
+      location:{protocol:'file:',origin:'null',pathname:'/C:/Ultima.html',search:''}, history:{replaceState(){}},
+      crypto:webcrypto, TextEncoder, URLSearchParams, URL, atob, btoa, fetch:fetchImpl, console };
+    ctx.window.crypto = webcrypto;
+    runInNewContext(script('onedrive-auth'), ctx);
+    return Ultima;
+  };
+  const U1 = mk(async()=>{throw new Error('no')});
+  U1.odAuth._test.setPending('verifier-2','state-2','https://login.example.test/auth?x=1');
+  assert.ok(ss.getItem(U1.odAuth._test.pendingKey), 'pending persisted to sessionStorage');
+  /* Reload: fresh script context, same sessionStorage. */
+  const U2 = mk(async()=>({ok:true,json:async()=>({access_token:'acc',refresh_token:'ref',expires_in:3600,id_token:idt()})}));
+  const restored = U2.odAuth._test.loadPending();
+  assert.equal(restored.verifier,'verifier-2');
+  assert.equal(restored.state,'state-2');
+  await U2.odAuth._test.completeManual('http://localhost/ultima-auth?code=c2&state=state-2');
+  assert.equal(ss.getItem(U2.odAuth._test.pendingKey),null,'pending cleared after complete');
+  /* Stale pending is dropped, not offered. */
+  const stale = {verifier:'v',state:'s',url:'https://login.example.test/',at:Date.now()-U2.odAuth._test.PENDING_TTL-1};
+  ss.setItem(U2.odAuth._test.pendingKey, J(stale));
+  const U3 = mk(async()=>{throw new Error('no')});
+  assert.equal(U3.odAuth._test.loadPending(),null);
+  assert.equal(ss.getItem(U3.odAuth._test.pendingKey),null);
+});

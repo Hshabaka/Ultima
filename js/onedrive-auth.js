@@ -34,7 +34,60 @@
      Access-Control-Allow-Origin: *, which is what makes this route work. */
   var FILE_REDIRECT = 'http://localhost/ultima-auth';
   var isFile = !bridge && !!window.__ULTIMA_SINGLE_FILE__ && location.protocol === 'file:';
-  var pendingManual = null;
+  /* Pending manual sign-in (file:// paste flow). Kept in sessionStorage so switching
+     tabs, closing the dialog, or reloading the file never loses the paste step:
+     a persistent banner offers the way back until it completes, is cancelled,
+     or goes stale. The verifier never enters the data block or the saved file. */
+  var PMK = 'ultima.od.manual', PENDING_TTL = 30 * 60 * 1000;
+  var pendingManual = null, pendingWaiter = null, pendingPromise = null;
+  var pasteDialogOpen = false, pasteField = null, pendingBanner = null;
+  function savePending() {
+    try {
+      if (pendingManual) sessionStorage.setItem(PMK, JSON.stringify(pendingManual));
+      else sessionStorage.removeItem(PMK);
+    } catch (e) {}
+    paintPendingBanner();
+  }
+  function loadPending() {
+    if (pendingManual && Date.now() - pendingManual.at < PENDING_TTL) return pendingManual;
+    var saved = null;
+    try { saved = JSON.parse(sessionStorage.getItem(PMK)); } catch (e) {}
+    if (saved && saved.verifier && saved.state && saved.url && Date.now() - saved.at < PENDING_TTL) {
+      pendingManual = saved;
+    } else {
+      pendingManual = null;
+      try { sessionStorage.removeItem(PMK); } catch (e) {}
+    }
+    return pendingManual;
+  }
+  function clearPending() { pendingManual = null; savePending(); }
+  function paintPendingBanner() {
+    if (typeof document === 'undefined' || !document.body) return;
+    if (!pendingBanner) {
+      pendingBanner = document.createElement('button');
+      pendingBanner.type = 'button';
+      pendingBanner.id = 'ultima-od-pending';
+      pendingBanner.textContent = 'أكمل ربط OneDrive — الصق الرابط هنا';
+      pendingBanner.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:18px;z-index:59;' +
+        'background:#16a34a;color:#fff;border:0;border-radius:999px;padding:14px 22px;font:inherit;font-weight:600;' +
+        'font-size:16px;box-shadow:0 8px 24px rgba(0,0,0,.35);cursor:pointer;max-width:92vw';
+      pendingBanner.onclick = function () { if (loadPending()) manualLoginDialog(pendingManual.url); };
+      document.body.appendChild(pendingBanner);
+    }
+    pendingBanner.hidden = !(isFile && pendingManual && !pasteDialogOpen);
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden || !isFile || !loadPending()) return;
+      if (pasteDialogOpen && pasteField) pasteField.focus();
+      else paintPendingBanner();
+    });
+    window.addEventListener('focus', function () {
+      if (!isFile || !loadPending()) return;
+      if (pasteDialogOpen && pasteField) pasteField.focus();
+      else paintPendingBanner();
+    });
+  }
 
   function jget(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function b64u(buf) {
@@ -126,7 +179,7 @@
     return null;
   }
   async function completeManual(text) {
-    if (!pendingManual) throw new Error('Start sign-in again');
+    if (!loadPending()) throw new Error('Start sign-in again');
     var got = parsePasted(text);
     if (!got) throw new Error('That does not look like the copied address');
     if (got.error) throw new Error('Microsoft sign-in was not completed (' + got.error + ')');
@@ -136,35 +189,55 @@
       grant_type: 'authorization_code', code: got.code, client_id: CID, redirect_uri: FILE_REDIRECT,
       code_verifier: pend.verifier, scope: SCOPE
     }));
-    pendingManual = null;
+    clearPending();
     try { sessionStorage.removeItem(PV); } catch (e) {}
   }
+  /* The paste dialog. Closing it (x, outside tap, Esc) does NOT cancel the
+     sign-in: the banner stays on screen as the way back, with the same
+     verifier/state, so the address already copied still works. Only the
+     explicit cancel button abandons the attempt. */
   function manualLoginDialog(url) {
-    return new Promise(function (resolve, reject) {
-      var el = U.el, body = el('div'), done = false;
-      function finish(fn, v) { if (!done) { done = true; fn(v); } }
-      body.appendChild(el('p', '١) دوس «فتح تسجيل دخول Microsoft» وسجّل دخولك في التبويب الجديد. ٢) بعد الموافقة هيظهر خطأ «تعذر الوصول إلى هذه الصفحة» على عنوان localhost — ده طبيعي ومقصود، مفيش خادم شغال. ٣) انسخ العنوان كله من شريط العنوان والصقه هنا ودوس «إكمال الربط».', 'ptext'));
-      var open = el('button', 'فتح تسجيل دخول Microsoft', 'ubtn pri'); open.type = 'button';
-      open.onclick = function () { window.open(url, '_blank'); };
-      body.appendChild(open);
-      var ta = el('textarea', null, 'vtxtarea');
-      ta.rows = 3; ta.placeholder = 'الصق العنوان هنا: http://localhost/ultima-auth?code=...';
-      ta.style.cssText = 'width:100%;margin-top:10px;direction:ltr;text-align:left';
-      ta.setAttribute('aria-label', 'Copied Microsoft sign-in address');
-      body.appendChild(ta);
-      var msg = el('div', '', 'note'); msg.setAttribute('aria-live', 'polite'); body.appendChild(msg);
-      var bar = el('div', null, 'bar');
-      var cancel = el('button', 'إلغاء', 'ubtn'); cancel.type = 'button';
-      cancel.onclick = function () { pendingManual = null; U.modal.close(); };
-      var go = el('button', 'إكمال الربط', 'ubtn pri'); go.type = 'button';
-      go.onclick = async function () {
-        go.disabled = true; msg.textContent = 'جارٍ إكمال الربط…';
-        try { await completeManual(ta.value); finish(resolve); U.modal.close(); }
-        catch (e) { msg.textContent = 'ما كملش: ' + (e && e.message || e) + ' — اتأكد إنك نسخت العنوان كله بعد الموافقة.'; go.disabled = false; }
-      };
-      bar.appendChild(cancel); bar.appendChild(go); body.appendChild(bar);
-      U.modal.open('ربط OneDrive من الملف المحلي', body, { onClose: function () { finish(reject, new Error('OneDrive sign-in cancelled')); } });
-    });
+    var el = U.el, body = el('div'), settled = false;
+    body.appendChild(el('p', '١) دوس «فتح تسجيل دخول Microsoft» وسجّل دخولك في التبويب الجديد.\n٢) بعد الموافقة هيظهر خطأ «تعذر الوصول إلى هذه الصفحة» على عنوان localhost — ده طبيعي ومقصود، مفيش خادم شغال.\n٣) انسخ العنوان كله من شريط العنوان، وارجع للتبويب ده والصقه في المربع اللي تحت ودوس «إكمال الربط».\nلو قفلت النافذة دي أو بدّلت التبويب، هتلاقي زرار أخضر تحت «أكمل ربط OneDrive» يرجّعك هنا.', 'ptext'));
+    var open = el('button', 'فتح تسجيل دخول Microsoft', 'ubtn pri'); open.type = 'button';
+    open.onclick = function () { window.open(url, '_blank'); };
+    body.appendChild(open);
+    var lab = el('p', 'الصق الرابط هنا:', 'ptext');
+    lab.style.cssText = 'margin-top:14px;font-weight:700;font-size:16px';
+    body.appendChild(lab);
+    var ta = el('textarea', null, 'vtxtarea');
+    ta.rows = 3; ta.placeholder = 'الصق العنوان هنا: http://localhost/ultima-auth?code=...';
+    ta.style.cssText = 'width:100%;margin-top:6px;direction:ltr;text-align:left;border:2px solid #16a34a;border-radius:10px;padding:10px;box-sizing:border-box';
+    ta.setAttribute('aria-label', 'الصق رابط تسجيل دخول Microsoft هنا');
+    body.appendChild(ta);
+    var msg = el('div', '', 'note'); msg.setAttribute('aria-live', 'polite'); body.appendChild(msg);
+    var bar = el('div', null, 'bar');
+    var cancel = el('button', 'إلغاء الربط', 'ubtn'); cancel.type = 'button';
+    cancel.onclick = function () {
+      settled = true; clearPending();
+      var w = pendingWaiter; pendingWaiter = null; pendingPromise = null;
+      U.modal.close();
+      if (w) w.reject(new Error('OneDrive sign-in cancelled'));
+    };
+    var go = el('button', 'إكمال الربط', 'ubtn pri'); go.type = 'button';
+    go.onclick = async function () {
+      go.disabled = true; msg.textContent = 'جارٍ إكمال الربط…';
+      try {
+        await completeManual(ta.value);
+        settled = true;
+        var w = pendingWaiter; pendingWaiter = null; pendingPromise = null;
+        U.modal.close();
+        if (w) w.resolve();
+        else if (U.runSync) U.runSync(true).then(function () { if (U.refresh) U.refresh(); });
+      } catch (e) { msg.textContent = 'ما كملش: ' + (e && e.message || e) + ' — اتأكد إنك نسخت العنوان كله بعد الموافقة.'; go.disabled = false; }
+    };
+    bar.appendChild(cancel); bar.appendChild(go); body.appendChild(bar);
+    pasteDialogOpen = true; pasteField = ta; paintPendingBanner();
+    U.modal.open('ربط OneDrive من الملف المحلي', body, { onClose: function () {
+      pasteDialogOpen = false; pasteField = null;
+      if (!settled) paintPendingBanner();   /* dismissed, not cancelled: banner is the way back */
+    } });
+    ta.focus();
   }
 
   /* A valid access token, refreshed when it is about to expire. force = true refreshes now.
@@ -224,10 +297,17 @@
       }
       if (isFile) {
         if (U.singleFile && U.singleFile.dropUntouchedSeed) U.singleFile.dropUntouchedSeed();
-        var fv = rnd(48), fs = rnd(16);
-        var fh = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(fv));
-        pendingManual = { verifier: fv, state: fs };
-        return manualLoginDialog(authorizeUrl(b64u(fh), fs, FILE_REDIRECT));
+        if (!loadPending()) {
+          var fv = rnd(48), fs = rnd(16);
+          var fh = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(fv));
+          pendingManual = { verifier: fv, state: fs, url: authorizeUrl(b64u(fh), fs, FILE_REDIRECT), at: Date.now() };
+          savePending();
+        }
+        if (!pendingPromise) {
+          pendingPromise = new Promise(function (resolve, reject) { pendingWaiter = { resolve: resolve, reject: reject }; });
+        }
+        manualLoginDialog(pendingManual.url);
+        return pendingPromise;
       }
       var verifier = rnd(48), state = rnd(16);
       var hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
@@ -268,7 +348,12 @@
       localStorage.removeItem(TK);
       localStorage.removeItem(AC);
       sessionStorage.removeItem(PV);
+      clearPending();
     }
   };
-  U.odAuth._test = { authorizeUrl: authorizeUrl, parseRedirect: parseRedirect, ANDROID_REDIRECT: ANDROID_REDIRECT, FILE_REDIRECT: FILE_REDIRECT, parsePasted: parsePasted, completeManual: completeManual, setPending: function (v, s) { pendingManual = { verifier: v, state: s }; } };
+  if (isFile && loadPending()) {
+    if (typeof document !== 'undefined' && document.body) paintPendingBanner();
+    else if (typeof document !== 'undefined') document.addEventListener('DOMContentLoaded', paintPendingBanner);
+  }
+  U.odAuth._test = { authorizeUrl: authorizeUrl, parseRedirect: parseRedirect, ANDROID_REDIRECT: ANDROID_REDIRECT, FILE_REDIRECT: FILE_REDIRECT, parsePasted: parsePasted, completeManual: completeManual, setPending: function (v, s, url) { pendingManual = { verifier: v, state: s, url: url || 'https://example.test/auth', at: Date.now() }; savePending(); }, loadPending: loadPending, clearPending: clearPending, PENDING_TTL: PENDING_TTL, pendingKey: PMK };
 })();
