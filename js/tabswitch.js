@@ -14,6 +14,55 @@
   dial.setAttribute('aria-label', 'Home tabs');
   dial.hidden = wash.hidden = marker.hidden = true;
   document.body.append(wash, dial, marker);
+
+  /* First-time coach mark for the long-press arc, plus touch haptics.
+     The hint shows on coarse pointers only, until the arc is first opened
+     by a long press; that success is remembered on this device only.
+     It fades out after a while each session and returns next session
+     until used, and it never intercepts a tap. */
+  var HINT_KEY = 'ultima.tabArcHintSeen';
+  var hint = el('div', 'اضغط مطولًا لاختيار تاب', 'hts-first-hint');
+  hint.setAttribute('dir', 'rtl');
+  hint.setAttribute('aria-hidden', 'true');
+  hint.hidden = true;
+  document.body.appendChild(hint);
+  var hintDone = false, hintTimer = 0, hintFaded = false, arcOpenedAt = 0;
+  try { hintDone = localStorage.getItem(HINT_KEY) === '1'; } catch (_) {}
+  function buzz(ms) {
+    try { if (navigator.vibrate) navigator.vibrate(ms); } catch (_) {}
+  }
+  function hintWanted() {
+    return !hintDone && !hintFaded && dial.hidden && U.session.signedIn() &&
+      !document.body.classList.contains('kbopen') &&
+      window.matchMedia('(pointer: coarse)').matches;
+  }
+  function refreshHint() {
+    if (!hintWanted()) {
+      hint.hidden = true;
+      trigger.classList.remove('hts-hinting');
+      return;
+    }
+    var r = trigger.getBoundingClientRect();
+    hint.hidden = false;
+    var half = hint.getBoundingClientRect().width / 2;
+    var cx = Math.max(half + 8, Math.min((r.left + r.right) / 2, window.innerWidth - half - 8));
+    hint.style.left = cx + 'px';
+    hint.style.bottom = (window.innerHeight - r.top + 12) + 'px';
+    trigger.classList.add('hts-hinting');
+    if (!hintTimer) hintTimer = setTimeout(function () {
+      hintTimer = 0; hintFaded = true; refreshHint();
+    }, 12000);
+  }
+  function retireHint() {
+    hintDone = true;
+    clearTimeout(hintTimer); hintTimer = 0;
+    try { localStorage.setItem(HINT_KEY, '1'); } catch (_) {}
+    refreshHint();
+  }
+  new MutationObserver(refreshHint).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  var signinEl = document.getElementById('signin');
+  if (signinEl) new MutationObserver(refreshHint).observe(signinEl, { attributes: true, attributeFilter: ['class'] });
+  window.addEventListener('hashchange', refreshHint);
   var root = document.documentElement;
   function fitBar() {
     var z = Number(root.style.zoom) || 1;
@@ -198,6 +247,7 @@
   function showDial(options, byMouse) {
     if (!U.session.signedIn() || document.body.classList.contains('kbopen')) return;
     mouse = byMouse;
+    if (!byMouse) { retireHint(); arcOpenedAt = Date.now(); buzz(18); }
     dial.classList.toggle('hts-mouse', mouse);
     allTabs = options; page = 0; pageLock = false; edgeDirection = 0; layout();
     wash.hidden = dial.hidden = marker.hidden = false;
@@ -212,6 +262,7 @@
     dial.hidden = marker.hidden = true;
     wash.hidden = true;
     trigger.setAttribute('aria-expanded', 'false');
+    refreshHint();
   }
   function directionalPick(dx, dy) {
     var distance = Math.hypot(dx, dy);
@@ -228,6 +279,9 @@
     if (highlight === pick) return;
     if (highlight) highlight.button.classList.remove('hot');
     highlight = pick;
+    /* A small tick as the highlight lands on each new tab while sliding;
+       the opening pulse covers the first pick, so skip that one. */
+    if (pick && !mouse && Date.now() - arcOpenedAt > 150) buzz(9);
     selectionPreview.hidden = !pick;
     ray.classList.toggle('on', !!pick);
     if (!pick) return;
@@ -360,7 +414,8 @@
   trigger.addEventListener('pointercancel', cancelTouch);
   trigger.addEventListener('lostpointercapture', cancelTouch);
   window.addEventListener('hashchange', clearDial);
-  window.addEventListener('resize', function () { clearDial(); fitBar(); });
+  window.addEventListener('resize', function () { clearDial(); fitBar(); refreshHint(); });
   window.addEventListener('blur', clearDial);
   document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') clearDial(); });
+  refreshHint();
 })();
