@@ -17,8 +17,17 @@
   if (!window.__ULTIMA_SINGLE_FILE__ || !block) return;
 
   var FORMAT = 1;
+  /* Android app shell: native bridge persists the data block in app-private
+     storage, so edits survive closing the app with no manual save. */
+  var bridge = window.UltimaAndroid || null;
   var data;
   try { data = JSON.parse(block.textContent || '{}'); } catch (e) { data = {}; }
+  if (bridge && bridge.loadData) {
+    try {
+      var saved = JSON.parse(bridge.loadData() || '{}');
+      if (saved && saved.app === 'ultima-single' && Array.isArray(saved.files) && saved.files.length) data = saved;
+    } catch (e) { /* fall back to the embedded block */ }
+  }
   if (!data || data.app !== 'ultima-single' || !Array.isArray(data.files)) {
     data = { format: FORMAT, app: 'ultima-single', savedAt: null, files: [], meta: {}, queue: [] };
   }
@@ -53,8 +62,18 @@
   });
   Object.keys(data.meta || {}).forEach(function (k) { meta.set(k, data.meta[k]); });
 
-  var dirty = false, handle = null, backedUp = false, saveBtn = null;
-  function markDirty() { dirty = true; paintSave(); }
+  var dirty = false, handle = null, backedUp = false, saveBtn = null, autosaveTimer = null;
+  function markDirty() {
+    dirty = true; paintSave();
+    if (bridge && bridge.saveData) {
+      clearTimeout(autosaveTimer);
+      autosaveTimer = setTimeout(function () {
+        try {
+          if (bridge.saveData(JSON.stringify(serializeData()))) { dirty = false; paintSave(); }
+        } catch (e) { /* Save button remains as manual retry */ }
+      }, 400);
+    }
+  }
   function paintSave() {
     if (!saveBtn) return;
     saveBtn.textContent = dirty ? 'Save •' : 'Saved';
@@ -136,6 +155,12 @@
 
   async function save() {
     if (U.outline && U.outline.flushAndCheck) await U.outline.flushAndCheck();
+    if (bridge && bridge.saveData) {
+      clearTimeout(autosaveTimer);
+      if (!bridge.saveData(JSON.stringify(serializeData()))) throw new Error('Android storage write failed');
+      dirty = false; paintSave();
+      return true;
+    }
     var html = buildHtml();
     if (!handle && window.showSaveFilePicker) {
       try {

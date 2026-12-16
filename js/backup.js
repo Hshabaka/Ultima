@@ -576,6 +576,15 @@
 
   /* ---------- device glue: download, dialogs, Settings, signed-out view ---------- */
   function download(bytes, filename) {
+    /* Android app shell: hand the zip to the native save picker (SAF). */
+    if (window.UltimaAndroid && window.UltimaAndroid.exportFile) {
+      var bin = '', CH = 0x8000;
+      for (var i = 0; i < bytes.length; i += CH) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CH));
+      }
+      window.UltimaAndroid.exportFile(filename, btoa(bin));
+      return;
+    }
     var url = URL.createObjectURL(new Blob([bytes], { type: 'application/zip' }));
     var a = document.createElement('a');
     a.href = url;
