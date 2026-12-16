@@ -72,3 +72,16 @@ test('file auth: pending paste state survives reload, expires when stale, clears
   assert.equal(U3.odAuth._test.loadPending(),null);
   assert.equal(ss.getItem(U3.odAuth._test.pendingKey),null);
 });
+test('file auth: Settings paste API completes same pending attempt; no-pending paste is Arabic and harmless', async () => {
+  const {U}=make(async()=>({ok:true,json:async()=>({access_token:'acc',refresh_token:'ref',expires_in:3600,id_token:idt()})}));
+  assert.equal(U.odAuth.manualMode(),true);
+  assert.equal(U.odAuth.hasPendingManual(),false);
+  await assert.rejects(()=>U.odAuth.completeManualPaste('http://localhost/ultima-auth?code=x&state=y'),
+    e=>e.kind==='no-pending' && /Connect/.test(e.message));
+  assert.equal(U.odAuth.signedIn(),false,'no-pending paste signs nobody in');
+  U.odAuth._test.setPending('verifier-3','state-3');
+  assert.equal(U.odAuth.hasPendingManual(),true);
+  await U.odAuth.completeManualPaste('http://localhost/ultima-auth?code=c3&state=state-3');
+  assert.equal(U.odAuth.signedIn(),true);
+  assert.equal(U.odAuth.hasPendingManual(),false);
+});
