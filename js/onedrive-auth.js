@@ -15,6 +15,13 @@
   var TK = 'ultima.od.token', AC = 'ultima.od.account', PV = 'ultima.od.pkce';
   var SPA_LIFETIME = 24 * 60 * 60 * 1000;
   var redirect = location.origin + location.pathname;
+  /* Android app shell: sign-in and tokens are native (system browser + PKCE,
+     redirect msauth://<package>/<signature hash>, tokens encrypted in
+     app-private storage with an Android Keystore key). JS only ever receives
+     a short-lived access token to call Graph; the refresh token never enters
+     the WebView, the data block, or any export. */
+  var bridge = (window.UltimaAndroid && window.UltimaAndroid.odLogin) ? window.UltimaAndroid : null;
+  var ANDROID_REDIRECT = 'msauth://com.hshabaka.ultima/%2FEUaIqnsj2Q%2FHh7aXytMRAW7qj0%3D';
 
   function jget(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function b64u(buf) {
@@ -35,6 +42,31 @@
         id: j.oid ? (j.tid ? j.tid + ':' : '') + j.oid : j.sub ? 'sub:' + j.sub : '',
         name: j.name || '', email: j.email || j.preferred_username || ''
       };
+    } catch (e) { return null; }
+  }
+
+  function bridgeAccount() {
+    try { return JSON.parse(bridge.odAccount() || 'null'); } catch (e) { return null; }
+  }
+  /* Build the authorize URL the native side opens in the system browser.
+     Pure given verifier/state/challenge, so tests can pin its shape. */
+  function authorizeUrl(verifierChallenge, state, redirectUri) {
+    var q = new URLSearchParams({
+      client_id: CID, response_type: 'code', redirect_uri: redirectUri, response_mode: 'query', scope: SCOPE,
+      code_challenge: verifierChallenge, code_challenge_method: 'S256', state: state, prompt: 'select_account'
+    });
+    return BASE + '/authorize?' + q;
+  }
+  /* Parse the msauth:// redirect the native side received. Returns
+     {code, state} / {error} / null when it is not our redirect. */
+  function parseRedirect(url) {
+    try {
+      var u = new URL(url);
+      if (u.protocol !== 'msauth:' || u.host !== 'com.hshabaka.ultima') return null;
+      var p = u.searchParams;
+      if (p.has('error')) return { error: p.get('error') };
+      if (!p.has('code')) return null;
+      return { code: p.get('code'), state: p.get('state') };
     } catch (e) { return null; }
   }
 
@@ -68,6 +100,10 @@
      Parallel callers (the push workers) share one in-flight refresh instead of each starting their own. */
   var refreshing = null;
   async function access(force) {
+    if (bridge) {
+      var tok = bridge.odAccessToken(!!force);
+      return tok || null;
+    }
     var savedToken = localStorage.getItem(TK), t = jget(TK);
     if (!t) return null;
     if (!force && Date.now() < t.exp) return t.access;
@@ -84,23 +120,37 @@
   }
 
   U.odAuth = {
-    signedIn: function () { return !!jget(TK); },
+    signedIn: function () { return bridge ? !!bridge.odSignedIn() : !!jget(TK); },
     token: access,
     /* Not a provider-supplied expiry or a promise the sign-in will last. Never use this to block access. */
     renewalEstimate: function () {
+      if (bridge) return null;   /* native refresh tokens are not on the SPA 24h clock */
       var t = jget(TK);
       if (!t || !t.refresh || !Number.isFinite(t.signedInAt) || t.signedInAt <= 0) return null;
       return { start: t.signedInAt, end: t.signedInAt + SPA_LIFETIME };
     },
-    account: function () { return jget(AC); },
+    account: function () { return bridge ? bridgeAccount() : jget(AC); },
     /* Who is signed in, for sync's account binding (see claims above). Sessions saved
        before ids were kept identify by email until the next sign-in records the oid. */
     identity: function () {
-      var a = jget(AC);
+      var a = bridge ? bridgeAccount() : jget(AC);
       return a && (a.id || a.email) ? { id: a.id || '', email: a.email || '', name: a.name || '' } : null;
     },
     /* Go to Microsoft to sign in. */
     login: async function () {
+      if (bridge) {
+        /* First sync must not upload the untouched welcome seed. */
+        if (U.singleFile && U.singleFile.dropUntouchedSeed) U.singleFile.dropUntouchedSeed();
+        var v2 = rnd(48), s2 = rnd(16);
+        var h2 = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v2));
+        return new Promise(function (resolve, reject) {
+          window.__ultimaOdAuthDone = function (ok, message) {
+            delete window.__ultimaOdAuthDone;
+            if (ok) resolve(); else reject(new Error(message || 'OneDrive sign-in did not finish'));
+          };
+          bridge.odLogin(authorizeUrl(b64u(h2), s2, ANDROID_REDIRECT), v2, s2, ANDROID_REDIRECT);
+        });
+      }
       var verifier = rnd(48), state = rnd(16);
       var hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
       sessionStorage.setItem(PV, JSON.stringify({ v: verifier, s: state }));
@@ -111,9 +161,10 @@
       location.href = BASE + '/authorize?' + q;
     },
     /* The name and email come with the sign-in, so there is nothing to load. */
-    loadAccount: async function () { return jget(AC); },
+    loadAccount: async function () { return bridge ? bridgeAccount() : jget(AC); },
     /* Handle the return from Microsoft (?code=...). 'none' when this return was not started here. */
     finishLogin: async function () {
+      if (bridge) return 'none';   /* the native side completes sign-in and calls back */
       var p = new URLSearchParams(location.search);
       if (!p.has('code') && !p.has('error')) return 'none';
       var saved = null;
@@ -135,9 +186,11 @@
     },
     /* Forget the sign-in on this device. */
     logout: async function () {
+      if (bridge) { bridge.odLogout(); return; }
       localStorage.removeItem(TK);
       localStorage.removeItem(AC);
       sessionStorage.removeItem(PV);
     }
   };
+  U.odAuth._test = { authorizeUrl: authorizeUrl, parseRedirect: parseRedirect, ANDROID_REDIRECT: ANDROID_REDIRECT };
 })();

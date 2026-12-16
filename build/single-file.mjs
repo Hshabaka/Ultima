@@ -18,13 +18,18 @@ export function emptyData() {
   return { format: 1, app: 'ultima-single', savedAt: null, files: [], meta: {}, queue: [] };
 }
 
-export function buildSingleFile(data = emptyData()) {
+export function buildSingleFile(data = emptyData(), opts = {}) {
   let html = read('index.html');
-  /* Inline scripts run under a CSP that allows only inline code and no network. */
+  /* Inline scripts run under a CSP that allows only inline code. The desktop
+     single file allows no network at all; the Android app build additionally
+     allows Microsoft sign-in/Graph/OneDrive file hosts for sync. */
+  const connect = opts.android
+    ? "connect-src https://login.microsoftonline.com https://graph.microsoft.com https://*.1drv.com https://*.sharepoint.com https://*.microsoftpersonalcontent.com"
+    : "connect-src 'none'";
   html = html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/,
     '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; ' +
     'style-src \'unsafe-inline\'; img-src data: blob:; media-src data: blob:; worker-src blob:; ' +
-    'connect-src \'none\'; base-uri \'none\'; form-action \'none\'">');
+    connect + '; base-uri \'none\'; form-action \'none\'">');
   html = html.replace(/<link rel="manifest"[^>]*>\n?/, '');
   html = html.replace('<title>Ultima</title>', '<title>Ultima (single file)</title>');
   /* Stylesheet inline. */
@@ -54,8 +59,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const opt = name => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : null; };
   const data = opt('--data') ? JSON.parse(readFileSync(opt('--data'), 'utf8')) : emptyData();
+  const android = args.includes('--android');
   const out = opt('--out') || join(root, 'Ultima.html');
-  const html = buildSingleFile(data);
+  const html = buildSingleFile(data, { android });
   writeFileSync(out, html);
   console.log(out + '  ' + html.length + ' bytes');
 }

@@ -16,7 +16,7 @@
   var block = document.getElementById('ultima-single-data');
   if (!window.__ULTIMA_SINGLE_FILE__ || !block) return;
 
-  var FORMAT = 1;
+  var FORMAT = 2;
   /* Android app shell: native bridge persists the data block in app-private
      storage, so edits survive closing the app with no manual save. */
   var bridge = window.UltimaAndroid || null;
@@ -57,8 +57,15 @@
   var files = new Map(), meta = new Map(), queue = clone(data.queue || []);
   data.files.forEach(function (f) {
     if (!f || !f.path || typeof f.content !== 'string') return;
+    /* Format 2 keeps each file's sync state (revs/sv/dirty/conflict/tombstone)
+       beside its content, so a reopened app resumes sync where it left off
+       instead of treating everything as brand new. Format 1 files load with
+       empty state, exactly as before. */
+    var st = f.state || {};
     files.set(keyOf(f.path), { key: keyOf(f.path), path: f.path, content: f.content,
-      revs: {}, sv: {}, v: 1, dirty: false, deleted: false, conflict: null, pulled: null });
+      revs: clone(st.revs || {}), sv: clone(st.sv || {}), v: st.v || 1,
+      dirty: !!st.dirty, deleted: !!st.deleted, conflict: clone(st.conflict || null),
+      pulled: st.pulled || null, uploading: st.uploading || undefined });
   });
   Object.keys(data.meta || {}).forEach(function (k) { meta.set(k, data.meta[k]); });
 
@@ -102,27 +109,58 @@
       return Promise.resolve(next);
     },
     dirty: function () { return Promise.resolve(Array.from(files.values()).filter(function (r) { return r.dirty; }).map(clone)); },
-    counts: function () { return Promise.resolve({ waiting: 0, conflicts: 0 }); },
-    dirtyCount: function () { return Promise.resolve(0); },
+    counts: function () {
+      var d = Array.from(files.values()).filter(function (r) { return r.dirty; });
+      return Promise.resolve({ waiting: d.length, conflicts: d.filter(function (r) { return !!r.conflict; }).length });
+    },
+    dirtyCount: function () { return Promise.resolve(Array.from(files.values()).filter(function (r) { return r.dirty; }).length); },
     getMeta: function (k) { return Promise.resolve(clone(meta.get(k))); },
-    setMeta: function (k, v) { meta.set(k, clone(v)); return Promise.resolve(); },
+    setMeta: function (k, v) { meta.set(k, clone(v)); markDirty(); return Promise.resolve(); },
     addQueue: function (item) { queue.push(clone(item)); markDirty(); return Promise.resolve(queue.length); },
     queueAll: function () { return Promise.resolve(clone(queue)); },
     queueRemove: function (id) { queue = queue.filter(function (q) { return q.id !== id; }); markDirty(); return Promise.resolve(); },
     clear: function () { files.clear(); meta.clear(); queue = []; markDirty(); return Promise.resolve(); },
     logoutState: function () {
-      return Promise.resolve({ edits: dirty ? 1 : 0, recordings: queue.length, key: 'single', cleared: false });
+      /* Disconnecting a store never wipes the local copy here: the file/app is
+         the user's own copy and stays fully usable signed out. */
+      var edits = Array.from(files.values()).filter(function (r) { return r.dirty; }).length;
+      return Promise.resolve({ edits: edits, recordings: queue.length, key: 'single', cleared: false });
     },
     persist: function () { return Promise.resolve(true); }
   };
 
   function serializeData() {
     var outMeta = {};
-    meta.forEach(function (v, k) { outMeta[k] = v; });
+    meta.forEach(function (v, k) {
+      /* Tokens never enter the data block: it is copied and shared. Sign-in
+         state lives on the device only (native storage in the Android app). */
+      if (/token|secret|password/i.test(k)) return;
+      outMeta[k] = v;
+    });
     return { format: FORMAT, app: 'ultima-single', savedAt: new Date().toISOString(),
-      files: Array.from(files.values()).filter(function (r) { return !r.deleted; })
-        .map(function (r) { return { path: r.path, content: r.content }; }),
+      files: Array.from(files.values()).map(function (r) {
+        return { path: r.path, content: r.content, state: {
+          revs: clone(r.revs || {}), sv: clone(r.sv || {}), v: r.v || 1,
+          dirty: !!r.dirty, deleted: !!r.deleted, conflict: clone(r.conflict || null),
+          pulled: r.pulled || null, uploading: r.uploading || null } };
+      }),
       meta: outMeta, queue: clone(queue) };
+  }
+
+  /* Before the first OneDrive sync, drop seed files the user never touched so
+     the welcome set is not uploaded into their real account and the seed
+     home-tabs do not fight the real ones. Anything edited or added stays and
+     merges/conflicts through the normal sync rules. */
+  function dropUntouchedSeed() {
+    var removed = 0;
+    seed().forEach(function (f) {
+      var r = files.get(keyOf(f.path));
+      if (r && !r.deleted && r.content === f.content && !Object.keys(r.revs || {}).length) {
+        files.delete(keyOf(f.path)); removed++;
+      }
+    });
+    if (removed) markDirty();
+    return removed;
   }
 
   /* Regenerate this document with a fresh data block. The live DOM is cloned and
@@ -193,10 +231,15 @@
 
   /* The file is the account: editing is allowed with no sign-in, and no remote
      is active, so the sync engine has nothing to talk to. */
-  if (U.session) U.session.signedIn = function () { return true; };
+  if (U.session) {
+    var realSignedIn = U.session.signedIn;
+    U.session.signedIn = function () { return true; };   /* editing never needs an account here */
+    U.session.cloudSignedIn = realSignedIn;              /* a store is actually connected */
+  }
 
   U.singleFile = { save: save, isDirty: function () { return dirty; },
-    serializeData: serializeData, buildHtml: buildHtml, FORMAT: FORMAT };
+    serializeData: serializeData, buildHtml: buildHtml, FORMAT: FORMAT,
+    android: !!bridge, dropUntouchedSeed: dropUntouchedSeed };
 
   /* Save button in the header + Ctrl/Cmd+S + leave warning. */
   var hright = document.getElementById('hright');

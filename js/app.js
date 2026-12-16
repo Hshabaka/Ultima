@@ -189,7 +189,7 @@
 
   /* ============ Sign-in button state ============ */
   function paint() {
-    var on = U.session.signedIn();
+    var on = U.session.cloudSignedIn ? U.session.cloudSignedIn() : U.session.signedIn();
     btn.classList.toggle('on', on);
     updateOneDrive();
   }
@@ -332,7 +332,14 @@
   }
   var SETTINGS = [{
     id: 'login', title: 'Login', build: function (box) {
-      U.remotes.forEach(function (r) {
+      if (U.singleFile && !U.singleFile.android) {
+        box.appendChild(el('div', 'Sync is not available in the single file yet. Your data stays in this file; use Backup to move it.', 'note'));
+        return;
+      }
+      if (U.singleFile && U.singleFile.android) {
+        box.appendChild(el('div', 'مزامنة OneDrive: سجّل دخول مرة واحدة، وبعدها تعديلاتك تتزامن مع نسخة الويب. التطبيق يشتغل أوفلاين ومن غير حساب عادي.', 'note'));
+      }
+      U.remotes.filter(function (r) { return !U.singleFile || r.id === 'od'; }).forEach(function (r) {
         var on = r.auth.signedIn(), a = on ? r.auth.account() : null;
         var expired = on && U.sync.status.kind === 'auth' && U.sync.status.store === r.name;
         var guard = U.sync.status.guards.filter(function (g) { return g.id === r.id; })[0];
@@ -364,6 +371,7 @@
               openSettings('login'); return;
             }
             await U.session.login(r.id);
+            if (U.singleFile && U.singleFile.android) { paint(); openSettings('login'); schedule(); U.runSync(true).then(function () { paint(); U.refresh(); }); }
           } catch (e) {
             await U.modal.ask('Could not start sign-in', 'Try signing in again.', [{ label: 'OK', value: true }], true);
             openSettings('login');
@@ -372,10 +380,12 @@
         row.appendChild(b);
         box.appendChild(row);
       });
-      var lo = el('button', 'Log out', 'ubtn lout');
-      lo.type = 'button';
-      lo.onclick = function () { U.modal.close(); logout(); };
-      box.appendChild(lo);
+      if (!U.singleFile) {
+        var lo = el('button', 'Log out', 'ubtn lout');
+        lo.type = 'button';
+        lo.onclick = function () { U.modal.close(); logout(); };
+        box.appendChild(lo);
+      }
     }
   }, {
     id: 'sync', title: 'Sync', build: function (box) {
@@ -595,9 +605,10 @@
       m.id = 'msg';
       pop.appendChild(m);
     }
-    if (act.length) {
+    if (act.length || U.singleFile) {
       var cl = el('div', null, 'mclouds');
-      U.remotes.forEach(function (r) {
+      U.remotes.filter(function (r) { return !(U.singleFile && U.singleFile.android) || r.id === 'od'; })
+      .forEach(function (r) {
         var on = r.auth.signedIn(), av = el('div', null, 'av' + (on ? '' : ' off'));
         av.appendChild(U.fields.svg(r.id === 'od' ? 'onedrive' : 'dropbox'));
         av.setAttribute('role', 'img');
@@ -609,6 +620,16 @@
       pop.appendChild(cl);
       if (U.odAuth.signedIn()) pop.appendChild(makeOdNote());
       pop.appendChild(menuBar(true));
+      if (U.singleFile && U.singleFile.android && !act.length) {
+        var c0 = el('button', 'Continue with OneDrive — تسجيل دخول OneDrive');
+        c0.type = 'button';
+        c0.onclick = function () {
+          c0.disabled = true;
+          U.session.login('od').then(function () { pop.hidden = true; paint(); schedule(); U.runSync(true).then(function () { paint(); U.refresh(); }); })
+            .catch(function () { c0.disabled = false; openPop('OneDrive sign-in did not finish. Try again.'); });
+        };
+        pop.appendChild(c0);
+      }
     } else {
       pop.appendChild(menuBar(false));
       U.remotes.forEach(function (r) {
@@ -629,6 +650,27 @@
 
   /* Disconnect a provider without clearing device data or racing a sync acknowledgement. */
   async function disconnect(r) {
+    if (U.singleFile) {
+      /* App/single-file: disconnecting forgets the account and sync state but
+         keeps every local file; the app stays fully usable signed out. */
+      if (U.session.changing) return;
+      U.session.changing = true;
+      stopWatcher();
+      try {
+        await U.sync.running;
+        await U.audio.idle();
+        await withSyncLock(async function () {
+          await U.cloudUI.clear(r.id).catch(function () {});
+          await U.session.logout(r.id);
+          await U.sync.forget(r.id);
+        });
+        paint(); openSettings();
+      } catch (e) {
+        paint(); U.refresh();
+        await U.modal.ask('Could not finish disconnecting', 'Check which accounts are connected in Settings.', [{ label: 'OK', value: true }], true);
+      } finally { U.session.changing = false; schedule(); }
+      return;
+    }
     if (U.session.active().length <= 1) { U.modal.close(); logout(); return; }
     if (U.session.changing) return;
     U.session.changing = true;
@@ -699,11 +741,11 @@
 
   /* ============ Sync timer ============ */
   var timer = null;
-  function syncOn() { return !U.session.changing && syncPrefOn() && U.session.signedIn(); }
+  function syncOn() { return !U.session.changing && syncPrefOn() && U.session.active().length > 0; }
 
   /* The one entry point used by the timer, by edits, and by the conflict dialog. */
   U.runSync = function (manual) {
-    if (U.session.changing || !U.session.signedIn() || document.hidden || !navigator.onLine || (manual !== true && !syncPrefOn())) return Promise.resolve();
+    if (U.session.changing || !U.session.active().length || document.hidden || !navigator.onLine || (manual !== true && !syncPrefOn())) return Promise.resolve();
     return U.sync.run().then(function () {
       /* A store paused by this cycle asks for its decision now, outside the sync lock.
          It is asked once per app open; Settings keeps the Review button after that. */

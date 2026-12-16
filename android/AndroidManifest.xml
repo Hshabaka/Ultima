@@ -2,21 +2,35 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.hshabaka.ultima">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
-    <!-- No INTERNET permission: this prototype is fully offline. -->
+    <!-- OneDrive sync only: Microsoft sign-in + Graph. The app stays fully
+         usable offline and signed out. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <application
         android:label="Ultima"
         android:icon="@mipmap/ic_launcher"
         android:theme="@style/AppTheme"
-        android:allowBackup="true">
+        android:allowBackup="false">
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:screenOrientation="portrait"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Microsoft sign-in return: msauth://com.hshabaka.ultima/<signature hash>.
+                 The exact redirect URI registered in Azure carries the URL-encoded
+                 SHA-1 signature hash; the state + PKCE verifier validate the return. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="msauth"
+                    android:host="com.hshabaka.ultima"
+                    android:pathPrefix="/" />
             </intent-filter>
         </activity>
     </application>
