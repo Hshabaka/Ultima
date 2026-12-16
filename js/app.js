@@ -826,6 +826,11 @@
          It is asked once per app open; Settings keeps the Review button after that. */
       return U.sync.reviewGuards(false);
     }).then(function () {
+      /* Single file: a genuine conflict found by the automatic pull on open asks now
+         (once per open, via the asked map) instead of waiting for a manual Sync now.
+         Fast-forwarded files never reach here: they are not conflicts. */
+      if (U.singleFile && syncPrefOn()) return U.sync.review(false);
+    }).then(function () {
       if (manual === true || syncPrefOn()) return U.audio.flush();
     }).catch(function (e) { console.error(e); });
   };
@@ -839,6 +844,11 @@
   }
 
   document.addEventListener('visibilitychange', function () { if (document.hidden) stopWatcher(); else { tick(); watchDbx(); } });
+  /* Returning to the tab/window pulls immediately instead of waiting for the timer:
+     a reopened or restored single file may start hidden or offline, and the first
+     tick is then skipped. tick() is a no-op while signed out or auto sync is off. */
+  addEventListener('focus', function () { tick(); });
+  addEventListener('pageshow', function () { tick(); });
   addEventListener('offline', stopWatcher);
   addEventListener('online', function () { tick(); watchDbx(); });
   document.addEventListener('visibilitychange', updateOneDrive);
@@ -949,7 +959,11 @@
         setTimeout(function () { U.backup.maybeAutoSnapshot(); }, 15000);
         setInterval(function () { U.backup.maybeAutoSnapshot(); }, 3600000);
       }
-      U.sync.reviewGuards(false).then(function () {
+      /* Wait for the opening sync cycle first: reviewing before the pull lands finds
+         no conflicts yet, and the ones it finds would wait for a manual Sync now. */
+      (U.sync.running || Promise.resolve()).then(function () {
+        return U.sync.reviewGuards(false);
+      }).then(function () {
         if (syncPrefOn()) return U.sync.review(false);                         /* files marked "Decide later" are asked again at each open */
       }).catch(function (e) { console.error(e); });
     }

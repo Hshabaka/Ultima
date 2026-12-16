@@ -151,3 +151,92 @@ test('file auth: pending attempt lives in localStorage, survives session loss', 
   assert.equal(U2.odAuth.signedIn(),true);
   assert.equal(local.has(U2.odAuth._test.pendingKey),false,'pending cleared from localStorage');
 });
+
+/* ---- reopen sync: fast-forward stale-but-clean, conflict only when truly dirty ---- */
+function makeSync({ records = [], meta = {}, cloud = {}, singleFile = null } = {}) {
+  const clone = o => o === undefined ? undefined : JSON.parse(JSON.stringify(o));
+  const files = new Map(records.map(r => [r.key, clone(r)]));
+  const metas = new Map(Object.entries(meta).map(([k, v]) => [k, clone(v)]));
+  const calls = { upload: [], download: [] };
+  const R = { id: 'od', name: 'OneDrive',
+    auth: { signedIn: () => true, identity: () => ({ id: 'tid:oid', email: 'h@example.test' }),
+      account: () => ({ id: 'tid:oid', email: 'h@example.test' }) },
+    api: {
+      list: async () => ({ full: true, cursor: 'c2', entries: Object.entries(cloud).map(([p, c]) =>
+        ({ path: p, tag: 'file', rev: c.rev, modified: '2026-12-17T00:00:00Z' })) }),
+      download: async p => { calls.download.push(p); return { text: cloud[p].text, rev: cloud[p].rev, modified: '2026-12-17T00:00:00Z' }; },
+      upload: async (path, text, rev) => { calls.upload.push({ path, text, rev }); return { rev: 'up-' + path, modified: '2026-12-17T00:00:00Z' }; },
+      remove: async () => {}, meta: async p => cloud[p] ? { rev: cloud[p].rev, modified: '2026-12-17T00:00:00Z' } : null
+    } };
+  const Ultima = {
+    store: {
+      get: async p => clone(files.get(p.toLowerCase())),
+      list: async prefix => [...files.values()].filter(r => r.key.startsWith((prefix || '').toLowerCase())).map(clone),
+      mutateFile: async (path, update) => {
+        const key = path.toLowerCase();
+        const next = update(clone(files.get(key)));
+        if (next === null) files.delete(key);
+        else if (next !== undefined) { next.key = key; files.set(key, clone(next)); }
+        return next;
+      },
+      dirty: async () => [...files.values()].filter(r => r.dirty).map(clone),
+      counts: async () => { const d = [...files.values()].filter(r => r.dirty);
+        return { waiting: d.length, conflicts: d.filter(r => r.conflict).length }; },
+      getMeta: async k => clone(metas.get(k)), setMeta: async (k, v) => { metas.set(k, clone(v)); },
+      queueAll: async () => [], addQueue: async () => {}
+    },
+    session: { active: () => [R], get: id => id === 'od' ? R : null, signedIn: () => true, changing: false },
+    modal: { isOpen: () => false, ask: async () => 'later' },
+    format: { assertWritable() {} }
+  };
+  if (singleFile) Ultima.singleFile = singleFile(files);
+  const ctx = { window: { Ultima }, navigator: {}, console, TextEncoder, TextDecoder, atob, btoa,
+    document: { activeElement: null, addEventListener() {} }, setTimeout, clearTimeout };
+  for (const name of ['guard', 'sync']) runInNewContext(script(name), ctx);
+  return { U: Ultima, files, calls };
+}
+const srec = (path, content, extra = {}) => ({ key: path.toLowerCase(), path, content,
+  revs: {}, sv: {}, v: 1, dirty: true, deleted: false, conflict: null, pulled: null, ...extra });
+
+test('reopen: stale local copy unchanged since last sync fast-forwards silently, no conflict', async () => {
+  const { U, files } = makeSync({
+    records: [srec('/nodes/a.json', '{"v":1,"id":"a","title":"Old"}',
+      { revs: { od: 'rev-old' }, sv: { od: 3 }, v: 3, dirty: false })],
+    meta: { active: 'od', 'account.od': { id: 'tid:oid', email: 'h@example.test' } },
+    cloud: { '/nodes/a.json': { text: '{"v":1,"id":"a","title":"New from phone"}', rev: 'rev-new' } }
+  });
+  await U.sync.run();
+  const a = files.get('/nodes/a.json');
+  assert.match(a.content, /New from phone/, 'latest landed without asking');
+  assert.equal(a.conflict, null, 'no replace/conflict dialog for a clean stale copy');
+  assert.equal(a.dirty, false);
+  assert.equal(a.revs.od, 'rev-new');
+});
+
+test('reopen: locally edited since last sync + cloud changed is a true conflict', async () => {
+  const { U, files, calls } = makeSync({
+    records: [srec('/nodes/a.json', '{"v":1,"id":"a","title":"Edited here offline"}',
+      { revs: { od: 'rev-old' }, sv: { od: 3 }, v: 4, dirty: true })],
+    meta: { active: 'od', 'account.od': { id: 'tid:oid', email: 'h@example.test' } },
+    cloud: { '/nodes/a.json': { text: '{"v":1,"id":"a","title":"Edited on phone"}', rev: 'rev-new' } }
+  });
+  await U.sync.run();
+  const a = files.get('/nodes/a.json');
+  assert.match(a.content, /Edited here offline/, 'local edit not overwritten');
+  assert.ok(a.conflict && a.conflict.od, 'conflict dialog still appears');
+  assert.equal(calls.upload.length, 0, 'conflicted file not pushed over cloud');
+});
+
+test('reopen unsaved seed: untouched welcome files drop before pull, cloud copy wins silently', async () => {
+  let dropped = 0;
+  const { U, files } = makeSync({
+    records: [srec('/home-tabs.json', '{"v":1,"tabs":[{"id":"nd","name":"Not defined"}]}')],
+    cloud: { '/home-tabs.json': { text: '{"v":1,"tabs":[{"id":"work","name":"Work"}]}', rev: 'rev-tabs' } },
+    singleFile: filesMap => ({ dropUntouchedSeed: () => { dropped++; filesMap.delete('/home-tabs.json'); return 1; } })
+  });
+  await U.sync.run();
+  assert.equal(dropped, 1, 'seed dropped before pull on every linked cycle');
+  const t = files.get('/home-tabs.json');
+  assert.match(t.content, /Work/, 'real cloud tabs landed');
+  assert.ok(!t.conflict, 'no replace decision for untouched seed');
+});

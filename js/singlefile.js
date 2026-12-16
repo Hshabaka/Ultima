@@ -83,8 +83,12 @@
   }
   function paintSave() {
     if (!saveBtn) return;
-    saveBtn.textContent = dirty ? 'Save •' : 'Saved';
-    saveBtn.title = dirty ? 'Unsaved changes — save into this file (Ctrl+S)' : 'All changes saved into this file';
+    /* Obvious but not nagging: synced-down changes live only in memory until Save,
+       so the button says so in words and colour until they are written into the file. */
+    saveBtn.textContent = dirty ? 'Save • unsaved' : 'Saved';
+    saveBtn.style.background = dirty ? '#b45309' : '';
+    saveBtn.style.color = dirty ? '#fff' : '';
+    saveBtn.title = dirty ? 'Unsaved changes (including anything just synced down) — save into this file (Ctrl+S)' : 'All changes saved into this file';
   }
 
   U.store = {

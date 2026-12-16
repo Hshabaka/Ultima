@@ -283,6 +283,11 @@
         S.changed = false;
         await S.activeSet();
         var rs = U.session.active();
+        /* Single file reopened without a Save since linking still holds the untouched
+           welcome seed, whose home-tabs would otherwise "conflict" with the real cloud
+           copy on every reopen and wait for a replace decision. Drop untouched seed
+           before pulling whenever a store is linked; anything the user edited stays. */
+        if (rs.length && U.singleFile && U.singleFile.dropUntouchedSeed) U.singleFile.dropUntouchedSeed();
         for (var i = 0; i < rs.length; i++) {
           try { await pull(rs[i]); }
           catch (e) {
