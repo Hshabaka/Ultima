@@ -11,13 +11,13 @@ const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
 
 test('haptics: guarded vibrate, perceptible pulses, touch only', () => {
   assert.match(js, /try \{ if \(navigator\.vibrate\) navigator\.vibrate\(ms\); \} catch/);
-  assert.match(js, /buzz\(12\);/);
-  assert.match(js, /if \(pick && !mouse && Date\.now\(\) - arcOpenedAt > 150\) buzz\(6\);/);
-  assert.match(js, /if \(chosen\) \{ buzz\(9\); openFromDial/);
+  assert.match(js, /buzz\(6\);/);
+  assert.match(js, /if \(pick && !mouse && Date\.now\(\) - arcOpenedAt > 150\) buzz\(3\);/);
+  assert.match(js, /if \(chosen\) \{ buzz\(5\); openFromDial/);
 });
 
 test('haptics fire synchronously in the gesture, never after an await', () => {
-  assert.ok(js.indexOf('buzz(12)') < js.lastIndexOf('await destinations()'),
+  assert.ok(js.indexOf('buzz(6)') < js.lastIndexOf('await destinations()'),
     'arc-open buzz must precede the destinations await');
 });
 

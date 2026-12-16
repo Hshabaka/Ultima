@@ -241,7 +241,7 @@
     highlight = pick;
     /* A small tick as the highlight lands on each new tab while sliding;
        the opening pulse covers the first pick, so skip that one. */
-    if (pick && !mouse && Date.now() - arcOpenedAt > 150) buzz(6);
+    if (pick && !mouse && Date.now() - arcOpenedAt > 150) buzz(3);
     selectionPreview.hidden = !pick;
     ray.classList.toggle('on', !!pick);
     if (!pick) return;
@@ -341,7 +341,7 @@
     touchX = ev.clientX; touchY = ev.clientY;
     holdTimer = setTimeout(async function () {
       held = true;
-      buzz(12);
+      buzz(6);
       var options;
       try { options = await destinations(); } catch (_) { return; }
       if (pointer !== id || started !== generation) return;
@@ -364,7 +364,7 @@
     update(ev.clientX, ev.clientY);
     var chosen = !dial.hidden && highlight;
     blockTouchClick = held;
-    if (chosen) { buzz(9); openFromDial(chosen.route, chosen.button); }
+    if (chosen) { buzz(5); openFromDial(chosen.route, chosen.button); }
     else clearDial();
   });
   function cancelTouch(ev) {
