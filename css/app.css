@@ -899,6 +899,13 @@ body:has(#view>.gwrap) #bbar{bottom:calc(8px + env(safe-area-inset-bottom))}
 .gtmenu[hidden]{display:none}
 .gtmenu .gtopt{width:100%;border:0;background:none;font:inherit;text-align:start}
 .gcv{flex:1;min-height:0;width:100%;touch-action:none;display:block}
+/* Isolate drop zone: a teal-green glow strip under the header, shown only while a dot is
+   dragged; it brightens when the dot enters it. Never takes pointer events. */
+.gzone{position:absolute;left:0;right:0;top:0;height:56px;z-index:4;pointer-events:none;display:flex;justify-content:center;align-items:flex-start;padding-top:9px;opacity:0;transition:opacity .18s ease;background:linear-gradient(to bottom,color-mix(in srgb,var(--teal) 40%,transparent),color-mix(in srgb,var(--teal) 14%,transparent) 68%,transparent);box-shadow:inset 0 2px 0 var(--teal),inset 0 22px 30px -14px var(--teal)}
+.gzone.on{opacity:1}
+.gzone-lab{font-size:12.5px;font-weight:650;letter-spacing:.05em;text-transform:uppercase;color:var(--teal);border:1px solid var(--teal);border-radius:999px;padding:2px 12px;background:color-mix(in srgb,var(--teal) 16%,transparent);transition:background .15s ease,color .15s ease,transform .15s ease}
+.gzone.hot{background:linear-gradient(to bottom,color-mix(in srgb,var(--teal) 66%,transparent),color-mix(in srgb,var(--teal) 26%,transparent) 72%,transparent);box-shadow:inset 0 3px 0 var(--teal),inset 0 30px 42px -12px var(--teal)}
+.gzone.hot .gzone-lab{background:var(--teal);color:#fff;transform:scale(1.08)}
 .gcap{flex:none;margin:0;padding:6px 14px;color:var(--muted);font-size:12.5px}
 #pathbox .psearch{flex:1 1 60px;width:60px;min-width:40px;max-width:none;padding:6px 5px;border:0;background:transparent;color:var(--fg);font:inherit;font-size:14px;font-weight:600;outline:none;text-overflow:clip;cursor:text}
 #pathbox .psearch::placeholder{color:var(--muted);font-weight:400}

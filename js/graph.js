@@ -8,6 +8,8 @@
    Big trees: only optional dots can be trimmed. The layout stops by itself when it settles
    (and when the page is left or hidden), so it does not drain the battery.
    Tap a dot: opens that tab, page or tag. Drag a dot to move it, drag the background to pan, pinch or wheel to zoom.
+   Drag a dot up into the glowing strip under the header to isolate it: the dot, its line up to
+   Home and everything under it stay, the rest hides. Double-tap empty space to show all again.
    Motion is time-based (fixed-step physics), dragging is elastic, and hovering or pressing a dot
    highlights its neighbours while the rest fades, Obsidian-style. */
 (function () {
@@ -21,6 +23,51 @@
 
   /* One of each for the whole app: a render replaces them, so revisiting the page never stacks them up. */
   var liveWake = null, stopView = null;
+  /* Isolation is view-only state, kept across a re-render (e.g. the tasks filter) while its dot lasts. */
+  var isolatedKey = null, ZONE_H = 56;
+  /* The dots isolation keeps for `key`: the dot itself, its parent chain up to Home, and all its
+     descendants, plus the tags of kept pages and the far end of the seed's own reference links
+     (with their chain to Home), so no kept line dangles. A tag seed keeps every page carrying it
+     the same way. Parent edges run child -> parent. Pure: nodes/edges in, kept keys/edges out. */
+  function isolationSet(nodes, edges, key) {
+    var idx = {}, parentOf = {}, children = {};
+    nodes.forEach(function (n, i) { idx[n.key] = i; });
+    if (idx[key] == null) return { keys: [], edges: [] };
+    edges.forEach(function (e) {
+      if (e.type !== 'parent') return;
+      parentOf[e.a] = e.b;
+      (children[e.b] = children[e.b] || []).push(e.a);
+    });
+    var keep = new Set(), seed = idx[key], seeds = [seed];
+    if (nodes[seed].kind === 'tag') {
+      seeds = [];
+      edges.forEach(function (e) { if (e.type === 'tag' && e.b === seed) seeds.push(e.a); });
+      keep.add(seed);
+    }
+    function chain(i) { var g = 0; while (i != null && g++ < 10000) { keep.add(i); i = parentOf[i]; } }
+    function subtree(i) {
+      var stack = [i], seen = new Set();
+      while (stack.length) {
+        var cur = stack.pop();
+        if (seen.has(cur)) continue;
+        seen.add(cur); keep.add(cur);
+        (children[cur] || []).forEach(function (c) { stack.push(c); });
+      }
+    }
+    seeds.forEach(function (i) { chain(i); subtree(i); });
+    /* The seed's own reference links keep their far end and its chain to Home. */
+    edges.forEach(function (e) {
+      if (e.type !== 'link') return;
+      if (seeds.indexOf(e.a) >= 0) chain(e.b);
+      if (seeds.indexOf(e.b) >= 0) chain(e.a);
+    });
+    /* Tags carried by kept pages stay, so their tag lines remain whole. */
+    edges.forEach(function (e) { if (e.type === 'tag' && keep.has(e.a)) keep.add(e.b); });
+    return {
+      keys: nodes.filter(function (n, i) { return keep.has(i); }).map(function (n) { return n.key; }),
+      edges: edges.map(function (e, i) { return keep.has(e.a) && keep.has(e.b) ? i : -1; }).filter(function (i) { return i >= 0; })
+    };
+  }
   var RKEY = 'ultima.graph.relations';
   function relationMode() {
     var saved;
@@ -191,6 +238,10 @@
     mark();
     bar.appendChild(tb); bar.appendChild(menu);
     var cv = el('canvas', null, 'gcv');
+    /* The isolate drop zone: a glowing strip at the top of the graph, under the header.
+       It never takes pointer events, so the header controls stay usable. */
+    var zone = el('div', null, 'gzone'); zone.setAttribute('aria-hidden', 'true');
+    zone.appendChild(el('span', 'Isolate', 'gzone-lab'));
     var cap = el('p', 'Loading\u2026', 'gcap');
     /* The relation chips and the tasks menu ride in the top bar beside the path,
        like the Search filters; the path bar drops them again once the view changes. */
@@ -202,7 +253,7 @@
     } else {
       wrap.appendChild(bar);
     }
-    wrap.appendChild(cv); wrap.appendChild(cap);
+    wrap.appendChild(cv); wrap.appendChild(zone); wrap.appendChild(cap);
     box.appendChild(wrap);
     /* Give the route a paint before reading the local graph, including on large stores. */
     requestAnimationFrame(function () {
@@ -215,7 +266,7 @@
           await new Promise(function (ready) { requestAnimationFrame(ready); });
           if (!cv.isConnected) return;
           cap.hidden = true;
-          repaint = mount(cv, G, show, closeMenu);
+          repaint = mount(cv, G, show, closeMenu, zone);
           Object.keys(chips).forEach(function (key) { chips[key].disabled = false; });
           tb.disabled = false;
         } catch (e) {
@@ -226,7 +277,7 @@
     });
   }
 
-  function mount(cv, G, show, closeMenu) {
+  function mount(cv, G, show, closeMenu, zone) {
     var N = G.nodes, E = G.edges;
     var structural = new Set(E.filter(function (e) { return e.type === 'parent'; }).map(function (e) {
       return Math.min(e.a, e.b) + ':' + Math.max(e.a, e.b);
@@ -238,7 +289,7 @@
       focus = n;
       if (!n) { focusSet = null; wake(); return; }
       var i = N.indexOf(n); focusSet = new Set([i]);
-      adj[i].forEach(function (e) { if (show[e.type]) focusSet.add(e.a === i ? e.b : e.a); });
+      adj[i].forEach(function (e) { var o = e.a === i ? e.b : e.a; if (show[e.type] && visible(o)) focusSet.add(o); });
       wake();
     }
 
@@ -259,6 +310,25 @@
     var focus = null, focusSet = null, focusAmt = 0;
     function ease(dt, tau) { return 1 - Math.exp(-dt / tau); }
     var vel = { x: 0, y: 0 }, zt = null, coast = null;
+    /* Isolated dot indices, or null for the whole map. Hidden dots are not drawn, hit or moved. */
+    var iso = null;
+    function visible(i) { return !iso || iso.has(i); }
+    function fitView() { var t = fitTarget(); zt = { k: t.k, px: t.px, py: t.py, wx: t.cx, wy: t.cy }; }
+    function applyIsolation(key, animate) {
+      var set = isolationSet(N, E, key);
+      if (!set.keys.length) { iso = null; isolatedKey = null; return; }
+      var byKey = {}; N.forEach(function (n, i) { byKey[n.key] = i; });
+      iso = new Set(set.keys.map(function (k) { return byKey[k]; }));
+      isolatedKey = key;
+      setFocus(null); alpha = Math.max(alpha, 0.35);
+      if (animate) fitView();
+      wake();
+    }
+    function clearIsolation() {
+      iso = null; isolatedKey = null;
+      setFocus(null); alpha = Math.max(alpha, 0.35); fitView(); wake();
+    }
+    if (isolatedKey) applyIsolation(isolatedKey, false);
 
     function size() {
       var r = cv.getBoundingClientRect(), w = Math.max(1, r.width), h = Math.max(1, r.height);
@@ -266,13 +336,15 @@
       var first = !W;
       if (!first && touched) { view.x += (w - W) / 2; view.y += (h - H) / 2; zt = null; }
       W = w; H = h;
+      if (zone) zone.style.top = cv.offsetTop + 'px';
       cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
       if (first || !touched) fit();
     }
     /* Fit within the canvas, which ends above the navigation row. */
     function fitTarget() {
       var x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
-      N.forEach(function (n) { x0 = Math.min(x0, n.x); x1 = Math.max(x1, n.x); y0 = Math.min(y0, n.y); y1 = Math.max(y1, n.y); });
+      N.forEach(function (n, i) { if (!visible(i)) return; x0 = Math.min(x0, n.x); x1 = Math.max(x1, n.x); y0 = Math.min(y0, n.y); y1 = Math.max(y1, n.y); });
+      if (x0 > x1) { x0 = x1 = y0 = y1 = 0; }
       var w = Math.max(60, x1 - x0), h = Math.max(60, y1 - y0);
       return { k: Math.max(0.1, Math.min(2.2, Math.min((W - 150) / w, (H - 62) / h))), cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, px: W / 2, py: H / 2 };
     }
@@ -290,11 +362,12 @@
         a.vx -= dx; a.vy -= dy; b.vx += dx; b.vy += dy;
       }
       if (n <= MAX) {
-        for (i = 0; i < n; i++) for (j = i + 1; j < n; j++) repel(N[i], N[j]);
+        for (i = 0; i < n; i++) { if (!visible(i)) continue; for (j = i + 1; j < n; j++) if (visible(j)) repel(N[i], N[j]); }
       } else {
         /* Forces beyond 300 px are zero. Compare only points in neighboring grid cells. */
         var cells = new Map();
-        N.forEach(function (p) {
+        N.forEach(function (p, pi) {
+          if (!visible(pi)) return;
           var x = Math.floor(p.x / 300), y = Math.floor(p.y / 300);
           for (var ox = -1; ox <= 1; ox++) for (var oy = -1; oy <= 1; oy++) {
             var near = cells.get((x + ox) + ':' + (y + oy));
@@ -305,6 +378,7 @@
         });
       }
       E.forEach(function (e) {
+        if (!visible(e.a) || !visible(e.b)) return;
         a = N[e.a]; b = N[e.b]; dx = b.x - a.x; dy = b.y - a.y; d = Math.sqrt(dx * dx + dy * dy) + 0.01;
         /* Tighten only the stretched springs attached to the dot being dragged. */
         f = (d - (e.type === 'tag' ? 70 : 50)) * 0.03;
@@ -312,8 +386,8 @@
         dx = dx / d * f; dy = dy / d * f;
         a.vx += dx; a.vy += dy; b.vx -= dx; b.vy -= dy;
       });
-      N.forEach(function (p) {
-        if (drag && p === drag.node) { p.vx = 0; p.vy = 0; return; }
+      N.forEach(function (p, pi) {
+        if (!visible(pi) || (drag && p === drag.node)) { p.vx = 0; p.vy = 0; return; }
         /* The speed cap bounds spring movement; pointer momentum is handled separately. */
         p.vx = Math.max(-6, Math.min(6, (p.vx - p.x * 0.004) * 0.8));
         p.vy = Math.max(-6, Math.min(6, (p.vy - p.y * 0.004) * 0.8));
@@ -341,7 +415,7 @@
       var k = view.k, x0 = -view.x / k, x1 = (W - view.x) / k, y0 = -view.y / k, y1 = (H - view.y) / k, margin = 24 / k + 18;
       ctx.translate(view.x, view.y); ctx.scale(k, k);
       E.forEach(function (e) {
-        if (!show[e.type]) return;
+        if (!show[e.type] || !visible(e.a) || !visible(e.b)) return;
         var a = N[e.a], b = N[e.b];
         if (Math.max(a.x, b.x) < x0 - margin || Math.min(a.x, b.x) > x1 + margin ||
             Math.max(a.y, b.y) < y0 - margin || Math.min(a.y, b.y) > y1 + margin) return;
@@ -368,7 +442,7 @@
       });
       ctx.setLineDash([]); ctx.globalAlpha = 1;
       N.forEach(function (n, i) {
-        if (n.x < x0 - margin || n.x > x1 + margin || n.y < y0 - margin || n.y > y1 + margin) return;
+        if (!visible(i) || n.x < x0 - margin || n.x > x1 + margin || n.y < y0 - margin || n.y > y1 + margin) return;
         ctx.globalAlpha = !focusSet || focusSet.has(i) ? 1 : 1 - 0.85 * focusAmt;
         ctx.beginPath(); ctx.arc(n.x, n.y, rr(n), 0, 6.2832);
         ctx.fillStyle = n.kind === 'tag' ? n.color : n.kind === 'root' || n.kind === 'tab' ? tl : fg;
@@ -387,7 +461,7 @@
         ctx.font = (11 * labelScale / k) + 'px system-ui,sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
         ctx.lineWidth = 3 * labelScale / k; ctx.strokeStyle = bg; ctx.globalAlpha = labelOpacity;
         N.forEach(function (n, i) {
-          if (n.x < x0 - 145 / k || n.x > x1 + 145 / k || n.y < y0 - margin || n.y > y1) return;
+          if (!visible(i) || n.x < x0 - 145 / k || n.x > x1 + 145 / k || n.y < y0 - margin || n.y > y1) return;
           ctx.globalAlpha = labelOpacity * (!focusSet || focusSet.has(i) ? 1 : 1 - 0.9 * focusAmt);
           var y = n.y + rr(n) + 2;
           ctx.strokeText(n.text, n.x, y);
@@ -446,6 +520,7 @@
         view.y += (zt.py - zt.wy * view.k - view.y) * zf;
         if (done) zt = null;
       }
+      updateZone();
       draw();
       if (alpha > 0.025 || coast || zt || focusAmt !== focusTarget ||
           (drag && drag.node && drag.moved) ||
@@ -456,6 +531,7 @@
     function stop() {
       if (raf) cancelAnimationFrame(raf);
       raf = 0; if (ro) ro.disconnect(); themeWatch.disconnect(); closeMenu(); window.removeEventListener('hashchange', leaving);
+      if (zone) zone.className = 'gzone';
       if (stopView === stop) { stopView = null; liveWake = null; }
     }
     stopView = stop; liveWake = wake;
@@ -470,10 +546,22 @@
     function world(p) { return { x: (p.x - view.x) / view.k, y: (p.y - view.y) / view.k }; }
     function hit(p) {
       var w = world(p), best = null, bd = 1e9;
-      N.forEach(function (n) { var dx = n.x - w.x, dy = n.y - w.y, d = Math.sqrt(dx * dx + dy * dy); if (d < rr(n) + 16 / view.k && d < bd) { bd = d; best = n; } });
+      N.forEach(function (n, i) { if (!visible(i)) return; var dx = n.x - w.x, dy = n.y - w.y, d = Math.sqrt(dx * dx + dy * dy); if (d < rr(n) + 16 / view.k && d < bd) { bd = d; best = n; } });
       return best;
     }
     function clamp(k) { return Math.max(0.1, Math.min(3, k)); }
+    /* The strip glows while a dot is being dragged and burns brighter once the pointer
+       or the dot itself is inside it; releasing there isolates, anywhere else is a plain drag. */
+    function inZone() {
+      if (!drag || !drag.node || !drag.moved) return false;
+      return drag.py <= ZONE_H || drag.node.y * view.k + view.y <= ZONE_H;
+    }
+    var zoneCls = 'gzone';
+    function updateZone() {
+      if (!zone) return;
+      var cls = 'gzone' + (drag && drag.node && drag.moved ? ' on' + (inZone() ? ' hot' : '') : '');
+      if (cls !== zoneCls) { zoneCls = cls; zone.className = cls; }
+    }
     function releaseNode(stamp, glide) {
       if (drag && drag.node && drag.moved) {
         drag.node.vx = 0; drag.node.vy = 0;
@@ -502,11 +590,12 @@
       setFocus(n);
       drag = { pointer: ev.pointerId, node: n, x: p.x, y: p.y, vx: view.x, vy: view.y, lx: p.x, ly: p.y,
         threshold: ev.pointerType === 'mouse' ? 1 : 4, sx: 0, sy: 0, sample: ev.timeStamp,
-        lastMove: -Infinity, moved: false, ox: n ? n.x - w.x : 0, oy: n ? n.y - w.y : 0,
+        lastMove: -Infinity, moved: false, px: p.x, py: p.y, ox: n ? n.x - w.x : 0, oy: n ? n.y - w.y : 0,
         tx: n ? n.x : 0, ty: n ? n.y : 0 };
       wake();   /* answer the grab at once, even if the loop had gone to sleep */
     });
     function moveDrag(p, stamp, isRelease) {
+      drag.px = p.x; drag.py = p.y;
       if (!drag.moved && Math.abs(p.x - drag.x) + Math.abs(p.y - drag.y) <= drag.threshold) return;
       drag.moved = true;
       if (drag.node) {
@@ -554,15 +643,23 @@
       if (!drag || drag.pointer !== ev.pointerId) return;
       var canceled = ev.type !== 'pointerup';
       if (!canceled) moveDrag(pos(ev), ev.timeStamp, true);
-      var was = drag;
-      releaseNode(ev.timeStamp, !canceled); drag = null;
+      var was = drag, drop = !canceled && inZone();
+      if (drop) {
+        drag = null; updateZone();
+        if (ev.pointerType !== 'mouse') setFocus(null);
+        vel.x = 0; vel.y = 0; lastTap = 0;
+        applyIsolation(was.node.key, true);
+        return;
+      }
+      releaseNode(ev.timeStamp, !canceled); drag = null; updateZone();
       if (ev.pointerType !== 'mouse') setFocus(null);
       if (canceled || ev.timeStamp - was.lastMove > 80) { vel.x = 0; vel.y = 0; }
       if (!canceled && !was.moved) {
         if (was.node) { U.go(was.node.link); return; }
-        /* Double-tap on empty space glides the whole map back to the middle. */
+        /* Double-tap on empty space glides the whole map back to the middle,
+           ending any isolation so everything filtered shows again, fitted. */
         var now = Date.now();
-        if (lastTap && now - lastTap < 350) { var t = fitTarget(); zt = { k: t.k, px: t.px, py: t.py, wx: t.cx, wy: t.cy }; lastTap = 0; }
+        if (lastTap && now - lastTap < 350) { if (iso) clearIsolation(); else fitView(); lastTap = 0; }
         else lastTap = now;
       } else lastTap = 0;
       wake();
@@ -582,5 +679,6 @@
   }
 
   U.graphMotion = { stepMs: STEP_MS, ease: function (dt, tau) { return 1 - Math.exp(-dt / tau); } };
+  U.graphIsolation = { set: isolationSet, zoneHeight: ZONE_H };
   U.register({ id: 'graph', title: 'Graph', parent: 'home', render: render });
 })();
