@@ -373,10 +373,10 @@
     function filterGroups() {
       return [
         { key: 'scope', label: 'Search in', icon: 'home', value: scope, opts: scopeOptions(idx.homeTabs) },
-        { key: 'group', label: 'Group', short: 'Group', icon: 'hash', value: group, opts: [
+        { key: 'group', label: 'Group', short: 'Group', icon: 'hash', value: group, toggle: true, opts: [
           { key: 'none', label: 'No grouping', hint: 'Ranked' },
           { key: 'tag', label: 'Group by tag', hint: 'Group' } ] },
-        { key: 'completed', label: 'Completed', short: 'Done', icon: 'checkbox', value: completed, opts: [
+        { key: 'completed', label: 'Completed', short: 'Done', icon: 'checkbox', value: completed, toggle: true, opts: [
           { key: 'show', label: 'Show completed', hint: 'Completed' },
           { key: 'hide', label: 'Hide completed', hint: 'Completed' } ] }
       ];
@@ -394,16 +394,29 @@
         b.type = 'button';
         b.title = g.label + ': ' + cur.label;
         b.setAttribute('aria-label', b.title);
-        b.setAttribute('aria-haspopup', 'listbox');
-        b.setAttribute('aria-expanded', openMenu === g.key ? 'true' : 'false');
         if (U.fields && U.fields.svg) b.appendChild(U.fields.svg(g.icon));
         b.appendChild(el('span', g.short || cur.label, 'tkflab'));
-        if (U.fields && U.fields.svg) b.appendChild(U.fields.svg('chevd', 'tkfchev'));
-        b.addEventListener('click', function (e) {
-          e.stopPropagation();
-          openMenu = openMenu === g.key ? null : g.key;
-          drawFilters();
-        });
+        if (g.toggle) {
+          /* Two-option filters tap on and off in place, like the Graph relation chips:
+             no drop list. The first option is the default (plain, not lit). */
+          b.setAttribute('aria-pressed', g.value !== g.opts[0].key ? 'true' : 'false');
+          b.addEventListener('click', function (e) {
+            e.stopPropagation();
+            openMenu = null;
+            setFilter(g.key, g.value === g.opts[0].key ? g.opts[1].key : g.opts[0].key);
+            limit = PAGE;
+            drawFilters(); draw();
+          });
+        } else {
+          b.setAttribute('aria-haspopup', 'listbox');
+          b.setAttribute('aria-expanded', openMenu === g.key ? 'true' : 'false');
+          if (U.fields && U.fields.svg) b.appendChild(U.fields.svg('chevd', 'tkfchev'));
+          b.addEventListener('click', function (e) {
+            e.stopPropagation();
+            openMenu = openMenu === g.key ? null : g.key;
+            drawFilters();
+          });
+        }
         filters.appendChild(b);
       });
       menuSlot.textContent = '';
