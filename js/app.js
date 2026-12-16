@@ -332,12 +332,10 @@
   }
   var SETTINGS = [{
     id: 'login', title: 'Login', build: function (box) {
-      if (U.singleFile && !U.singleFile.android) {
-        box.appendChild(el('div', 'Sync is not available in the single file yet. Your data stays in this file; use Backup to move it.', 'note'));
-        return;
-      }
-      if (U.singleFile && U.singleFile.android) {
-        box.appendChild(el('div', 'مزامنة OneDrive: سجّل دخول مرة واحدة، وبعدها تعديلاتك تتزامن مع نسخة الويب. التطبيق يشتغل أوفلاين ومن غير حساب عادي.', 'note'));
+      if (U.singleFile) {
+        box.appendChild(el('div', U.singleFile.android
+          ? 'مزامنة OneDrive: سجّل دخول مرة واحدة، وبعدها تعديلاتك تتزامن مع نسخة الويب. التطبيق يشتغل أوفلاين ومن غير حساب عادي.'
+          : 'مزامنة OneDrive من الملف المحلي: سجّل دخول مرة واحدة بلصق عنوان الرجوع، وبعدها تعديلاتك تتزامن مع الأبليكيشن والويب. الملف يشتغل أوفلاين ومن غير حساب عادي، واحفظه بعد المزامنة عشان البيانات الجديدة تفضل جواه.', 'note'));
       }
       U.remotes.filter(function (r) { return !U.singleFile || r.id === 'od'; }).forEach(function (r) {
         var on = r.auth.signedIn(), a = on ? r.auth.account() : null;
@@ -371,7 +369,7 @@
               openSettings('login'); return;
             }
             await U.session.login(r.id);
-            if (U.singleFile && U.singleFile.android) { paint(); openSettings('login'); schedule(); U.runSync(true).then(function () { paint(); U.refresh(); }); }
+            if (U.singleFile) { paint(); openSettings('login'); schedule(); U.runSync(true).then(function () { paint(); U.refresh(); }); }
           } catch (e) {
             await U.modal.ask('Could not start sign-in', 'Try signing in again.', [{ label: 'OK', value: true }], true);
             openSettings('login');
@@ -607,7 +605,7 @@
     }
     if (act.length || U.singleFile) {
       var cl = el('div', null, 'mclouds');
-      U.remotes.filter(function (r) { return !(U.singleFile && U.singleFile.android) || r.id === 'od'; })
+      U.remotes.filter(function (r) { return !U.singleFile || r.id === 'od'; })
       .forEach(function (r) {
         var on = r.auth.signedIn(), av = el('div', null, 'av' + (on ? '' : ' off'));
         av.appendChild(U.fields.svg(r.id === 'od' ? 'onedrive' : 'dropbox'));
@@ -620,7 +618,7 @@
       pop.appendChild(cl);
       if (U.odAuth.signedIn()) pop.appendChild(makeOdNote());
       pop.appendChild(menuBar(true));
-      if (U.singleFile && U.singleFile.android && !act.length) {
+      if (U.singleFile && !act.length) {
         var c0 = el('button', 'Continue with OneDrive — تسجيل دخول OneDrive');
         c0.type = 'button';
         c0.onclick = function () {

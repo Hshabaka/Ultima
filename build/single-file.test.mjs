@@ -25,10 +25,10 @@ test('single file embeds data and extracts it back identical', () => {
   assert.ok(html.includes('window.__ULTIMA_SINGLE_FILE__=true'));
 });
 
-test('single file has no external references and no network CSP', () => {
+test('single file has no external references and Microsoft-only network CSP', () => {
   const html = buildSingleFile(emptyData());
   assert.ok(!/<(?:script|link)[^>]+(?:src|href)="(?!data:)/.test(html), 'no external script/link');
-  assert.ok(html.includes("connect-src 'none'"));
+  assert.ok(html.includes('connect-src https://login.microsoftonline.com https://graph.microsoft.com')); assert.ok(!html.includes("connect-src 'none'"));
   assert.ok(!html.includes('js/vendor/pdf'), 'pdf.js vendor not inlined');
   assert.ok(html.length < 1024 * 1024, 'under 1MB without pdf.js: ' + html.length);
 });

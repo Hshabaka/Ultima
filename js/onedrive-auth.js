@@ -22,6 +22,19 @@
      the WebView, the data block, or any export. */
   var bridge = (window.UltimaAndroid && window.UltimaAndroid.odLogin) ? window.UltimaAndroid : null;
   var ANDROID_REDIRECT = 'msauth://com.hshabaka.ultima/%2FEUaIqnsj2Q%2FHh7aXytMRAW7qj0%3D';
+  /* Desktop single file (file://): no hosted redirect and no local server.
+     Microsoft returns to this loopback address, the browser shows a
+     "can't reach this page" error, and the user copies the full address
+     (it carries ?code=...&state=...) back into Ultima. The code is useless
+     without the PKCE verifier kept only in this tab. Register this exact
+     URI under "Mobile and desktop applications" in Entra. Device-code flow
+     was spiked 2026-12-16: the app registration is not marked public-client
+     (AADSTS70002) and the devicecode endpoint sends no CORS header, so a
+     file:// page cannot read its response; token + Graph endpoints do send
+     Access-Control-Allow-Origin: *, which is what makes this route work. */
+  var FILE_REDIRECT = 'http://localhost/ultima-auth';
+  var isFile = !bridge && !!window.__ULTIMA_SINGLE_FILE__ && location.protocol === 'file:';
+  var pendingManual = null;
 
   function jget(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function b64u(buf) {
@@ -96,6 +109,64 @@
     return o;
   }
 
+  /* Parse what the user pasted back: the full localhost address, a bare
+     query string, or just the code. Returns {code,state} / {error} / null. */
+  function parsePasted(text) {
+    var t = String(text || '').trim();
+    if (!t) return null;
+    try {
+      var u = new URL(t);
+      if (u.protocol !== 'http:' || u.hostname !== 'localhost' || u.pathname !== '/ultima-auth') return null;
+      var p = u.searchParams;
+      if (p.has('error')) return { error: p.get('error') };
+      if (!p.has('code')) return null;
+      return { code: p.get('code'), state: p.get('state') };
+    } catch (e) { /* not a URL: fall through */ }
+    if (/^[A-Za-z0-9._~+\/-]{20,}$/.test(t) && t.indexOf('=') < 0) return { code: t, state: null };
+    return null;
+  }
+  async function completeManual(text) {
+    if (!pendingManual) throw new Error('Start sign-in again');
+    var got = parsePasted(text);
+    if (!got) throw new Error('That does not look like the copied address');
+    if (got.error) throw new Error('Microsoft sign-in was not completed (' + got.error + ')');
+    if (got.state && got.state !== pendingManual.state) throw new Error('That address is from an older sign-in attempt; start again');
+    var pend = pendingManual;
+    save(await tokenCall({
+      grant_type: 'authorization_code', code: got.code, client_id: CID, redirect_uri: FILE_REDIRECT,
+      code_verifier: pend.verifier, scope: SCOPE
+    }));
+    pendingManual = null;
+    try { sessionStorage.removeItem(PV); } catch (e) {}
+  }
+  function manualLoginDialog(url) {
+    return new Promise(function (resolve, reject) {
+      var el = U.el, body = el('div'), done = false;
+      function finish(fn, v) { if (!done) { done = true; fn(v); } }
+      body.appendChild(el('p', '١) دوس «فتح تسجيل دخول Microsoft» وسجّل دخولك في التبويب الجديد. ٢) بعد الموافقة هيظهر خطأ «تعذر الوصول إلى هذه الصفحة» على عنوان localhost — ده طبيعي ومقصود، مفيش خادم شغال. ٣) انسخ العنوان كله من شريط العنوان والصقه هنا ودوس «إكمال الربط».', 'ptext'));
+      var open = el('button', 'فتح تسجيل دخول Microsoft', 'ubtn pri'); open.type = 'button';
+      open.onclick = function () { window.open(url, '_blank'); };
+      body.appendChild(open);
+      var ta = el('textarea', null, 'vtxtarea');
+      ta.rows = 3; ta.placeholder = 'الصق العنوان هنا: http://localhost/ultima-auth?code=...';
+      ta.style.cssText = 'width:100%;margin-top:10px;direction:ltr;text-align:left';
+      ta.setAttribute('aria-label', 'Copied Microsoft sign-in address');
+      body.appendChild(ta);
+      var msg = el('div', '', 'note'); msg.setAttribute('aria-live', 'polite'); body.appendChild(msg);
+      var bar = el('div', null, 'bar');
+      var cancel = el('button', 'إلغاء', 'ubtn'); cancel.type = 'button';
+      cancel.onclick = function () { pendingManual = null; U.modal.close(); };
+      var go = el('button', 'إكمال الربط', 'ubtn pri'); go.type = 'button';
+      go.onclick = async function () {
+        go.disabled = true; msg.textContent = 'جارٍ إكمال الربط…';
+        try { await completeManual(ta.value); finish(resolve); U.modal.close(); }
+        catch (e) { msg.textContent = 'ما كملش: ' + (e && e.message || e) + ' — اتأكد إنك نسخت العنوان كله بعد الموافقة.'; go.disabled = false; }
+      };
+      bar.appendChild(cancel); bar.appendChild(go); body.appendChild(bar);
+      U.modal.open('ربط OneDrive من الملف المحلي', body, { onClose: function () { finish(reject, new Error('OneDrive sign-in cancelled')); } });
+    });
+  }
+
   /* A valid access token, refreshed when it is about to expire. force = true refreshes now.
      Parallel callers (the push workers) share one in-flight refresh instead of each starting their own. */
   var refreshing = null;
@@ -124,7 +195,7 @@
     token: access,
     /* Not a provider-supplied expiry or a promise the sign-in will last. Never use this to block access. */
     renewalEstimate: function () {
-      if (bridge) return null;   /* native refresh tokens are not on the SPA 24h clock */
+      if (bridge || isFile) return null;   /* native/file refresh tokens are not on the SPA 24h clock */
       var t = jget(TK);
       if (!t || !t.refresh || !Number.isFinite(t.signedInAt) || t.signedInAt <= 0) return null;
       return { start: t.signedInAt, end: t.signedInAt + SPA_LIFETIME };
@@ -150,6 +221,13 @@
           };
           bridge.odLogin(authorizeUrl(b64u(h2), s2, ANDROID_REDIRECT), v2, s2, ANDROID_REDIRECT);
         });
+      }
+      if (isFile) {
+        if (U.singleFile && U.singleFile.dropUntouchedSeed) U.singleFile.dropUntouchedSeed();
+        var fv = rnd(48), fs = rnd(16);
+        var fh = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(fv));
+        pendingManual = { verifier: fv, state: fs };
+        return manualLoginDialog(authorizeUrl(b64u(fh), fs, FILE_REDIRECT));
       }
       var verifier = rnd(48), state = rnd(16);
       var hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
@@ -192,5 +270,5 @@
       sessionStorage.removeItem(PV);
     }
   };
-  U.odAuth._test = { authorizeUrl: authorizeUrl, parseRedirect: parseRedirect, ANDROID_REDIRECT: ANDROID_REDIRECT };
+  U.odAuth._test = { authorizeUrl: authorizeUrl, parseRedirect: parseRedirect, ANDROID_REDIRECT: ANDROID_REDIRECT, FILE_REDIRECT: FILE_REDIRECT, parsePasted: parsePasted, completeManual: completeManual, setPending: function (v, s) { pendingManual = { verifier: v, state: s }; } };
 })();

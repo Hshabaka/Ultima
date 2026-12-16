@@ -5,7 +5,7 @@
    omitted = empty data, the file seeds its welcome set on first open.
    pdf.js/vendor and viewer.html are not inlined (cloud-file PDF preview degrades to
    download in single-file mode); everything else the app needs is inlined and the
-   result makes no network requests. */
+   result talks only to Microsoft sign-in/Graph/OneDrive hosts, and only after the user connects OneDrive. */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -23,9 +23,7 @@ export function buildSingleFile(data = emptyData(), opts = {}) {
   /* Inline scripts run under a CSP that allows only inline code. The desktop
      single file allows no network at all; the Android app build additionally
      allows Microsoft sign-in/Graph/OneDrive file hosts for sync. */
-  const connect = opts.android
-    ? "connect-src https://login.microsoftonline.com https://graph.microsoft.com https://*.1drv.com https://*.sharepoint.com https://*.microsoftpersonalcontent.com"
-    : "connect-src 'none'";
+  const connect = "connect-src https://login.microsoftonline.com https://graph.microsoft.com https://*.1drv.com https://*.sharepoint.com https://*.microsoftpersonalcontent.com";
   html = html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/,
     '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\'; ' +
     'style-src \'unsafe-inline\'; img-src data: blob:; media-src data: blob:; worker-src blob:; ' +
