@@ -1,5 +1,5 @@
 {
- "v": "8f4a13d557",
+ "v": "cc19c84039",
  "files": [
   "./",
   "index.html",
@@ -70,7 +70,7 @@
   "css/app.css": "158d87cdf7e548be3e52ba4142b354b63635d9f7675e26f90a8058b61836a74a",
   "css/viewer.css": "98d00c768e2ea9ce09fd8f70e4160339c0a75a71c394fb02f3b9f4444b0ff56a",
   "js/alerts.js": "5a2bc43137a9eb5737246efec4540a3be4f191ef260eb1cdde053e773db7f758",
-  "js/app.js": "f8cb77530376e900ef7e3894f1bdad99e4386dd00270b4b5e2b30505d772c9d8",
+  "js/app.js": "1e6e05849366f4cd0dd6d03e7c3bbfb74d76a72ab889a4c1c339db20af4c228c",
   "js/audio.js": "14a2f02da077e9e59f4bbd0634dde3cf02ddc5ac5a8ac77f2f3272eccc1adbb0",
   "js/auth.js": "7a131a4223b66ccf5ac854eb401f338474273d9bb5d07025d762f771810d7128",
   "js/backup.js": "1c968d660737328bf0e9b354a8bdaac21bca5228e0251234b450a14bfde6e9f1",
@@ -87,7 +87,7 @@
   "js/home.js": "0185e4d6321f997785f03b2f136bb5f13ff8f50fe42055f6d14f981539996bdc",
   "js/itempage.js": "13edd1aa2615f265eb2c59425e301e7c51c224477f6488690c09a87cd5a63317",
   "js/modal.js": "6601f7fa1abe91f5d646fb39917e699287d11ab5877033d68ebc7fbcfd35a7c8",
-  "js/onedrive-auth.js": "26ebf17878500a04060d9183b44ca65963dd5967af1b8ac98ca1510da15fb9e9",
+  "js/onedrive-auth.js": "deebc75677b32282373733eb8d0c0d4bd39cc7fbdc8582372850d1041b5c6b9d",
   "js/onedrive.js": "0735823bc4f1f4e252951dae383fefd1344e80ee25d0287f115d0bd261cb9348",
   "js/outline.js": "cc7f7b77cf0b210d62e0a37c1d02ea8aaba055e0782c559e2d84b5bcecbec309",
   "js/pathbar.js": "01600493119fc3f124999c58ff223662f6b4565482838bd5fdb58aa07c555bdb",

@@ -40,28 +40,34 @@
      the normal SPA redirect; the Android app shell uses the bridge. */
   var isFile = !bridge && !!window.__ULTIMA_SINGLE_FILE__ &&
     location.protocol !== 'http:' && location.protocol !== 'https:';
-  /* Pending manual sign-in (file:// paste flow). Kept in sessionStorage so switching
-     tabs, closing the dialog, or reloading the file never loses the paste step:
-     a persistent banner offers the way back until it completes, is cancelled,
-     or goes stale. The verifier never enters the data block or the saved file. */
+  /* Pending manual sign-in (file:// paste flow). Kept in localStorage (sessionStorage
+     fallback/migration) so switching tabs, closing the dialog, reloading, or Android
+     dropping a content:// tab session never loses the paste step: a persistent banner
+     offers the way back until it completes, is cancelled, or goes stale. The verifier
+     never enters the data block or the saved file. */
   var PMK = 'ultima.od.manual', PENDING_TTL = 30 * 60 * 1000;
   var pendingManual = null, pendingWaiter = null, pendingPromise = null;
   var pasteDialogOpen = false, pasteField = null, pendingBanner = null;
   function savePending() {
+    var raw = pendingManual ? JSON.stringify(pendingManual) : null, stored = false;
+    try { if (raw) { localStorage.setItem(PMK, raw); stored = true; } else localStorage.removeItem(PMK); } catch (e) {}
     try {
-      if (pendingManual) sessionStorage.setItem(PMK, JSON.stringify(pendingManual));
-      else sessionStorage.removeItem(PMK);
+      if (raw && !stored) sessionStorage.setItem(PMK, raw);
+      else if (!raw) sessionStorage.removeItem(PMK);
     } catch (e) {}
     paintPendingBanner();
   }
   function loadPending() {
     if (pendingManual && Date.now() - pendingManual.at < PENDING_TTL) return pendingManual;
     var saved = null;
-    try { saved = JSON.parse(sessionStorage.getItem(PMK)); } catch (e) {}
+    try { saved = JSON.parse(localStorage.getItem(PMK)); } catch (e) {}
+    if (!saved) { try { saved = JSON.parse(sessionStorage.getItem(PMK)); } catch (e) {} }
     if (saved && saved.verifier && saved.state && saved.url && Date.now() - saved.at < PENDING_TTL) {
       pendingManual = saved;
+      savePending(); /* migrate any sessionStorage copy into localStorage */
     } else {
       pendingManual = null;
+      try { localStorage.removeItem(PMK); } catch (e) {}
       try { sessionStorage.removeItem(PMK); } catch (e) {}
     }
     return pendingManual;
@@ -150,10 +156,21 @@
       });
     } catch (x) { var n = new Error('No connection'); n.kind = 'network'; throw n; }
     if (!r.ok) {
-      /* Microsoft refused the sign-in (expired after 24 hours, or revoked): the same message as any other expired login. */
+      /* Keep Microsoft's own error codes: collapsing every 400 into "sign-in
+         expired" hid the real cause (code already redeemed, ~1-minute code
+         expiry, PKCE verifier mismatch, app-registration config). Only the
+         OAuth error name + AADSTS code are kept/shown, never descriptions
+         with ids, codes, or tokens. */
+      var info = null;
+      try { info = await r.json(); } catch (x) {}
+      var desc = info && info.error_description ? String(info.error_description) : '';
+      var m = desc.match(/AADSTS\d+/);
       var bad = r.status === 400 || r.status === 401;
       var e = new Error(bad ? 'OneDrive sign-in expired' : 'token ' + r.status);
       e.kind = bad ? 'auth' : 'server';
+      e.oauth = info && info.error ? String(info.error) : '';
+      e.msCode = m ? m[0] : (info && info.error_codes && info.error_codes[0] ? 'AADSTS' + info.error_codes[0] : '');
+      e.status = r.status;
       throw e;
     }
     return r.json();
@@ -168,33 +185,82 @@
     return o;
   }
 
-  /* Parse what the user pasted back: the full localhost address, a bare
-     query string, or just the code. Returns {code,state} / {error} / null. */
+  /* Parse what the user pasted back, tolerantly: full localhost address,
+     address without scheme, bare query string, code=...&state=... fragment,
+     or a paste that lost its prefix but still carries code+state. Phone
+     copy/paste truncates and wraps, so whitespace inside is dropped and
+     parameters are found wherever they are. A state is always checked
+     against the pending attempt by the caller; nothing here trusts it.
+     Returns {code,state} / {error} / {bad:'empty'|'no-code'|'truncated'}. */
   function parsePasted(text) {
-    var t = String(text || '').trim();
-    if (!t) return null;
-    try {
-      var u = new URL(t);
-      if (u.protocol !== 'http:' || u.hostname !== 'localhost' || u.pathname !== '/ultima-auth') return null;
-      var p = u.searchParams;
-      if (p.has('error')) return { error: p.get('error') };
-      if (!p.has('code')) return null;
-      return { code: p.get('code'), state: p.get('state') };
-    } catch (e) { /* not a URL: fall through */ }
-    if (/^[A-Za-z0-9._~+\/-]{20,}$/.test(t) && t.indexOf('=') < 0) return { code: t, state: null };
-    return null;
+    var t = String(text || '').replace(/\s+/g, '').replace(/^["'<]+|["'>]+$/g, '');
+    if (!t) return { bad: 'empty' };
+    function param(name) {
+      var m = t.match(new RegExp('(?:^|[?&#])' + name + '=([^&#]+)'));
+      if (!m) return null;
+      try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; }
+    }
+    var err = param('error');
+    if (err) return { error: err };
+    var code = param('code'), state = param('state');
+    if (code) return { code: code, state: state };
+    /* No code= label. A fragment ending in &state=... whose head looks like
+       a Microsoft code (contains * or !) but is far shorter than a real
+       code (~700 chars) was truncated at the start: unrecoverable, and
+       sending it would only burn the attempt with a vague Microsoft error. */
+    var si = t.indexOf('&state=');
+    if (si > 0) {
+      var head = t.slice(0, si);
+      if (/^[A-Za-z0-9._~+\/*!-]{20,}$/.test(head)) {
+        if (head.length < 250 && /[*!]/.test(head)) return { bad: 'truncated', state: param('state') };
+        return { code: head, state: param('state') };
+      }
+      return { bad: 'no-code' };
+    }
+    if (/^[A-Za-z0-9._~+\/*!-]{20,}$/.test(t)) {
+      if (t.length < 250 && /[*!]/.test(t)) return { bad: 'truncated', state: null };
+      return { code: t, state: null };
+    }
+    return { bad: 'no-code' };
+  }
+  function manualError(kind, message, detail) {
+    var e = new Error(message + (detail ? ' [رمز الخطأ: ' + detail + ']' : ''));
+    e.kind = kind; e.detail = detail || '';
+    return e;
+  }
+  /* Microsoft authorization codes live about a minute and redeem once.
+     Fingerprint (never store) each code we send, so re-pasting the same
+     address gets a precise local answer instead of a second doomed call. */
+  function codeFingerprint(code) {
+    var h = 5381;
+    for (var i = 0; i < code.length; i++) h = ((h << 5) + h + code.charCodeAt(i)) >>> 0;
+    return code.length + ':' + h.toString(36);
   }
   async function completeManual(text) {
-    if (!loadPending()) { var e0 = new Error('دوس Connect الأول عشان تبدأ الربط، وبعدين الصق الرابط هنا.'); e0.kind = 'no-pending'; throw e0; }
+    if (!loadPending()) throw manualError('no-pending', 'لسه ما بدأتش الربط: دوس Connect الأول، سجّل دخولك عند Microsoft، وبعدين الصق العنوان هنا على طول.', 'NO-PENDING');
     var got = parsePasted(text);
-    if (!got) throw new Error('That does not look like the copied address');
-    if (got.error) throw new Error('Microsoft sign-in was not completed (' + got.error + ')');
-    if (got.state && got.state !== pendingManual.state) throw new Error('That address is from an older sign-in attempt; start again');
-    var pend = pendingManual;
-    save(await tokenCall({
-      grant_type: 'authorization_code', code: got.code, client_id: CID, redirect_uri: FILE_REDIRECT,
-      code_verifier: pend.verifier, scope: SCOPE
-    }));
+    if (got.bad === 'empty') throw manualError('paste-empty', 'خانة اللصق فاضية: الصق عنوان صفحة الخطأ كله هنا ودوس «إكمال الربط».', 'PASTE-EMPTY');
+    if (got.bad === 'truncated') throw manualError('paste-truncated', 'اللي لصقته ناقص أوله، فالكود مش كامل. ارجع لتبويب localhost، دوس شريط العنوان واختار نسخ، والصق من جديد. ولو عدّت دقيقة، افتح تسجيل دخول Microsoft من جديد والصق العنوان الجديد فورًا.', 'PASTE-TRUNCATED');
+    if (got.bad) throw manualError('paste-no-code', 'اللي لصقته مش فيه كود الربط. انسخ عنوان صفحة خطأ localhost كله من شريط العنوان والصقه هنا.', 'PASTE-NO-CODE');
+    if (got.error) throw manualError('ms-denied', 'Microsoft ما كمّلتش تسجيل الدخول (' + got.error + '). افتح تسجيل دخول Microsoft من جديد ووافق، وبعدين الصق العنوان الجديد فورًا.', got.error);
+    if (got.state && got.state !== pendingManual.state) throw manualError('state-mismatch', 'العنوان ده من محاولة ربط تانية أو قديمة، فمش هينفع مع المحاولة الحالية. افتح تسجيل دخول Microsoft من الزرار اللي هنا، وبعد الموافقة انسخ العنوان الجديد والصقه فورًا.', 'STATE-MISMATCH');
+    var pend = pendingManual, fp = codeFingerprint(got.code);
+    if (pend.tried === fp) throw manualError('code-used', 'الكود ده اتبعت قبل كده، وكود Microsoft بيشتغل مرة واحدة بس. افتح تسجيل دخول Microsoft من جديد، وبعد الموافقة انسخ العنوان الجديد والصقه فورًا (الكود عمره حوالي دقيقة).', 'CODE-USED');
+    pend.tried = fp; savePending();
+    try {
+      save(await tokenCall({
+        grant_type: 'authorization_code', code: got.code, client_id: CID, redirect_uri: FILE_REDIRECT,
+        code_verifier: pend.verifier, scope: SCOPE
+      }));
+    } catch (e) {
+      var detail = e.msCode || e.oauth || ('HTTP-' + (e.status || '?'));
+      if (e.kind === 'network') throw manualError('network', 'مفيش اتصال بـMicrosoft دلوقتي. شغّل النت وافتح تسجيل دخول Microsoft من جديد والصق عنوانًا جديدًا، لأن الكود القديم ممكن يكون اتحرق.', 'NETWORK');
+      if (e.msCode === 'AADSTS54005') throw manualError('code-used', 'Microsoft قالت إن الكود ده اتستخدم قبل كده، وهو بيشتغل مرة واحدة بس. افتح تسجيل دخول Microsoft من جديد والصق العنوان الجديد فورًا.', detail);
+      if (e.msCode === 'AADSTS50148' || e.msCode === 'AADSTS501481') throw manualError('verifier-mismatch', 'الكود ده مش من محاولة الربط الحالية (غالبًا من تبويب أو نسخة ملف تانية). افتح تسجيل دخول Microsoft من الزرار اللي هنا في نفس التبويب، والصق العنوان الجديد فورًا.', detail);
+      if (e.oauth === 'invalid_grant') throw manualError('code-expired', 'Microsoft رفضت الكود: غالبًا انتهى (عمره حوالي دقيقة) أو اتستخدم. افتح تسجيل دخول Microsoft من جديد، وبعد الموافقة انسخ العنوان والصقه فورًا من غير ما تستنى.', detail);
+      if (e.oauth === 'invalid_request' || e.msCode === 'AADSTS7000218' || e.msCode === 'AADSTS9002327' || e.msCode === 'AADSTS70002') throw manualError('ms-config', 'Microsoft رفضت طلب الربط نفسه، دي مشكلة إعدادات تسجيل التطبيق مش اللصق. ابعت صورة الرسالة دي لجارفس.', detail);
+      throw manualError('ms-rejected', 'Microsoft رفضت إكمال الربط. افتح تسجيل دخول Microsoft من جديد والصق عنوانًا جديدًا فورًا، ولو اتكررت ابعت صورة الرسالة دي لجارفس.', detail);
+    }
     clearPending();
     try { sessionStorage.removeItem(PV); } catch (e) {}
   }
@@ -204,7 +270,7 @@
      explicit cancel button abandons the attempt. */
   function manualLoginDialog(url) {
     var el = U.el, body = el('div'), settled = false;
-    body.appendChild(el('p', '١) دوس «فتح تسجيل دخول Microsoft» وسجّل دخولك في التبويب الجديد.\n٢) بعد الموافقة هيظهر خطأ «تعذر الوصول إلى هذه الصفحة» على عنوان localhost — ده طبيعي ومقصود، مفيش خادم شغال.\n٣) انسخ العنوان كله من شريط العنوان، وارجع للتبويب ده والصقه في المربع اللي تحت ودوس «إكمال الربط».\nلو قفلت النافذة دي أو بدّلت التبويب، هتلاقي زرار أخضر تحت «أكمل ربط OneDrive» يرجّعك هنا.', 'ptext'));
+    body.appendChild(el('p', '١) دوس «فتح تسجيل دخول Microsoft» وسجّل دخولك في التبويب الجديد.\n٢) بعد الموافقة هيظهر خطأ «تعذر الوصول إلى هذه الصفحة» على عنوان localhost — ده طبيعي ومقصود، مفيش خادم شغال.\n٣) انسخ العنوان كله من شريط العنوان، وارجع للتبويب ده والصقه في المربع اللي تحت ودوس «إكمال الربط» فورًا — الكود عمره حوالي دقيقة وبيشتغل مرة واحدة.\nلو قفلت النافذة دي أو بدّلت التبويب، هتلاقي زرار أخضر تحت «أكمل ربط OneDrive» يرجّعك هنا.', 'ptext'));
     var open = el('button', 'فتح تسجيل دخول Microsoft', 'ubtn pri'); open.type = 'button';
     open.onclick = function () { window.open(url, '_blank'); };
     body.appendChild(open);
@@ -235,7 +301,7 @@
         U.modal.close();
         if (w) w.resolve();
         else if (U.runSync) U.runSync(true).then(function () { if (U.refresh) U.refresh(); });
-      } catch (e) { msg.textContent = 'ما كملش: ' + (e && e.message || e) + ' — اتأكد إنك نسخت العنوان كله بعد الموافقة.'; go.disabled = false; }
+      } catch (e) { msg.textContent = 'ما كملش: ' + (e && e.message || e); go.disabled = false; }
     };
     bar.appendChild(cancel); bar.appendChild(go); body.appendChild(bar);
     pasteDialogOpen = true; pasteField = ta; paintPendingBanner();
@@ -329,6 +395,7 @@
        regenerates verifier/state, so an address already copied stays valid. */
     manualMode: function () { return isFile; },
     hasPendingManual: function () { return isFile && !!loadPending(); },
+    pendingManualUrl: function () { return isFile && loadPending() ? pendingManual.url : null; },
     completeManualPaste: async function (text) {
       await completeManual(text);
       var w = pendingWaiter; pendingWaiter = null; pendingPromise = null;

@@ -399,7 +399,7 @@
           pasteLab.style.cssText = 'margin:0 0 6px;font-weight:700;font-size:16px';
           pasteBox.appendChild(pasteLab);
           pasteBox.appendChild(el('div', pendingManual
-            ? 'الربط بدأ خلاص. الصق عنوان صفحة الخطأ كله هنا ودوس «إكمال الربط» — ما تدوسش Connect تاني.'
+            ? 'الربط بدأ خلاص. الصق عنوان صفحة الخطأ كله هنا ودوس «إكمال الربط» فورًا، الكود عمره حوالي دقيقة وبيشتغل مرة واحدة. لو انتهى، دوس «فتح تسجيل دخول Microsoft من جديد» والصق العنوان الجديد.'
             : 'دوس Connect الأول، سجّل دخولك عند Microsoft، انسخ عنوان صفحة الخطأ كله، وارجع الصقه هنا.', 'note'));
           var pasteTa = el('textarea', null, 'vtxtarea');
           pasteTa.id = 'ultima-od-settings-paste';
@@ -425,14 +425,23 @@
               U.runSync(true).then(function () { paint(); U.refresh(); });
             } catch (e) {
               /* Keep the pasted text exactly as-is so nothing is lost. */
-              pasteMsg.textContent = e && e.kind === 'no-pending'
-                ? e.message
-                : 'ما كملش: ' + (e && e.message || e) + ' — اتأكد إنك نسخت العنوان كله بعد الموافقة، والنص اللي لصقته لسه موجود هنا.';
+              /* Precise Arabic diagnostic from odAuth (stage + error code
+                 he can screenshot); pasted text stays exactly as-is. */
+              pasteMsg.textContent = 'ما كملش: ' + (e && e.message || e);
               pasteGo.disabled = false;
               pasteTa.focus();
             }
           };
           pasteBar.appendChild(pasteGo);
+          if (pendingManual && U.odAuth.pendingManualUrl) {
+            /* Same attempt, fresh code: Microsoft codes live ~a minute and
+               redeem once, so an expired/used code is fixed by reopening
+               this exact sign-in, never by restarting the attempt. */
+            var reopen = el('button', 'فتح تسجيل دخول Microsoft من جديد', 'ubtn');
+            reopen.type = 'button';
+            reopen.onclick = function () { window.open(U.odAuth.pendingManualUrl(), '_blank'); };
+            pasteBar.appendChild(reopen);
+          }
           if (pendingManual) {
             var restart = el('button', 'بدء ربط جديد', 'ubtn');
             restart.type = 'button';
