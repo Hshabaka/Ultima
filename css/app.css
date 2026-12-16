@@ -1262,7 +1262,7 @@ body:has(.hts-mouse:not([hidden],.hts-reveal)) #homebtn{pointer-events:auto}
 #hbar :is(.srchfilters,.gbar) .tkfbtn .tkfchev{width:9px;height:9px}
 #hbar :is(.srchfilters,.gbar) .tkfbtn:hover{background:var(--act)}
 #hbar :is(.srchfilters,.gbar) .tkfbtn.on{border-color:transparent;box-shadow:none;color:var(--teal)}
-#hbar .gbar .gchip:not(.gtask).on{color:var(--fg)}
+#hbar .gbar .gchip:not(.gtask).on{color:var(--teal)}
 #hbar .gbar .gchip:not(.gtask):not(.on){color:var(--muted)}
 @media (max-width:520px){
   #hbar:has(>:is(.gbar,.srchfilters)){padding-inline:6px;gap:5px}
