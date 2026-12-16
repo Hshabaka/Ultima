@@ -1290,3 +1290,58 @@ body:has(.hts-mouse:not([hidden],.hts-reveal)) #homebtn{pointer-events:auto}
 .sgroup-count{margin-inline-start:auto;font-weight:400}
 .srow.sdone .stitle{color:var(--muted);text-decoration:line-through}
 .srecent-ico{flex:none;width:18px;text-align:center;color:var(--muted);font-size:15px;line-height:1.4}
+
+/* Center the desktop tools over their page instead of stretching them from edge to edge. */
+.tool-anchor,.tool-anchor>.srchmenuslot{display:contents}
+@media (min-width:900px) and (pointer:fine){
+  body:has(#hbar>:is(.srchfilters,.gbar,.tkbar)){--hh:62px;--desktop-rail:1000px;--desktop-inset:20px}
+  #hbar:has(>:is(.srchfilters,.gbar,.tkbar)){
+    max-width:var(--desktop-rail);margin-inline:auto;padding-inline:var(--desktop-inset);gap:12px;
+    background:linear-gradient(to bottom,var(--bg) 75%,transparent)
+  }
+  #hbar:has(>:is(.srchfilters,.gbar,.tkbar)) #hright{margin-inline-start:auto;gap:10px}
+  #hbar:has(>:is(.srchfilters,.gbar,.tkbar)) #hright .rbtn{width:42px;height:42px}
+  #hbar:has(>:is(.srchfilters,.gbar,.tkbar)) #hright .rbtn svg{width:22px;height:22px}
+  #hbar:has(>:is(.srchfilters,.gbar,.tkbar)) #hright :is(#spin,#od-clock-ring){width:42px;height:42px}
+  body:has(#hbar>:is(.srchfilters,.gbar,.tkbar)) :is(#pop,.alp){
+    right:max(var(--desktop-inset),calc((100% - var(--desktop-rail)) / 2 + var(--desktop-inset)))
+  }
+  #hbar:has(>.srchfilters) #pathbox{flex:1 1 430px;max-width:520px;height:38px;padding-inline:10px;background:var(--fbox)}
+  #hbar:has(>.srchfilters) .psearch{font-size:15px}
+  #hbar:has(>:is(.gbar,.tkbar)) #pathbox{
+    flex:0 1 auto;padding:0;background:transparent;border:0;box-shadow:none;overflow:visible
+  }
+  #hbar:has(>:is(.gbar,.tkbar)) #pathbox .pseg{font-size:14px}
+  #hbar:has(>:is(.gbar,.tkbar)) #pathbox .pcur{font-size:17px;padding-inline:3px}
+  #hbar :is(.srchfilters,.gbar,.tkbar){gap:5px;align-items:center}
+  #hbar :is(.srchfilters,.gbar,.tkbar) .tkfbtn{
+    flex:none;min-height:36px;padding:0 8px;border:0;border-radius:8px;background:transparent;
+    box-shadow:none;color:var(--muted);font-size:14px;gap:5px
+  }
+  #hbar :is(.srchfilters,.gbar,.tkbar) .tkfbtn[aria-haspopup]>svg:first-child{display:none}
+  #hbar :is(.srchfilters,.gbar,.tkbar) .tkfbtn .tkfchev{width:11px;height:11px}
+  #hbar :is(.srchfilters,.gbar,.tkbar) .tkfbtn:hover{background:var(--hov)}
+  #hbar :is(.srchfilters,.gbar,.tkbar) .tkfbtn[aria-expanded=true]{background:var(--hov);color:var(--fg)}
+  #hbar :is(.srchfilters,.gbar,.tkbar) .tkfbtn.on{color:var(--teal);font-weight:600}
+  #hbar .tool-anchor{display:block;position:relative;min-width:0}
+  #hbar .tkbar .tool-anchor{flex:0 1 auto}
+  #hbar .tkbar .tool-anchor>.tkfbtn{max-width:100%}
+  #hbar .srchfilters .tool-anchor .tkflab,#hbar .tkbar .tool-anchor:nth-child(3) .tkflab{max-width:110px}
+  #hbar .tool-anchor :is(.srchmenu,.gtmenu,.tkmenu){
+    position:absolute;inset:calc(100% + 8px) auto auto 0;width:240px;min-width:0;
+    max-height:min(360px,calc(100vh - 72px));overflow:auto;margin:0;z-index:36;
+    background:var(--paper)
+  }
+  #hbar .tool-anchor .abp-lab{min-width:0;overflow-wrap:anywhere}
+  #hbar .tool-anchor .abp-tag{flex:none}
+  #hbar .tkcounts{padding-inline-start:12px;border-inline-start:1px solid var(--line)}
+  #hbar .tkcounts-inline{gap:8px}
+  #hbar .tkpreset{padding-inline:3px;font-size:13px}
+  #hbar .tktotal{padding-inline-start:8px;font-size:12px}
+  main#view>.srch{max-width:var(--desktop-rail,1000px);box-sizing:border-box;padding-inline:var(--desktop-inset,20px)}
+  body:has(#hbar>.tkbar) .tkhead{display:none}
+  @container hb (max-width:800px){
+    #hbar:has(>.tkbar) .tkcounts-inline{display:none}
+    #hbar:has(>.tkbar) .tkcounts-narrow{display:flex;gap:5px}
+  }
+}
