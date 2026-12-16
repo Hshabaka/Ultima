@@ -1218,14 +1218,6 @@ body:not(.kbopen)::before{
 .hts-dial:has(.hts-touch-preview:not([hidden])){z-index:124}
 .hts-dial:not(.hts-mouse) .hts-legend{width:205px}
 .hts-edge.hts-edge-hot{background:var(--teal);color:#fff;border-color:var(--teal)}
-/* First-time long-press coach mark over the Home icon; never intercepts taps. */
-.hts-first-hint{position:fixed;z-index:40;transform:translateX(-50%);pointer-events:none;white-space:nowrap;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:var(--bg);box-shadow:var(--chsh);color:var(--fg);font:inherit;font-size:12.5px;font-weight:630;animation:hts-hint-in .35s ease-out}
-.hts-first-hint[hidden]{display:none}
-@keyframes hts-hint-in{from{opacity:0;transform:translateX(-50%) translateY(4px)}to{opacity:1;transform:translateX(-50%)}}
-#bbar #homebtn.hts-hinting::after{content:'';position:absolute;inset:-3px;border-radius:50%;border:2px solid var(--teal);pointer-events:none;animation:hts-hint-pulse 1.8s ease-out infinite}
-@keyframes hts-hint-pulse{0%{transform:scale(.92);opacity:.75}70%{transform:scale(1.28);opacity:0}100%{transform:scale(1.28);opacity:0}}
-@media (prefers-reduced-motion: reduce){.hts-first-hint{animation:none}#bbar #homebtn.hts-hinting::after{animation:none;opacity:.55}}
-
 .hts-mouse .hts-legend{width:205px}
 .hts-band{fill:none;stroke:var(--teal);stroke-width:1.5;opacity:.38;stroke-dasharray:2 6;stroke-linecap:round}
 .hts-btick{stroke:var(--teal);stroke-width:1.5;opacity:.55;stroke-linecap:round}

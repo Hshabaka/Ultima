@@ -1,5 +1,7 @@
-/* Static guards for the tab-arc hint + haptics: tabswitch.js is a DOM
-   module with no extractable core, so these pin the wiring that matters. */
+/* Static guards for the tab-arc haptics: tabswitch.js is a DOM module
+   with no extractable core, so these pin the wiring that matters.
+   The first-time hint was removed at the owner's request (Dec 16);
+   these also pin that it stays gone. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -7,17 +9,19 @@ import { readFileSync } from 'node:fs';
 const js = readFileSync(new URL('../js/tabswitch.js', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
 
-test('haptics: guarded vibrate, open pulse and slide tick, touch only', () => {
-  assert.match(js, /navigator\.vibrate/);
-  assert.match(js, /if \(!byMouse\) \{ retireHint\(\); arcOpenedAt = Date\.now\(\); buzz\(18\); \}/);
-  assert.match(js, /if \(pick && !mouse && Date\.now\(\) - arcOpenedAt > 150\) buzz\(9\);/);
+test('haptics: guarded vibrate, perceptible pulses, touch only', () => {
+  assert.match(js, /try \{ if \(navigator\.vibrate\) navigator\.vibrate\(ms\); \} catch/);
+  assert.match(js, /buzz\(35\);/);
+  assert.match(js, /if \(pick && !mouse && Date\.now\(\) - arcOpenedAt > 150\) buzz\(20\);/);
+  assert.match(js, /if \(chosen\) \{ buzz\(25\); openFromDial/);
 });
 
-test('first-time hint: Arabic, device-local, retired on first arc open', () => {
-  assert.match(js, /اضغط مطولًا لاختيار تاب/);
-  assert.match(js, /ultima\.tabArcHintSeen/);
-  assert.match(js, /localStorage\.setItem\(HINT_KEY, '1'\)/);
-  assert.match(js, /\(pointer: coarse\)/);
-  assert.match(css, /\.hts-first-hint\{[^}]*pointer-events:none/);
-  assert.match(css, /hts-hint-pulse/);
+test('haptics fire synchronously in the gesture, never after an await', () => {
+  assert.ok(js.indexOf('buzz(35)') < js.lastIndexOf('await destinations()'),
+    'arc-open buzz must precede the destinations await');
+});
+
+test('first-time hint is gone', () => {
+  assert.doesNotMatch(js, /tabArcHintSeen|hts-first-hint|refreshHint|retireHint/);
+  assert.doesNotMatch(css, /hts-first-hint|hts-hinting|hts-hint-pulse/);
 });
