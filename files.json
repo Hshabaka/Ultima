@@ -1,5 +1,5 @@
 {
- "v": "6f1be0c5e9",
+ "v": "9180bda5dd",
  "files": [
   "./",
   "index.html",
@@ -86,7 +86,7 @@
   "js/record.js": "6bfba549454a012e9d479673c892df03120e68df2bb3c408fe565777619f02d8",
   "js/registry.js": "1c91da50b11e5368ab1909923311b2a2155fc256702b22a9e0388dbd0d3e6747",
   "js/remotes.js": "fafa1c08f2a28600ab6450577e6f56c679b75062e947d93553a323ec34d7a08f",
-  "js/search.js": "14c5e38769515e82e8c69a939a437177dc0c6c835597f44d380019a03bebe044",
+  "js/search.js": "5a934a1bc73dd23fa024d7ab515d4f7a88a872bc6ec4d655b106eb5bcdde0b06",
   "js/select.js": "45f45452a70d1793b61258d64ebe4f4bb6da57040c041605ebac6a3332df96a3",
   "js/store.js": "76114d250d6da6599dfe1a9e3304adc9d255e326b365a94288cd728d3bbc90a9",
   "js/sync.js": "ba19d6ed16b86d72b7b99647f9b652a9fba2e3f68916e80e62b8cd3250b14e0f",
