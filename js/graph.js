@@ -236,7 +236,8 @@
       document.addEventListener('pointerdown', away, true); document.addEventListener('keydown', esc, true);
     });
     mark();
-    bar.appendChild(tb); bar.appendChild(menu);
+    var taskAnchor = el('div', null, 'tool-anchor');
+    taskAnchor.appendChild(tb); taskAnchor.appendChild(menu); bar.appendChild(taskAnchor);
     var cv = el('canvas', null, 'gcv');
     /* The isolate drop zone: a glowing strip at the top of the graph, under the header.
        It never takes pointer events, so the header controls stay usable. */
