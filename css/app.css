@@ -1246,22 +1246,35 @@ body:has(.hts-mouse:not([hidden],.hts-reveal)) #homebtn{pointer-events:auto}
 #bbar:has(>#tagsbtn:first-child + #homebtn + #graphbtn + #searchbtn:last-child){padding-inline-start:calc(var(--nav-side-space,52px) * var(--hts-unit,1))}
 @media (pointer:coarse){#bbar{--nav-side-space:56px}}
 @media (pointer:fine){#bbar{--nav-side-space:61px}}
-/* Search and Graph share the Tasks filter style. On phones match its two-row
-   layout so the title (especially the Search input) gets all remaining room. */
-#hbar .gbar{position:static;flex-wrap:nowrap;gap:6px;padding:0;flex:none}
+/* Search and Graph filters ride in the top bar's single row as plain text items,
+   like the Tasks counts beside its title: no pill, border or background - just the
+   words. The current choice turns teal; a dimmed relation is simply grey. The
+   title (the Search input especially) keeps every spare pixel. */
+#hbar .gbar{position:static;flex-wrap:nowrap;gap:5px;padding:0;flex:none;min-width:0}
 #hbar .gbar .gtask{margin-left:0}
 #hbar .gtmenu{position:fixed;top:calc(var(--hh) + 6px + env(safe-area-inset-top));right:10px;left:auto;z-index:36;margin:0}
-.srchfilters{flex:none;display:flex;align-items:center;gap:6px}
+.srchfilters{flex:none;display:flex;align-items:center;gap:5px;min-width:0}
 .srchmenu{position:fixed;top:calc(var(--hh) + 6px + env(safe-area-inset-top));left:10px;right:10px;z-index:36;margin:0}
-@media (max-width:768px){
-  body:has(#hbar>:is(.gbar,.srchfilters)){--hh:80px}
-  #hbar:has(>:is(.gbar,.srchfilters)){display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:48px 32px;gap:0 8px;padding-inline:4px;background:var(--bg)}
-  #hbar:has(>:is(.gbar,.srchfilters)) #pathbox{grid-area:1 / 1;margin-inline-start:2px}
-  #hbar:has(>:is(.gbar,.srchfilters)) #hright{grid-area:1 / 2;margin-inline-end:2px;gap:6px}
-  #hbar>:is(.gbar,.srchfilters){grid-area:2 / 1 / 3 / -1;min-width:0;gap:4px}
-  #hbar>:is(.gbar,.srchfilters)>.tkfbtn{flex:1 1 auto}
+#hbar :is(.srchfilters,.gbar) .tkfbtn{flex:0 1 auto;min-width:0;height:auto;min-height:28px;padding:2px 3px;border:0;border-radius:7px;background:transparent;box-shadow:none;color:var(--muted);font-size:12px;gap:2px;white-space:nowrap}
+#hbar :is(.srchfilters,.gbar) .tkfbtn>svg:first-child{display:none}
+#hbar :is(.srchfilters,.gbar) .tkfbtn .tkfchev{width:9px;height:9px}
+#hbar :is(.srchfilters,.gbar) .tkfbtn:hover{background:var(--act)}
+#hbar :is(.srchfilters,.gbar) .tkfbtn.on{border-color:transparent;box-shadow:none;color:var(--teal)}
+#hbar .gbar .gchip:not(.gtask).on{color:var(--fg)}
+#hbar .gbar .gchip:not(.gtask):not(.on){color:var(--muted)}
+@media (max-width:520px){
+  #hbar:has(>:is(.gbar,.srchfilters)){padding-inline:6px;gap:5px}
+  #hbar:has(>:is(.gbar,.srchfilters)) #hright{gap:6px}
+  #hbar :is(.srchfilters,.gbar){gap:1px}
+  #hbar :is(.srchfilters,.gbar) .tkfbtn{font-size:11px;padding:2px 2px}
 }
-@media (max-width:338px){#hbar .gbar .tkfbtn{padding-inline:5px}}
+@media (max-width:360px){
+  #hbar:has(>:is(.gbar,.srchfilters)){gap:4px}
+  #hbar:has(>:is(.gbar,.srchfilters)) #pathbox{padding-inline:5px}
+  #hbar:has(>:is(.gbar,.srchfilters)) #pathbox .pseg{padding-inline:3px}
+  #hbar :is(.srchfilters,.gbar) .tkfbtn{font-size:10px;padding:2px 1px}
+  #hbar :is(.srchfilters,.gbar) .tkfbtn .tkfchev{width:8px;height:8px}
+}
 .sgroup{display:flex;align-items:center;gap:8px;padding:14px 6px 4px;color:var(--muted);font-size:12.5px;font-weight:600;letter-spacing:.02em}
 .sgroup-dot{flex:none;width:9px;height:9px;border-radius:50%;background:var(--c,#9aa0a6);box-shadow:0 0 0 3px color-mix(in srgb,var(--c,#9aa0a6) 22%,transparent)}
 .sgroup-lab{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
