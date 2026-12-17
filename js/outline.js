@@ -958,8 +958,11 @@
   };
 
   P.closeMenu = function () {
-    if (this.menu && this.menu.el) this.menu.el.remove();
+    var m = this.menu;
     this.menu = null;
+    if (!m) return;
+    if (m.control) m.control.setAttribute('aria-expanded', 'false');
+    if (m.el) m.el.remove();
   };
 
   P.menuItems = function () {
@@ -1044,8 +1047,21 @@
 
   P.menuKey = function (e) {
     var m = this.menu, items = this.menuItems();
-    if (e.key === 'ArrowDown') { e.preventDefault(); m.index = (m.index + 1) % items.length; this.renderMenu(); return true; }
-    if (e.key === 'ArrowUp') { e.preventDefault(); m.index = (m.index + items.length - 1) % items.length; this.renderMenu(); return true; }
+    if (!items.length || !m.el) { this.closeMenu(); return false; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (m.el.querySelectorAll('.mi').length !== items.length) this.renderMenu();
+      var buttons = m.el.querySelectorAll('.mi'), previous = buttons[m.index];
+      var step = e.key === 'ArrowDown' ? 1 : -1;
+      m.index = (m.index + step + items.length) % items.length;
+      var next = buttons[m.index];
+      previous.classList.remove('hot'); previous.setAttribute('aria-selected', 'false');
+      next.classList.add('hot'); next.setAttribute('aria-selected', 'true');
+      var bounds = m.el.getBoundingClientRect(), row = next.getBoundingClientRect();
+      if (row.top < bounds.top) m.el.scrollTop -= (bounds.top - row.top) / Zf();
+      else if (row.bottom > bounds.bottom) m.el.scrollTop += (row.bottom - bounds.bottom) / Zf();
+      return true;
+    }
     if (e.key === 'Escape') { e.preventDefault(); this.dismissMenu(); return true; }
     if (e.key === 'Enter' || e.key === 'Tab') {
       e.preventDefault();
@@ -1509,10 +1525,12 @@
 
   /* ---------- lifecycle ---------- */
 
-  P.start = async function () {
-    await this.load();
-    this.draw();
-  };
+  function retireOutline(o) {
+    if (!o) return;
+    o.flushAll();
+    o.closeMenu();
+    if (o.ro) o.ro.disconnect();
+  }
 
   /* Pending title saves are written when the page is hidden or closed: one listener for the page that is on screen
      (each page used to add its own, and they were never removed). */
@@ -1728,7 +1746,7 @@
   });
   document.addEventListener('keydown', function (e) {
     var o = U.outline.current;
-    if (o && o.menu && o.menu.anchor && (document.activeElement === document.body || e.target === o.menu.anchor)) o.menuKey(e);
+    if (o && o.menu && o.menu.anchor && (document.activeElement === document.body || e.target === o.menu.anchor || e.target === o.menu.control)) o.menuKey(e);
   }, true);
   document.addEventListener('pointerdown', function (e) {
     var o = U.outline.current;
@@ -1745,9 +1763,10 @@
       var dot = el('button', null, 'abdot');
       dot.type = 'button';
       dot.setAttribute('aria-label', 'Blocks');
+      dot.setAttribute('aria-expanded', 'false');
       dot.appendChild(el('i'));
       dot.addEventListener('mousedown', function (e) { e.preventDefault(); });
-      dot.addEventListener('click', function () { addbar.blocks(); });
+      dot.addEventListener('click', function () { addbar.blocks(dot); });
       var inp = el('input', null, 'abin');
       inp.type = 'text';
       inp.placeholder = 'Add a line';
@@ -1787,7 +1806,7 @@
       if (r && r.scrollIntoView) r.scrollIntoView({ block: 'nearest' });
     },
     /* The gray dot works like typing "/": the keyboard closes and the blocks menu opens for a new last line. */
-    blocks: function () {
+    blocks: function (control) {
       var o = addbar.cur();
       if (!o) return;
       var v = addbar.inp.value;
@@ -1799,6 +1818,10 @@
       if (!ta) return;
       ta.value = v + '/';
       o.openMenu('slash', n.id, ta, v.length, '', addbar.inp);
+      if (o.menu && control) {
+        o.menu.control = control;
+        control.setAttribute('aria-expanded', 'true');
+      }
     },
     place: function () {
       if (!addbar.el) return;
@@ -1815,7 +1838,6 @@
       if (!addbar.el) addbar.build();
       addbar.unpark();
       addbar.parked = true;
-      addbar.el.classList.add('ab6');
       addbar.el.style.removeProperty('bottom');
       host.appendChild(addbar.el);
       addbar.el.hidden = !addbar.cur();
@@ -1823,7 +1845,6 @@
     unpark: function () {
       if (!addbar.el || !addbar.parked) return;
       addbar.parked = false;
-      addbar.el.classList.remove('ab6');
       addbar.el.querySelectorAll('.abgo,.abpick').forEach(function (node) { node.remove(); });
       document.body.appendChild(addbar.el);
       addbar.place();
@@ -1850,12 +1871,21 @@
     flushAndCheck: flushAndCheck,
     addbar: addbar,
     tool: tool,
-    mount: async function (host, rootId, opts) {
+    retireConnected: function () {
+      var o = U.outline.current;
+      if (!o || !o.host.isConnected) return;
+      retireOutline(o); U.outline.current = null;
+    },
+    mount: async function (host, rootId, opts, seq) {
+      if (seq !== U._renderSeq) return null;
       var o = new Outline(host, rootId);
       o.opts = opts || null;
+      await o.load();
+      if (seq !== U._renderSeq) return null;
+      retireOutline(U.outline.current);
       U.outline.current = o;
       tool.hide();
-      await o.start();
+      o.draw();
       addbar.sync();
       return o;
     },

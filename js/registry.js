@@ -5,7 +5,7 @@
    - One page (index.html). The address uses #/view-id, so the back button works and no extra HTML files exist.
    - Editing needs a sign-in (any store). Signed out with a local copy on this device, every
      address shows that copy read-only with export (backup.js); signed out with nothing
-     stored, a sign-in card instead of the view (the landing stays blank).
+     stored, a sign-in card instead of the view.
    No page content or design lives here yet; views are added later with U.register(). */
 (function () {
   'use strict';
@@ -74,11 +74,15 @@
     var id = page ? 'p/' + page : tag ? 't/' + tag : htab ? 'h/' + htab : (location.hash.match(/^#\/([\w-]+)$/) || [])[1] || 'home';
     if (!page && !tag && !htab && (!U.views[id] || U.check().length)) id = 'home';
     var v = U.views[id];
+    var previous = U.current;
     U.current = id;
     var seq = ++U._renderSeq;
     var signedIn = U.session.signedIn();
+    if (previous === 'tasks' && (id !== 'tasks' || !signedIn) && U.tasksHub) U.tasksHub.leave();
+    function retireConnectedOutline() { if (U.outline) U.outline.retireConnected(); }
     document.title = id === 'home' || !signedIn ? 'Ultima' : (v ? 'Ultima \u00b7 ' + v.title : 'Ultima');
     if (!signedIn) {
+      retireConnectedOutline();
       box.textContent = '';
       /* The cleared view no longer backs the add bar: free it and hide it, or it floats over the sign-in card */
       if (U.outline && U.outline.addbar) { U.outline.addbar.unpark(); U.outline.addbar.sync(); }
@@ -119,6 +123,7 @@
       var host = document.createElement('div');
       var swap = function () {
         if (seq !== U._renderSeq) return;
+        retireConnectedOutline();
         box.textContent = '';
         while (host.firstChild) box.appendChild(host.firstChild);
         if (afterSwap) box.classList.remove('vfade');
@@ -135,18 +140,20 @@
       };
       var fail = function () {
         if (seq !== U._renderSeq) return;
+        retireConnectedOutline();
         box.textContent = '';
         box.appendChild(el('p', 'This page could not load.', 'gate'));
         if (U.outline && U.outline.addbar) U.outline.addbar.sync();
         finishSwap();
       };
       var r;
-      if (page) { if (U.page && U.page.render) r = U.page.render(host, { id: page }); }
+      if (page) { if (U.page && U.page.render) r = U.page.render(host, { id: page, seq: seq }); }
       else if (tag) { if (U.tagpage && U.tagpage.render) r = U.tagpage.render(host, { id: tag }); }
-      else if (htab) { if (U.home && U.home.renderTab) r = U.home.renderTab(host, { id: htab }); }
-      else r = v.render(host, { id: id });
+      else if (htab) { if (U.home && U.home.renderTab) r = U.home.renderTab(host, { id: htab, seq: seq }); }
+      else r = v.render(host, { id: id, seq: seq });
       if (r && typeof r.then === 'function') r.then(swap, fail); else swap();
     } catch (e) {
+      retireConnectedOutline();
       box.textContent = '';
       box.appendChild(el('p', 'This page could not load.', 'gate'));
       finishSwap();
@@ -174,6 +181,6 @@
     U.go(dest.hash.slice(2));
   }, true);
 
-  /* The landing. Its content (the tag list) comes from U.home when signed in; blank when signed out. */
-  U.register({ id: 'home', title: 'Home', parent: null, render: function (box) { if (U.home && U.home.render) return U.home.render(box); } });
+  /* The signed-in Home outline is supplied by home.js. */
+  U.register({ id: 'home', title: 'Home', parent: null, render: function (box, ctx) { if (U.home && U.home.render) return U.home.render(box, ctx); } });
 })();

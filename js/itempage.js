@@ -500,7 +500,7 @@
     var olbox = el('div', null, 'pitems');
     wrap.appendChild(olbox);
     box.appendChild(wrap);
-    await U.outline.mount(olbox, node.id);
+    await U.outline.mount(olbox, node.id, null, ctx.seq);
   }
 
   U.page = { render: render, editor: editor };

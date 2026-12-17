@@ -166,8 +166,15 @@
     return U.fields.dateText(it.due.eff) + (it.due.time ? ', ' + U.fields.timeText(it.due.time) : '');
   }
 
-  var renderAbort = null, connectorObserver = null;
+  var renderAbort = null, connectorObserver = null, headObserver = null;
+  function leave() {
+    if (renderAbort) renderAbort.abort();
+    if (headObserver) headObserver.disconnect();
+    if (connectorObserver) connectorObserver.disconnect();
+    renderAbort = headObserver = connectorObserver = null;
+  }
   async function render(box) {
+    leave();
     var seq = U._renderSeq;
     var wrap = el('div', null, 'srch tkwrap');
     var head = el('div', null, 'tkhead');
@@ -205,9 +212,9 @@
       if (wide && bar.parentNode !== hbarEl) hbarEl.insertBefore(bar, counts);
       if (!wide && bar.parentNode !== row) row.appendChild(bar);
     }
-    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(syncHeadSpace).observe(row);
     var data = await build(), items = data.items, defs = data.defs, tree = data.tree;
     if (seq !== U._renderSeq) return;
+    if (window.ResizeObserver) { headObserver = new ResizeObserver(syncHeadSpace); headObserver.observe(row); }
     var openMenu = null;    /* which filter drop list is open: 'status' | 'due' | 'source' */
     var folded = new Set();
     var byId, visibleGroups, ctx;
@@ -396,7 +403,6 @@
       }
     };
     list.taskSelection = ctx;
-    if (connectorObserver) connectorObserver.disconnect();
     if (window.ResizeObserver) {
       connectorObserver = new ResizeObserver(function () { U.outline.connectRows(list); });
       connectorObserver.observe(list);
@@ -508,7 +514,6 @@
       U.select.place();
     }
     /* Close the filters on an outside tap or Escape. Shared selection handles the action bar. */
-    if (renderAbort) renderAbort.abort();
     renderAbort = typeof AbortController !== 'undefined' ? new AbortController() : null;
     var sig = renderAbort ? { signal: renderAbort.signal } : undefined;
     document.addEventListener('click', function (e) {
@@ -531,6 +536,6 @@
     placeBar(); draw();
   }
 
-  U.tasksHub = { build: build, buildFrom: buildFrom, groupsOf: groupsOf, rankStep: rankStep, menuToggle: menuToggle };
+  U.tasksHub = { build: build, buildFrom: buildFrom, leave: leave, groupsOf: groupsOf, rankStep: rankStep, menuToggle: menuToggle };
   U.register({ id: 'tasks', title: 'Tasks', parent: 'home', render: render });
 })();
