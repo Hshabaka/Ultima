@@ -486,7 +486,20 @@
         : 'No tasks yet. Lines with a checkbox, a task tag or a reminder date gather here.';
       list.textContent = '';
       var state = { count: 0 };
-      (visibleGroups.get(null) || []).forEach(function (it) { renderRow(it, list, state); });
+      /* Label runs in the existing order; never reshuffle manual ranks or separate a child from its parent. */
+      var labels = { overdue: 'Overdue', today: 'Today', later: 'Upcoming', nodate: 'No date', done: 'Completed' };
+      var lastState = '';
+      (visibleGroups.get(null) || []).forEach(function (it) {
+        if (state.count >= shownCount) return;
+        var currentState = it.done ? 'done' : it.state;
+        if (currentState !== lastState) {
+          lastState = currentState;
+          var section = el('h2', labels[currentState], 'tk-section');
+          section.dataset.state = currentState;
+          list.appendChild(section);
+        }
+        renderRow(it, list, state);
+      });
       if (state.count === shownCount && rows.length > shownCount) {
         var more = el('button', 'Show more', 'rbtn sm tkmore'); more.type = 'button';
         more.addEventListener('click', function () { shownCount += 100; draw(); }); list.appendChild(more);

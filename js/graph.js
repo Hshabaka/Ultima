@@ -254,7 +254,10 @@
     } else {
       wrap.appendChild(bar);
     }
-    wrap.appendChild(cv); wrap.appendChild(zone); wrap.appendChild(cap);
+    var center = el('button', null, 'gcenter');
+    center.type = 'button'; center.disabled = true;
+    center.append(U.fields.svg('center'), el('span', 'Recenter'));
+    wrap.append(cv, zone, cap, center);
     box.appendChild(wrap);
     /* Give the route a paint before reading the local graph, including on large stores. */
     requestAnimationFrame(function () {
@@ -267,7 +270,7 @@
           await new Promise(function (ready) { requestAnimationFrame(ready); });
           if (!cv.isConnected) return;
           cap.hidden = true;
-          repaint = mount(cv, G, show, closeMenu, zone);
+          repaint = mount(cv, G, show, closeMenu, zone, center);
           Object.keys(chips).forEach(function (key) { chips[key].disabled = false; });
           tb.disabled = false;
         } catch (e) {
@@ -278,7 +281,7 @@
     });
   }
 
-  function mount(cv, G, show, closeMenu, zone) {
+  function mount(cv, G, show, closeMenu, zone, center) {
     var N = G.nodes, E = G.edges;
     var structural = new Set(E.filter(function (e) { return e.type === 'parent'; }).map(function (e) {
       return Math.min(e.a, e.b) + ':' + Math.max(e.a, e.b);
@@ -329,6 +332,8 @@
       iso = null; isolatedKey = null;
       setFocus(null); alpha = Math.max(alpha, 0.35); fitView(); wake();
     }
+    center.disabled = false;
+    center.addEventListener('click', function () { if (iso) clearIsolation(); else { fitView(); wake(); } });
     if (isolatedKey) applyIsolation(isolatedKey, false);
 
     function size() {

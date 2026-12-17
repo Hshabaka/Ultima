@@ -14,6 +14,7 @@
       if (r.deleted) return;
       U.tags.parseData(r).tags.forEach(function (t) { counts[t] = (counts[t] || 0) + 1; });
     });
+    var grid = el('div', null, 'tag-grid');
     tags.forEach(function (d) {
       var row = el('button', null, 'hrow');
       row.type = 'button';
@@ -23,9 +24,11 @@
       row.appendChild(el('span', d.name, 'hname'));
       row.appendChild(el('span', String(counts[d.id] || 0), 'hcount'));
       row.addEventListener('click', function () { U.go('t/' + d.id); });
-      wrap.appendChild(row);
+      grid.appendChild(row);
     });
-    var add = el('button', '+ New tag', 'newitem');
+    wrap.appendChild(grid);
+    var add = el('button', null, 'newitem');
+    add.append(U.fields.svg('plus'), el('span', 'New tag'));
     add.type = 'button';
     add.addEventListener('click', async function () {
       var d = await U.tags.create({});

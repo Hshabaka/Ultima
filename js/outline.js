@@ -66,22 +66,22 @@
   }
 
   /* ---------- menus (slash, hash) and the page picker ---------- */
-  /* One flat list. Date, Number and Url put a field on the line; the others change the line. */
+  /* Stable item IDs and actions, visually grouped by what they add. */
   var SLASH = [
-    { id: 'text', label: 'Text', icon: 'text', field: true },
-    { id: 'date', label: 'Date', icon: 'date', field: true },
-    { id: 'number', label: 'Number', icon: 'number', field: true },
-    { id: 'url', label: 'Url', icon: 'url', field: true },
-    { id: 'ref', label: 'Reference', icon: 'node' },
-    { id: 'rec', label: 'Add record', icon: 'mic' },
-    { id: 'img', label: 'Image / file', icon: 'img' },
-    { id: 'h', label: 'Heading', icon: 'head' },
-    { id: 'cb', label: 'Checkbox', icon: 'checkbox' },
-    { id: 'bl', label: 'Bullet list', icon: 'bull' },
-    { id: 'c', label: 'Callout', icon: 'call' },
-    { id: 'ol', label: 'Numbering', icon: 'olist' },
-    { id: 'od', label: 'OneDrive', provider: 'od' },
-    { id: 'dbx', label: 'Dropbox', provider: 'dbx' }
+    { id: 'h', label: 'Heading', icon: 'head', group: 'Writing' },
+    { id: 'bl', label: 'Bullet list', icon: 'bull', group: 'Writing' },
+    { id: 'ol', label: 'Numbering', icon: 'olist', group: 'Writing' },
+    { id: 'c', label: 'Callout', icon: 'call', group: 'Writing' },
+    { id: 'cb', label: 'Checkbox', icon: 'checkbox', group: 'Writing' },
+    { id: 'text', label: 'Text', icon: 'text', field: true, group: 'Fields' },
+    { id: 'date', label: 'Date', icon: 'date', field: true, group: 'Fields' },
+    { id: 'number', label: 'Number', icon: 'number', field: true, group: 'Fields' },
+    { id: 'url', label: 'Url', icon: 'url', field: true, group: 'Links and references' },
+    { id: 'ref', label: 'Reference', icon: 'node', group: 'Links and references' },
+    { id: 'rec', label: 'Add record', icon: 'mic', group: 'Files and recordings' },
+    { id: 'img', label: 'Image / file', icon: 'img', group: 'Files and recordings' },
+    { id: 'od', label: 'OneDrive', provider: 'od', group: 'Files and recordings' },
+    { id: 'dbx', label: 'Dropbox', provider: 'dbx', group: 'Files and recordings' }
   ];
 
   /* Choose one page from a list (search box on top). Resolves with the node id, or null. */
@@ -993,17 +993,30 @@
     var box = m.el || (m.el = el('div', null, 'omenu' + (m.kind === 'slash' ? ' two' : '')));
     box.textContent = '';
     box.setAttribute('role', 'listbox');
+    box.setAttribute('aria-label', m.kind === 'slash' ? 'Blocks' : 'Super tags');
+    var section = box, previous = '';
     items.forEach(function (it, i) {
+      if (it.group && previous !== it.group) {
+        previous = it.group;
+        section = el('div', null, 'omenu-group');
+        section.setAttribute('role', 'group');
+        section.setAttribute('aria-label', it.group);
+        var heading = el('div', it.group, 'omenu-label');
+        heading.setAttribute('aria-hidden', 'true');
+        section.appendChild(heading);
+        box.appendChild(section);
+      }
       var b = el('button', null, 'mi' + (i === m.index ? ' hot' : ''));
       b.type = 'button';
       b.setAttribute('role', 'option');
+      b.setAttribute('aria-selected', String(i === m.index));
       if (it.color) { var d = el('span', null, 'mdot'); setColor(d, it.color); b.appendChild(d); }
       else if (it.create) b.appendChild(icon('plus', 'ic'));
       else if (it.provider) b.appendChild(U.cloudUI.icon(it.provider));
       else b.appendChild(icon(it.icon || 'text', 'ic'));
       b.appendChild(el('span', it.label, 'ml'));
       b.addEventListener('click', function () { m.index = i; me.pickMenu(it); });
-      box.appendChild(b);
+      section.appendChild(b);
     });
     if (!box.parentNode) {
       box.addEventListener('mousedown', function (e) { e.preventDefault(); });
