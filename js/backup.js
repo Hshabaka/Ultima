@@ -167,11 +167,11 @@
     return '(untitled)';
   }
 
-  /* One field value as readable text. Dates keep their ISO day, time, reminder, repeat. */
-  function valueText(p, def, f, v, vals) {
+  /* Markdown keeps ISO dates; the device view uses the same display format as pages. */
+  function valueText(p, f, v, vals, onScreen) {
     if (v == null || v === '') return '';
     if (f.type === 'date') {
-      var s = String(v).replace('T', ' ');
+      var s = (onScreen && U.fields.dateTimeText(v)) || String(v).replace('T', ' ');
       if (vals && vals[f.id + '~r'] === 'at') s += ', reminder';
       if (vals && vals[f.id + '~p']) s += ', repeats ' + String(vals[f.id + '~p']).replace(/^1:/, 'every ').replace(/^(\d+):/, 'every $1 ');
       return s;
@@ -192,7 +192,7 @@
   }
 
   /* Tag + field summary for one node: [{ tag, parts: ['Due: 2027-01-06, reminder'] }] */
-  function tagSummary(p, n) {
+  function tagSummary(p, n, onScreen) {
     var td = p.tdata[n.id], out = [];
     if (!td || !Array.isArray(td.tags)) return out;
     td.tags.forEach(function (tid) {
@@ -200,7 +200,7 @@
       if (!def) { out.push({ tag: '(deleted tag)', parts: [] }); return; }
       var vals = (td.values && td.values[tid]) || {}, parts = [];
       (def.fields || []).forEach(function (f) {
-        var s = valueText(p, def, f, vals[f.id], vals);
+        var s = valueText(p, f, vals[f.id], vals, onScreen);
         if (s) parts.push((f.name || f.type) + ': ' + s);
       });
       out.push({ tag: String(def.name || 'tag'), parts: parts });
@@ -847,7 +847,7 @@
 
     function meta(n) {
       var parts = [];
-      tagSummary(p, n).forEach(function (t) {
+      tagSummary(p, n, true).forEach(function (t) {
         parts.push('#' + t.tag + (t.parts.length ? ' (' + t.parts.join('; ') + ')' : ''));
       });
       if (n.a && +n.a.dur > 0) parts.push('recording ' + durText(n.a.dur) + ' (audio in your cloud)');

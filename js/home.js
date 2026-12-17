@@ -89,8 +89,9 @@
   }
 
   /* The visible outline and the fixed composer always point to the same tab. */
-  async function render(box) {
+  async function render(box, ctx) {
     var tabs = await load();
+    if (ctx.seq !== U._renderSeq) return;
     var selected = effectiveTab(tabs, target);
     target = targetId(selected);
     var screen = el('section', null, 'home-overview');
@@ -120,8 +121,8 @@
     var wrap = el('div', null, 'home home-lines');
     pane.append(title, empty, wrap);
     screen.appendChild(pane);
-    var o = await U.outline.mount(wrap, null, { tab: target, tabName: selected.name, homeTabs: tabs });
-    if (U.current !== 'home' || U.outline.current !== o) return;
+    var o = await U.outline.mount(wrap, null, { tab: target, tabName: selected.name, homeTabs: tabs }, ctx.seq);
+    if (!o || ctx.seq !== U._renderSeq) return;
 
     var host = el('div', null, 'home-composer');
     screen.appendChild(host);
@@ -188,10 +189,11 @@
   /* ---------- a tab as a full page (#/h/<id>): the usual list, add bar at the bottom ---------- */
   async function renderTab(box, args) {
     var tabs = await load();
+    if (args.seq !== U._renderSeq) return;
     var t = effectiveTab(tabs, args.id);
     var wrap = el('div', null, 'home');
     box.appendChild(wrap);
-    await U.outline.mount(wrap, null, { tab: targetId(t), homeTabs: tabs });
+    await U.outline.mount(wrap, null, { tab: targetId(t), homeTabs: tabs }, args.seq);
   }
 
   /* ---------- Settings > View: the "Home tabs" section ---------- */
