@@ -318,6 +318,63 @@
   }
 
   /* ============ Settings panel ============ */
+  /* Stable destinations. Ordinary web releases must not replace these downloads. */
+  var HTML_DOWNLOAD = 'https://raw.githubusercontent.com/Hshabaka/Ultima/standalone-download/build/Ultima.html';
+  var ANDROID_DOWNLOAD = 'https://github.com/Hshabaka/Ultima/releases/download/android-download/Ultima.apk';
+
+  function buildDownloads(box) {
+    var android = el('div', null, 'row download-row');
+    android.appendChild(el('span', 'Android APK'));
+    if (ANDROID_DOWNLOAD) {
+      var apk = el('a', 'Download', 'download-link');
+      apk.href = ANDROID_DOWNLOAD;
+      apk.target = '_blank';
+      apk.rel = 'noopener noreferrer';
+      apk.setAttribute('aria-label', 'Download Android APK');
+      android.appendChild(apk);
+    } else {
+      android.appendChild(el('span', 'Not available yet', 'download-unavailable'));
+    }
+
+    var html = el('div', null, 'row download-row');
+    html.appendChild(el('span', 'Standalone HTML'));
+    var save = el('button', 'Download');
+    save.type = 'button';
+    save.setAttribute('aria-label', 'Download standalone HTML');
+    html.appendChild(save);
+    var status = el('div', '', 'note');
+    status.setAttribute('role', 'status');
+    save.onclick = async function () {
+      save.disabled = true;
+      status.textContent = 'Getting Ultima.html…';
+      try {
+        /* Raw GitHub serves text inline. Save the bytes without navigating to or running the HTML. */
+        var response = await fetch(HTML_DOWNLOAD, {
+          credentials: 'omit', redirect: 'error', cache: 'no-cache', signal: AbortSignal.timeout(20000)
+        });
+        if (!response.ok) throw new Error('HTML download unavailable');
+        var bytes = await response.arrayBuffer();
+        if (!bytes.byteLength) throw new Error('HTML download empty');
+        var url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+        var a = el('a');
+        a.href = url;
+        a.download = 'Ultima.html';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+        status.textContent = '';
+      } catch (e) {
+        status.textContent = 'Could not download Ultima.html. Check your internet connection and try again.';
+      } finally {
+        save.disabled = false;
+      }
+    };
+    box.appendChild(android);
+    box.appendChild(html);
+    box.appendChild(status);
+  }
+
   /* Add a new setting by adding one entry here. build(box) fills its section. */
   var stEl = null, reviewRow = null, guardRow = null;
 
@@ -518,6 +575,8 @@
     id: 'backup', title: 'Backup', build: function (box) { U.backup.settingsBuild(box, function () { openSettings('backup'); }); }
   }, {
     id: 'bin', title: 'Delete', build: function (box) { U.bin.build(box, function () { openSettings('bin'); }); }
+  }, {
+    id: 'download', title: 'Download', build: buildDownloads
   }];
 
   var lastTab = 'login';
