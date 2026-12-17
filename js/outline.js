@@ -1788,25 +1788,22 @@
       o.openMenu('slash', n.id, ta, v.length, '', addbar.inp);
     },
     place: function () {
-      if (!addbar.el || addbar.parked) return;
+      if (!addbar.el) return;
       var kb = tool.kbHeight(), bb = document.getElementById('bbar');
       document.body.classList.toggle('kbopen', kb > 0);
       var bottom = kb > 0 ? kb / Zf() + 8 : ((bb && bb.offsetHeight) || 54) + 14 + 10;   /* the icon row is hidden while lines are selected: use its usual height then */
       addbar.el.style.setProperty('bottom', bottom + 'px');
-      /* the bar is 50% wider than the row of round buttons (25% each side) (the buttons are hidden while typing, so the last width is kept) */
-      if (bb && bb.offsetWidth) addbar.rowW = bb.offsetWidth;
-      if (addbar.rowW) addbar.el.style.setProperty('max-width', Math.round(addbar.rowW * 1.5) + 'px');
+      /* Width is set by the shared page rail, including while the keyboard hides the dock. */
       var o = addbar.cur();
       if (o && o.menu && o.menu.anchor === addbar.inp) o.placeMenu();
     },
-    /* the new Home parks the bar inside its own block, slightly above the middle; unpark puts it back at the bottom */
+    /* Home owns the composer destination picker until navigation, without moving its fixed position. */
     park: function (host) {
       if (!addbar.el) addbar.build();
       addbar.unpark();
       addbar.parked = true;
       addbar.el.classList.add('ab6');
       addbar.el.style.removeProperty('bottom');
-      addbar.el.style.removeProperty('max-width');
       host.appendChild(addbar.el);
       addbar.el.hidden = !addbar.cur();
     },
@@ -1814,7 +1811,7 @@
       if (!addbar.el || !addbar.parked) return;
       addbar.parked = false;
       addbar.el.classList.remove('ab6');
-      var go = addbar.el.querySelector('.abgo'); if (go) go.remove();
+      addbar.el.querySelectorAll('.abgo,.abpick').forEach(function (node) { node.remove(); });
       document.body.appendChild(addbar.el);
       addbar.place();
     },

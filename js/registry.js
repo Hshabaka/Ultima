@@ -86,9 +86,9 @@
         if (seq !== U._renderSeq || U.session.signedIn()) return;
         box.textContent = '';
         finishSwap();
-        if (id === 'home') return;              /* nothing stored here: the landing stays blank */
         var card = el('div', null, 'gate');
-        card.appendChild(el('p', 'Sign in to see this page.'));
+        card.appendChild(el('h1', 'Sign in to Ultima'));
+        card.appendChild(el('p', 'Open your workspace with Dropbox or OneDrive.'));
         U.remotes.forEach(function (rm) {
           var b = el('button', 'Continue with ' + rm.name);
           b.type = 'button';
