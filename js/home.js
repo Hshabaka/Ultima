@@ -1,10 +1,6 @@
-/* Ultima home: the landing when signed in.
-   The new Home is a quiet page: an add bar slightly above the middle with a round arrow at its end,
-   and the Home tabs under it. Typing files the line into the chosen tab ("Not defined" by default);
-   the arrow picks where new lines go; tapping a tab opens it as a full page (Home > tab) with the
-   usual add bar at the bottom. The tab list lives in /home-tabs.json and syncs like everything else.
-   A root line carries an optional "tab" field; lines without it belong to "Not defined", so every
-   line written before tabs existed lands there untouched. */
+/* Home lists the chosen stored tab and keeps the composer above the dock. Tab buttons open full
+   tab pages, and the composer picker changes which outline and destination are active on Home.
+   Storage, order, and the default mapping for older root lines are unchanged. */
 (function () {
   'use strict';
   var U = window.Ultima, el = U.el;
@@ -92,66 +88,101 @@
     ]);
   }
 
-  /* ---------- the landing (#/home): empty body, bar above the middle, tabs below ---------- */
+  /* The visible outline and the fixed composer always point to the same tab. */
   async function render(box) {
     var tabs = await load();
     var selected = effectiveTab(tabs, target);
     target = targetId(selected);
-    var wrap = el('div', null, 'home');
-    wrap.style.display = 'none';                 /* the body stays empty; the outline only backs the add bar */
-    box.appendChild(wrap);
-    var o = await U.outline.mount(wrap, null, { tab: target, homeTabs: tabs });
-
-    var h6 = el('div', null, 'h6wrap');
-    box.appendChild(h6);
-    U.outline.addbar.park(h6);
-
-    var go = el('button', null, 'abgo');
-    go.type = 'button';
-    var label = el('bdi', null, 'abtarget');
-    var arrow = el('span', null, 'abarrow');
-    arrow.appendChild(U.fields.svg('chevd'));
-    go.appendChild(label);
-    go.appendChild(arrow);
-    function showTarget(t) {
-      label.textContent = t.name;
-      go.title = 'Choose where the line goes (current tab: ' + t.name + ')';
-      go.setAttribute('aria-label', go.title);
-    }
-    showTarget(selected);
-    U.outline.addbar.el.appendChild(go);
-
-    var pick = null;
-    function closePick() { if (pick) { pick.remove(); pick = null; } }
-    go.addEventListener('click', function () {
-      if (pick) { closePick(); return; }
-      pick = el('div', null, 'abpick');
-      tabs.forEach(function (t) {
-        var r = el('div', null, 'abp-row' + (targetId(t) === target ? ' on' : ''));
-        r.appendChild(el('span', null, 'abp-dot'));
-        r.appendChild(el('span', t.name, 'abp-lab'));
-        if (t.id === 'nd') r.appendChild(el('span', 'default', 'abp-tag'));
-        r.addEventListener('click', function () {
-          target = targetId(t);
-          o.opts = { tab: target, homeTabs: tabs };
-          showTarget(t);
-          closePick();
-        });
-        pick.appendChild(r);
-      });
-      U.outline.addbar.el.after(pick);
-    });
-
-    var hts = el('div', null, 'htabs');
+    var screen = el('section', null, 'home-overview');
+    box.appendChild(screen);
+    var head = el('header', null, 'home-head');
+    head.appendChild(el('p', 'Workspace', 'home-eyebrow'));
+    head.appendChild(el('h1', 'Home'));
+    head.appendChild(el('p', 'Your outline and page tabs', 'home-description'));
+    screen.appendChild(head);
+    var hts = el('nav', null, 'htabs');
+    hts.setAttribute('aria-label', 'Home tabs');
+    var buttons = [];
     destinations(tabs).forEach(function (d) {
       var b = el('button', null, 'htab');
       b.type = 'button';
       b.appendChild(ticon(d.tab));
       b.appendChild(el('bdi', d.tab.name));
       b.addEventListener('click', function () { U.go(d.route); });
+      buttons.push({ el: b, id: d.tab.id });
       hts.appendChild(b);
     });
-    h6.appendChild(hts);
+    screen.appendChild(hts);
+    var pane = el('section', null, 'home-pane');
+    pane.setAttribute('aria-label', 'Home outline');
+    var title = el('h2', 'Outline', 'home-eyebrow');
+    var empty = el('p', 'No lines in this tab yet. Add a line below to start.', 'home-empty');
+    var wrap = el('div', null, 'home home-lines');
+    pane.append(title, empty, wrap);
+    screen.appendChild(pane);
+    var o = await U.outline.mount(wrap, null, { tab: target, tabName: selected.name, homeTabs: tabs });
+    if (U.current !== 'home' || U.outline.current !== o) return;
+
+    var host = el('div', null, 'home-composer');
+    screen.appendChild(host);
+    U.outline.addbar.park(host);
+    var go = el('button', null, 'abgo');
+    go.type = 'button';
+    go.setAttribute('aria-expanded', 'false');
+    var label = el('bdi', null, 'abtarget');
+    var arrow = el('span', null, 'abarrow');
+    arrow.appendChild(U.fields.svg('chevd'));
+    go.append(label, arrow);
+    function showTarget(t) {
+      label.textContent = t.name;
+      go.title = 'Choose where the line goes (current tab: ' + t.name + ')';
+      go.setAttribute('aria-label', go.title);
+      buttons.forEach(function (b) { b.el.classList.toggle('htab-source', b.id === t.id); });
+    }
+    showTarget(selected);
+    U.outline.addbar.el.appendChild(go);
+
+    var pick = null;
+    function closePick(focus) {
+      if (!pick) return;
+      var old = pick;
+      pick = null;
+      old.remove();
+      go.setAttribute('aria-expanded', 'false');
+      if (focus) go.focus();
+    }
+    host.addEventListener('focusout', function (e) { if (!host.contains(e.relatedTarget)) closePick(false); });
+    host.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && pick) { e.preventDefault(); closePick(true); }
+    });
+    go.addEventListener('click', function () {
+      if (pick) { closePick(true); return; }
+      pick = el('div', null, 'abpick');
+      pick.setAttribute('role', 'group');
+      pick.setAttribute('aria-label', 'Choose where the line goes');
+      tabs.forEach(function (t) {
+        var r = el('button', null, 'abp-row' + (targetId(t) === target ? ' on' : ''));
+        r.type = 'button';
+        r.setAttribute('aria-pressed', targetId(t) === target ? 'true' : 'false');
+        r.appendChild(el('span', null, 'abp-dot'));
+        r.appendChild(el('span', t.name, 'abp-lab'));
+        if (t.id === 'nd') r.appendChild(el('span', 'default', 'abp-tag'));
+        r.addEventListener('click', function () {
+          if (target !== targetId(t)) {
+            U.select.clear();
+            target = targetId(t);
+            o.opts = { tab: target, tabName: t.name, homeTabs: tabs };
+            o.draw();
+            showTarget(t);
+          }
+          closePick(true);
+        });
+        pick.appendChild(r);
+      });
+      U.outline.addbar.el.appendChild(pick);
+      go.setAttribute('aria-expanded', 'true');
+      (pick.querySelector('.on') || pick.firstElementChild).focus();
+    });
   }
 
   /* ---------- a tab as a full page (#/h/<id>): the usual list, add bar at the bottom ---------- */
