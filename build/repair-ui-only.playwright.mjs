@@ -21,6 +21,35 @@ try {
   const visible=async name=>bt(name).waitFor();
   const shot=async key=>{if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+`/Ultima-ui4-${key}-${width}.png`});};
   async function settings(tab){await p.locator('#signin').click();await bt('Settings').click();await bt(tab).click();}
+  const htmlURL='https://raw.githubusercontent.com/Hshabaka/Ultima/standalone-download/build/Ultima.html';
+  const fixture='<!doctype html><title>Standalone download fixture</title>';
+  let failDownload=true;
+  await ctx.route(htmlURL,r=>r.fulfill({status:failDownload?503:200,contentType:'text/plain',headers:{'access-control-allow-origin':'*'},body:failDownload?'Unavailable':fixture}));
+  await settings('Download');
+  const pane=p.locator('#sets .spane[data-tab=download]');
+  assert(await bt('Download').evaluate(b=>{
+   const text=document.createRange();text.selectNodeContents(b);
+   return text.getBoundingClientRect().right<=b.getBoundingClientRect().right;
+  }),'Download label fits the sidebar');
+  assert.equal(await pane.locator('.download-row').count(),2);
+  const apkURL='https://github.com/Hshabaka/Ultima/releases/download/android-download/Ultima.apk';
+  const apkLink=pane.getByRole('link',{name:'Download Android APK'});
+  assert.equal(await apkLink.getAttribute('href'),apkURL);
+  assert.equal(await pane.locator('a').count(),1,'only the approved APK is a navigation link');
+  await ctx.route(apkURL,r=>r.fulfill({status:200,contentType:'application/vnd.android.package-archive',headers:{'content-disposition':'attachment; filename="Ultima.apk"'},body:'APK route fixture'}));
+  const [apk]=await Promise.all([p.waitForEvent('download'),apkLink.click()]);
+  assert.equal(apk.suggestedFilename(),'Ultima.apk');
+  await bt('Download standalone HTML').click();
+  await pane.getByText(/Could not download/).waitFor();
+  failDownload=false;
+  const [saved]=await Promise.all([p.waitForEvent('download'),bt('Download standalone HTML').click()]);
+  assert.equal(saved.suggestedFilename(),'Ultima.html');
+  const chunks=[];
+  for await (const chunk of await saved.createReadStream()) chunks.push(chunk);
+  assert.equal(Buffer.concat(chunks).toString(),fixture);
+  assert.equal(p.url(),base.href,'downloading does not open or navigate to the HTML');
+  await shot('downloads');
+  await p.keyboard.press('Escape');
   await p.evaluate(()=>Ultima.tree.patch('demobin',{title:'Reference source'}));
   await p.evaluate(async()=>{
    const U=Ultima,d=await U.tags.create({name:'Follow-up'});
