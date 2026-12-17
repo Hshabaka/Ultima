@@ -160,6 +160,44 @@ try {
     await ctx.setOffline(true);
     await open('orchard', 'Orchard Travel', 'Home tab', '#/h/trip', p.locator('.oitem[data-id="folder"]'));
     assert.deepEqual(await p.evaluate(async () => (await Ultima.data.snapshot()).files.map(x=>x.path+':'+x.content).sort()), saved);
+    // A slow Home read must not take the composer from a newer page. No provider writes.
+    await p.evaluate(() => {
+      const read = Ultima.data.read;
+      let hold = true;
+      Ultima.data.read = function (...args) {
+        if (hold && args[0] === '/home-tabs.json') {
+          hold = false;
+          return new Promise(resolve => {
+            window.finishDelayedHome = () => {
+              Ultima.data.read = read;
+              resolve(read.apply(this, args));
+            };
+          });
+        }
+        return read.apply(this, args);
+      };
+      Ultima.go('home');
+    });
+    await p.waitForFunction(() => typeof window.finishDelayedHome === 'function');
+    await p.evaluate(() => Ultima.go('p/folder'));
+    await p.locator('.ptitle').waitFor();
+    await p.locator('.addbar').waitFor();
+    await p.evaluate(() => window.finishDelayedHome());
+    await p.waitForTimeout(1000); // covers the composer’s scheduled synchronization
+    assert.equal(await p.evaluate(() => Ultima.outline.current.host.isConnected), true);
+    assert(await p.locator('.addbar').isVisible());
+    const blocks = p.getByRole('button', {name:'Blocks', exact:true});
+    await blocks.focus(); await p.keyboard.press('Enter');
+    const listbox = p.getByRole('listbox', {name:'Blocks', exact:true});
+    await listbox.waitFor();
+    const selected = listbox.locator('[aria-selected="true"]');
+    const first = await selected.innerText();
+    await p.keyboard.press('ArrowDown');
+    assert.notEqual(await selected.innerText(), first);
+    await p.keyboard.press('Escape');
+    await listbox.waitFor({state:'detached'});
+    assert(await blocks.evaluate(b => b === document.activeElement));
+    assert.deepEqual(await p.evaluate(async () => (await Ultima.data.snapshot()).files.map(x=>x.path+':'+x.content).sort()), saved);
     assert.deepEqual(errors, []);
     console.log(`${mobile ? 'Mobile' : 'Desktop'}: global matches, destinations, back, pagination, concurrent navigation and offline reads passed.`);
     await ctx.close();
