@@ -72,7 +72,9 @@ One page app. Live at https://hshabaka.github.io/Ultima/
 - Before every publish: `python3 build/files.py`
 - Keep local files byte-identical to what gets published (the editor may add a trailing newline).
 - No personal data, notes or tokens in this repository.
-- Only the store API hosts (Dropbox, Microsoft) in the Content-Security-Policy may be contacted.
+- Only the store API hosts (Dropbox, Microsoft) and the exact public GitHub path for the
+  standalone HTML download are allowed in the Content-Security-Policy. The HTML request
+  never sends cloud credentials or opens the downloaded code in the web app.
 - Modules stay small with one job each. New behavior goes in its own module or the module that
   owns the job; views never talk to a store, only to the data API in `js/sync.js`.
 - Every JSON file the app writes carries a format version (`v`), specified in `FORMAT.md`
@@ -80,6 +82,15 @@ One page app. Live at https://hshabaka.github.io/Ultima/
   never rewritten at an older version. Pages and folders the user creates are one file each
   in `/nodes/`, named by a random id, and the tree is built on the device (`js/tree.js`);
   page addresses look like `#/p/<id>`.
+
+## Settings > Download
+
+- The stable HTML destination is `build/Ultima.html` on `standalone-download`. Replace it
+  only when the owner asks to prepare a new standalone version, not on a routine web release.
+  Keep the matching OneDrive bundle available to the launcher, but do not link to a bundle in Settings.
+- Android uses the `Ultima.apk` asset of the fixed `android-download` release. Verify the
+  APK and download URL before enabling the link. Replace that asset only when the owner
+  requests a new Android release; do not change the release tag or the asset name.
 
 ## Backups, deletion and tombstones
 
