@@ -127,7 +127,7 @@
       if (pick) { closePick(); return; }
       pick = el('div', null, 'abpick');
       tabs.forEach(function (t) {
-        var r = el('div', null, 'abp-row' + (targetId(t) === target ? ' on' : ''));
+        var r = el('button', null, 'abp-row' + (targetId(t) === target ? ' on' : '')); r.type = 'button';
         r.appendChild(el('span', null, 'abp-dot'));
         r.appendChild(el('span', t.name, 'abp-lab'));
         if (t.id === 'nd') r.appendChild(el('span', 'default', 'abp-tag'));
@@ -143,15 +143,44 @@
     });
 
     var hts = el('div', null, 'htabs');
+    var badges = {};
     destinations(tabs).forEach(function (d) {
       var b = el('button', null, 'htab');
       b.type = 'button';
-      b.appendChild(ticon(d.tab));
-      b.appendChild(el('bdi', d.tab.name));
+      var disc = el('span', null, 'htico');
+      disc.appendChild(ticon(d.tab));
+      b.appendChild(disc);
+      b.appendChild(el('bdi', d.tab.name, 'htname'));
+      var badge = el('span', '', 'htcount'); badge.hidden = true;
+      b.appendChild(badge);
+      badges[d.route] = badge;
       b.addEventListener('click', function () { U.go(d.route); });
       hts.appendChild(b);
     });
     h6.appendChild(hts);
+    /* Live counts on the cards: root lines per tab (from the tab list itself, so a
+       rename or a new tab needs no code change) and open tasks on the Tasks card.
+       Best-effort only: a failed read leaves the cards exactly as they were. */
+    (async function () {
+      try {
+        var tree = await U.tree.load(), counts = {};
+        Object.keys(tree.nodes).forEach(function (id) {
+          var n = tree.nodes[id];
+          if (n.deleted || n.parent) return;
+          var k = n.tab || 'nd';
+          counts[k] = (counts[k] || 0) + 1;
+        });
+        tabs.forEach(function (t) {
+          var badge = badges['h/' + t.id], c = counts[t.id === 'nd' ? 'nd' : t.id] || 0;
+          if (badge && c) { badge.textContent = String(c); badge.hidden = false; }
+        });
+        if (U.tasksHub && badges.tasks) {
+          var built = await U.tasksHub.build();
+          var open = built.items.filter(function (it) { return !it.done; }).length;
+          if (open) { badges.tasks.textContent = String(open); badges.tasks.hidden = false; }
+        }
+      } catch (e) { /* counts are decoration; the cards still work */ }
+    })();
   }
 
   /* ---------- a tab as a full page (#/h/<id>): the usual list, add bar at the bottom ---------- */

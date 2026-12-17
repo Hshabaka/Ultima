@@ -596,8 +596,11 @@
       pane.textContent = '';
       st.build(pane);
     }
+    var STICONS = { login: 'user', sync: 'repeat', view: 'eye', backup: 'shield', bin: 'trash', download: 'down' };
     SETTINGS.forEach(function (st) {
-      var b = el('button', st.title, 'stab');
+      var b = el('button', null, 'stab');
+      if (STICONS[st.id] && U.fields) b.appendChild(U.fields.svg(STICONS[st.id], 'stab-ico'));
+      b.appendChild(el('span', st.title, 'stab-lab'));
       b.type = 'button';
       b.setAttribute('data-tab', st.id);
       b.onclick = function () { show(st); };
@@ -631,15 +634,17 @@
     var ticon = function () { return cur() === 'dark' ? 'moon' : cur() === 'oled' ? 'oled' : 'sun'; };
     var tnext = function () { return cur() === 'light' ? 'dark' : cur() === 'dark' ? 'oled' : 'light'; };
     var tb = ibtn('Theme', U.fields.svg(ticon()));
+    tb.appendChild(el('span', 'Theme', 'ib-lab'));
     tb.onclick = function (e) {
       e.stopPropagation();
       theme(tnext());
-      tb.replaceChildren(U.fields.svg(ticon()));
+      tb.replaceChildren(U.fields.svg(ticon()), el('span', 'Theme', 'ib-lab'));
     };
     tb.classList.add('first');
     bar.appendChild(tb);
     if (withSettings) {
       var gb = ibtn('Settings', U.fields.svg('gear'));
+      gb.appendChild(el('span', 'Settings', 'ib-lab'));
       gb.onclick = function () { pop.hidden = true; openSettings(); };
       bar.appendChild(gb);
     }

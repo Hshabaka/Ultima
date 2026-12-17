@@ -143,6 +143,27 @@
   /* Which filter drop list a tap leaves open: tapping the open one closes it. */
   function menuToggle(open, key) { return open === key ? null : key; }
 
+  /* The day section a hub row sits under. Pure: the caller passes today's ISO day.
+     Done rows gather last; an undated open row is "No date", never hidden in Upcoming. */
+  var GROUPS = [
+    { key: 'overdue', label: 'Overdue' }, { key: 'today', label: 'Today' },
+    { key: 'tomorrow', label: 'Tomorrow' }, { key: 'later', label: 'Upcoming' },
+    { key: 'nodate', label: 'No date' }, { key: 'done', label: 'Completed' }
+  ];
+  function groupOf(it, today) {
+    if (it.done) return 'done';
+    if (!it.due) return 'nodate';
+    if (it.due.eff < today) return 'overdue';
+    if (it.due.eff === today) return 'today';
+    var t = new Date(today + 'T12:00:00'); t.setDate(t.getDate() + 1);
+    var tm = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
+    return it.due.eff === tm ? 'tomorrow' : 'later';
+  }
+
+  /* Tapping the hub checkbox flips the source line's own checkbox: done (2) back to
+     open (1), anything else to done. A tag-only task gains a checkbox by completing. */
+  function toggleCb(it) { return it.cb === 2 ? 1 : 2; }
+
   /* Filter choices survive leaving and returning, and across sessions on this
      device. Completed hidden by default. */
   var filter = { status: 'open', due: 'all', source: 'all' };
@@ -332,7 +353,7 @@
       menu.setAttribute('role', 'listbox');
       menu.setAttribute('aria-label', g.label);
       g.opts.forEach(function (o) {
-        var r = el('div', null, 'abp-row' + (filter[g.key] === o.key ? ' on' : ''));
+        var r = el('button', null, 'abp-row' + (filter[g.key] === o.key ? ' on' : '')); r.type = 'button';
         r.setAttribute('role', 'option');
         r.setAttribute('aria-selected', filter[g.key] === o.key ? 'true' : 'false');
         r.appendChild(el('span', null, 'abp-dot'));
@@ -405,7 +426,7 @@
     function renderRow(it, host, state) {
       if (state.count >= shownCount) return;
       state.count++;
-      var item = el('div', null, 'oitem tkitem'); item.dataset.id = it.id;
+      var item = el('div', null, 'oitem tkitem'); item.dataset.id = it.id; item.dataset.state = groupOf(it, U.fields.today());
       var row = el('div', null, 'oline');
       var kids = visibleGroups.get(it.id) || [], shut = folded.has(it.id);
       var arrow = el('button', null, 'arrowbtn' + (kids.length ? '' : ' none'));
@@ -424,6 +445,16 @@
       bul.style.setProperty('--c', col); bul.style.setProperty('--cs', col + '2e');
       function open() { U.go('p/' + it.id); }
       bul.addEventListener('click', open); row.appendChild(bul);
+      var cbx = el('button', null, 'cbx tkcbx' + (it.done ? ' on' : '')); cbx.type = 'button';
+      cbx.setAttribute('aria-label', (it.done ? 'Reopen: ' : 'Complete: ') + (it.title || 'Untitled'));
+      cbx.setAttribute('aria-pressed', it.done ? 'true' : 'false');
+      cbx.appendChild(U.fields.svg('check'));
+      cbx.addEventListener('click', function (e) {
+        e.stopPropagation();
+        U.tree.change(it.id, function (n) { return !n.deleted ? { cb: toggleCb({ cb: n.cb || 0 }) } : null; })
+          .then(reload, reload);
+      });
+      row.appendChild(cbx);
       var main = el('div', null, 'tkmain');
       var heading = el('div', null, 'tkheading');
       var title = el('button', it.title || 'Untitled', 'tktitle' + (it.done ? ' tkdone' : ''));
@@ -446,6 +477,7 @@
         textLine.appendChild(due);
       }
       it.values.forEach(function (value) {
+        if (textLine.childNodes.length) textLine.appendChild(el('span', ' · ', 'tvsep'));
         var text = el('bdi', value.text, 'tkvalue');
         text.title = [value.tag, value.name].filter(Boolean).join(' / ');
         textLine.appendChild(text);
@@ -486,7 +518,21 @@
         : 'No tasks yet. Lines with a checkbox, a task tag or a reminder date gather here.';
       list.textContent = '';
       var state = { count: 0 };
-      (visibleGroups.get(null) || []).forEach(function (it) { renderRow(it, list, state); });
+      var roots = visibleGroups.get(null) || [], today = U.fields.today();
+      var present = new Set(roots.map(function (it) { return groupOf(it, today); }));
+      var lastGroup = null;
+      roots.forEach(function (it) {
+        var g = groupOf(it, today);
+        if (present.size > 1 && g !== lastGroup && state.count < shownCount) {
+          var def = GROUPS.filter(function (x) { return x.key === g; })[0];
+          var head2 = el('div', null, 'tkgroup tkgroup-' + g);
+          head2.appendChild(el('span', def ? def.label : g, 'tkgroup-lab'));
+          head2.appendChild(el('span', String(roots.filter(function (r) { return groupOf(r, today) === g; }).length), 'tkgroup-count'));
+          list.appendChild(head2);
+          lastGroup = g;
+        }
+        renderRow(it, list, state);
+      });
       if (state.count === shownCount && rows.length > shownCount) {
         var more = el('button', 'Show more', 'rbtn sm tkmore'); more.type = 'button';
         more.addEventListener('click', function () { shownCount += 100; draw(); }); list.appendChild(more);
@@ -518,6 +564,6 @@
     placeBar(); draw();
   }
 
-  U.tasksHub = { build: build, buildFrom: buildFrom, groupsOf: groupsOf, rankStep: rankStep, menuToggle: menuToggle };
+  U.tasksHub = { build: build, buildFrom: buildFrom, groupsOf: groupsOf, rankStep: rankStep, menuToggle: menuToggle, groupOf: groupOf, toggleCb: toggleCb, GROUPS: GROUPS };
   U.register({ id: 'tasks', title: 'Tasks', parent: 'home', render: render });
 })();

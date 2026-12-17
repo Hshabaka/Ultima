@@ -109,3 +109,25 @@ test('hub order sorts within a group, after done and due state', () => {
   /* moved tasks keep hub order ahead of never-moved ones; completed still last */
   assert.equal(out.map(x => x.id).join(','), 'moved-early,moved-late,plain-early,done-moved');
 });
+
+test('Tasks day sections: overdue, today, tomorrow, upcoming, no date, completed last', () => {
+  const { groupOf } = hub();
+  const today = '2026-12-18';
+  const at = eff => ({ done: false, due: { eff } });
+  assert.equal(groupOf(at('2026-12-16'), today), 'overdue');
+  assert.equal(groupOf(at('2026-12-18'), today), 'today');
+  assert.equal(groupOf(at('2026-12-19'), today), 'tomorrow');
+  assert.equal(groupOf(at('2026-12-25'), today), 'later');
+  assert.equal(groupOf({ done: false, due: null }, today), 'nodate');
+  assert.equal(groupOf({ done: true, due: { eff: '2026-12-16' } }, today), 'done');
+  /* month and year rollover for tomorrow */
+  assert.equal(groupOf(at('2027-01-01'), '2026-12-31'), 'tomorrow');
+  assert.equal(groupOf(at('2026-03-01'), '2026-02-28'), 'tomorrow');
+});
+
+test('Hub checkbox toggles the source line checkbox state', () => {
+  const { toggleCb } = hub();
+  assert.equal(toggleCb({ cb: 1 }), 2);   /* open -> done */
+  assert.equal(toggleCb({ cb: 2 }), 1);   /* done -> reopen */
+  assert.equal(toggleCb({ cb: 0 }), 2);   /* tag-only task gains a checkbox by completing */
+});

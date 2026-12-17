@@ -648,6 +648,7 @@
       var grow = el('div', null, 'agrow');
       grow.setAttribute('data-v', n.title + ' ');
       var ta = el('textarea', null, 'ltxt' + (n.t === 'h' ? ' head' : '') + (n.t === 'c' ? ' call' : '') + (n.cb === 2 ? ' done' : ''));
+      ta.setAttribute('dir', 'auto');
       ta.rows = 1;
       ta.value = n.title;
       ta.dataset.id = n.id;
