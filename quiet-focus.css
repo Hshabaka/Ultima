@@ -67,3 +67,27 @@ body:has(.hts-mouse:not([hidden],.hts-reveal)) #bbar::before {visibility:hidden;
 }
 @media (max-width:350px) {.ultima-brand span {display:none;}}
 @media (prefers-reduced-motion:reduce) { #bbar .rbtn,#hbar .rbtn {transition:none;} }
+
+/* Home and page tabs share the same outline implementation and the fixed composer. */
+.gate h1 {font-size:24px;letter-spacing:-.035em;margin:0 0 8px;}
+.home-overview {box-sizing:border-box;max-width:var(--qf-page);margin:auto;padding:24px 14px 0;}
+.home-head h1 {font-size:clamp(30px,4vw,43px);line-height:1.04;letter-spacing:-.055em;margin:4px 0 3px;}
+.home-eyebrow {margin:0;color:var(--muted);font-size:11px;font-weight:750;letter-spacing:.085em;text-transform:uppercase;}
+.home-description {margin:0;color:var(--muted);font-size:13px;}
+.home-overview .htabs {margin:0;justify-content:flex-start;padding:13px 0 12px;max-width:none;}
+.home-overview .htab-source {background:var(--qf-active);color:var(--qf-active-ink);border-color:transparent;font-weight:680;}
+.home-pane {border:1px solid var(--line);border-radius:13px;background:var(--paper);}
+.home-pane > h2 {padding:10px 12px;border-bottom:1px solid var(--line);background:var(--chipbg);border-radius:12px 12px 0 0;}
+.home-lines {padding:0;}
+.home-pane .outline {padding:3px 6px;}
+.home-empty {display:none;padding:5px 12px;color:var(--muted);}
+.home-pane:has(.outline:not(:has(.oitem))) .home-empty {display:block;}
+.home-pane .oitem + .oitem {border-top:1px solid var(--line);}
+.addbar {max-width:calc(var(--qf-page) - 28px);}
+.addbar .abpick {position:absolute;inset:auto 0 calc(100% + 5px) auto;min-width:min(240px,100%);max-width:100%;max-height:min(42dvh,300px);overflow:auto;background:var(--paper);box-shadow:0 6px 24px var(--shadow);}
+.addbar .abp-row {width:100%;border:0;border-radius:6px;background:none;text-align:start;font:inherit;}
+.addbar .abp-row:focus-visible {outline:2px solid var(--focus);outline-offset:-2px;}
+@media (max-width:620px) {
+  .home-overview {padding-block-start:15px;}
+  .home-overview .htab {min-height:44px;padding-inline:10px;font-size:13px;}
+}
