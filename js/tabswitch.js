@@ -5,6 +5,17 @@
   var dial = el('div', null, 'hts-dial');
   var wash = el('div', null, 'hts-wash');
   var trigger = document.getElementById('homebtn');
+  U.compactDock = matchMedia('(max-width:620px) and (pointer:coarse)');
+  var tools = el('div', null, 'hts-tools');
+  var shortcuts = ['tags', 'graph', 'search'].map(function (route) {
+    var source = document.getElementById(route + 'btn'), name = source.getAttribute('aria-label');
+    var choice = el('div', null, 'hts-tool');
+    var icon = el('span', null, 'hts-tool-icon');
+    icon.appendChild(source.querySelector('svg').cloneNode(true));
+    choice.append(icon, el('span', name));
+    tools.appendChild(choice);
+    return { button:choice, route:route };
+  });
   var marker = el('div', null, 'hts-origin');
   marker.appendChild(trigger.querySelector('svg').cloneNode(true));
   marker.setAttribute('aria-hidden', 'true');
@@ -27,7 +38,7 @@
   var root = document.documentElement;
   function fitBar() {
     var z = Number(root.style.zoom) || 1;
-    var barWidth = Number(getComputedStyle(root).getPropertyValue('--hts-bar-width')) || 248;
+    var barWidth = U.compactDock.matches && U.session.signedIn() ? 50 : Number(getComputedStyle(root).getPropertyValue('--hts-bar-width')) || 248;
     var fit = Math.min(1, (window.innerWidth - 32) / (barWidth * z));
     var unit = String(fit), inverse = String(1 / z);
     if (root.style.getPropertyValue('--hts-unit') !== unit) root.style.setProperty('--hts-unit', unit);
@@ -39,6 +50,7 @@
     lastZoom = root.style.zoom; clearDial(); fitBar();
   }).observe(root, { attributes: true, attributeFilter: ['style'] });
   new MutationObserver(clearDial).observe(trigger.parentNode, { childList: true });
+  new MutationObserver(fitBar).observe(document.getElementById('signin'), { attributes:true, attributeFilter:['class'] });
   fitBar();
 
   async function destinations() { return U.home.destinations(await U.home.load()); }
@@ -66,6 +78,7 @@
   function layout() {
     var perPage = mouse && window.innerWidth >= 520 ? 6 : 5;
     highlight = null; picks = []; prev = next = null;
+    shortcuts.forEach(function (s) { s.button.classList.remove('hot', 'hts-chosen'); });
     var allPages = Math.ceil(allTabs.length / perPage);
     var part = allTabs.slice(page * perPage, (page + 1) * perPage);
     var r = trigger.getBoundingClientRect(), cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
@@ -100,6 +113,12 @@
     marker.style.left = r.left + 'px'; marker.style.top = r.top + 'px';
     marker.style.width = r.width + 'px'; marker.style.height = r.height + 'px';
     dial.replaceChildren(face);
+    if (!mouse && U.compactDock.matches) {
+      tools.style.top = (h - 17 + r.height / 2 + 12) + 'px';
+      tools.style.left = (cx - left) + 'px';
+      shortcuts.forEach(function (s) { s.button.classList.toggle('current', s.route === U.current); });
+      dial.appendChild(tools);
+    }
     landing = [cx, cy];
     ray = line(face, cx - left, h - 17, cx - left, h - 17, 'hts-ray');
     bandGeo = null; dot = null;
@@ -117,7 +136,7 @@
 
     var info = el('div', null, 'hts-legend');
     info.style.left = mid + 'px';
-    info.append(el('div', 'Home tabs', 'hts-legend-title'), el('div', mouse ? 'Hover over a tab to open it' : 'Slide along the arc · release to open', 'hts-hint'));
+    info.append(el('div', 'Home tabs', 'hts-legend-title'), el('div', mouse ? 'Hover over a tab to open it' : (tools.isConnected ? 'Slide to a tab or tool · release to open' : 'Slide along the arc · release to open'), 'hts-hint'));
     dial.appendChild(info);
     part.forEach(function (d, j) {
       var angle = part.length === 1 ? Math.PI / 2 : Math.PI * (.985 - .97 * j / (part.length - 1));
@@ -211,6 +230,7 @@
     if (!byMouse) arcOpenedAt = Date.now();
     dial.classList.toggle('hts-mouse', mouse);
     allTabs = options; page = 0; pageLock = false; edgeDirection = 0; layout();
+    wash.style.top = tools.isConnected ? document.getElementById('hbar').getBoundingClientRect().bottom + 'px' : '';
     wash.hidden = dial.hidden = marker.hidden = false;
     trigger.setAttribute('aria-expanded', 'true');
   }
@@ -242,10 +262,11 @@
     /* A small tick as the highlight lands on each new tab while sliding;
        the opening pulse covers the first pick, so skip that one. */
     if (pick && !mouse && Date.now() - arcOpenedAt > 150) buzz(3);
-    selectionPreview.hidden = !pick;
-    ray.classList.toggle('on', !!pick);
-    if (!pick) return;
-    pick.button.classList.add('hot');
+    var tab = pick && picks.indexOf(pick) >= 0;
+    selectionPreview.hidden = !tab;
+    ray.classList.toggle('on', !!tab);
+    if (pick) pick.button.classList.add('hot');
+    if (!tab) return;
     ray.setAttribute('x2', pick.x); ray.setAttribute('y2', pick.y);
     selectionPreview.replaceChildren.apply(selectionPreview, Array.from(pick.button.childNodes, function (node) { return node.cloneNode(true); }));
     var x = +ray.getAttribute('x1'), y = +ray.getAttribute('y1');
@@ -273,7 +294,8 @@
   function update(x, y) {
     if (dial.hidden) return;
     var dx = x - landing[0], dy = y - landing[1];
-    var nearPager = Math.hypot(dx, dy) >= homeRadius && dy >= 8 && Math.abs(dx) >= 12 && dy >= Math.abs(dx) * .30;
+    var shortcut = dy > homeRadius && tools.isConnected && shortcuts.find(function (s) { return inside(s.button, x, y); });
+    var nearPager = !shortcut && Math.hypot(dx, dy) >= homeRadius && dy >= 8 && Math.abs(dx) >= 12 && dy >= Math.abs(dx) * .30;
     var direction = inside(prev,x,y) || (prev && nearPager && dx < 0) ? -1 :
       inside(next,x,y) || (next && nearPager && dx > 0) ? 1 : 0;
     if (!direction) pageLock = false;
@@ -285,12 +307,12 @@
         edgeTimer = 0; pageLock = true; page += direction; layout();
       }, 430);
     }
-    paintSelection(direction || pageLock ? null : directionalPick(dx, dy));
+    paintSelection(shortcut || (direction || pageLock ? null : directionalPick(dx, dy)));
     if (dot && bandGeo) {
       var rect = dial.getBoundingClientRect();
       var fx = (x - rect.left) * bandGeo.w / rect.width, fy = (y - rect.top) * bandGeo.h / rect.height;
       var fdx = fx - bandGeo.hx, fdy = bandGeo.hy - fy;
-      var shown = !!highlight;
+      var shown = !!highlight && !shortcut;
       dot.classList.toggle('on', shown);
       if (shown) {
         var th = Math.atan2(fdy, fdx);

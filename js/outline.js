@@ -1701,7 +1701,7 @@
       document.body.classList.toggle('kbopen', kb > 0);
       if (!tool.el) return;
       var bottom = kb > 0 ? kb / Zf() : ((bb && bb.offsetHeight) || 54) + 16 + 10;
-      tool.el.style.setProperty('bottom', bottom + 'px');
+      tool.el.style.bottom = kb > 0 ? bottom + 'px' : 'calc(' + bottom + 'px + var(--compact-dock-lift, 0px))';
     },
     show: function () {
       if (!tool.el) tool.build();
@@ -1810,6 +1810,16 @@
       var o = addbar.cur();
       if (!o) return;
       var v = addbar.inp.value;
+      if (U.compactDock && U.compactDock.matches && addbar.parked) {
+        /* Blocks need a visible line editor. Open the owning tab before making the draft. */
+        var route = 'h/' + (o.opts.tab || 'nd');
+        addbar.inp.blur();
+        U.go(route, function () {
+          if (U.current !== route || !addbar.cur() || addbar.parked) return;
+          addbar.blocks(control);
+        });
+        return;
+      }
       addbar.inp.value = '';
       addbar.inp.blur();
       var n = o.newNode(o.root, addbar.last(o), v, { _fromBar: true });
@@ -1828,7 +1838,7 @@
       var kb = tool.kbHeight(), bb = document.getElementById('bbar');
       document.body.classList.toggle('kbopen', kb > 0);
       var bottom = kb > 0 ? kb / Zf() + 8 : ((bb && bb.offsetHeight) || 54) + 14 + 10;   /* the icon row is hidden while lines are selected: use its usual height then */
-      addbar.el.style.setProperty('bottom', bottom + 'px');
+      addbar.el.style.bottom = kb > 0 ? bottom + 'px' : 'calc(' + bottom + 'px + var(--compact-dock-lift, 0px))';
       /* Width is set by the shared page rail, including while the keyboard hides the dock. */
       var o = addbar.cur();
       if (o && o.menu && o.menu.anchor === addbar.inp) o.placeMenu();
