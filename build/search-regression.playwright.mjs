@@ -150,7 +150,7 @@ try {
       await p.mouse.click(hx, hy);
       await p.waitForURL(url => !url.hash);
       assert.equal(await dial.isVisible(), true, 'Home click keeps the handoff covered until Home has rendered');
-      await p.locator('.h6wrap .htabs').waitFor();
+      await p.locator('#view .htabs').waitFor();
       await dial.waitFor({state:'hidden'});
     }
     await p.waitForURL(url => !url.hash);
