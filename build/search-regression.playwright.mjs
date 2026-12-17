@@ -64,7 +64,19 @@ try {
       return d.id;
     });
     const search = p.getByRole('textbox', { name: title, exact: true }), results = p.locator('.srow');
-    const go = async () => { await p.locator('#searchbtn').click(); await p.locator('.srch').waitFor(); };
+    const finger = mobile && await ctx.newCDPSession(p);
+    const choose = async name => {
+      if (!mobile) { await p.locator('#' + name.toLowerCase() + 'btn').click(); return; }
+      const home = await p.locator('#homebtn').boundingBox();
+      await finger.send('Input.dispatchTouchEvent', { type:'touchStart', touchPoints:[{ x:home.x+home.width/2, y:home.y+home.height/2 }] });
+      const choice = p.locator('.hts-tool').filter({ hasText:name });
+      await choice.waitFor();
+      const box = await choice.boundingBox();
+      await finger.send('Input.dispatchTouchEvent', { type:'touchMove', touchPoints:[{ x:box.x+box.width/2, y:box.y+box.height/2 }] });
+      await finger.send('Input.dispatchTouchEvent', { type:'touchEnd', touchPoints:[] });
+      await p.locator('#home-tab-dial').waitFor({ state:'hidden' });
+    };
+    const go = async () => { await choose('Search'); await p.locator('.srch').waitFor(); };
     const hit = (value, path) => results.filter({ has: p.locator('.stitle', { hasText: value }) }).filter({ hasText: path || value });
     async function query(text, value, path) { await search.fill(text); const row = hit(value, path).first(); await row.waitFor(); return row; }
     async function open(text, value, path, hash, target) {
@@ -154,9 +166,9 @@ try {
       await dial.waitFor({state:'hidden'});
     }
     await p.waitForURL(url => !url.hash);
-    await p.locator('#searchbtn').click(); await search.fill('orchard');
-    await p.locator('#graphbtn').click(); await p.waitForURL(new URL('#/graph',base).href);
-    await p.locator('#searchbtn').click(); await query('Confirm hotel', 'Confirm hotel');
+    await choose('Search'); await search.fill('orchard');
+    await choose('Graph'); await p.waitForURL(new URL('#/graph',base).href);
+    await choose('Search'); await query('Confirm hotel', 'Confirm hotel');
     await ctx.setOffline(true);
     await open('orchard', 'Orchard Travel', 'Home tab', '#/h/trip', p.locator('.oitem[data-id="folder"]'));
     assert.deepEqual(await p.evaluate(async () => (await Ultima.data.snapshot()).files.map(x=>x.path+':'+x.content).sort()), saved);
