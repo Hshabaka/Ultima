@@ -736,7 +736,7 @@ textarea.vtxtarea{box-sizing:border-box;min-height:28px;padding:4px 6px}
   #sets.st{padding:8px}
   #sets.st .card{max-width:100%;padding:12px}
   #sets.st .stbody{gap:8px}
-  #sets.st .stabs{width:65px;padding-right:6px}
+  #sets.st .stabs{width:85px;padding-right:6px}
   #sets.st .stab{padding:0 6px;font-size:13px}
   #sets.st .spane .row{flex-wrap:wrap;gap:6px 8px}
   #sets.st .spane .provider-info{flex-basis:108px}
@@ -926,6 +926,11 @@ body:has(#view>.gwrap) #bbar{bottom:calc(8px + env(safe-area-inset-bottom))}
 #sets .row button:hover{background:var(--act)}
 #sets .row button:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 #sets .row button:disabled{opacity:.5;cursor:default}
+#sets .download-row{padding:4px 0}
+#sets .download-unavailable{color:var(--muted);font-size:13px}
+#sets .download-link{flex:none;min-height:34px;display:inline-flex;align-items:center;padding:0 16px;border:1px solid var(--line);border-radius:999px;background:var(--chipbg);box-shadow:var(--chsh);color:var(--fg);font-size:14px;text-decoration:none}
+#sets .download-link:hover{background:var(--act)}
+#sets .download-link:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 /* Cloud state in the user menu: ring color for connected, quiet gray for not connected */
 #pop .av{border:2px solid var(--ring);box-shadow:var(--chsh);color:var(--fg)}
 #pop .av.off{border-color:var(--line);color:var(--muted);opacity:.6}
