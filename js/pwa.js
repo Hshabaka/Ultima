@@ -23,7 +23,10 @@
     shown = true;
     var bar = el('div', null, 'upd');
     bar.setAttribute('role', 'status');
-    bar.appendChild(el('span', 'Update ready'));
+    var copy = el('div', null, 'upd-copy');
+    var title = el('strong', 'Update ready');
+    copy.append(title, el('small', 'Refresh when you finish editing.'));
+    bar.appendChild(copy);
     var go = el('button', 'Refresh');
     go.type = 'button';
     go.onclick = async function () {
@@ -32,7 +35,7 @@
       if (a && a !== go && a.blur) a.blur();
       try {
         if (U.session.changing || U.record.isBusy() || !await U.outline.flushAndCheck() || U.session.changing || U.record.isBusy()) {
-          bar.firstChild.textContent = 'Finish saving before refresh';
+          title.textContent = 'Finish saving before refresh';
           return;
         }
         location.reload();

@@ -9,6 +9,13 @@
 (function () {
   'use strict';
   var U = window.Ultima, el = U.el;
+  var network = el('span', 'Offline', 'net-badge');
+  network.setAttribute('role', 'status');
+  document.getElementById('hright').prepend(network);
+  function paintNetwork() { network.hidden = navigator.onLine; }
+  addEventListener('online', paintNetwork);
+  addEventListener('offline', paintNetwork);
+  paintNetwork();
 
   var SY = 'ultima.sync', SS = 'ultima.sync.s';
   function syncPrefOn() { return localStorage.getItem(SY) !== '0'; }
@@ -597,7 +604,9 @@
       st.build(pane);
     }
     SETTINGS.forEach(function (st) {
-      var b = el('button', st.title, 'stab');
+      var b = el('button', null, 'stab');
+      var symbol = { login: 'user', sync: 'sync', view: 'sliders', backup: 'backup', bin: 'trash', download: 'download' };
+      b.append(U.fields.svg(symbol[st.id]), el('span', st.title));
       b.type = 'button';
       b.setAttribute('data-tab', st.id);
       b.onclick = function () { show(st); };
