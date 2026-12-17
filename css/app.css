@@ -1012,10 +1012,7 @@ body.selmode .otool{display:none !important}
 #sets .zctl{flex:none}
 #sets .spane{overflow-x:hidden}
 
-/* Home: the add bar sits slightly above the middle with a round target arrow at its end, and the Home
-   tabs under it. Tabs open as real pages; Settings > View manages them (add/delete/reorder/icon/name). */
-.h6wrap{position:relative;margin-top:max(0px,calc(32dvh - var(--hh) - env(safe-area-inset-top)));padding:0 12px 6px;box-sizing:border-box;z-index:5}
-.addbar.ab6{position:static;margin:0 auto;left:auto;right:auto;width:auto;max-width:736px;box-shadow:inset 0 0 0 1px var(--line)}
+/* Home composer destination and tabs. Tabs remain full pages and are managed in Settings > View. */
 .addbar .abgo{flex:0 1 auto;min-width:36px;max-width:42%;display:flex;align-items:center;gap:7px;background:transparent;border:0;border-radius:18px;padding:0;cursor:pointer;color:var(--muted);font:inherit}
 .addbar .abtarget{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;font-weight:400}
 .addbar .abarrow{flex:none;width:36px;height:36px;border-radius:50%;background:var(--chipbg);display:grid;place-items:center;box-shadow:var(--chsh),inset 0 0 0 1px var(--line)}
@@ -1192,11 +1189,11 @@ body:has(#signin.on) #bbar .rbtn{width:calc(40px * var(--hts-unit,1));height:cal
 /* A full-width strip exactly as tall as the Home button. Keep the fitting row unchanged. */
 :root{--nav-home-height:calc(40px * var(--hts-unit,1))}
 :root:not(:has(#signin.on)){--nav-home-height:36px}
-/* Reserve only enough scroll room to clear visible controls. An inline Home composer needs none of its own. */
+/* Reserve only enough scroll room to clear visible controls. The Home composer uses the same fixed position. */
 body{--view-bottom:calc(22px + env(safe-area-inset-bottom) + var(--nav-home-height))}
-body:has(>.addbar:not([hidden])){--view-bottom:calc(78px + var(--nav-home-height) + env(safe-area-inset-bottom))}
+body:has(.addbar:not([hidden])){--view-bottom:calc(78px + var(--nav-home-height) + env(safe-area-inset-bottom))}
 /* The shared scroll inset already clears the fixed composer; do not stack the old view spacers on it. */
-body:has(>.addbar:not([hidden])) #view :is(.home:has(.outline),.outline){padding-bottom:0}
+body:has(.addbar:not([hidden])) #view :is(.home:has(.outline),.outline){padding-bottom:0}
 body:has(>.otool:not([hidden])){--view-bottom:calc(86px + var(--nav-home-height) + env(safe-area-inset-bottom))}
 /* The strip also seals the gap below the icons: an opaque page-colour band runs to the
    screen edge, so scrolling text never shows sharp below the bar. */
