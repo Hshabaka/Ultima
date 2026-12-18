@@ -191,3 +191,24 @@ test('B13: granting permission shows a readable welcome that the next refresh do
   await flush();
   assert.ok(!w.closed.includes('welcome'), 'refresh must not close the welcome');
 });
+
+test('C04: alert refresh shares the read snapshot without reviving a dismissed item', async () => {
+  const w = world();
+  const now = new Date(), iso = `${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;
+  const k = `visible-task|tg1|due|${iso}T00:00`;
+  w.storage.set('ultima.dismissed', JSON.stringify({[k]: now.getTime()}));
+  const reads = {nodes:0,tags:0,values:0};
+  const active = w.Ultima;
+  for (const [obj, method, name] of [[active.tree,'load','nodes'],[active.tags,'list','tags'],[active.data,'list','values']]) {
+    const fn=obj[method]; obj[method]=(...args)=>{reads[name]++;return fn(...args);};
+  }
+  await active.alerts.refresh(); await flush();
+  assert.deepEqual(reads, {nodes:1,tags:1,values:1});
+  assert.equal(w.shown.length, 0);
+  assert.ok(JSON.parse(w.storage.get('ultima.dismissed'))[k]);
+  const load=active.tree.load;
+  active.tree.load=async()=>{ const t=await load(); t.nodes['visible-task'].cb=2; return t;};
+  await active.alerts.refresh(); await flush();
+  assert.deepEqual(reads, {nodes:2,tags:2,values:2});
+  assert.equal(JSON.parse(w.storage.get('ultima.dismissed'))[k], undefined);
+});
