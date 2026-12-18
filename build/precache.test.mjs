@@ -1,0 +1,94 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import { createHash, webcrypto } from 'node:crypto';
+
+/* C07: the precache list must not download/store duplicates or dead weight:
+   the worker itself (the browser stores it), documentation such as
+   js/vendor/VENDOR.md, or the app shell twice ('./' and 'index.html').
+   This runs the real generator (build/files.py, in memory only — the
+   committed files.json is regenerated at merge/publish) and the real
+   sw.js against the generated list, serving the repo's own app files.
+   No user data or accounts are involved. */
+
+const root = new URL('../', import.meta.url);
+const manifest = JSON.parse(execFileSync('python3', ['-c', `
+import importlib.util, json, sys
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location('files', 'build/files.py')
+mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+print(json.dumps(mod.build()))
+`], { cwd: root, encoding: 'utf8' }));
+const worker = readFileSync(new URL('sw.js', root), 'utf8');
+const base = 'https://local.invalid/Ultima/';
+const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+
+test('C07: generated precache list has no worker, docs, or shell duplicate', () => {
+  const { files, sha256 } = manifest;
+  assert.equal(new Set(files).size, files.length, 'no duplicate entries');
+  assert.ok(files.includes('./'), 'app shell listed once as ./');
+  assert.ok(!files.includes('index.html'), 'index.html is not listed again');
+  assert.ok(!files.includes('sw.js'), 'the worker itself is not precached');
+  assert.deepEqual(files.filter(f => f.endsWith('.md') || /(^|\/)LICENSE/.test(f)), [],
+    'no documentation or license files precached');
+  assert.deepEqual(Object.keys(sha256).sort(), [...files].sort(), 'a digest for exactly the listed files');
+  assert.equal(sha256['./'], sha(readFileSync(new URL('index.html', root))), './ digest is the shell document');
+});
+
+test('C07: fresh install fetches each entry once, then root and index.html open offline', async () => {
+  const stores = new Map();
+  const caches = {
+    async keys() { return [...stores.keys()]; },
+    async has(name) { return stores.has(name); },
+    async delete(name) { return stores.delete(name); },
+    async open(name) {
+      if (!stores.has(name)) stores.set(name, new Map());
+      const map = stores.get(name);
+      return { async match(k) { return map.get(k.url || k)?.clone(); }, async put(k, v) { map.set(k, v.clone()); } };
+    }
+  };
+  const state = { network: true, requests: [] };
+  function emit() {
+    const events = new Map();
+    runInNewContext(worker, {
+      URL, Uint8Array, Response, caches, crypto: webcrypto,
+      self: {
+        registration: { scope: base }, location: { origin: new URL(base).origin },
+        addEventListener: (type, cb) => events.set(type, cb),
+        clients: { matchAll: async () => [], claim: async () => {} }, skipWaiting: async () => {}
+      },
+      async fetch(input) {
+        if (!state.network) throw Error('Offline');
+        const path = (typeof input === 'string' ? input : input.url).slice(base.length) || './';
+        state.requests.push(path);
+        if (path === 'files.json') return new Response(JSON.stringify(manifest));
+        return new Response(readFileSync(new URL(path === './' ? 'index.html' : path, root)));
+      }
+    });
+    return {
+      install: () => new Promise((resolve, reject) =>
+        events.get('install')({ waitUntil: p => p.then(resolve, reject) })),
+      request: (path, mode) => new Promise((resolve, reject) =>
+        events.get('fetch')({ request: { method: 'GET', url: base + path, mode }, respondWith: p => p.then(resolve, reject) }))
+    };
+  }
+
+  await emit().install();
+  assert.deepEqual([...state.requests].sort(), ['files.json', ...manifest.files].sort(),
+    'fresh install requests files.json plus each precache entry exactly once');
+  const release = [...stores.keys()].find(k => k.startsWith('ult-release-v2-'));
+  assert.ok(release, 'a release cache was committed');
+  assert.equal(stores.get(release).size, manifest.files.length, 'one stored response per entry');
+
+  /* Controlled offline reload after a worker restart. */
+  state.network = false;
+  const restarted = emit();
+  const shell = readFileSync(new URL('index.html', root), 'utf8');
+  assert.equal(await (await restarted.request('', 'navigate')).text(), shell, 'root opens offline');
+  assert.equal(await (await restarted.request('index.html', 'navigate')).text(), shell,
+    'index.html opens offline from the single ./ entry');
+  assert.equal(await (await restarted.request('js/app.js')).text(),
+    readFileSync(new URL('js/app.js', root), 'utf8'), 'app code opens offline');
+});
