@@ -29,14 +29,23 @@ const tool = (p, label) => p.locator('.hts-tool').filter({ hasText: label });
 async function touchp(ctx, p) {
   const cdp = await ctx.newCDPSession(p);
   const dispatch = (type, pt) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pt ? [pt] : [] });
+  let last;
+  async function slide(pt) {
+    const from = last;
+    for (let i = 1; i <= 6; i++) await dispatch('touchMove', { x:from.x + (pt.x - from.x)*i/6, y:from.y + (pt.y - from.y)*i/6 });
+    last = pt;
+  }
   return {
-    start: async () => {
+    start: async (offset = 0) => {
       const home = await center(p.locator('#homebtn'));
+      home.y += offset;
       await dispatch('touchStart', home);
+      last = home;
       await dial(p).waitFor();
       return home;
     },
-    move: node => center(node).then(pt => dispatch('touchMove', pt)),
+    move: node => center(node).then(slide),
+    slide,
     release: () => dispatch('touchEnd'),
     cancel: () => dispatch('touchCancel'),
   };
@@ -58,33 +67,48 @@ async function mobile(width, zoom, height) {
   await p.locator('#signin').tap();
   await p.getByRole('button', { name: 'Settings', exact: true }).waitFor();
   await p.keyboard.press('Escape');
+  assert.equal(await p.locator('#hbar .ultima-brand').innerText(), 'TIMA');
+  assert.equal(await p.locator('#hbar .ultima-brand').getAttribute('aria-label'), 'Ultima');
+  const composer = await center(input);
+  assert(Math.abs(composer.y - height / 2) < 2, 'Add a line is centered vertically');
+  const resting = await home.boundingBox();
+  assert(Math.abs(height - resting.y - resting.height - 17) < 2, 'Home uses the lower dock');
   if (width === 390 && zoom === 100) await shots(p, 'Home-idle');
   const start = await tap.start();
-  const over = await center(p.locator('.hts-origin'));
+  const origin = await center(p.locator('.hts-start-dot'));
+  const apex = await center(p.locator('.hts-home-choice'));
   assert(Math.abs(start.x - width / 2) < 1, 'Home is at the physical center of the screen');
-  assert.deepEqual(over, start, 'Home does not move from idle to held');
-  const choices = await Promise.all(['Tags', 'Graph', 'Search'].map(name => center(tool(p, name))));
+  assert(Math.abs(apex.x - origin.x) < 1 && apex.y < origin.y && origin.y < start.y, 'Home at the apex; visible origin is separate');
+  const choices = await Promise.all(['Tags', 'Graph', 'Search'].map(name => center(tool(p, name).locator('.hts-tool-icon'))));
   assert(choices[0].x < choices[1].x && choices[1].x < choices[2].x, 'physical left/center/right order');
-  assert(Math.abs(choices[1].x - start.x) < 1, 'Graph is under Home');
-  for (const target of choices) assert(target.y > start.y && target.y + 28 <= height);
-  assert(await p.locator('.hts-choice').first().isVisible());
+  assert(Math.abs(choices[1].x - origin.x) < 1, 'Graph is under the visible origin');
+  for (const target of choices) assert(target.y > origin.y && target.y + 28 <= height);
+  const cards = dial(p).locator('.hts-choice');
+  assert.deepEqual(await cards.allTextContents(), ['Not defined', 'Work', 'Tasks']);
+  const tabCenters = await Promise.all((await cards.all()).map(center));
+  assert(tabCenters[0].x < apex.x && apex.x < tabCenters[1].x && tabCenters[1].x < tabCenters[2].x);
   if (width === 390 && zoom === 100) await shots(p, 'Home-held');
   await tap.release();
   await dial(p).waitFor({ state: 'hidden' });
-  assert.equal(new URL(p.url()).hash, '', 'releasing at Home cancels');
+  assert.equal(new URL(p.url()).hash, '', 'releasing without moving cancels');
   await tap.start(); await tap.cancel(); await dial(p).waitFor({ state: 'hidden' });
-  await tap.start(); await tap.move(p.locator('.hts-choice').first()); await tap.release();
-  await p.waitForURL('**/#/h/nd');
-  await p.locator('.outline').waitFor({ state: 'attached' });
-  await home.tap(); await p.waitForURL(u => !u.hash);
-  for (const name of ['Graph', 'Search', 'Tags']) {
-    await tap.start(); await tap.move(tool(p, name));
-    await p.waitForSelector('.hts-tool.hot');
+  for (const [index, hash] of ['h/nd', 'h/work', 'tasks'].entries()) {
+    await tap.start(); await tap.move(cards.nth(index)); await tap.release();
+    await p.waitForURL('**/#/'+hash);
+    await dial(p).waitFor({ state: 'hidden' });
+    await home.tap(); await p.waitForURL(u => !u.hash);
+  }
+  for (const [name, dx, offset] of [['Graph', 0, 0], ['Search', 56, 12], ['Tags', -56, 0]]) {
+    const touch = await tap.start(offset);
+    const endY = touch.y + 12;
+    assert(endY <= height - 12, 'the entire stroke stays away from the bottom edge');
+    await tap.slide({ x: touch.x + dx, y:endY });
     assert.equal(await tool(p, name).evaluate(node => node.classList.contains('hot')), true);
     await tap.release(); await p.waitForURL('**/#/' + name.toLowerCase());
-    try { await dial(p).waitFor({ state: 'hidden' }); }
-    catch (error) { console.error('Dial hung opening', name, p.url(), errors, await p.locator('#view').evaluate(el => el.textContent.slice(0, 180))); throw error; }
+    await dial(p).waitFor({ state: 'hidden' });
   }
+  await tap.start(); await tap.move(p.locator('.hts-home-choice')); await tap.release();
+  await p.waitForURL(u => !u.hash);
   await home.tap(); await p.waitForURL(u => !u.hash);
   await input.fill('Synthetic line from compact Home'); await input.press('Enter');
   await p.waitForFunction(async () => Object.values((await Ultima.tree.load()).nodes).some(n => n.title === 'Synthetic line from compact Home'));
@@ -113,6 +137,19 @@ async function mobile(width, zoom, height) {
     }
     await p.reload();
     assert.equal(await p.locator('html').getAttribute('data-theme'), 'oled');
+    await home.tap(); await p.waitForURL(u => !u.hash);
+    await p.evaluate(() => Ultima.data.save('/home-tabs.json', JSON.stringify({v:1, tabs:
+      [{id:'nd', name:'Not defined', icon:'hash', order:0}].concat(
+        Array.from({length:6}, (_, i) => ({id:'tab'+i, name:'Review tab '+i, icon:'hash', order:i+1})))
+    })));
+    const touch = await tap.start();
+    assert.equal(await cards.count(), 5);
+    await tap.slide({x: width - 17, y: touch.y});
+    await p.waitForFunction(() => document.querySelector('.hts-page').textContent.startsWith('2 / 2'));
+    assert.deepEqual(await cards.allTextContents(), ['Review tab 4', 'Review tab 5', 'Tasks']);
+    await tap.move(cards.nth(0)); await tap.release();
+    await p.waitForURL('**/#/h/tab4');
+    await dial(p).waitFor({ state: 'hidden' });
   }
   assert.deepEqual(errors, []);
   console.log('PASS phone', width, zoom, height);
