@@ -95,6 +95,8 @@ try {
       await row.waitFor();
     }
     await go();
+    await p.locator('.srchnote').waitFor({state:'hidden'});
+    if (shots) await p.screenshot({path:`${shots}/ultima-global-search-empty-${mobile ? 'mobile' : 'desktop'}.png`});
     await query('orchard', 'Orchard Travel');
     await hit('#Orchard Planning').waitFor();
     await hit('Orchard Itinerary').waitFor();
@@ -122,7 +124,7 @@ try {
     assert.equal(await results.count(), 50); await more.click();
     assert.equal(await results.count(), 100); await more.click();
     assert.equal(await results.count(), 105); assert.equal(await more.isVisible(), false);
-    await search.press('Escape'); await p.getByText('Search across all tabs, folders, tasks, tags and fields.').waitFor();
+    await search.press('Escape'); await p.locator('.srchnote').waitFor({state:'hidden'});
     assert.equal(await search.inputValue(), '');
     // Escape clears query results but keeps recent searches available as suggestions.
     assert.equal(await p.locator('.srow:not(.srecent)').count(), 0);
@@ -162,7 +164,7 @@ try {
       assert.equal(new URL(p.url()).hash, '#/search', 'hovering briefly does not navigate');
       await p.waitForURL(new URL('#/h/work', base).href);
       const wash = p.locator('.hts-wash');
-      assert.equal(await p.locator('#view').getByText('Search across all tabs, folders, tasks, tags and fields.').isVisible(), true, 'outgoing view still mounted during delayed load');
+      assert.equal(await p.locator('#view .srchnote').isVisible(), false, 'the removed Search explanation stays hidden during delayed navigation');
       assert.equal(await dial.isVisible(), true, 'the dial must not vanish while the old view is mounted');
       assert.equal(await dial.evaluate(el => el.inert && !el.classList.contains('hts-reveal')), true);
       assert.equal(await wash.evaluate(el => getComputedStyle(el).opacity), '1');
