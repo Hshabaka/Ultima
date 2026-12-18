@@ -37,7 +37,14 @@ async function touchp(ctx, p) {
   }
   return {
     start: async (offset = 0) => {
-      const home = await center(p.locator('#homebtn'));
+      const trigger = p.locator('#homebtn');
+      // Wait through route swaps and layout before capturing coordinates for CDP.
+      await p.waitForFunction(offset => {
+        const trigger = document.getElementById('homebtn');
+        const r = trigger.getBoundingClientRect();
+        return trigger.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2 + offset));
+      }, offset);
+      const home = await center(trigger);
       home.y += offset;
       await dispatch('touchStart', home);
       last = home;
@@ -53,6 +60,7 @@ async function touchp(ctx, p) {
 async function mobile(width, zoom, height) {
   const { ctx, page:p, errors } = await boot(width, zoom, true, height);
   const home = p.locator('#homebtn'), input = p.locator('.abin');
+  const homeMounted = () => p.locator('#view > .home-overview .abin').waitFor();
   const tap = await touchp(ctx, p);
   await p.evaluate(() => Ultima.data.save('/home-tabs.json', JSON.stringify({ v: 1, tabs:[
     { id: 'nd', name: 'Not defined', icon: 'hash', order: 0 },
@@ -96,7 +104,7 @@ async function mobile(width, zoom, height) {
     await tap.start(); await tap.move(cards.nth(index)); await tap.release();
     await p.waitForURL('**/#/'+hash);
     await dial(p).waitFor({ state: 'hidden' });
-    await home.tap(); await p.waitForURL(u => !u.hash);
+    await home.tap(); await p.waitForURL(u => !u.hash); await homeMounted();
   }
   for (const [name, dx, offset] of [['Graph', 0, 0], ['Search', 56, 12], ['Tags', -56, 0]]) {
     const touch = await tap.start(offset);
@@ -109,7 +117,7 @@ async function mobile(width, zoom, height) {
   }
   await tap.start(); await tap.move(p.locator('.hts-home-choice')); await tap.release();
   await p.waitForURL(u => !u.hash);
-  await home.tap(); await p.waitForURL(u => !u.hash);
+  await home.tap(); await p.waitForURL(u => !u.hash); await homeMounted();
   await input.fill('Synthetic line from compact Home'); await input.press('Enter');
   await p.waitForFunction(async () => Object.values((await Ultima.tree.load()).nodes).some(n => n.title === 'Synthetic line from compact Home'));
   await input.fill('Synthetic heading');
@@ -137,7 +145,7 @@ async function mobile(width, zoom, height) {
     }
     await p.reload();
     assert.equal(await p.locator('html').getAttribute('data-theme'), 'oled');
-    await home.tap(); await p.waitForURL(u => !u.hash);
+    await home.tap(); await p.waitForURL(u => !u.hash); await homeMounted();
     await p.evaluate(() => Ultima.data.save('/home-tabs.json', JSON.stringify({v:1, tabs:
       [{id:'nd', name:'Not defined', icon:'hash', order:0}].concat(
         Array.from({length:6}, (_, i) => ({id:'tab'+i, name:'Review tab '+i, icon:'hash', order:i+1})))
