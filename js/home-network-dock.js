@@ -66,7 +66,7 @@
   var holdTimer = 0, edgeTimer = 0, destinationTimer = 0, hoverSequence = 0;
   var pointer = null, allTabs = [], picks = [], highlight = null, page = 0, prev, next, origin;
   var touchX = 0, touchY = 0, edgeDirection = 0, pageLock = false;
-  var mouse = false, keyboard = false, generation = 0, blockTouchClick = false, held = false;
+  var mouse = false, keyboard = false, waitForMouseExit = false, generation = 0, blockTouchClick = false, held = false;
   var S = 'http://www.w3.org/2000/svg';
   function svg(tag, attrs) {
     var s = document.createElementNS(S, tag);
@@ -470,7 +470,7 @@
   // Desktop Home opens the dial on mouse entry without a dwell timer.
   wash.addEventListener('click', function () { if (mouse) clearDial(); });
   trigger.addEventListener('pointerenter', async function (ev) {
-    if (ev.pointerType !== 'mouse' || ev.buttons || !dial.hidden || !U.session.signedIn()) return;
+    if (ev.pointerType !== 'mouse' || ev.buttons || waitForMouseExit || !dial.hidden || !U.session.signedIn()) return;
     var started = generation, hover = ++hoverSequence, options;
     try { options = await destinations(); } catch (_) { return; }
     if (started === generation && hover === hoverSequence && trigger.matches(':hover')) showDial(options, true);
@@ -495,7 +495,13 @@
   trigger.addEventListener('pointerleave', function (ev) {
     if (ev.pointerType === 'mouse') hoverSequence++;
   });
+  // Closing the overlay can dispatch a new pointerenter under a still cursor.
+  // Rearm hover only after the mouse physically moves out of the Home target.
+  window.addEventListener('pointermove', function (ev) {
+    if (waitForMouseExit && ev.pointerType === 'mouse' && !inside(trigger, ev.clientX, ev.clientY)) waitForMouseExit = false;
+  }, { passive:true });
   trigger.addEventListener('click', function (ev) {
+    if (ev.pointerType === 'mouse') waitForMouseExit = true;
     var skip = blockTouchClick && ev.detail > 0;
     blockTouchClick = false;
     if (mouse && !dial.hidden) {
