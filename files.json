@@ -1,5 +1,5 @@
 {
- "v": "e813c3a99e",
+ "v": "b14f568402",
  "files": [
   "./",
   "index.html",
@@ -80,7 +80,7 @@
   "js/home-network-dock.js": "22f54c0175ea1d08bfd6b33f811ebd49eac02581ed6d78ed0160f29a77774a30",
   "js/home-tabs-view.js": "36ce081d9168901f278faa3efefaa4200ede9cf984d168baf4e5b56a8aca85ab",
   "js/itempage.js": "3bfe29e035f700d2a9bb5353e9b6e5041202b563ac4f7a89970d48b7287e8357",
-  "js/modal.js": "82af3aed9f55b89682b6ab1f53f54b9e7ffd1589757004bfbe734ce67fb9062a",
+  "js/modal.js": "0a6aa164b546b3ee652e154119fac44e63084aa0cf7d6a39c5d43486f2423d78",
   "js/onedrive-auth.js": "efb3636e3ee04cd71172072c1d51944433fed5a98006bf678ad6f85915a0ec26",
   "js/onedrive.js": "0735823bc4f1f4e252951dae383fefd1344e80ee25d0287f115d0bd261cb9348",
   "js/outline-editor.js": "8c132fc32485eca53a7830bb2089268ff9c5a7b4d4d9c76723ca10fafb0a6c4c",
