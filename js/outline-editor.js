@@ -632,6 +632,7 @@
   P.item = function (n) {
     var me = this, item = el('div', null, 'oitem');
     item.dataset.id = n.id;
+    if (n._homeBlock && (!n._fromBar || (U.record && U.record.recording() === n.id))) item.classList.add('home-block-line');
     var line = el('div', null, 'oline');
     line.tabIndex = -1;
     var tags = this.tagsOf(n.id), rows = this.fieldRows(n), kids = this.kids(n.id);
@@ -1249,7 +1250,7 @@
     var n = this.nodes[id], target = n;
     if (n.title.trim() !== '' || n.t || n.cb || n.a || (n.fl || []).length || this.tagsOf(id).length || this.kids(id).length) {
       if (n._hadTrigger || n._new) this.save(id, ['title']);
-      target = this.newNode(n.parent, id, '');
+      target = this.newNode(n.parent, id, '', n._homeBlock ? { _homeBlock: true } : null);
     }
     for (var k in fields) target[k] = fields[k];
     return target;
@@ -1352,6 +1353,7 @@
       var nn;
       if (kids.length && fold(id) < 2 && after === '' && pos === ta.value.length) nn = this.newNode(id, null, '');
       else nn = this.newNode(n.parent, id, after);
+      if (n._homeBlock) nn._homeBlock = true;
       if (n.cb > 0 && !this.isTask(id)) nn.cb = 1;
       if (n.t === 'ul' || n.t === 'ol') nn.t = n.t; /* a list line continues on Enter */
       if (nn.title !== '') this.save(nn.id, ['title']);
@@ -1872,19 +1874,10 @@
       var o = addbar.cur();
       if (!o) return;
       var v = addbar.inp.value;
-      if (U.compactDock && U.compactDock.matches && addbar.parked) {
-        /* Blocks need a visible line editor. Open the owning tab before making the draft. */
-        var route = 'h/' + (o.opts.tab || 'nd');
-        addbar.inp.blur();
-        U.go(route, function () {
-          if (U.current !== route || !addbar.cur() || addbar.parked) return;
-          addbar.blocks(control);
-        });
-        return;
-      }
       addbar.inp.value = '';
       addbar.inp.blur();
-      var n = o.newNode(o.root, addbar.last(o), v, { _fromBar: true });
+      /* Keep the draft in the Home outline so it still inherits the active tab and save path. */
+      var n = o.newNode(o.root, addbar.last(o), v, { _fromBar: true, _homeBlock: addbar.parked });
       o.draw();
       var ta = o.taOf(n.id);
       if (!ta) return;
