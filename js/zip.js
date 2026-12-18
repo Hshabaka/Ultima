@@ -9,6 +9,7 @@
   'use strict';
   var U = window.Ultima;
 
+  var MAX_ENTRIES = 0xffff;  /* maximum classic ZIP entry count */
   var TABLE = null;
   function crc32(bytes) {
     if (!TABLE) {
@@ -37,7 +38,7 @@
 
   /* entries: [{ name, data: Uint8Array }] -> Uint8Array (the whole .zip file). */
   function write(entries, date) {
-    if (!entries || entries.length > 65535) throw new Error('Too many files for one export zip.');
+    if (!entries || entries.length > MAX_ENTRIES) throw new Error('Too many files for one export zip.');
     var dt = dosTime(date), chunks = [], central = [], offset = 0, seen = {};
     entries.forEach(function (e) {
       var name = enc.encode(String(e.name)), data = e.data;
@@ -104,7 +105,11 @@
     if (v.getUint16(eocd + 4, true) || v.getUint16(eocd + 6, true)) bad('Multi-part zip archives are not supported.');
     var count = v.getUint16(eocd + 10, true);
     var cdSize = v.getUint32(eocd + 12, true), cdStart = v.getUint32(eocd + 16, true);
-    if (count === 0xffff || cdSize === 0xffffffff || cdStart === 0xffffffff) bad('Zip64 archives are not supported.');
+    /* 0xffff can mean exactly 65,535 classic entries. Only accept it if the
+       classic directory ends at the EOCD and all 65,535 records validate. A
+       Zip64 archive has intervening Zip64 records and/or size sentinels. */
+    if (cdSize === 0xffffffff || cdStart === 0xffffffff) bad('Zip64 archives are not supported.');
+    if (v.getUint16(eocd + 8, true) !== count) bad('This zip archive is corrupt (entry counts do not match).');
     if (cdStart + cdSize !== eocd) bad('This zip archive is corrupt (directory does not line up).');
 
     var out = [], seen = {}, at = cdStart;
