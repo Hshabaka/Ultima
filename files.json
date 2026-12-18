@@ -1,5 +1,5 @@
 {
- "v": "3b4e23d4ec",
+ "v": "f092880f2c",
  "files": [
   "./",
   "index.html",
@@ -83,7 +83,7 @@
   "js/modal.js": "82af3aed9f55b89682b6ab1f53f54b9e7ffd1589757004bfbe734ce67fb9062a",
   "js/onedrive-auth.js": "134ad9a6d3d96b0a45f4217e1b947bf8fa7492b32464f3009c9e2c67e94462e4",
   "js/onedrive.js": "0735823bc4f1f4e252951dae383fefd1344e80ee25d0287f115d0bd261cb9348",
-  "js/outline-editor.js": "d573f23010b6774805b730058911db5a72efff6a681bb0c06b4b88ea39ce791e",
+  "js/outline-editor.js": "4d2b617620083aab806c0fb41dda0f82d33d80b9c14362bfe17e6b04ad36653f",
   "js/pathbar.js": "f1ccabfcd214b5c4449dd97f165c0ea0ae5c08177675417eac8a6f62b891fb56",
   "js/pwa.js": "27045f5c11d7672f1c6214c0ae10bc24a5551284601010455cfdbf47b73356c1",
   "js/record.js": "6bfba549454a012e9d479673c892df03120e68df2bb3c408fe565777619f02d8",

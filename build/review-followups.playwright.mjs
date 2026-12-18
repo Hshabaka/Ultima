@@ -57,6 +57,61 @@ try {
     await first.locator('.oitem[data-id="old-tab-note"]').waitFor();
     await ctx.close();
   }
+  /* Reordering an older outline snapshot must preserve a title saved by another tab.
+     A real pending edit still has to save when its own line is moved. */
+  {
+    const ctx = await makeContext(), writer = await boot(ctx);
+    await writer.evaluate(async () => {
+      const tree = window.Ultima.tree;
+      await tree.patch('a01-anchor', { title: 'Anchor', order: 0 });
+      await tree.patch('a01-note', { title: 'Original title', order: 1 });
+    });
+    const mover = await boot(ctx, '#/h/nd');
+    await writer.goto(new URL('#/h/nd', base).href);
+    const titleIn = page => page.locator('textarea.ltxt[data-id="a01-note"]');
+    await titleIn(mover).waitFor();
+    assert.equal(await titleIn(mover).inputValue(), 'Original title');
+    await titleIn(writer).fill('Newer title from the other tab');
+    await titleIn(writer).press('Escape');
+    assert.equal(await writer.evaluate(() => window.Ultima.outline.flushAndCheck()), true);
+    const path = '/nodes/a01-note.json';
+    assert.equal((await read(writer, path)).title, 'Newer title from the other tab');
+
+    assert.equal(await titleIn(mover).inputValue(), 'Original title');
+    await titleIn(mover).press('Alt+ArrowUp');
+    assert.equal(await mover.evaluate(() => window.Ultima.outline.flushAndCheck()), true);
+    let moved = await read(writer, path);
+    assert.equal(moved.title, 'Newer title from the other tab', 'moving a stale outline may not rewrite the title');
+    assert.ok(moved.order < (await read(writer, '/nodes/a01-anchor.json')).order);
+
+    await mover.reload();
+    await titleIn(mover).waitFor();
+    assert.equal(await titleIn(mover).inputValue(), 'Newer title from the other tab');
+    await titleIn(mover).press('Alt+ArrowDown');
+    assert.equal(await mover.evaluate(() => window.Ultima.outline.flushAndCheck()), true);
+    const pending = await titleIn(mover).evaluate(input => {
+      input.focus();
+      input.value = 'Intentional edit while moving';
+      input.setSelectionRange(11, 11);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      const outline = window.Ultima.outline.current;
+      const queued = Boolean(outline.timers['a01-note']);
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+      const active = document.activeElement;
+      return { queued, id: active.dataset.id, caret: active.selectionStart, text: active.value };
+    });
+    assert.deepEqual(pending, { queued: true, id: 'a01-note', caret: 11, text: 'Intentional edit while moving' });
+    assert.equal(await mover.evaluate(() => window.Ultima.outline.flushAndCheck()), true);
+    moved = await read(writer, path);
+    assert.equal(moved.parent, 'a01-anchor');
+    assert.equal(moved.title, 'Intentional edit while moving');
+    await writer.reload();
+    await writer.locator('.oitem[data-id="a01-anchor"] .oitem[data-id="a01-note"]').waitFor();
+    assert.equal(await titleIn(writer).inputValue(), 'Intentional edit while moving');
+    if (shots) await writer.screenshot({ path: shots + '/ultima-a01-title-and-move.png' });
+    console.log('A01 local: stale-tab reorder preserves newer title; pending title and caret survive keyboard indent.');
+    await ctx.close();
+  }
   /* Two definition editors use field identities. A stale outline editor preserves another field. */
   {
     const ctx = await makeContext(), first = await boot(ctx);
