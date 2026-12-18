@@ -556,11 +556,9 @@ textarea.vtxtarea{box-sizing:border-box;min-height:28px;padding:4px 6px}
 .fpkicon{width:15px;height:15px;flex:none;color:var(--muted)}
 .picklist.fpklist{max-height:min(65dvh,380px);padding:2px}
 .pkrow.fpkrow{flex:none;flex-direction:row;align-items:center;justify-content:space-between;gap:8px;min-height:40px;font-size:15px}
-@media (max-width:620px){
-  .picklist.fpkcolumns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:2px 4px}
-  .fpkcolumns .fpkrow{gap:4px;padding-inline:6px;font-size:14px}
-  .fpkcolumns .pkt{white-space:normal;overflow-wrap:anywhere}
-}
+.picklist.fpkcolumns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-content:start;gap:2px 4px}
+.fpkcolumns .fpkrow{gap:4px;padding-inline:6px;font-size:14px}
+.fpkcolumns .pkt{white-space:normal;overflow-wrap:anywhere}
 .fpkrow[aria-current=true]{background:var(--act);font-weight:600}
 .fpkrow[aria-current=true] .fpkicon{color:var(--teal)}
 .fieldpickbtn:focus-visible,.fpkrow:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}

@@ -101,6 +101,7 @@ async function reviewChanges() {
   await input.press('Enter');
   await d.waitForFunction(async () => Object.values((await Ultima.tree.load()).nodes)
     .some(n => n.title === 'New draft belongs in Work' && n.tab === 'work' && !n.parent));
+  assert.equal(await d.locator('.home-pane .oitem:visible').count(), 0, 'Saving plain text to Work does not show a line on Home');
   // Both touch and mouse use the order written via the same Home settings.
   await d.locator('#signin').click();
   await d.getByRole('button', { name:'Settings', exact:true }).click();
@@ -435,5 +436,172 @@ try {
     console.log('PASS desktop shared geometry and mouse routes', width, zoom);
     await ctx.close();
   }
+}
+/* Phone and desktop use the same picker layouts, and selections still save locally. */
+for (const touch of [true, false]) {
+  const width = touch ? 390 : 1395, name = touch ? 'Phone' : 'Desktop';
+  const {ctx, page:p, errors} = await boot(width, 100, touch);
+  const hit = control => touch ? control.tap() : control.click();
+  const tag = await p.evaluate(async () => {
+    const U = window.Ultima;
+    await U.data.save('/home-tabs.json', JSON.stringify({v:1,tabs:[
+      {id:'nd',name:'Not defined',icon:'hash',order:0},
+      {id:'work',name:'Work',icon:'list',order:1},
+      {id:'ideas',name:'Ideas',icon:'star',order:2}
+    ]}));
+    await U.tree.patch('move-line', {title:'Sample line to move',order:0});
+    await U.tree.patch('move-child', {title:'Selected line child',parent:'move-line',order:0});
+    await U.tree.patch('nd-target', {title:'Inbox notes',order:1});
+    await U.tree.patch('work-target', {title:'Project notes',tab:'work',order:0});
+    await U.tree.patch('work-child', {title:'Project details',parent:'work-target',order:0});
+    const def = await U.tags.create({name:'Sample project'});
+    await U.tags.update(def.id, {fields:[{id:'review-type',name:'Status',type:'text'}]});
+    return def.id;
+  });
+  const modal = p.locator('#sets');
+  const tabs = modal.getByRole('tablist', {name:'Home tabs'});
+  const work = tabs.getByRole('tab', {name:'Work',exact:true});
+  const results = modal.getByRole('tabpanel');
+  const search = modal.getByRole('textbox', {name:'Search pages'});
+  const close = () => hit(modal.getByRole('button',{name:'Close field type',exact:true}));
+  const moveLine = p.locator('.oitem[data-id="move-line"] > .oline .seldot');
+  const openMove = async () => {
+    await hit(moveLine);
+    await hit(p.getByRole('button',{name:'Move selected lines',exact:true}));
+  };
+  const assertTabs = async () => {
+    await tabs.waitFor();
+    assert.deepEqual(await tabs.getByRole('tab').allTextContents(), ['Not defined','Work','Ideas']);
+    assert(await search.evaluate(el => el.nextElementSibling.matches('.picktabs')));
+    assert.equal(await tabs.getByRole('tab',{name:'Not defined'}).getAttribute('aria-selected'),'true');
+    assert.equal(await results.getByText('Project notes',{exact:true}).count(),0);
+    if (touch) await hit(work);
+    else {
+      await tabs.getByRole('tab',{name:'Not defined'}).focus();
+      await p.keyboard.press('ArrowRight');
+      assert(await work.evaluate(el => el === document.activeElement));
+    }
+    assert.equal(await work.getAttribute('aria-selected'),'true');
+    await results.getByText('Project details',{exact:true}).waitFor();
+    assert.equal(await results.getByText('Inbox notes',{exact:true}).count(),0);
+  };
+  await p.goto(new URL('#/h/nd',base).href);
+  await moveLine.waitFor();
+  await openMove();
+  await results.getByText('Inbox notes',{exact:true}).waitFor();
+  assert.equal(await results.getByText('Sample line to move',{exact:true}).count(),0);
+  assert.equal(await results.getByText('Selected line child',{exact:true}).count(),0);
+  await assertTabs();
+  await modal.getByRole('heading',{name:'Move to',exact:true}).waitFor();
+  await shots(p, `${name}-Move-picker`);
+  await hit(modal.getByRole('button',{name:'Move to Work',exact:true}));
+  await p.waitForFunction(async () => {
+    const n = JSON.parse(await Ultima.data.read('/nodes/move-line.json'));
+    return n.tab === 'work' && !n.parent;
+  });
+  assert.equal(await p.evaluate(async () => JSON.parse(await Ultima.data.read('/nodes/move-child.json')).parent),'move-line');
+
+  /* Open Reference through the real Add a line slash menu, then choose a page. */
+  await p.locator('.abin').fill('/');
+  await hit(p.getByRole('option',{name:'Reference',exact:true}));
+  await assertTabs();
+  assert.equal(await modal.locator('.pickroot').count(),0);
+  await shots(p, `${name}-Reference-picker`);
+  await search.fill('Inbox');
+  await results.getByText('No pages found.',{exact:true}).waitFor();
+  await search.fill('Project details');
+  await hit(results.getByRole('button',{name:'Project details Project notes'}));
+  await p.waitForFunction(async () => {
+    const tree = await Ultima.tree.load();
+    return tree.children(null).some(n => n.t === 'ref' && n.ref === 'work-child');
+  });
+
+  await p.goto(new URL('#/t/' + tag,base).href);
+  await hit(p.getByRole('button',{name:'Tag settings',exact:true}));
+  const fieldType = p.getByRole('button',{name:'Field type: Text',exact:true});
+  await hit(fieldType);
+  const fieldList = modal.locator('.fpkcolumns');
+  const geometry = await fieldList.evaluate(el => {
+    const [a,b,c] = Array.from(el.children).map(row=>row.getBoundingClientRect());
+    return [getComputedStyle(el).gridTemplateColumns.split(' ').length, a.y===b.y, a.x===c.x, b.x>a.x];
+  });
+  assert.deepEqual(geometry,[2,true,true,true]);
+  const expectedTypes = await p.evaluate(() => Ultima.fields.TYPES.map(type => type.label));
+  assert.deepEqual(await fieldList.locator('.pkt').allTextContents(),expectedTypes);
+  assert.equal(await fieldList.getByRole('button',{name:'Text',exact:true}).getAttribute('aria-current'),'true');
+  await shots(p, `${name}-Tag-field-type-picker`);
+  if (touch) await close(); else await p.keyboard.press('Escape');
+  await modal.waitFor({state:'hidden'});
+  assert.equal(await fieldType.getAttribute('aria-expanded'),'false');
+  assert(await fieldType.evaluate(el => el === document.activeElement));
+  await hit(fieldType);
+  await hit(fieldList.getByRole('button',{name:'Number',exact:true}));
+  await p.waitForFunction(async id => (await Ultima.tags.get(id)).fields[0].type === 'number',tag);
+  await p.getByRole('button',{name:'Field type: Number',exact:true}).waitFor();
+  assert.deepEqual(errors,[]);
+  console.log('PASS',name,'Move tabs, Reference tabs, two-column Field type and saved choices');
+  await ctx.close();
+}
+/* Desktop Home keeps slash-block editors on Home, but stops showing their saved rows. */
+{
+  const {ctx,page:p,errors}=await boot(1395,100,false,823);
+  await p.evaluate(async () => {
+    await Ultima.data.save('/home-tabs.json',JSON.stringify({v:1,tabs:[
+      {id:'nd',name:'Not defined',icon:'hash',order:0}, {id:'work',name:'Work',icon:'list',order:1}
+    ]}));
+    await Ultima.tree.patch('work-reference',{title:'Project notes',tab:'work',order:0});
+  });
+  await p.reload();
+  const homeInput=p.locator('.home-composer .abin'), blocks=p.locator('.home-pane .home-block-line');
+  await p.locator('.home-composer .abgo').click();
+  await p.locator('.abpick').getByRole('button',{name:'Work',exact:true}).click();
+  async function pick(name) {
+    await homeInput.fill('/');
+    await p.getByRole('option',{name,exact:true}).click();
+  }
+  const assertCleanHome = async () => {
+    await blocks.first().waitFor({state:'hidden'});
+    assert.equal(await p.locator('.home-pane .oitem:visible').count(),0);
+    assert.equal(new URL(p.url()).hash,'');
+    assert.equal(await p.locator('.abtarget').textContent(),'Work');
+  };
+  await pick('Heading');
+  const heading=blocks.getByRole('textbox',{name:'Line',exact:true});
+  await heading.fill('Project update');
+  assert(await heading.isVisible());
+  await shots(p,'Desktop-Home-slash-editing');
+  await heading.press('Enter');
+  await assertCleanHome();
+  assert(await homeInput.evaluate(el=>el===document.activeElement));
+  await p.waitForFunction(()=>Ultima.tree.load().then(t=>t.children(null).some(n=>n.tab==='work'&&n.t==='h'&&n.title==='Project update')));
+
+  await pick('Text');
+  await blocks.getByRole('textbox',{name:'Field name',exact:true}).fill('Status');
+  await blocks.getByRole('textbox',{name:'Field value',exact:true}).fill('Ready to review');
+  await homeInput.click();
+  await assertCleanHome();
+  await p.waitForFunction(()=>Ultima.tree.load().then(t=>t.children(null).some(n=>n.tab==='work'&&n.fl.some(f=>f.name==='Status'&&f.value==='Ready to review'))));
+
+  await pick('Reference');
+  const dialog=p.locator('#sets');
+  await dialog.getByRole('tab',{name:'Work',exact:true}).click();
+  await dialog.getByText('Project notes',{exact:true}).click();
+  await assertCleanHome();
+  await p.waitForFunction(()=>Ultima.tree.load().then(t=>t.children(null).some(n=>n.tab==='work'&&n.ref==='work-reference')));
+  await shots(p,'Desktop-Home-slash-after-save');
+
+  await p.goto(new URL('#/h/work',base).href);
+  await p.getByRole('textbox',{name:'Line',exact:true}).filter({visible:true}).first().waitFor();
+  const titles=await p.locator('.home textarea.ltxt').evaluateAll(rows=>rows.map(e=>e.value));
+  assert.equal(titles.filter(t=>t==='Project update').length,1);
+  assert.equal(await p.getByRole('textbox',{name:'Field value',exact:true}).inputValue(),'Ready to review');
+  assert.equal(await p.locator('.home .special .refline').filter({hasText:'Project notes'}).count(),1);
+  await shots(p,'Desktop-Work-saved-slash-blocks');
+  await p.goto(base.href);
+  await homeInput.waitFor();
+  assert.equal(await p.locator('.home-pane .oitem:visible').count(),0);
+  assert.deepEqual(errors,[]);
+  console.log('PASS desktop Home slash editing, completion, and saved Work blocks');
+  await ctx.close();
 }
 } finally { await browser.close(); }
