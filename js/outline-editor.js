@@ -541,8 +541,17 @@
 
   /* ---------- drawing ---------- */
 
+  /* Number each visible sibling group in its actual render order, restarting
+     after any non-numbered line. A full draw visits every sibling only once. */
+  P.appendItems = function (host, siblings, visible) {
+    var me = this, ordinal = 0;
+    siblings.forEach(function (n) {
+      ordinal = n.t === 'ol' ? ordinal + 1 : 0;
+      if (!visible || visible(n)) host.appendChild(me.item(n, ordinal));
+    });
+  };
   P.draw = function (focus) {
-    var host = this.host, active = document.activeElement, spec = focus;
+    var me = this, host = this.host, active = document.activeElement, spec = focus;
     if (!spec && active && active.classList && active.classList.contains('ltxt') && host.contains(active) && active.dataset.id) {
       spec = { id: active.dataset.id, pos: active.selectionStart };
     }
@@ -550,14 +559,12 @@
     host.textContent = '';
     var wrap = el('div', null, 'outline');
     this.wrap = wrap;
-    var me = this;
     this._kidx = this.indexKids();
     try {
       var rows = this.kids(this.root);
-      /* Keep the real sibling model for order and destinations. Only slash
+      /* Keep the real sibling model for numbering, order and destinations. Only slash
          block editors belong in compact Home's DOM. A full tab renders all. */
-      if (this.opts && this.opts.compactHome) rows = rows.filter(function (n) { return n._homeBlock; });
-      rows.forEach(function (n) { wrap.appendChild(me.item(n)); });
+      this.appendItems(wrap, rows, this.opts && this.opts.compactHome ? function (n) { return n._homeBlock; } : null);
     } finally { this._kidx = null; }
     host.appendChild(wrap);
     this.connect();
@@ -581,7 +588,17 @@
     }
     this.closeMenu();
     this._kidx = this.indexKids();
-    try { old.replaceWith(this.item(n)); } finally { this._kidx = null; }
+    try {
+      var ordinal = 0;
+      if (n.t === 'ol') {
+        var siblings = this.kids(n.parent);
+        for (var i = 0; i < siblings.length && siblings[i].id !== n.id; i++) {
+          ordinal = siblings[i].t === 'ol' ? ordinal + 1 : 0;
+        }
+        ordinal++;
+      }
+      old.replaceWith(this.item(n, ordinal));
+    } finally { this._kidx = null; }
     var wrap = this.wrap;
     if (wrap.offsetWidth + 'x' + wrap.offsetHeight !== this._cs) this.connect();
     if (spec) this.focusLine(spec.id, spec.pos);
@@ -657,7 +674,7 @@
     return n;
   };
 
-  P.item = function (n) {
+  P.item = function (n, ordinal) {
     var me = this, item = el('div', null, 'oitem');
     item.dataset.id = n.id;
     if (n._homeBlock && (!n._fromBar || (U.record && U.record.recording() === n.id))) {
@@ -701,13 +718,8 @@
     bul.type = 'button';
     bul.setAttribute('aria-label', 'Open page');
     if (n.t === 'ol') {
-      var num = 1, sibs = this.kids(n.parent);
-      for (var si = 0; si < sibs.length; si++) {
-        if (sibs[si].id === n.id) break;
-        num = sibs[si].t === 'ol' ? num + 1 : 1;
-      }
       bul.classList.add('num');
-      bul.textContent = num + '.';
+      bul.textContent = ordinal + '.';
     } else if (n.t === 'ul') bul.classList.add('lit');
     setColor(bul, tags.length ? tags[0].color : '#9aa0a6');
     if (plain) bul.classList.add('noopen');
@@ -868,7 +880,7 @@
         inl.forEach(function (r) { fl.appendChild(me.fieldRow(n, r)); });
         box.appendChild(fl);
       }
-      kids.forEach(function (k) { box.appendChild(me.item(k)); });
+      this.appendItems(box, kids);
       item.appendChild(box);
     }
     return item;
