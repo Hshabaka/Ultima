@@ -79,11 +79,23 @@ async function mobile(width, zoom, height) {
   assert.equal(await p.locator('#hbar .ultima-brand').getAttribute('aria-label'), 'Ultima');
   const composer = await center(input);
   assert(Math.abs(composer.y - height / 2) < 2, 'Add a line is centered vertically');
-  const resting = await home.boundingBox();
-  assert(Math.abs(height - resting.y - resting.height - 17) < 2, 'Home uses the lower dock');
+  async function assertDock(expected) {
+    const b = await home.boundingBox();
+    assert(b && Math.abs(height - b.y - b.height - 17) < 2, 'Home uses the lower dock');
+    const band = await p.evaluate(() => {
+      const css = getComputedStyle(document.body, '::before');
+      return css.display === 'none' ? 0 : parseFloat(css.height) * (Number(document.documentElement.style.zoom) || 1);
+    });
+    assert(b.y >= height - band - 1 && b.y + b.height <= height, 'Home fits inside the visible bottom bar');
+    if (expected) assert(Math.abs(b.y - expected.y) < 1, 'Home holds the same dock position on every route');
+    return b;
+  }
+  const resting = await assertDock();
   if (width === 390 && zoom === 100) await shots(p, 'Home-idle');
   const start = await tap.start();
   const origin = await center(p.locator('.hts-start-dot'));
+  const panel = await center(p.locator('.hts-compact-panel'));
+  assert(Math.hypot(panel.x - origin.x, panel.y - origin.y) < 1.2, 'visible dot sits in the center of the panel');
   const apex = await center(p.locator('.hts-home-choice'));
   assert(Math.abs(start.x - width / 2) < 1, 'Home is at the physical center of the screen');
   assert(Math.abs(apex.x - origin.x) < 1 && apex.y < origin.y && origin.y < start.y, 'Home at the apex; visible origin is separate');
@@ -93,6 +105,7 @@ async function mobile(width, zoom, height) {
   for (const target of choices) assert(target.y > origin.y && target.y + 28 <= height);
   const cards = dial(p).locator('.hts-choice');
   assert.deepEqual(await cards.allTextContents(), ['Not defined', 'Work', 'Tasks']);
+  assert.equal(await dial(p).locator('line.hts-compact-guide').count(), 7);
   const tabCenters = await Promise.all((await cards.all()).map(center));
   assert(tabCenters[0].x < apex.x && apex.x < tabCenters[1].x && tabCenters[1].x < tabCenters[2].x);
   if (width === 390 && zoom === 100) await shots(p, 'Home-held');
@@ -104,16 +117,18 @@ async function mobile(width, zoom, height) {
     await tap.start(); await tap.move(cards.nth(index)); await tap.release();
     await p.waitForURL('**/#/'+hash);
     await dial(p).waitFor({ state: 'hidden' });
+    await assertDock(resting);
     await home.tap(); await p.waitForURL(u => !u.hash); await homeMounted();
   }
-  for (const [name, dx, offset] of [['Graph', 0, 0], ['Search', 56, 12], ['Tags', -56, 0]]) {
-    const touch = await tap.start(offset);
+  for (const [name, dx] of [['Graph', 0], ['Search', 56], ['Tags', -56]]) {
+    const touch = await tap.start();
     const endY = touch.y + 12;
     assert(endY <= height - 12, 'the entire stroke stays away from the bottom edge');
     await tap.slide({ x: touch.x + dx, y:endY });
     assert.equal(await tool(p, name).evaluate(node => node.classList.contains('hot')), true);
     await tap.release(); await p.waitForURL('**/#/' + name.toLowerCase());
     await dial(p).waitFor({ state: 'hidden' });
+    await assertDock(resting);
   }
   await tap.start(); await tap.move(p.locator('.hts-home-choice')); await tap.release();
   await p.waitForURL(u => !u.hash);
@@ -134,6 +149,7 @@ async function mobile(width, zoom, height) {
     });
     await p.goto(new URL('#/p/project-demo', base).href);
     await p.locator('.ptitle').waitFor();
+    await assertDock(resting);
     for (const [theme, bg, paper] of [['dark', '#151719', '#1d2023'], ['oled', '#000', '#060707']]) {
       await p.locator('#signin').tap();
       await p.getByRole('button', { name:'Theme', exact:true }).tap();
