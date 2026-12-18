@@ -808,16 +808,24 @@
 
   /* ============ Start ============ */
   async function init() {
-    /* Transcription was removed: drop what it left on the device. */
-    if (window.caches) caches.keys().then(function (ks) { ks.forEach(function (k) { if (/^whisper/.test(k)) caches.delete(k); }); });
-    localStorage.removeItem('ultima-txq'); localStorage.removeItem('ultima-txlog');
-    localStorage.removeItem('ultima.dbx.cursor');   /* old version kept it in localStorage; sync now keeps it in the store */
-    var fin = await U.session.finishLogin();
+    var bar = document.getElementById('bbar'), fin = 'none';
+    try {
+      /* When the local shell has booted, routing is available before any network work. */
+      paint(); bar.hidden = false; U.refresh();
+      /* Transcription was removed: drop what it left on the device. */
+      if (window.caches) caches.keys().then(function (ks) { ks.forEach(function (k) { if (/^whisper/.test(k)) caches.delete(k); }); }).catch(function () {});
+      localStorage.removeItem('ultima-txq'); localStorage.removeItem('ultima-txlog');
+      localStorage.removeItem('ultima.dbx.cursor');   /* old version kept it in localStorage; sync now keeps it in the store */
+      fin = await U.session.finishLogin();
+    } catch (e) {
+      fin = 'failed'; console.error(e);
+    } finally {
+      bar.hidden = false;
+      paint();
+      if (fin !== 'none') U.refresh();
+    }
     if (fin === 'failed') openPop('Sign-in did not finish. Try again.');
-    paint();
-    document.getElementById('bbar').hidden = false;
     schedule();
-    U.refresh();
     if (U.session.signedIn()) {
       U.store.persist();                            /* ask the browser not to clear our data */
       try { await U.session.loadAccount(); paint(); } catch (e) { /* offline is fine */ }
