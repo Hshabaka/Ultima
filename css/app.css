@@ -541,9 +541,14 @@ textarea.vtxtarea{box-sizing:border-box;min-height:28px;padding:4px 6px}
 .picktab[aria-selected=true],.picktab:hover{background:var(--act)}
 .picktab[aria-selected=true]{font-weight:650}
 .picktab:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
-.picktabs+.picklist{margin-top:4px}
-.picktabs+.tree .pktree{flex:none;padding-block:5px}
-.picktabs+.tree .pktree .pkt{white-space:normal;overflow-wrap:anywhere}
+.pickroot{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;margin-top:6px;padding:6px 10px;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;background:var(--fbox);color:var(--fg);font:inherit;font-size:14px;font-weight:600;text-align:left;cursor:pointer}
+.pickroot>svg{flex:none;width:16px;height:16px}
+.pickroot>span{min-width:0;overflow-wrap:anywhere}
+.pickroot:hover{background:var(--act)}
+.pickroot:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.picktabs~.picklist{margin-top:4px}
+.picktabs~.tree .pktree{flex:none;padding-block:5px}
+.picktabs~.tree .pktree .pkt{white-space:normal;overflow-wrap:anywhere}
 
 /* Field pickers share the Move popup and list styles. */
 .fieldpickbtn{display:flex;align-items:center;justify-content:space-between;gap:4px;cursor:pointer;text-align:left}

@@ -100,7 +100,8 @@
       var tabIds = hasTabs ? new Set(opts.tabs.map(function (t) { return t.id; })) : null;
       var tabbed = hasTabs && matchMedia('(max-width:620px)').matches;
       var activeTab = tabbed ? opts.tabs[0].id : null;
-      var tabsBar;
+      var tabsBar, moveRoot, moveLabel;
+      function choose(id) { finish(id); U.modal.close(); }
       body.appendChild(q);
       if (tabbed) {
         tabsBar = el('div', null, 'picktabs');
@@ -110,11 +111,19 @@
         list.setAttribute('role', 'tabpanel');
         list.tabIndex = 0;
         body.appendChild(tabsBar);
+        if (opts.move) {
+          moveRoot = el('button', null, 'pickroot');
+          moveRoot.type = 'button';
+          moveLabel = el('span');
+          moveRoot.appendChild(moveLabel);
+          moveRoot.addEventListener('click', function () { choose('__tab:' + activeTab); });
+          body.appendChild(moveRoot);
+        }
       }
       body.appendChild(list);
       var all = [];
-      if (opts.home && !opts.groupsOnly) all.push({ id: '__home', title: 'Home', trail: '', label: 'Home' });
-      if (opts.home && opts.tabs && !opts.groupsOnly) opts.tabs.forEach(function (t) { all.push({ id: '__tab:' + t.id, title: t.name, trail: 'Home', label: 'Home ' + t.name, tab: t.id }); });
+      if (opts.home && !tabbed && !opts.groupsOnly) all.push({ id: '__home', title: 'Home', trail: '', label: 'Home' });
+      if (hasTabs && !tabbed && !opts.groupsOnly) opts.tabs.forEach(function (t) { all.push({ id: '__tab:' + t.id, title: t.name, trail: 'Home', label: 'Home ' + t.name, tab: t.id }); });
       (function walk(parent, trail, tabId) {
         tree.children(parent).forEach(function (n) {
           if (opts.block && opts.block.indexOf(n.id) >= 0) return;   /* a blocked page hides with everything under it */
@@ -164,7 +173,7 @@
         else b.appendChild(el('span', null, 'pkdot'));
         b.appendChild(el('span', title, 'pkt'));
         if (canPick) {
-          var go = function () { finish(id); U.modal.close(); };
+          var go = function () { choose(id); };
           b.addEventListener('click', go);
           b.addEventListener('keydown', function (e) { if (e.target === b && e.key === 'Enter') { e.preventDefault(); go(); } });
         } else if (hasKids) {
@@ -182,14 +191,8 @@
       }
       function drawTree() {
         if (tabbed) {
-          if (!opts.groupsOnly) {
-            var t = opts.tabs.find(function (it) { return it.id === activeTab; });
-            list.appendChild(treeRow('__home', 'Home', 0, true, false));
-            list.appendChild(treeRow('__tab:' + t.id, t.name, 0, false, false, t));
-          }
-          var before = list.childElementCount;
           addPages(null, 0, activeTab);
-          if (list.childElementCount === before) list.appendChild(el('p', 'No pages in this tab.', 'ptext'));
+          if (!list.firstChild) list.appendChild(el('p', 'No pages in this tab.', 'ptext'));
         } else if (hasTabs) {
           /* Desktop keeps Home > its tabs > each tab's pages > their sub pages. */
           list.appendChild(treeRow('__home', 'Home', 0, true, true));
@@ -210,14 +213,14 @@
         if (!t) { list.classList.add('tree'); drawTree(); return; }
         list.classList.remove('tree');
         all.forEach(function (p) {
-          if (tabbed && p.id !== '__home' && p.tab !== activeTab) return;
+          if (tabbed && p.tab !== activeTab) return;
           if (p.label.toLowerCase().indexOf(t) < 0) return;
           if (++n > 60) return;
           var b = el('button', null, 'pkrow');
           b.type = 'button';
           b.appendChild(el('span', p.title, 'pkt'));
           if (p.trail) b.appendChild(el('span', p.trail, 'pkp'));
-          b.addEventListener('click', function () { finish(p.id); U.modal.close(); });
+          b.addEventListener('click', function () { choose(p.id); });
           list.appendChild(b);
         });
         if (!n) list.appendChild(el('p', 'No pages found.', 'ptext'));
@@ -236,7 +239,12 @@
           return b;
         });
         function selectTab(i) {
-          activeTab = opts.tabs[i].id;
+          var tab = opts.tabs[i];
+          activeTab = tab.id;
+          if (moveRoot) {
+            moveRoot.replaceChildren(U.home.ticon(tab), moveLabel);
+            moveLabel.textContent = 'Move to ' + tab.name;
+          }
           buttons.forEach(function (b, k) {
             b.setAttribute('aria-selected', String(i === k));
             b.tabIndex = i === k ? 0 : -1;
@@ -260,7 +268,7 @@
         selectTab(0);
       } else draw();
       q.addEventListener('input', function () { list.scrollTop = 0; draw(); });
-      U.modal.open('Choose a page', body, { cls: opts.selectPick ? 'pick selectpick movepick' : 'pick', onClose: function () { finish(null); } });
+      U.modal.open(moveRoot ? 'Move to' : 'Choose a page', body, { cls: opts.selectPick ? 'pick selectpick movepick' : 'pick', onClose: function () { finish(null); } });
       if (!opts.nofocus && !matchMedia('(pointer: coarse)').matches) q.focus();
     });
   }
