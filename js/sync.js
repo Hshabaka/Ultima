@@ -32,7 +32,7 @@
 
   /* ============ Part 6: status, in one place ============ */
   var S = U.sync = {
-    status: { phase: 'idle', lastOk: null, kind: null, error: null, store: null, waiting: 0, conflicts: 0, progress: null, guards: [] },
+    status: { phase: 'idle', lastOk: null, kind: null, error: null, store: null, waiting: 0, conflicts: 0, progress: null, guards: [], audioWaiting: 0 },
     listeners: [], timer: null, running: null, asked: {}, askedGuard: {}
   };
 
@@ -65,9 +65,19 @@
     return g.name + ' sync is paused: ' + g.deleting + ' of ' + g.known + ' known files would be deleted at once.';
   };
 
+  var audioCountVersion = 0;
+  S.recountAudio = async function () {
+    if (!store.queueCount) return;
+    var version = ++audioCountVersion;
+    var waiting;
+    try { waiting = await store.queueCount(); } catch (e) { waiting = null; }
+    if (version === audioCountVersion && !U.session.changing && S.status.audioWaiting !== waiting) {
+      setStatus({ audioWaiting: waiting });
+    }
+  };
   async function recount() {
-    var counts = await store.counts();
-    counts.guards = await loadGuards();
+    var work = await Promise.all([store.counts(), loadGuards(), S.recountAudio().catch(function () {})]);
+    var counts = work[0]; counts.guards = work[1];
     setStatus(counts);
   }
   S.recount = recount;
@@ -91,8 +101,13 @@
           'quota-backup': 'Not enough browser storage to keep both versions. Free space, then review the conflict again.'
         }[s.kind] || 'Sync failed. Trying again soon.';
         base = m + extra;
-      } else if (s.lastOk) base = 'Synced ' + new Date(s.lastOk).toLocaleTimeString() + extra;
+      } else if (s.lastOk && s.audioWaiting === 0) base = 'Synced ' + new Date(s.lastOk).toLocaleTimeString() + extra;
       else base = extra ? extra.slice(3) : '';
+    }
+    if (s.audioWaiting === null || s.audioWaiting > 0) {
+      var audio = s.audioWaiting === null ? 'Could not check waiting recordings.' :
+        s.audioWaiting + (s.audioWaiting === 1 ? ' recording waiting to upload' : ' recordings waiting to upload');
+      base = base ? base + ' \u00b7 ' + audio : audio;
     }
     if (s.guards && s.guards.length) {
       var warn = s.guards.map(function (g) { return S.guardText(g); }).join(' ') + ' Review it in Settings.';
@@ -294,6 +309,7 @@
       var waiting = await store.queueAll();
       if (waiting.some(function (x) { return x.nid === item.nid && x.data === item.data; })) return 'same';
       await store.addQueue({ nid: item.nid, data: item.data });
+      await S.recountAudio().catch(function () {});
       return 'added';
     }
   };
@@ -338,9 +354,9 @@
         err = err || { e: e, store: null };
       }
       if (S.changed) redraw();
+      await recount();
       if (err) setStatus({ phase: err.e.kind === 'network' ? 'offline' : 'error', error: err.e.message, kind: err.e.kind, store: err.store, progress: null });
       else setStatus({ phase: 'idle', lastOk: Date.now(), error: null, kind: null, store: null });
-      await recount();
     })();
   }
 
@@ -354,9 +370,10 @@
   S.stop = function () {
     clearTimeout(S.timer);
     clearTimeout(countTimer);
+    audioCountVersion++;
     S.asked = {};
     S.askedGuard = {};
-    setStatus({ phase: 'idle', lastOk: null, error: null, kind: null, store: null, waiting: 0, conflicts: 0, guards: [] });
+    setStatus({ phase: 'idle', lastOk: null, error: null, kind: null, store: null, waiting: 0, conflicts: 0, guards: [], audioWaiting: 0 });
   };
 
   /* A store no longer has this file. expectedRev is the rev the pull saw when it decided:
