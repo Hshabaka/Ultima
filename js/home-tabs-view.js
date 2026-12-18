@@ -38,6 +38,7 @@
   }
   async function load() {
     cache = decode(await U.data.read(TPATH)).tabs;
+    if (U.home.onTabsLoaded) U.home.onTabsLoaded(cache);
     return cache;
   }
   /* Serialize the tab list, v stamped and unknown keys (top level and per tab) kept. */

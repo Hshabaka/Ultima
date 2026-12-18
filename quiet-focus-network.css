@@ -24,13 +24,13 @@ body { font-family:system-ui,-apple-system,"Segoe UI",sans-serif; }
 #hbar #bellbtn {background:none;border-color:transparent;}
 #hbar #bellbtn:hover {background:var(--hov);}
 #hbar #signin {background:var(--paper);}
-#bbar {isolation:isolate;}
-#bbar::before {content:"";position:absolute;inset:-5px -10px;z-index:-1;pointer-events:none;border-radius:999px;background:var(--paper);border:1px solid var(--line);box-shadow:0 4px 18px var(--shadow);}
-body:has(.hts-mouse:not([hidden],.hts-reveal)) #bbar::before {visibility:hidden;}
 #bbar .rbtn {border-color:transparent;background:transparent;color:var(--muted);}
 #bbar .rbtn:hover {background:var(--hov);color:var(--fg);}
-#bbar #homebtn,#bbar .rbtn.cur {border:1px solid var(--qf-ring);background:var(--qf-active);color:var(--qf-active-ink);box-shadow:none;}
-#bbar #homebtn:not(.cur) {background:var(--chipbg);}
+#bbar .rbtn.cur {border:1px solid var(--qf-ring);background:var(--qf-active);color:var(--qf-active-ink);box-shadow:none;}
+body:not(.kbopen)::before {display:none;}
+body:has(#view>.gwrap) #bbar {bottom:calc(14px + env(safe-area-inset-bottom));}
+#bbar #homebtn {background:transparent;border-color:transparent;box-shadow:none;color:var(--qf-active-ink);}
+#bbar #homebtn:focus-visible {outline:2px solid var(--focus);outline-offset:2px;}
 /* Keep outline interactions compact; spacing is on the surfaces, not empty gaps above titles. */
 .addbar {background:var(--paper);border-radius:13px;}
 .addbar .abdot,.addbar .abarrow {border-radius:9px;}
@@ -225,40 +225,65 @@ body:has(.hts-mouse:not([hidden],.hts-reveal)) #bbar::before {visibility:hidden;
   }
   body:not(.kbopen) .home-composer .addbar {top:50%;bottom:auto!important;transform:translateY(-50%);}
   body:has(.hts-compact:not([hidden])) #homebtn {opacity:0;}
-  body:has(#signin.on) #bbar::before,
   body:has(#signin.on) #bbar > .rbtn:not(#homebtn),
   .home-overview > :not(.home-composer),
   .home-composer .abtarget,
-  #sets .navorder,
-  body:has(.home-overview)::before {display:none;}
+  #sets .navorder {display:none;}
   body:has(#view > .home-overview) #hbar #pathbox {visibility:hidden;}
   body:has(#signin.on) #view {padding-bottom:calc(var(--view-bottom) + var(--compact-dock-lift) - env(safe-area-inset-bottom));}
   body:has(#signin.on) #view:has(>.gwrap) {padding-bottom:calc(var(--compact-dock-bottom) + var(--nav-home-height));}
-  body:not(.kbopen):has(#signin.on)::before {
-    display:block;
-    height:calc(var(--compact-dock-bottom) + var(--nav-home-height) + 8px * var(--hts-inverse,1));
-    background:var(--paper);border-top:1px solid var(--line);
-  }
-  .hts-tools {position:absolute;display:flex;gap:clamp(8px,5vw,24px);transform:translateX(-50%);direction:ltr;}
   .hts-dial.hts-compact .hts-legend {bottom:calc(100% + 31px);}
   .hts-compact .hts-choice bdi {overflow-wrap:normal;}
   .hts-compact .hts-legend-title {font-size:15px;}
-  .hts-compact .hts-home-choice {position:absolute;display:grid;justify-items:center;gap:3px;transform:translate(-50%,-50%);color:var(--qf-active-ink);font-size:12px;font-weight:750;}
-  .hts-home-choice .hts-tool-icon {width:48px;height:48px;background:var(--qf-active-ink);color:var(--paper);border-color:transparent;}
-  .hts-home-choice:is(.hot,.hts-chosen) .hts-tool-icon {box-shadow:0 0 0 4px var(--qf-active);}
-  .hts-home-label {position:absolute;top:calc(100% + 3px);}
-  .hts-compact-panel {fill:color-mix(in srgb,var(--qf-active) 18%,var(--bg));stroke:color-mix(in srgb,var(--qf-ring) 42%,var(--line));stroke-width:1.25;}
   .hts-compact-guide {fill:none;stroke:var(--qf-ring);stroke-width:1;stroke-dasharray:2 4;opacity:.59;stroke-linecap:round;}
   .hts-compact-guide.hot {stroke-width:2;opacity:1;}
   .hts-start {position:fixed;box-sizing:border-box;z-index:123;transform:translate(-50%,-50%);pointer-events:none;zoom:var(--hts-inverse,1);}
   .hts-start:not([hidden]) {display:flex;align-items:center;}
-  .hts-start-dot {display:grid;place-items:center;width:28px;height:28px;border-radius:50%;border:1px solid var(--qf-ring);background:color-mix(in srgb,var(--qf-active) 68%,var(--bg));}
-  .hts-start-dot::before {content:"";width:8px;height:8px;border-radius:50%;background:var(--qf-active-ink);}
+  .hts-start-dot {display:grid;place-items:center;width:38px;height:38px;}
   .hts-compact .hts-edge {bottom:auto;top:calc(100% + 34px);width:34px;}
   .hts-compact .hts-edge.prev {left:6px;}
   .hts-compact .hts-edge.next {right:6px;}
-  .hts-tool {display:grid;justify-items:center;gap:2px;width:57px;color:var(--muted);font-size:11px;font-weight:650;}
   .hts-tool-icon {display:grid;place-items:center;width:44px;height:44px;box-sizing:border-box;border:1px solid var(--line);border-radius:50%;background:var(--paper);color:var(--fg);}
   .hts-tool-icon svg {width:21px;height:21px;}
-  .hts-tool:is(.current,.hot,.hts-chosen) .hts-tool-icon {border-color:var(--qf-ring);background:var(--qf-active);color:var(--qf-active-ink);}
+}
+
+/* Geometric Home: the dock button keeps its full target without a visible bar. */
+#bbar #homebtn .geo-home {width:75%;height:75%;overflow:visible;}
+.geo-home {display:block;overflow:visible;color:var(--qf-active-ink);}
+.geo-home-edge {fill:currentColor;fill-opacity:.045;stroke:currentColor;stroke-opacity:.82;stroke-width:1.12;stroke-linejoin:round;}
+.geo-home-spoke {stroke:currentColor;stroke-width:.78;stroke-opacity:.38;transition:stroke-opacity .16s,stroke-width .16s;}
+.geo-home-node,.geo-home-core {fill:currentColor;}
+.geo-home-node {stroke:var(--paper);stroke-width:.48;}
+.geo-home-core {stroke:var(--paper);stroke-width:.65;}
+.geo-home-hot .geo-home-spoke {stroke-opacity:1;stroke-width:1.6;}
+.geo-home-hot .geo-home-node {r:2.55;stroke-width:.85;}
+.hts-start-dot .geo-home {height:35px;width:35px;}
+.hts-compact-guide.hot {stroke-dasharray:none;}
+/* Only the resting icon uses the live network. The menu center stays flat. */
+.geo-network-edge {stroke:currentColor;stroke-linecap:round;}
+.geo-network-node {fill:currentColor;stroke:var(--paper);stroke-width:.48;}
+.geo-home-hot .geo-network-node {stroke:var(--qf-ring);stroke-width:.95;}
+@media(prefers-reduced-motion:reduce) {
+  .geo-home-spoke {transition:none;}
+}
+
+/* Expanded geometric shortcuts: the icon centers sit on the outline vertices. */
+@media (max-width:620px) and (pointer:coarse) {
+  .hts-dial.hts-compact .hts-legend {bottom:calc(100% + 5px);}
+  .hts-geo-perimeter {fill:color-mix(in srgb,var(--qf-active) 19%,var(--bg));stroke:color-mix(in srgb,var(--qf-ring) 56%,var(--line));stroke-width:1.45;stroke-linejoin:round;}
+  .hts-compact-guide {stroke-dasharray:none;opacity:.25;}
+  .hts-compact-guide.hot {stroke:var(--qf-active-ink);stroke-width:2.2;opacity:1;}
+  .hts-dial.hts-compact .hts-geo-vertex {position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;gap:0;padding:0;width:38px;height:38px;min-height:0;border:0;background:none;box-shadow:none;overflow:visible;white-space:nowrap;}
+  .hts-dial.hts-compact .hts-geo-vertex .hts-tool-icon {width:38px;height:38px;display:grid;place-items:center;border:1px solid color-mix(in srgb,var(--qf-ring) 32%,var(--line));border-radius:50%;background:var(--paper);color:var(--fg);box-shadow:0 2px 5px var(--shadow);transition:background-color .12s,color .12s;}
+  .hts-dial.hts-compact .hts-geo-vertex .hts-tool-icon svg {width:19px;height:19px;}
+  .hts-dial.hts-compact .hts-geo-vertex :is(bdi,span:last-child):not(.hts-tool-icon) {position:absolute;top:calc(100% + 4px);left:50%;transform:translateX(-50%);font-size:11px;line-height:15px;font-weight:680;color:var(--fg);padding:0 4px;border-radius:8px;background:var(--bg);max-width:var(--hts-card-max);width:max-content;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .hts-dial.hts-compact .hts-geo-vertex:is(.hot,.hts-chosen) .hts-tool-icon {background:var(--qf-active-ink);border-color:var(--qf-active-ink);color:var(--paper);box-shadow:0 0 0 3px color-mix(in srgb,var(--qf-ring) 23%,transparent);}
+  .hts-dial.hts-compact .hts-geo-vertex:is(.hot,.hts-chosen) svg {color:currentColor!important;}
+  .hts-dial.hts-compact .hts-geo-vertex:is(.hot,.hts-chosen) :is(bdi,span:last-child):not(.hts-tool-icon) {color:var(--qf-active-ink);font-weight:800;}
+  .hts-geo-center {position:absolute;transform:translate(-50%,-50%);width:46px;height:46px;border-radius:50%;border:1px solid color-mix(in srgb,var(--qf-ring) 35%,var(--line));background:var(--paper);padding:0;}
+  .hts-geo-center-label {position:absolute;top:100%;left:50%;transform:translateX(-50%);font-size:11px;line-height:15px;font-weight:700;white-space:nowrap;color:var(--qf-active-ink);background:var(--bg);border-radius:8px;padding:0 5px;}
+  .hts-geo-center.hot {border-color:var(--qf-ring);box-shadow:0 0 0 3px var(--qf-active);}
+  .hts-compact .hts-edge {top:auto;bottom:7px;}
+  .hts-compact .hts-edge.prev {left:17px;}
+  .hts-compact .hts-edge.next {right:17px;}
 }

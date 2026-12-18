@@ -43,7 +43,7 @@ One page app. Live at https://hshabaka.github.io/Ultima/
 - `js/sync.js` - sync engine, the data API views use, status text, paused-store decisions and conflict backups
 - `js/tree.js` - the tree of user-created pages and folders (/nodes/<id>.json, flat id-based)
 - `js/outline-editor.js` - the list of lines used by Home and by the items of every page
-- `js/home.js` - the landing when signed in
+- `js/home-tabs-view.js` - the landing when signed in
 - `js/itempage.js` - the screen a bullet opens (#/p/<id>)
 - `js/search.js` - one box that looks through everything at once
 - `js/tasks.js` - the Tasks hub (#/tasks): every task in the app, with filters; captures filed under tab "tasks" land here
