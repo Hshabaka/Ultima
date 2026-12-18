@@ -149,11 +149,34 @@ async function mobile(width, zoom, height) {
   await input.fill('Synthetic line from compact Home'); await input.press('Enter');
   await p.waitForFunction(async () => Object.values((await Ultima.tree.load()).nodes).some(n => n.title === 'Synthetic line from compact Home'));
   await input.fill('Synthetic heading');
-  await p.getByRole('button', { name: 'Blocks', exact: true }).tap();
-  await p.waitForURL('**/#/h/nd');
+  await p.locator('.home-composer .abdot').tap();
+  await p.getByRole('option', { name: 'Heading', exact: true }).waitFor();
+  assert.equal(new URL(p.url()).hash, '', 'opening Blocks keeps Home active');
   await p.getByRole('option', { name: 'Heading', exact: true }).tap();
-  await p.waitForFunction(async () => Object.values((await Ultima.tree.load()).nodes).some(n => n.title === 'Synthetic heading' && n.t === 'h'));
+  await p.waitForFunction(async () => Object.values((await Ultima.tree.load()).nodes).some(n => n.title === 'Synthetic heading' && n.t === 'h' && !n.parent && !n.tab));
+  assert.equal(new URL(p.url()).hash, '', 'saving a block keeps Home active');
+  await p.locator('.home-block-line .ltxt.head').waitFor();
+  assert.equal(await p.locator('.home-pane .oitem:visible').count(), 1, 'Home shows only its new block editor');
   if (width === 390 && zoom === 100) {
+    const before = await p.evaluate(async () => Object.keys((await Ultima.tree.load()).nodes).length);
+    await p.locator('.home-block-line .ltxt.head').blur();
+    await input.fill('Keep this draft');
+    await p.locator('.home-composer .abdot').tap();
+    await p.keyboard.press('Escape');
+    assert.equal(await input.inputValue(), 'Keep this draft');
+    assert.equal(await p.evaluate(async () => Object.keys((await Ultima.tree.load()).nodes).length), before);
+    await input.fill('/');
+    await p.getByRole('option', { name: 'Text', exact: true }).waitFor();
+    await shots(p, 'Home-Blocks');
+    await p.getByRole('option', { name: 'Text', exact: true }).tap();
+    const fieldName = p.locator('.home-block-line .fn');
+    const fieldValue = p.locator('.home-block-line .fv');
+    await fieldName.fill('Sample field');
+    await fieldValue.fill('Sample value');
+    await fieldValue.blur();
+    await p.waitForFunction(async () => Object.values((await Ultima.tree.load()).nodes).some(n => !n.parent && !n.tab && n.fl.some(f => f.name === 'Sample field' && f.value === 'Sample value')));
+    assert.equal(new URL(p.url()).hash, '');
+    await shots(p, 'Home-Block-saved');
     await p.evaluate(async () => {
       await Ultima.tree.patch('project-demo', { title:'Project notes' });
       await Ultima.tree.patch('agenda-demo', { title:'Agenda', parent:'project-demo' });
