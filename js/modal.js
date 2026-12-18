@@ -6,6 +6,7 @@
   var U = window.Ultima, el = U.el;
   var box = document.getElementById('sets');
   var onClose = null;
+  var opener = null;   /* element focus returns to when the dialog closes */
 
   /* The on-screen keyboard shrinks the visible part of the page, not the fixed overlay. Pinning the
      overlay to the visual viewport keeps the card (and its field and buttons) above the keyboard. */
@@ -26,21 +27,115 @@
     box.style.inset = ''; box.style.top = ''; box.style.left = ''; box.style.width = ''; box.style.height = '';
   }
 
+  /* Keyboard focus: Tab/Shift+Tab cycle inside the open dialog instead of
+     escaping to the page behind it, and closing hands focus back to the
+     element that opened the dialog. When that opener is gone, disabled or
+     hidden, focus falls back to the Home button, then to any visible
+     control outside the dialog, then to the main view, so it never rests
+     on the body with no accessible place. */
+  var FOCUSABLE = 'a[href],area[href],button,input,select,textarea,summary,' +
+    'audio[controls],video[controls],[tabindex],[contenteditable]:not([contenteditable="false"])';
+  function shown(e) {
+    if (!e || !e.isConnected || e.disabled || e.type === 'hidden') return false;
+    if (e.closest('[hidden],[inert]')) return false;
+    if (e.checkVisibility) return e.checkVisibility({ checkOpacity: false, checkVisibilityCSS: true });
+    var r = e.getBoundingClientRect();
+    return r.width > 0 || r.height > 0;
+  }
+  function tabbables() {
+    var list = Array.prototype.filter.call(box.querySelectorAll(FOCUSABLE), function (e) {
+      return e.tabIndex >= 0 && e.type !== 'hidden' && shown(e);
+    });
+    /* A radio group is a single Tab stop: the checked radio, or the first. */
+    var keepRadio = {};
+    list.forEach(function (e) {
+      if (e.type === 'radio' && e.name && (!(e.name in keepRadio) || e.checked)) keepRadio[e.name] = e;
+    });
+    list = list.filter(function (e) {
+      return e.type !== 'radio' || !e.name || keepRadio[e.name] === e;
+    });
+    /* Sequential order: positive tabindex first, then DOM order. */
+    return list.map(function (e, i) { return [e, i]; }).sort(function (a, b) {
+      var pa = a[0].tabIndex > 0 ? a[0].tabIndex : Infinity;
+      var pb = b[0].tabIndex > 0 ? b[0].tabIndex : Infinity;
+      return pa !== pb ? pa - pb : a[1] - b[1];
+    }).map(function (p) { return p[0]; });
+  }
+  function trapTab(e) {
+    if (box.hidden || e.key !== 'Tab' || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+    var list = tabbables();
+    e.preventDefault();
+    if (!list.length) {
+      /* Nothing tabbable (not even the close button): hold focus on the card. */
+      if (box.firstElementChild) box.firstElementChild.focus();
+      return;
+    }
+    var i = list.indexOf(document.activeElement);
+    if (i >= 0) {
+      list[(i + (e.shiftKey ? -1 : 1) + list.length) % list.length].focus();
+      return;
+    }
+    /* Focus is outside the dialog, or on a non-tabbable element inside it:
+       re-enter at the end Tab is heading for, honouring DOM position when
+       the current element is inside. */
+    var cur = document.activeElement, target = null;
+    if (cur && box.contains(cur)) {
+      for (var j = 0; j < list.length; j++) {
+        var pos = cur.compareDocumentPosition(list[j]);
+        if (!e.shiftKey && (pos & Node.DOCUMENT_POSITION_FOLLOWING)) { target = list[j]; break; }
+        if (e.shiftKey && (pos & Node.DOCUMENT_POSITION_PRECEDING)) target = list[j];
+      }
+    }
+    (target || list[e.shiftKey ? list.length - 1 : 0]).focus();
+  }
+  function restoreFocus(target) {
+    var candidates = [target, document.getElementById('homebtn')];
+    var outside = document.querySelectorAll(FOCUSABLE);
+    for (var i = 0; i < outside.length; i++) {
+      if (!box.contains(outside[i]) && outside[i].tabIndex >= 0) candidates.push(outside[i]);
+    }
+    for (var j = 0; j < candidates.length; j++) {
+      var c = candidates[j];
+      if (!shown(c)) continue;
+      c.focus();
+      if (document.activeElement === c) return;
+    }
+    var view = document.getElementById('view');
+    if (view) { view.tabIndex = -1; view.focus(); }
+  }
+
   function close() {
     if (box.hidden) return;
     unpin();
     box.hidden = true;
     box.textContent = '';
-    var f = onClose;
+    var f = onClose, target = opener;
     onClose = null;
-    if (f) f();
+    try {
+      if (f) f();
+    } finally {
+      /* A replacement opened from onClose owns focus (and the opener) now;
+         focus deliberately placed outside the dialog is left where it is. */
+      if (box.hidden) {
+        opener = null;
+        var ae = document.activeElement;
+        if (!ae || ae === document.body || box.contains(ae)) restoreFocus(target);
+      }
+    }
   }
 
   /* open(title, bodyNode, { onClose }) */
   function open(title, body, opts) {
+    var previous = opener;
     close();
+    /* Replacing an open dialog inherits its opener: the element that opened
+       the replacement sat inside the old dialog and is about to be removed,
+       while close() above has already handed focus back to the real opener. */
+    var ae = document.activeElement;
+    opener = ae && ae !== document.body && !box.contains(ae) ? ae : previous;
     box.textContent = '';
     var card = el('div', null, 'card'), top = el('div', null, 'top');
+    card.tabIndex = -1;
     top.appendChild(el('h2', title));
     var x = el('button', '\u00d7', 'x');
     x.type = 'button';
@@ -113,13 +208,6 @@
         if (trigger.isConnected) trigger.focus({ preventScroll: true });
       } });
       trigger.setAttribute('aria-expanded', 'true');
-      var first = box.querySelector('.x'), last = list.lastElementChild || first;
-      box.firstElementChild.addEventListener('keydown', function (e) {
-        if (e.key === 'Tab' && ((!e.shiftKey && e.target === last) || (e.shiftKey && e.target === first))) {
-          e.preventDefault();
-          (e.shiftKey ? last : first).focus();
-        }
-      });
       if (active) active.focus();
     });
     return trigger;
@@ -127,5 +215,6 @@
 
   U.modal = { open: open, close: close, ask: ask, fieldPicker: fieldPicker, isOpen: function () { return !box.hidden; } };
   box.addEventListener('click', function (e) { if (e.target === box) close(); });
+  document.addEventListener('keydown', trapTab);
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
 })();
