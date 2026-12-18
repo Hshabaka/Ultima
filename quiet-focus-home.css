@@ -17,8 +17,8 @@
 :root { --ring:var(--qf-ring); }
 body { font-family:system-ui,-apple-system,"Segoe UI",sans-serif; }
 #hbar {padding-inline:max(14px,calc((100vw - 1160px)/2));gap:14px;background:var(--paper);border-bottom:1px solid var(--line);}
-.ultima-brand { display:flex;align-items:center;gap:6px;flex:none;color:var(--fg);font-weight:780;font-size:20px;letter-spacing:-.045em; }
-.ultima-brand svg { width:24px;height:24px;color:var(--qf-active-ink); }
+.ultima-brand { display:flex;align-items:center;gap:1px;flex:none;color:var(--fg);font-weight:780;font-size:20px;letter-spacing:-.045em; }
+.ultima-brand svg { width:29px;height:29px;color:var(--qf-active-ink); }
 #hbar #pathbox:not(:has(.psearch)) {background:transparent;border:0;box-shadow:none;padding-inline:0;}
 #hbar:has(> :is(.tkbar,.tkcounts,.gbar,.srchfilters)) .ultima-brand { display:none; }
 #hbar #bellbtn {background:none;border-color:transparent;}
@@ -54,8 +54,8 @@ body:has(.hts-mouse:not([hidden],.hts-reveal)) #bbar::before {visibility:hidden;
 @media (max-width:620px) {
   :root {--hh:52px;}
   #hbar {padding-inline:9px;gap:8px;}
-  .ultima-brand {gap:4px;font-size:16px;}
-  .ultima-brand svg {width:20px;height:20px;}
+  .ultima-brand {font-size:16px;}
+  .ultima-brand svg {width:24px;height:24px;}
   #hright {gap:5px;}
   #sets.st {padding:10px;}
   #sets.st .card {max-height:88dvh;min-height:min(320px,88dvh);padding:12px;}
@@ -65,7 +65,6 @@ body:has(.hts-mouse:not([hidden],.hts-reveal)) #bbar::before {visibility:hidden;
   #sets.st .stab.on {border-color:var(--qf-ring);}
   #sets.st .spane {padding-inline:1px;}
 }
-@media (max-width:350px) {.ultima-brand span {display:none;}}
 @media (prefers-reduced-motion:reduce) { #bbar .rbtn,#hbar .rbtn {transition:none;} }
 
 /* Home and page tabs share the same outline implementation and the fixed composer. */
@@ -202,7 +201,7 @@ body:has(.hts-mouse:not([hidden],.hts-reveal)) #bbar::before {visibility:hidden;
   .vtab.hasx {padding-inline-end:34px;}
 }
 
-/* Touch phones: a single Home control with the tab arc above and tools below. */
+/* Touch phones: compact Home and its held shortcut dial. */
 @media (max-width:620px) and (pointer:coarse) {
   :root[data-theme=dark] {
     --bg:#151719; --paper:#1d2023; --chipbg:#25292c; --fbox:#24282a; --fbox2:#2a2e30;
@@ -224,6 +223,11 @@ body:has(.hts-mouse:not([hidden],.hts-reveal)) #bbar::before {visibility:hidden;
     --nav-side-space:0px;
     bottom:var(--compact-dock-bottom);
   }
+  body:has(#signin.on):has(#view > .home-overview) #bbar {
+    bottom:calc((17px + env(safe-area-inset-bottom)) * var(--hts-inverse,1));
+  }
+  body:not(.kbopen) .home-composer .addbar {top:50%;bottom:auto!important;transform:translateY(-50%);}
+  body:has(.hts-compact:not([hidden])) #homebtn {opacity:0;}
   body:has(#signin.on) #bbar::before,
   body:has(#signin.on) #bbar > .rbtn:not(#homebtn),
   .home-overview > :not(.home-composer),
@@ -236,7 +240,26 @@ body:has(.hts-mouse:not([hidden],.hts-reveal)) #bbar::before {visibility:hidden;
   body:has(#signin.on):not(.kbopen,:has(.home-overview, .gwrap))::before {
     height:calc(var(--compact-dock-bottom) + var(--nav-home-height));
   }
-  .hts-tools {position:absolute;display:flex;gap:24px;transform:translateX(-50%);direction:ltr;}
+  .hts-tools {position:absolute;display:flex;gap:clamp(8px,5vw,24px);transform:translateX(-50%);direction:ltr;}
+  .hts-dial.hts-compact .hts-legend {bottom:calc(100% + 31px);}
+  .hts-compact .hts-choice bdi {overflow-wrap:normal;}
+  .hts-compact .hts-legend-title {font-size:15px;}
+  .hts-compact .hts-home-choice {position:absolute;display:grid;justify-items:center;gap:3px;transform:translate(-50%,-50%);color:var(--qf-active-ink);font-size:12px;font-weight:750;}
+  .hts-home-choice .hts-tool-icon {width:48px;height:48px;background:var(--qf-active-ink);color:var(--paper);border-color:transparent;}
+  .hts-home-choice:is(.hot,.hts-chosen) .hts-tool-icon {box-shadow:0 0 0 4px var(--qf-active);}
+  .hts-home-label {position:absolute;top:calc(100% + 3px);}
+  .hts-compact-panel {fill:color-mix(in srgb,var(--qf-active) 18%,var(--bg));stroke:var(--line);stroke-width:1.25;}
+  .hts-compact-rim {fill:none;stroke:var(--line);stroke-width:1;}
+  .hts-compact-guide {fill:none;stroke:var(--qf-ring);stroke-width:1;stroke-dasharray:2.5 4;opacity:.65;stroke-linecap:round;}
+  .hts-compact-guide.hot {stroke-width:2;opacity:1;}
+  .hts-start {position:fixed;box-sizing:border-box;z-index:123;transform:translate(-50%,-50%);pointer-events:none;zoom:var(--hts-inverse,1);}
+  .hts-start:not([hidden]) {display:flex;align-items:center;}
+  .hts-start-dot {display:grid;place-items:center;width:28px;height:28px;border-radius:50%;border:1px solid var(--qf-ring);background:color-mix(in srgb,var(--qf-active) 68%,var(--bg));}
+  .hts-start-dot::before {content:"";width:8px;height:8px;border-radius:50%;background:var(--qf-active-ink);}
+  .hts-start-label {position:absolute;inset-inline-start:calc(100% + 8px);white-space:nowrap;color:var(--qf-active-ink);font-size:11px;font-weight:700;}
+  .hts-compact .hts-edge {bottom:auto;top:calc(100% + 34px);width:34px;}
+  .hts-compact .hts-edge.prev {left:6px;}
+  .hts-compact .hts-edge.next {right:6px;}
   .hts-tool {display:grid;justify-items:center;gap:2px;width:57px;color:var(--muted);font-size:11px;font-weight:650;}
   .hts-tool-icon {display:grid;place-items:center;width:44px;height:44px;box-sizing:border-box;border:1px solid var(--line);border-radius:50%;background:var(--paper);color:var(--fg);}
   .hts-tool-icon svg {width:21px;height:21px;}
