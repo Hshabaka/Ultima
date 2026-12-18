@@ -153,7 +153,7 @@
     var c = chosen(o); if (!c.ids.length) return;
     /* a page cannot go into itself or anything under it: those pages are not offered */
     var tabs = U.home && U.home.load ? await U.home.load() : [];
-    var pick = await U.outline.pickPage(o.tree, null, { block: c.ids, home: true, tabs: tabs, pagesOnly: true, nofocus: true, selectPick: o.hub });
+    var pick = await U.outline.pickPage(o.tree, null, { block: c.ids, home: true, tabs: tabs, pagesOnly: true, nofocus: true, move: true, selectPick: o.hub });
     if (!pick) return;
     if (o.hub) { await o.moveTo(c.ids, pick); clear(); return; }
     if (pick.indexOf('__tab:') === 0) { moveToTab(o, c.ids, pick.slice(6) === 'nd' ? '' : pick.slice(6)); return; }
