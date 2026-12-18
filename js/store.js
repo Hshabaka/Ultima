@@ -226,25 +226,43 @@
       for (var k = 0; k < bin.length; k++) b[k] = bin.charCodeAt(k);
       return b;
     },
-    /* Recording type <-> file extension. Chrome/Firefox record WebM/Opus,
-       Safari records MP4; the stored name and the playback type must follow
-       the actual recording, never assume WebM. Legacy recordings (no type
-       recorded) keep the old .webm name. */
+    /* Recording types. Chrome/Firefox record WebM/Opus, Safari records MP4;
+       playback and recovery must follow the actual recording, never assume
+       WebM. Only the supported formats below are ever read back, recovered,
+       or given a file extension — an unknown type invents no path. Legacy
+       recordings (no type recorded) keep the old .webm name; their real
+       format is recovered from the bytes (sniffMime) when it differs. */
     cleanMime: function (mime) {
       var m = String(mime || '').split(';')[0].trim().toLowerCase();
       return /^audio\/[a-z0-9][a-z0-9.+-]*$/.test(m) ? m : '';
     },
-    extForMime: function (mime) {
-      var m = U.blob.cleanMime(mime);
+    /* Canonical supported MIME type, or '' for anything unsupported. */
+    supportedMime: function (mime) {
       var map = {
-        'audio/webm': 'webm', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a',
-        'audio/mpeg': 'mp3', 'audio/ogg': 'ogg', 'audio/opus': 'opus',
-        'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/aac': 'aac',
-        'audio/flac': 'flac', 'audio/3gpp': '3gp', 'audio/amr': 'amr'
+        'audio/webm': 'audio/webm', 'audio/mp4': 'audio/mp4', 'audio/x-m4a': 'audio/mp4',
+        'audio/mpeg': 'audio/mpeg', 'audio/ogg': 'audio/ogg', 'audio/opus': 'audio/opus',
+        'audio/wav': 'audio/wav', 'audio/x-wav': 'audio/wav', 'audio/aac': 'audio/aac',
+        'audio/flac': 'audio/flac', 'audio/3gpp': 'audio/3gpp', 'audio/amr': 'audio/amr'
       };
-      if (map[m]) return map[m];
-      var sub = m.slice('audio/'.length).replace(/^x-/, '');
-      return /^[a-z0-9]+$/.test(sub) ? sub : 'webm';
+      return map[U.blob.cleanMime(mime)] || '';
+    },
+    /* The first supported type among candidates (recorder, then its chunks,
+       in the order given), or '' when none is supported. */
+    firstSupportedMime: function (candidates) {
+      var list = candidates || [];
+      for (var i = 0; i < list.length; i++) {
+        var m = U.blob.supportedMime(list[i]);
+        if (m) return m;
+      }
+      return '';
+    },
+    extForMime: function (mime) {
+      var map = {
+        'audio/webm': 'webm', 'audio/mp4': 'm4a', 'audio/mpeg': 'mp3',
+        'audio/ogg': 'ogg', 'audio/opus': 'opus', 'audio/wav': 'wav',
+        'audio/aac': 'aac', 'audio/flac': 'flac', 'audio/3gpp': '3gp', 'audio/amr': 'amr'
+      };
+      return map[U.blob.supportedMime(mime)] || 'webm';
     },
     mimeForExt: function (ext) {
       var map = {
@@ -255,15 +273,58 @@
       };
       return map[String(ext || '').toLowerCase()] || '';
     },
+    /* Every extension a recording may be recovered under, legacy first. */
+    supportedExts: ['webm', 'm4a', 'mp4', 'ogg', 'opus', 'mp3', 'wav', 'aac', 'flac', '3gp', 'amr'],
     /* The MIME type a data URL declares ('' when it declares none). */
     mimeOf: function (dataUrl) {
       var m = /^data:([^;,]*)/.exec(String(dataUrl || ''));
       return m ? U.blob.cleanMime(m[1]) : '';
     },
-    /* The MIME type a recording path's extension stands for. */
+    /* The MIME type a recording path's extension stands for ('' when the
+       extension is not a supported audio format). */
     mimeForPath: function (path) {
       var m = /\.([a-z0-9]+)$/i.exec(String(path || ''));
       return m ? U.blob.mimeForExt(m[1]) : '';
+    },
+    /* The format the bytes themselves declare, for recordings whose type was
+       never stored (old archives and legacy .webm files can hold AAC/MP4).
+       '' when the header matches no supported format. */
+    sniffMime: function (bytes) {
+      var b = bytes || [], n = b.length;
+      function ascii(off, s) {
+        if (n < off + s.length) return false;
+        for (var i = 0; i < s.length; i++) if (b[off + i] !== s.charCodeAt(i)) return false;
+        return true;
+      }
+      if (n >= 4 && b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return 'audio/webm';
+      if (ascii(4, 'ftyp')) {
+        var brand = String.fromCharCode(b[8] || 0, b[9] || 0, b[10] || 0, b[11] || 0);
+        return /^3g/.test(brand) ? 'audio/3gpp' : 'audio/mp4';
+      }
+      if (ascii(0, 'OggS')) return 'audio/ogg';
+      if (ascii(0, 'RIFF') && ascii(8, 'WAVE')) return 'audio/wav';
+      if (ascii(0, 'fLaC')) return 'audio/flac';
+      if (ascii(0, '#!AMR')) return 'audio/amr';
+      if (ascii(0, 'ID3') || (n >= 2 && b[0] === 0xff && (b[1] & 0xe0) === 0xe0 && (b[1] & 0x06) !== 0)) return 'audio/mpeg';
+      if (n >= 2 && b[0] === 0xff && (b[1] & 0xf6) === 0xf0) return 'audio/aac';   /* ADTS sync, no CRC layer bits */
+      return '';
+    },
+    /* Best type for a data URL: the bytes when they declare a format, else a
+       supported declared type, else ''. A valid declared type whose bytes
+       sniff as the same family (mp4/aac, ogg/opus) is kept as declared. */
+    typeOf: function (dataUrl) {
+      var declared = U.blob.supportedMime(U.blob.mimeOf(dataUrl)), sniffed = '';
+      try { sniffed = U.blob.sniffMime(U.blob.toBytes(dataUrl)); } catch (e) { /* not decodable: declared only */ }
+      if (sniffed && declared) {
+        var fam = { 'audio/mp4': 'mp4', 'audio/aac': 'mp4', 'audio/ogg': 'ogg', 'audio/opus': 'ogg' };
+        if ((fam[sniffed] || sniffed) === (fam[declared] || declared)) return declared;
+        return sniffed;
+      }
+      return sniffed || declared;
+    },
+    /* The same data URL with its header type replaced; bytes untouched. */
+    retype: function (dataUrl, mime) {
+      return String(dataUrl).replace(/^data:[^;,]*/, 'data:' + mime);
     },
     /* Blob -> Promise of a data URL */
     fromBlob: function (blob) {

@@ -1,7 +1,8 @@
 /* Voice records: a line carries a recording ({ a: { dur, mime } }). The audio is kept in the cloud only (audio.js).
    Recording asks for Opus in WebM (mono, 24 kbps); where that is refused (Safari)
    the browser's own format is recorded instead and its actual MIME type is kept
-   on the line, so the stored file and playback use that type, not WebM. */
+   on the line, so playback uses that type, not WebM (the cloud file name
+   stays legacy .webm under the reader-first gate in audio.js). */
 (function () {
   'use strict';
   var U = window.Ultima;
@@ -73,7 +74,12 @@
   function finish(r) {
     if (!r || r.settled) return;   /* an error already ended it: never save the partial */
     r.settled = true;
-    var blob = new Blob(r.chunks, { type: r.mr.mimeType || 'audio/webm' });
+    /* The first supported type the recorder/chunks actually report: the
+       recorder's own type can be empty or unsupported while the chunks carry
+       the real format (and the reverse), so neither is assumed. */
+    var candidates = [r.mr.mimeType].concat(r.chunks.map(function (c) { return c && c.type; }));
+    var type = (U.blob.firstSupportedMime ? U.blob.firstSupportedMime(candidates) : '') || 'audio/webm';
+    var blob = new Blob(r.chunks, { type: type });
     var dur = Math.round((Date.now() - r.t0) / 1000);
     var hooks = r.hooks, id = r.id;
     cleanup(r);
@@ -81,7 +87,7 @@
     writing = true;
     U.blob.fromBlob(blob).then(function (dataUrl) {
       return U.audio.save(id, dataUrl);
-    }).then(function () { return hooks.done({ dur: dur, mime: blob.type.split(';')[0].trim().toLowerCase() || 'audio/webm' }); })
+    }).then(function () { return hooks.done({ dur: dur, mime: type }); })
       .catch(function () { hooks.fail(); }).finally(function () { writing = false; });
   }
 

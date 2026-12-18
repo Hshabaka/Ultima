@@ -22,7 +22,7 @@
   function fail(kind, msg) { var e = new Error(msg || kind); e.kind = kind; return e; }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function isSynced(path) { return !/^\/cloud files(?:\/|$)/i.test(path) && /\.json$/i.test(path); }
-  function isBin(path) { return !!(U.blob && U.blob.mimeForPath(path)); }   /* a recording file, whatever format it was recorded in */
+  function isBin(path) { return /^\/records\/[\w-]+\.[a-z0-9]+$/i.test(path) && !!(U.blob && U.blob.mimeForPath(path)); }   /* a recording file: supported audio extensions only */
 
   /* path <-> the one flat name used in OneDrive */
   function enc(path) {

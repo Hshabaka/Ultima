@@ -9,14 +9,27 @@
   var U = window.Ultima, store = U.store;
   var errs = {}, pend = {}, busy = null, again = false;
 
-  /* The stored name follows the recording's actual type (Safari: .m4a);
-     a recording with no type on its line is a legacy .webm. */
+  /* Reader-first rollout (FORMAT.md, D09): readers here accept every
+     supported extension and recover the real format from the line, the data
+     URL, or the bytes. Writers still use the legacy .webm path — the only
+     name the live version looks for — so a rollback or a mixed-version
+     device keeps finding every recording; the actual type travels on the
+     line (a.mime) and in the data URL, never by renaming existing bytes.
+     Flip WRITE_TYPED_PATHS only in a later release, once this reader is the
+     live version everywhere the data may be opened. */
+  var WRITE_TYPED_PATHS = false;
   function path(id, mime) { return '/records/' + id + '.' + U.blob.extForMime(mime); }
-  /* Where a recording may live: its typed name first, then the legacy .webm
-     name older versions gave every recording whatever its real format. */
+  function writePath(id, mime) { return WRITE_TYPED_PATHS ? path(id, mime) : '/records/' + id + '.webm'; }
+  /* Where a recording may live, for reading/deleting: its typed name first,
+     then the legacy .webm name, then the remaining supported extensions
+     (a typed file whose line lost its type is still found). Recovery never
+     tries an unsupported extension. */
   function paths(id, mime) {
-    var p = path(id, mime), legacy = '/records/' + id + '.webm';
-    return p === legacy ? [p] : [p, legacy];
+    var out = [], seen = {};
+    [U.blob.extForMime(mime), 'webm'].concat(U.blob.supportedExts).forEach(function (ext) {
+      if (!seen[ext]) { seen[ext] = 1; out.push('/records/' + id + '.' + ext); }
+    });
+    return out;
   }
   function same(a, b) {
     var x = U.blob.toBytes(a), y = U.blob.toBytes(b);
@@ -45,7 +58,7 @@
 
   /* Write to one store and check the copy: by hash when the upload answer carries one (no download), else by reading it back. */
   async function put(R, id, data) {
-    var p = path(id, U.blob.mimeOf(data)), m;   /* the waiting copy's own type names the file */
+    var p = writePath(id, U.blob.mimeOf(data)), m;   /* gated: legacy name until the reader is live */
     try { m = await R.api.upload(p, data, null); }
     catch (e) {
       if (e.kind !== 'conflict') throw e;                    /* already there: replace it */
@@ -62,11 +75,16 @@
   function waiting() { return store.queueAll().then(function (a) { return a.filter(function (x) { return x.nid; }); }); }
 
   async function moveOld() {
+    /* Only supported audio extensions migrate; anything else is left alone. */
     var old = (await store.list('/records/')).filter(function (r) { return U.blob.mimeForPath(r.path) && !r.deleted && r.content; });
     for (var i = 0; i < old.length; i++) {
       var id = old[i].path.replace(/^.*\//, '').replace(/\.[a-z0-9]+$/i, '');
-      /* the file's extension is the type of record: retype the waiting copy to match */
-      var data = String(old[i].content).replace(/^data:[^;,]*/, 'data:' + U.blob.mimeForPath(old[i].path));
+      /* A valid data URL is preserved exactly as stored — the legacy .webm
+         name must not relabel MP4 bytes. Only a copy with no usable type is
+         typed, from its bytes first, then its extension. */
+      var data = String(old[i].content), best = U.blob.typeOf(data);
+      if (best && best !== U.blob.supportedMime(U.blob.mimeOf(data))) data = U.blob.retype(data, best);
+      else if (!best) data = U.blob.retype(data, U.blob.mimeForPath(old[i].path));
       await store.addQueue({ nid: id, data: data });   /* kept in the waiting list first, then dropped from the file store */
       await store.remove(old[i].path);
     }
@@ -120,14 +138,21 @@
        Used by Backup's include-recordings export; never deletes anything. */
     fetchData: async function (id, mime) {
       var w = (await waiting()).filter(function (x) { return x.nid === id; })[0];
-      if (w && w.data) return w.data;
-      var rs = liveStores(), ps = paths(id, mime);
-      for (var i = 0; i < rs.length; i++) {
-        for (var j = 0; j < ps.length; j++) {
-          try { return (await rs[i].api.download(ps[j])).text; } catch (e) { /* try the next name/store */ }
+      var data = w && w.data;
+      if (!data) {
+        var rs = liveStores(), ps = paths(id, mime);
+        for (var i = 0; i < rs.length && !data; i++) {
+          for (var j = 0; j < ps.length && !data; j++) {
+            try { data = (await rs[i].api.download(ps[j])).text; } catch (e) { /* try the next name/store */ }
+          }
         }
       }
-      return null;
+      if (!data) return null;
+      /* Report the real type (line, then bytes/declared) so an export never
+         inherits a legacy .webm label for MP4 bytes; a copy already typed
+         correctly is returned exactly as stored. */
+      var best = U.blob.supportedMime(mime) || U.blob.typeOf(data);
+      return best && best !== U.blob.supportedMime(U.blob.mimeOf(data)) ? U.blob.retype(data, best) : data;
     },
 
     /* The one-line message for audio that is not in the cloud yet ('' when there is nothing to say). */
@@ -166,9 +191,10 @@
         if (!data) { errs[id] = why; return null; }
       }
       delete errs[id];
-      /* Play as what it was recorded as: the line's type wins (it also corrects
-         a legacy .webm name), then the fetched copy's own type. */
-      var type = U.blob.cleanMime(mime) || U.blob.mimeOf(data) || 'audio/webm';
+      /* Play as what it was recorded as: the line's supported type wins, then
+         the bytes/declared type of the fetched copy (correcting a legacy
+         .webm label on MP4 bytes), never an unsupported declared type. */
+      var type = U.blob.supportedMime(mime) || U.blob.typeOf(data) || 'audio/webm';
       return URL.createObjectURL(new Blob([U.blob.toBytes(data)], { type: type }));
     },
 

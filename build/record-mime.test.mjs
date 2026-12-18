@@ -16,12 +16,14 @@ const zipSource = readFileSync(new URL('../js/zip.js', import.meta.url), 'utf8')
 const formatSource = readFileSync(new URL('../js/format.js', import.meta.url), 'utf8');
 const backupSource = readFileSync(new URL('../js/backup.js', import.meta.url), 'utf8');
 
-function makeApp() {
+function makeApp(opts = {}) {
   const state = {
     now: 1_000_000,
     queue: [],            /* waiting recordings: { id, nid, data } */
     nextQueueId: 1,
-    cloud: new Map(),     /* path -> data URL the fake store holds */
+    oldFiles: opts.oldFiles || [],   /* legacy /records/ files in the device file store */
+    removedPaths: [],
+    cloud: new Map(Object.entries(opts.cloud || {})),   /* path -> data URL the fake store holds */
     uploads: [],          /* every upload path, in order */
     downloads: [],        /* every download path, in order */
     removes: [],          /* every remove path, in order */
@@ -62,18 +64,23 @@ function makeApp() {
         },
       },
     },
-    /* Safari-shaped: asking for WebM/Opus throws; the default recorder is MP4. */
+    /* Safari-shaped by default: asking for WebM/Opus throws; the default
+       recorder is MP4. opts can shape the recorder/chunk types instead. */
     MediaRecorder: class {
       constructor(stream, options) {
-        if (options && /webm/.test(options.mimeType || '')) throw new Error('NotSupportedError');
+        if (options && /webm/.test(options.mimeType || '') && !opts.acceptWebm) throw new Error('NotSupportedError');
         this.stream = stream;
-        this.mimeType = 'audio/mp4';
+        this.mimeType = options && options.mimeType ? options.mimeType
+          : ('recorderMime' in opts ? opts.recorderMime : 'audio/mp4');
         this.state = 'inactive';
       }
       start() { this.state = 'recording'; }
       stop() {
         this.state = 'inactive';
-        if (this.ondataavailable) this.ondataavailable({ data: new Blob(['mp4-bytes'], { type: 'audio/mp4' }) });
+        const types = opts.chunkTypes || [this.mimeType || 'audio/mp4'];
+        for (const type of types) {
+          if (this.ondataavailable) this.ondataavailable({ data: new Blob(['chunk-bytes'], { type }) });
+        }
         if (this.onstop) this.onstop();
       }
     },
@@ -104,7 +111,11 @@ function makeApp() {
     queueAll: async () => state.queue.slice(),
     addQueue: async item => { state.queue.push({ id: state.nextQueueId++, ...item }); },
     queueRemove: async id => { state.queue = state.queue.filter(x => x.id !== id); },
-    list: async () => [],
+    list: async () => state.oldFiles.slice(),
+    remove: async path => {
+      state.removedPaths.push(path);
+      state.oldFiles = state.oldFiles.filter(x => x.path !== path);
+    },
   };
   Ultima.session = {
     changing: false,
@@ -122,7 +133,63 @@ function makeApp() {
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-test('B17: Safari-shaped audio/mp4 recording is stored as .m4a with its type and reopens/plays as audio/mp4', async () => {
+/* Real container headers, so type sniffing has something true to read. */
+const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypM4A ', 'latin1'), Buffer.from([0, 0, 0, 0])]);
+const ADTS = Buffer.from([0xff, 0xf1, 0x50, 0x80, 0x02, 0xdf, 0xfc, 1, 2, 3]);
+const WEBM = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x93, 0x42, 0x82, 0x88]);
+const dataUrl = (mime, bytes) => 'data:' + mime + ';base64,' + Buffer.from(bytes).toString('base64');
+
+/* The live (pre-B17, C07) reader, replicated from main dfdd9ed: cloud audio is
+   only ever looked for at /records/<id>.webm and played as audio/webm, and an
+   archive is only importable when queue/recordings entries end in .webm.
+   Rollback means candidate-written data still satisfies exactly this. */
+function liveCloudRead(cloud, id) {
+  const path = '/records/' + id + '.webm';
+  if (!cloud.has(path)) return null;
+  return { path, type: 'audio/webm', data: cloud.get(path) };
+}
+function liveArchiveAccepts(manifest) {
+  const raw = manifest.kind === 'full' ? manifest.raw : manifest;
+  const prefix = manifest.kind === 'full' ? 'raw/' : '';
+  for (const q of raw.queue) {
+    if (q.entry.indexOf(prefix + 'queue/') !== 0 || !/\.webm$/i.test(q.entry)) return false;
+  }
+  for (const r of manifest.recordings || []) {
+    if (r.entry !== 'recordings/' + r.id + '.webm') return false;
+  }
+  for (const f of raw.files) {
+    if (!((/\.json$/i.test(f.path) && !/^\/cloud files(?:\/|$)/i.test(f.path)) ||
+          /^\/records\/[\w-]+\.webm$/i.test(f.path))) return false;
+  }
+  return true;
+}
+
+/* An archive as the old version wrote it: AAC/MP4 bytes under a .webm entry
+   name, no type stored anywhere (node carries only {dur}). */
+function oldArchive(U, queueBytes, recordingBytes) {
+  const node = JSON.stringify({ v: 1, id: 'line1', parent: null, title: 'Voice', a: { dur: 2 } });
+  const enc = new TextEncoder();
+  const crc = b => (U.zip.crc32(b) >>> 0).toString(16).padStart(8, '0');
+  const manifest = {
+    app: 'ultima', kind: 'full', format: 1, v: 1,
+    raw: {
+      files: [{ path: '/nodes/line1.json', entry: 'raw/files/nodes/line1.json', size: enc.encode(node).length, crc32: crc(enc.encode(node)) }],
+      queue: [{ nid: 'line1', entry: 'raw/queue/line1.webm', size: queueBytes.length, crc32: crc(queueBytes) }],
+      counts: {},
+    },
+    recordings: recordingBytes ? [{ id: 'line2', entry: 'recordings/line2.webm', bytes: recordingBytes.length }] : [],
+    markdown: { counts: {} }, notes: [],
+  };
+  const entries = [
+    { name: 'ultima-export.json', data: enc.encode(JSON.stringify(manifest)) },
+    { name: 'raw/files/nodes/line1.json', data: enc.encode(node) },
+    { name: 'raw/queue/line1.webm', data: queueBytes },
+  ];
+  if (recordingBytes) entries.push({ name: 'recordings/line2.webm', data: recordingBytes });
+  return U.zip.write(entries, new Date(2026, 11, 19));
+}
+
+test('B17 reader-first: Safari audio/mp4 recording keeps its type, writes the legacy .webm cloud path the live version reads, and plays as audio/mp4', async () => {
   const { U, state } = makeApp();
   const log = [];
   let doneArg = null;
@@ -141,18 +208,23 @@ test('B17: Safari-shaped audio/mp4 recording is stored as .m4a with its type and
   assert.deepEqual(log, ['redraw', 'done'], 'recording saved, no failure');
   assert.equal(doneArg.dur, 2);
   assert.equal(doneArg.mime, 'audio/mp4', 'the actual recorded MIME type is reported for the line');
-  assert.deepEqual(state.uploads, ['/records/line1.m4a'], 'stored under the correct extension, not .webm');
-  assert.match(state.cloud.get('/records/line1.m4a'), /^data:audio\/mp4;base64,/,
+  /* Reader-first gate: until the reader version is live, the writer keeps the
+     legacy .webm path so the live version can still find the file on rollback;
+     the type travels on the line and in the data URL, never by renaming bytes. */
+  assert.deepEqual(state.uploads, ['/records/line1.webm'], 'written to the path the live version reads');
+  assert.match(state.cloud.get('/records/line1.webm'), /^data:audio\/mp4;base64,/,
     'stored copy carries the audio/mp4 type');
   assert.equal(state.queue.length, 0, 'waiting copy removed after the checked upload');
+  const live = liveCloudRead(state.cloud, 'line1');
+  assert.ok(live, 'rollback: the live reader still finds the candidate-written recording');
+  assert.equal(live.data, state.cloud.get('/records/line1.webm'), 'rollback: same bytes, nothing renamed');
 
   /* Reopen: nothing waiting on this device, playback fetches from the cloud. */
   const url = await U.audio.url('line1', doneArg.mime);
   assert.ok(url, 'recording reopens from the cloud');
-  assert.equal(state.downloads.at(-1), '/records/line1.m4a', 'reopened from the .m4a path');
   assert.equal(state.playedBlobs.at(-1).type, 'audio/mp4', 'playback blob is typed audio/mp4, not audio/webm');
 
-  /* Deleting removes the .m4a file (and tolerates the legacy .webm name). */
+  /* Deleting removes the cloud file (typed and legacy names alike). */
   assert.equal(await U.audio.remove('line1', doneArg.mime), true);
   assert.equal(state.cloud.size, 0, 'cloud copy deleted');
 });
@@ -170,22 +242,127 @@ test('B17: type/extension mapping covers the recorder formats and defaults legac
   assert.equal(U.blob.mimeOf('data:audio/mp4;base64,AA=='), 'audio/mp4');
 });
 
-test('B17: backup export/import keeps an audio/mp4 recording as .m4a / audio/mp4', () => {
+test('B17 reader-first: backup keeps audio/mp4 type in the manifest, entry names stay live-importable, import restores audio/mp4', () => {
   const { U } = makeApp();
-  const mp4 = 'data:audio/mp4;base64,' + Buffer.from('mp4-bytes').toString('base64');
+  const mp4 = dataUrl('audio/mp4', MP4);
   const snapshot = {
     files: [{ path: '/nodes/line1.json', content: JSON.stringify(
       { v: 1, id: 'line1', parent: null, title: 'Voice', a: { dur: 2, mime: 'audio/mp4' } }) }],
     queue: [{ nid: 'line1', data: mp4 }],
   };
   const built = U.backup.build('full', snapshot, new Date(2026, 11, 19),
-    { recordings: [{ id: 'line2', bytes: new Uint8Array([1, 2, 3]), mime: 'audio/mp4' }] });
-  assert.deepEqual([...built.manifest.raw.queue.map(q => q.entry)], ['raw/queue/line1.m4a'],
-    'waiting recording exported under .m4a');
-  assert.deepEqual([...built.manifest.recordings.map(r => r.entry)], ['recordings/line2.m4a'],
-    'fetched cloud recording exported under .m4a');
+    { recordings: [{ id: 'line2', bytes: new Uint8Array(MP4), mime: 'audio/mp4' }] });
+  assert.deepEqual([...built.manifest.raw.queue.map(q => q.entry)], ['raw/queue/line1.webm'],
+    'waiting recording keeps the entry name the live importer accepts');
+  assert.deepEqual([...built.manifest.raw.queue.map(q => q.mime)], ['audio/mp4'],
+    'its actual type is stored in the manifest instead');
+  assert.deepEqual([...built.manifest.recordings.map(r => r.entry)], ['recordings/line2.webm']);
+  assert.deepEqual([...built.manifest.recordings.map(r => r.mime)], ['audio/mp4']);
+  assert.ok(liveArchiveAccepts(built.manifest), 'rollback: the live importer accepts the candidate archive');
   const imported = U.backup.parseImport(built.bytes);
-  assert.deepEqual([...imported.queue.map(q => q.data)],
-    [mp4, 'data:audio/mp4;base64,' + Buffer.from([1, 2, 3]).toString('base64')],
+  assert.deepEqual([...imported.queue.map(q => q.data)], [mp4, mp4],
     'import restores both recordings with their audio/mp4 type intact');
+});
+
+test('B17 upgrade: an old archive holding AAC/MP4 bytes with no stored type imports as audio/mp4 / audio/aac, never WebM', () => {
+  const { U } = makeApp();
+  const imported = U.backup.parseImport(oldArchive(U, new Uint8Array(MP4), new Uint8Array(ADTS)));
+  assert.deepEqual([...imported.queue.map(q => q.data)],
+    [dataUrl('audio/mp4', MP4), dataUrl('audio/aac', ADTS)],
+    'type is derived from the bytes themselves when the old archive stored none');
+});
+
+test('B17 upgrade: legacy cloud .webm holding MP4 bytes (no type on the line) plays as audio/mp4', async () => {
+  const { U, state } = makeApp({ cloud: { '/records/line1.webm': dataUrl('audio/webm', MP4) } });
+  const url = await U.audio.url('line1', undefined);
+  assert.ok(url, 'legacy recording reopens');
+  assert.equal(state.playedBlobs.at(-1).type, 'audio/mp4',
+    'bytes win over the legacy .webm label when no type was stored');
+});
+
+test('B17 reader: a new .m4a cloud file plays with and without a type on the line', async () => {
+  const withMime = makeApp({ cloud: { '/records/line1.m4a': dataUrl('audio/mp4', MP4) } });
+  assert.ok(await withMime.U.audio.url('line1', 'audio/mp4'));
+  assert.equal(withMime.state.playedBlobs.at(-1).type, 'audio/mp4');
+  const noMime = makeApp({ cloud: { '/records/line1.m4a': dataUrl('audio/mp4', MP4) } });
+  assert.ok(await noMime.U.audio.url('line1', undefined), 'recovery finds the typed file by supported extension');
+  assert.equal(noMime.state.playedBlobs.at(-1).type, 'audio/mp4');
+});
+
+test('B17: first supported type from recorder/chunks wins', async () => {
+  /* Recorder reports no type; the chunks carry audio/mp4. */
+  const a = makeApp({ recorderMime: '', chunkTypes: ['audio/mp4'] });
+  let doneA = null;
+  a.U.record.start({ id: 'line1' }, { redraw() {}, done: x => { doneA = x; }, fail() {} });
+  await flush(); a.state.now += 2000; a.U.record.stop();
+  await flush(); await flush(); await a.U.audio.idle();
+  assert.equal(doneA && doneA.mime, 'audio/mp4', 'chunk type used when the recorder reports none');
+  assert.match(a.state.cloud.get('/records/line1.webm') || '', /^data:audio\/mp4;base64,/);
+
+  /* An unsupported first chunk type is skipped for the first supported one. */
+  const b = makeApp({ recorderMime: 'audio/x-unknown', chunkTypes: ['audio/x-unknown', 'audio/ogg;codecs=opus'] });
+  let doneB = null;
+  b.U.record.start({ id: 'line1' }, { redraw() {}, done: x => { doneB = x; }, fail() {} });
+  await flush(); b.state.now += 2000; b.U.record.stop();
+  await flush(); await flush(); await b.U.audio.idle();
+  assert.equal(doneB && doneB.mime, 'audio/ogg', 'first supported chunk type wins');
+});
+
+test('B17 migration: valid pending/local data URLs survive moveOld unchanged; unsupported files are left alone', async () => {
+  const valid = dataUrl('audio/mp4', MP4);
+  const { U, state } = makeApp({
+    oldFiles: [
+      { path: '/records/line1.webm', content: valid },
+      { path: '/records/line2.webm', content: dataUrl('application/octet-stream', MP4) },
+      { path: '/records/line3.exe', content: valid },
+    ],
+  });
+  await U.audio.flush();
+  await U.audio.idle();
+  assert.equal(state.cloud.get('/records/line1.webm'), valid,
+    'a valid audio/mp4 data URL is preserved byte for byte, not relabeled by the .webm name');
+  assert.equal(state.cloud.get('/records/line2.webm'), dataUrl('audio/mp4', MP4),
+    'an untyped copy is typed from its bytes');
+  assert.deepEqual(state.removedPaths.sort(), ['/records/line1.webm', '/records/line2.webm'],
+    'only supported audio files migrate; the .exe is not touched');
+  assert.equal(state.queue.length, 0, 'migrated copies uploaded and cleared');
+});
+
+test('B17 recovery: archive recovery paths are limited to supported audio formats', () => {
+  const { U } = makeApp();
+  const enc = new TextEncoder();
+  const crc = b => (U.zip.crc32(b) >>> 0).toString(16).padStart(8, '0');
+  function archiveWith(queueEntry, filePath) {
+    const manifest = {
+      app: 'ultima', kind: 'raw', format: 1, v: 1,
+      files: filePath ? [{ path: filePath, entry: 'files' + filePath, size: 4, crc32: crc(enc.encode('junk')) }] : [],
+      queue: queueEntry ? [{ nid: 'line1', entry: queueEntry, size: 4, crc32: crc(enc.encode('junk')) }] : [],
+      counts: {},
+    };
+    const entries = [{ name: 'ultima-export.json', data: enc.encode(JSON.stringify(manifest)) }];
+    if (queueEntry) entries.push({ name: queueEntry, data: enc.encode('junk') });
+    if (filePath) entries.push({ name: 'files' + filePath, data: enc.encode('junk') });
+    return U.zip.write(entries, new Date(2026, 11, 19));
+  }
+  assert.throws(() => U.backup.parseImport(archiveWith('queue/line1.exe')), /will not restore/);
+  assert.throws(() => U.backup.parseImport(archiveWith('queue/line1.html')), /will not restore/);
+  assert.throws(() => U.backup.parseImport(archiveWith(null, '/records/line1.exe')), /will not restore/);
+  assert.throws(() => U.backup.parseImport(archiveWith(null, '/records/line1.json.exe')), /will not restore/);
+  const ok = U.backup.parseImport(archiveWith('queue/line1.m4a'));
+  assert.equal(ok.queue[0].data, dataUrl('audio/mp4', Buffer.from('junk')),
+    'a supported .m4a queue entry still imports (future typed archives)');
+});
+
+test('B17: sniffing and supported-type mapping', () => {
+  const { U } = makeApp();
+  assert.equal(U.blob.sniffMime(new Uint8Array(MP4)), 'audio/mp4');
+  assert.equal(U.blob.sniffMime(new Uint8Array(ADTS)), 'audio/aac');
+  assert.equal(U.blob.sniffMime(new Uint8Array(WEBM)), 'audio/webm');
+  assert.equal(U.blob.sniffMime(new Uint8Array([1, 2, 3])), '');
+  assert.equal(U.blob.supportedMime('audio/mp4;codecs=mp4a.40.2'), 'audio/mp4');
+  assert.equal(U.blob.supportedMime('audio/x-m4a'), 'audio/mp4');
+  assert.equal(U.blob.supportedMime('audio/x-unknown'), '');
+  assert.equal(U.blob.supportedMime('video/mp4'), '');
+  assert.equal(U.blob.extForMime('audio/x-unknown'), 'webm', 'no invented extension for unsupported types');
+  assert.equal(U.blob.firstSupportedMime(['', 'audio/x-unknown', 'audio/ogg;codecs=opus', 'audio/mp4']), 'audio/ogg');
 });

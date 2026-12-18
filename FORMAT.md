@@ -21,7 +21,7 @@ this repository. Paths below are logical paths relative to that app folder.
 | `/home-tabs.json` | the Home tab list | yes |
 | `/media/<id>.json` | one attached image/file, base64 inside | yes |
 | `/cloud-links/<provider>-<sha256>.json` | one saved cloud-file link | yes |
-| `/records/<nodeId>.<ext>` | voice audio for one node, extension of its actual format (`.webm`, `.m4a`, …) | **no** — cloud only, see below |
+| `/records/<nodeId>.webm` | voice audio for one node (readers also accept supported typed extensions, see below) | **no** — cloud only, see below |
 | `/cloud files/…` | the user's own uploaded cloud files | **no** — never app data |
 
 Sync carries **only `.json` files, as text**, and never anything under
@@ -125,8 +125,9 @@ node `t:"rec"` → absent (legacy recording line, see migrations).
   is the built-in Tasks hub, not a stored tab.
 - Cloud-link file name: `<provider>-<sha256 hex of the provider item id>`,
   provider `od` (OneDrive) or `dbx` (Dropbox).
-- A recording's file name is its node's id plus the extension of the format it was
-  recorded in: `/records/<nodeId>.webm`, `/records/<nodeId>.m4a` (Safari), …
+- A recording's cloud file name is its node's id plus `.webm` (reader-first gate,
+  see Voice records); readers also accept the supported typed extensions
+  (`.m4a`, `.ogg`, …) so a later writer step needs no reader change.
 
 ## Node — `/nodes/<id>.json`
 
@@ -153,7 +154,7 @@ One file per page, folder or line. The tree is built on the device from
 | `img` | string | `img` lines: media id in `/media/` |
 | `cloud` | object | `cloud` lines: a cloud item reference (shape below) |
 | `fl` | array | fields typed on the line itself: `{id, name, type, value}`, type one of `text`, `date`, `number`, `url`; a date value uses the date encoding below |
-| `a` | object | voice recording on the line: `{dur, mime}` duration in seconds and the recorded MIME type (absent on legacy recordings, which are WebM); audio is `/records/<id>.<ext>` in the cloud, extension following `mime` |
+| `a` | object | voice recording on the line: `{dur, mime}` duration in seconds and the recorded MIME type (absent on legacy recordings, whose real format is recovered from the bytes); audio is `/records/<id>.webm` in the cloud under the reader-first gate |
 | `lk` | true, absent = unlocked | page lock: content of this page is not editable |
 | `dt` | number | when deleted, ms since epoch; pages deleted together share it. Only meaningful with `deleted:true` |
 | `tab` | string | root lines: Home tab id; absent/`""` = Not defined, `"tasks"` = Tasks hub |
@@ -277,19 +278,37 @@ file after its line is removed:
 `place` is where the line last lived (a breadcrumb, ≤280 chars), shown in the
 Saved links list.
 
-## Voice records — `/records/<nodeId>.<ext>`
+## Voice records — `/records/<nodeId>.webm` (reader-first)
 
 Raw audio bytes in the format the recording browser produced (WebM/Opus where
-available, MP4 on Safari), one per node that carries `a:{dur, mime}`. The file
-extension follows `a.mime` (`.webm`, `.m4a`, …); a recording with no `mime` is
-a legacy `.webm`. This is the one content type with no `v`: it is opaque
-bytes, and its metadata (duration, type) lives in the node file. Audio is **not synced** through the device store: it
-uploads straight to every connected store's app folder and is fetched into
-memory to play. Until an upload is verified, the audio waits on the device
-(a device-local queue, exported under `queue/` in a raw export). Older
-versions kept waiting audio as `/records/<id>.<ext>` records in the device
-store with base64 data-URL content; those migrate into the waiting queue and
-are still accepted on import.
+available, MP4 on Safari), one per node that carries `a:{dur, mime}`. This is
+the one content type with no `v`: it is opaque bytes, and its metadata
+(duration, type) lives in the node file. Audio is **not synced** through the
+device store: it uploads straight to every connected store's app folder and
+is fetched into memory to play. Until an upload is verified, the audio waits
+on the device (a device-local queue, exported under `queue/` in a raw
+export). Older versions kept waiting audio as `/records/<id>.<ext>` records
+in the device store with base64 data-URL content; those migrate into the
+waiting queue (a valid data URL preserved exactly as stored) and are still
+accepted on import.
+
+Format transition, reader-first (compatibility gate D09 — previous/next
+version tested before merge). The pre-B17 live version only ever looks for
+`/records/<id>.webm` and only imports `.webm` archive entries, so writing
+typed paths (`.m4a`, …) first would break rollback and mixed-version use.
+Step 1 (this format): readers accept every supported audio extension
+(`webm m4a mp4 ogg opus mp3 wav aac flac 3gp amr` — recovery never tries
+anything else) and recover the real type from `a.mime`, the data URL, the
+manifest `mime`, or the bytes themselves (old archives and legacy `.webm`
+files can hold AAC/MP4 with no type stored). Writers keep the legacy
+`.webm` cloud path and `.webm` archive entry names, carrying the actual
+type in `a.mime` / the manifest `mime` field, which older versions ignore;
+existing bytes are never renamed or relabeled in bulk. Step 2, only in a
+later release once the step-1 reader is live everywhere the data may be
+opened: flip the writer gate (`WRITE_TYPED_PATHS` in `js/audio.js`, and the
+archive entry naming in `js/backup.js`) so new recordings get their typed
+extension; readers already handle both, and rollback past step 2 is then no
+longer supported for recordings written after the flip.
 
 ## Export zip and manifest
 
@@ -299,7 +318,7 @@ Export (Settings → Backup) writes a zip whose first entry is
 ```json
 {"app":"ultima","kind":"full","format":1,"v":1,"created":"2026-12-12T21:00:00.000Z",
  "raw":{"files":[{"path":"/nodes/…","entry":"raw/files/nodes/…","size":123,"crc32":"…"}],
-        "queue":[{"nid":"…","entry":"raw/queue/….m4a","size":123,"crc32":"…"}],
+        "queue":[{"nid":"…","entry":"raw/queue/….webm","size":123,"crc32":"…","mime":"audio/mp4"}],
         "counts":{…}},
  "markdown":{"counts":{…}},"notes":[…]}
 ```
@@ -316,6 +335,11 @@ Export (Settings → Backup) writes a zip whose first entry is
   in `counts`, not included, so they stay deleted. `raw/queue/…` holds
   waiting recordings as real audio files, named with their format's extension. In a `raw`-only zip the `raw/`
   prefix is dropped and `files`/`queue`/`counts` also sit at the top level.
+  Queue and `recordings/` entries keep `.webm` names under the reader-first
+  gate and carry the recording's actual type in a manifest `mime` field;
+  import derives the type from the bytes first (old archives stored none),
+  then `mime`, then a supported entry extension, and refuses recording
+  entries with unsupported extensions.
 - `markdown/…` is a readable copy (index/tags/deleted pages, media and
   on-device recordings as real files); it is not importable. Cloud-only audio
   and cloud files are named in the Markdown, never included.

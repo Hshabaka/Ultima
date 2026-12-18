@@ -178,10 +178,12 @@
   function isSynced(path) { return /\.json$/i.test(path); }
 
   /* What a raw export may bring back (backup.js): synced .json files, plus the legacy
-     /records/<id>.<ext> files older versions kept in the file store. Never the user's
-     cloud-files folder: that is not app data and no export contains it. */
+     /records/<id>.<ext> files older versions kept in the file store — supported audio
+     extensions only. Never the user's cloud-files folder: that is not app data and no
+     export contains it. */
   function isRestorable(path) {
-    return (isSynced(path) && !/^\/cloud files(?:\/|$)/i.test(path)) || /^\/records\/[\w-]+\.[a-z0-9]+$/i.test(path);
+    return (isSynced(path) && !/^\/cloud files(?:\/|$)/i.test(path)) ||
+      /^\/records\/[\w-]+\.(?:webm|m4a|mp4|ogg|opus|mp3|wav|aac|flac|3gp|amr)$/i.test(path);
   }
 
   async function changeFile(path, edit, raw) {
