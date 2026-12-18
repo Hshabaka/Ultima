@@ -203,6 +203,21 @@
     return result;
   }
 
+  async function createTaggedPair(tagPath, build) {
+    if (!/^\/tags\/[\w-]+\.json$/i.test(tagPath)) throw new Error('Choose an existing tag.');
+    await store.createTaggedPair(tagPath, function (def, siblings) {
+      if (!U.session.signedIn() || U.session.changing) throw new Error('Sign in before editing');
+      var pair = build(def, siblings);
+      var id = pair.length === 2 && /^\/nodes\/([\w-]+)\.json$/.exec(pair[0].path);
+      if (!id || pair[1].path !== '/tagdata/' + id[1] + '.json') throw new Error('Invalid new tagged item.');
+      return pair.map(function (f) {
+        U.format.assertWritable(f.path, null, f.text);
+        return finishRecord({ path: f.path, content: f.text, revs: {}, sv: {}, pulled: null, v: 1, deleted: false });
+      });
+    });
+    S.soon(); scheduleCounts();
+  }
+
   var countTimer;
   function scheduleCounts() {
     clearTimeout(countTimer);
@@ -213,6 +228,7 @@
     read: function (path) { return store.get(path).then(function (r) { return r && !r.deleted ? r.content : null; }); },
     list: function (prefix) { return store.list(prefix).then(function (a) { return a.filter(function (r) { return !r.deleted; }); }); },
     change: changeFile,
+    createTaggedPair: createTaggedPair,
     save: function (path, text) { return changeFile(path, function () { return text; }); },
     remove: async function (path) { await changeFile(path, function () { return null; }); },
     /* Everything on this device, as stored: every file record (pending deletions flagged

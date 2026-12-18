@@ -192,12 +192,19 @@
       inp.placeholder = 'Item name';
       b.replaceWith(inp);
       inp.focus();
-      var done = false;
-      function commit() {
+      var done = false, note = el('span', '', 'note');
+      note.setAttribute('role', 'status'); inp.after(note);
+      async function commit() {
         if (done) return;
         done = true;
         var t = inp.value.trim();
-        if (t) onCreate(t); else U.refresh();
+        if (!t) { U.refresh(); return; }
+        inp.disabled = true;
+        if (await onCreate(t)) return;
+        if (inp.isConnected) {
+          note.textContent = 'No page or tag was saved. Press Enter to retry.';
+          inp.disabled = false; done = false; inp.focus();
+        }
       }
       inp.addEventListener('keydown', function (e) {
         if (e.key === 'Enter') commit();
@@ -251,25 +258,65 @@
         box.appendChild(gh);
         if (!collapsed) {
           g.items.forEach(function (it) { box.appendChild(itemRow(def0, view, it, expandedIds)); });
-          box.appendChild(newItemRow(function (title) { createItem(def0, view, gf ? g.key : undefined, title); }));
+          box.appendChild(newItemRow(function (title) { return createItem(def0, view, gf ? g.key : undefined, title); }));
         }
       } else {
         g.items.forEach(function (it) { box.appendChild(itemRow(def0, view, it, expandedIds)); });
-        box.appendChild(newItemRow(function (title) { createItem(def0, view, undefined, title); }));
+        box.appendChild(newItemRow(function (title) { return createItem(def0, view, undefined, title); }));
       }
       host.appendChild(box);
     });
-    if (!groups.length) host.appendChild(newItemRow(function (title) { createItem(def0, view, undefined, title); }));
+    if (!groups.length) host.appendChild(newItemRow(function (title) { return createItem(def0, view, undefined, title); }));
   }
 
-  async function createItem(def0, view, groupKey, title, navigate) {
+  async function createItem(def0, view, groupKey, title) {
     var preset = null;
     if (groupKey !== undefined && view.groupBy) {
       var gf = fieldById(def0, view.groupBy);
       if (gf && groupKey) { preset = {}; preset[gf.id] = gf.type === 'checkbox' ? groupKey === 'true' : groupKey; }
     }
-    var node = await U.tags.createItem({ tagId: def0.id, title: title, preset: preset });
-    if (navigate) U.go('p/' + node.id); else U.refresh();
+    try {
+      await U.tags.createItem({ tagId: def0.id, title: title, preset: preset });
+      U.refresh();
+      return true;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function promptNewItem(def0) {
+    var form = el('form', null, 'tag-new-draft');
+    var field = el('input', null, 'newitemin'), bar = el('div', null, 'bar'), note = el('p', '', 'ptext');
+    field.type = 'text';
+    field.placeholder = 'Item name';
+    field.setAttribute('aria-label', 'Item name');
+    note.setAttribute('role', 'status');
+    var cancel = el('button', 'Cancel', 'ubtn'), save = el('button', 'Create item', 'ubtn pri');
+    cancel.type = 'button'; save.type = 'submit'; save.disabled = true;
+    cancel.onclick = function () { U.modal.close(); };
+    field.addEventListener('input', function () { save.disabled = !field.value.trim(); });
+    bar.append(cancel, save); form.append(field, note, bar);
+    var route = location.hash, closed = false;
+    var leave = function () { if (location.hash !== route) U.modal.close(); };
+    U.modal.open('Create item', form, { onClose: function () { closed = true; removeEventListener('hashchange', leave); } });
+    addEventListener('hashchange', leave);
+    field.focus();
+    var saving = false;
+    form.addEventListener('submit', async function (e) {
+      e.preventDefault();
+      var title = field.value.trim();
+      if (closed || saving || !title) return;
+      saving = true; field.disabled = save.disabled = cancel.disabled = true;
+      try {
+        var node = await U.tags.createItem({ tagId: def0.id, title: title });
+        if (!closed) { U.modal.close(); U.go('p/' + node.id); }
+      } catch (e) {
+        note.textContent = 'No page or tag was saved. Try again.';
+      } finally {
+        saving = false; field.disabled = cancel.disabled = false; save.disabled = !field.value.trim();
+        if (!closed) field.focus();
+      }
+    });
   }
 
   /* ============ Calendar (Agenda default, Week, Month) ============ */
@@ -405,7 +452,7 @@
       grid.appendChild(c);
     });
     host.appendChild(grid);
-    host.appendChild(newItemRow(function (title) { createItem(def0, view, undefined, title); }));
+    host.appendChild(newItemRow(function (title) { return createItem(def0, view, undefined, title); }));
   }
 
   /* ============ Panels ============ */
@@ -772,7 +819,7 @@
     cr.type = 'button';
     cr.appendChild(icon('plus'));
     cr.appendChild(el('span', 'Create new'));
-    cr.addEventListener('click', function () { createItem(def0, view, undefined, '', true); });
+    cr.addEventListener('click', function () { promptNewItem(def0); });
     tr.appendChild(cr);
     left.appendChild(tr);
 

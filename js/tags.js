@@ -273,15 +273,29 @@
       for (var i = 0; i < ids.length; i++) await untag(ids[i], id);
     },
 
-    /* New item: a tree node plus this tag (template applied). preset sets field values
-       (used by "+ New item" inside a group, so the item lands in that group). */
+    /* The new node and the tag values are committed locally in one write. */
     createItem: async function (opts) {
-      opts = opts || {};
-      var node = await U.tree.create({ title: opts.title || '', parent: opts.parent || null });
-      await tag(node.id, opts.tagId);
-      if (opts.preset) {
-        for (var f in opts.preset) await setValue(node.id, opts.tagId, f, opts.preset[f]);
-      }
+      var title = String(opts.title || '').trim(), id = rid(), node;
+      if (!title) throw new Error('Enter a title before creating the item.');
+      await U.data.createTaggedPair(path(opts.tagId), function (def, siblings) {
+        var definition = def && !def.deleted && parseDef(def), parent = opts.parent || null;
+        var parentOk = !parent, order = 0;
+        siblings.forEach(function (r) {
+          var p = r.deleted ? null : U.tree.parse(r), n = p && p.node;
+          if (!n || n.deleted) return;
+          if (n.id === parent) parentOk = true;
+          if (n.parent === parent) order = Math.max(order, n.order + 1);
+        });
+        if (!parentOk || !definition || definition.deleted) throw new Error('This tag or parent is no longer available. Nothing was saved.');
+        node = { id: id, parent: parent, title: title, order: order, fl: [] };
+        var vals = Object.create(null);
+        definition.fields.forEach(function (f) {
+          vals[f.id] = opts.preset && Object.prototype.hasOwnProperty.call(opts.preset, f.id) ? opts.preset[f.id] : U.fields.empty(f.type);
+        });
+        var values = Object.create(null); values[definition.id] = vals;
+        return [{ path: U.tree.path(id), text: U.tree.encode(node) },
+                { path: tpath(id), text: encodeData({ id: id, tags: [definition.id], values: values }) }];
+      });
       return node;
     },
 
