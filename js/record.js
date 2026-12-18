@@ -6,20 +6,42 @@
 
   /* ============ Recording ============ */
   var acquiring = false, writing = false;
-  var rec = null;   /* { id, mr, stream, chunks, t0, hooks, timer } */
+  var rec = null;   /* { id, mr, stream, chunks, t0, hooks, timer, settled } */
 
   function fmt(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
 
-  function tick() {
-    if (!rec) return;
-    var s = document.getElementById('rectime-' + rec.id);
-    if (s) s.textContent = fmt((Date.now() - rec.t0) / 1000);
+  function tick(r) {
+    if (rec !== r) return;
+    var s = document.getElementById('rectime-' + r.id);
+    if (s) s.textContent = fmt((Date.now() - r.t0) / 1000);
   }
 
-  function cleanup() {
-    if (rec && rec.stream) rec.stream.getTracks().forEach(function (t) { t.stop(); });
-    clearInterval(rec && rec.timer);
-    rec = null;
+  /* The one teardown for a recording, however it ends: detach the recorder's
+     handlers so a late data/stop/error event from it can do nothing, stop the
+     recorder if it is still running, release the mic, clear the timer and
+     drop the pending state. Only the recording it is given is torn down, so
+     a stale event can never kill a newer recording. */
+  function cleanup(r) {
+    if (!r) return;
+    if (rec === r) rec = null;
+    clearInterval(r.timer);
+    r.timer = null;
+    r.mr.ondataavailable = null;
+    r.mr.onstop = null;
+    r.mr.onerror = null;
+    if (r.mr.state && r.mr.state !== 'inactive') { try { r.mr.stop(); } catch (e) {} }
+    if (r.stream) r.stream.getTracks().forEach(function (t) { t.stop(); });
+    r.chunks = [];
+  }
+
+  /* A failed recording ends here, exactly once: cleaned up, partial audio
+     discarded (never saved), and hooks.fail() shows the retryable failure. */
+  function failRecording(r) {
+    if (!r || r.settled) return;
+    r.settled = true;
+    var hooks = r.hooks;
+    cleanup(r);
+    hooks.fail();
   }
 
   /* Start recording into line node. hooks: { redraw, done(a), fail() } */
@@ -35,22 +57,24 @@
       } catch (e) {
         try { mr = new MediaRecorder(stream); } catch (e2) { stream.getTracks().forEach(function (t) { t.stop(); }); return hooks.fail(); }
       }
-      rec = { id: node.id, mr: mr, stream: stream, chunks: [], t0: Date.now(), hooks: hooks };
-      mr.ondataavailable = function (e) { if (e.data && e.data.size) rec.chunks.push(e.data); };
-      mr.onstop = finish;
-      try { mr.start(1000); } catch (e) { cleanup(); hooks.fail(); return; }
-      rec.timer = setInterval(tick, 500);
+      var r = { id: node.id, mr: mr, stream: stream, chunks: [], t0: Date.now(), hooks: hooks, timer: null, settled: false };
+      rec = r;
+      mr.ondataavailable = function (e) { if (rec === r && !r.settled && e.data && e.data.size) r.chunks.push(e.data); };
+      mr.onstop = function () { finish(r); };
+      mr.onerror = function () { failRecording(r); };
+      try { mr.start(1000); } catch (e) { failRecording(r); return; }
+      r.timer = setInterval(function () { tick(r); }, 500);
       hooks.redraw();
     }, function () { acquiring = false; hooks.fail(); });
   }
 
-  function finish() {
-    var r = rec;
-    if (!r) return;
+  function finish(r) {
+    if (!r || r.settled) return;   /* an error already ended it: never save the partial */
+    r.settled = true;
     var blob = new Blob(r.chunks, { type: r.mr.mimeType || 'audio/webm' });
     var dur = Math.round((Date.now() - r.t0) / 1000);
     var hooks = r.hooks, id = r.id;
-    cleanup();
+    cleanup(r);
     if (!blob.size || dur < 1) return hooks.fail();
     writing = true;
     U.blob.fromBlob(blob).then(function (dataUrl) {
@@ -59,7 +83,7 @@
       .catch(function () { hooks.fail(); }).finally(function () { writing = false; });
   }
 
-  function stop() { if (rec) { try { rec.mr.stop(); } catch (e) { var h = rec.hooks; cleanup(); h.fail(); } } }
+  function stop() { if (rec) { try { rec.mr.stop(); } catch (e) { failRecording(rec); } } }
 
   /* ============ Playback ============ */
   var play = null;  /* { id, audio, url, hooks } */
