@@ -172,6 +172,10 @@ async function mobile(width, zoom, height) {
     { id: 'nd', name: 'Not defined', icon: 'hash', order: 0 },
     { id: 'work', name: 'Work', icon: 'briefcase', tint: 'blue', order: 1 },
   ] })));
+  // A direct file write is not a UI path: load explicitly, as the desktop
+  // section below does. (Settings, Home, the dial and sync redraws load too;
+  // sign-in button class changes no longer do — see checkHomeBar.)
+  await p.evaluate(() => Ultima.home.load());
   assert.equal(await p.locator('#bbar .rbtn:visible').count(), 1);
   await p.locator('#homebtn .geo-network[data-corners="6"]').waitFor();
   assert.equal(await p.locator('.home-head, .home-pane, .htabs').and(p.locator(':visible')).count(), 0);
@@ -354,10 +358,129 @@ async function checkDockStartup(script) {
     await ctx.close();
   }
 }
+// B09/B10: a slow Home-tab read must not paint the default network shape,
+// and sync/warning class changes on the sign-in button must not reload or
+// redraw the tabs. Adding and reordering tabs must still appear, and the
+// signed-out bar must still navigate.
+async function checkHomeBar() {
+  const { ctx, page, errors } = await boot(390, 100, true);
+  const dock = page.locator('#bbar');
+  try {
+    await page.evaluate(() => Ultima.data.save('/home-tabs.json', JSON.stringify({ v:1, tabs:[
+      {id:'nd', name:'Not defined', icon:'hash', order:0},
+      {id:'work', name:'Work', icon:'briefcase', order:1},
+      {id:'personal', name:'Personal', icon:'heart', order:2}
+    ] })));
+    // Count tab loads and gate them (a slow IndexedDB read) by wrapping
+    // Ultima.home.load just before the dock script runs on the next load.
+    await page.route(new URL('js/home-network-dock.js', base).href, async r => {
+      const orig = await (await r.fetch()).text();
+      const wrap = 'window.__tabLoads=0;(function(){var o=Ultima.home.load;'
+        + 'Ultima.home.load=async function(){window.__tabLoads++;'
+        + 'if(localStorage.getItem("gateTabs")==="1")await new Promise(function(res){window.__releaseTabs=res;});'
+        + 'return o.apply(this,arguments);};})();\n';
+      await r.fulfill({ contentType:'text/javascript', body:wrap + orig });
+    });
+    await page.evaluate(() => localStorage.setItem('gateTabs', '1'));
+    await page.reload({ waitUntil:'commit' });
+    // Startup paint is done and the gated tab read is actually pending:
+    // no default 5-corner shape may be visible while the real 7 are loading.
+    await page.waitForFunction(() => window.__tabLoads >= 1
+      && document.getElementById('signin').classList.contains('on')
+      && !document.getElementById('bbar').hidden);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await dock.isVisible(), false, 'Dock visible with the default shape while tabs load');
+    assert.equal(await dock.locator('#homebtn .geo-network').count(), 0, 'Default network painted while tabs load');
+    await page.evaluate(() => { localStorage.removeItem('gateTabs'); window.__releaseTabs(); });
+    await dock.locator('#homebtn .geo-network[data-corners="7"]').waitFor();
+    assert.equal(await dock.isVisible(), true);
+    assert.deepEqual(await dock.locator('.rbtn:visible').evaluateAll(buttons => buttons.map(b => b.id)), ['homebtn']);
+
+    // A sync wave plus OneDrive warnings: no tab read, no redraw.
+    await page.evaluate(() => {
+      window.__tabLoads = 0;
+      window.__graphRef = document.querySelector('#homebtn .geo-network');
+      window.__redraws = 0;
+      new MutationObserver(() => { window.__redraws++; })
+        .observe(document.getElementById('homebtn'), { childList:true });
+    });
+    await page.evaluate(async () => {
+      const btn = document.getElementById('signin');
+      for (let i = 0; i < 3; i++) {
+        btn.classList.add('sync', 'od-warning', 'od-soon');
+        await new Promise(r => setTimeout(r, 120));
+        btn.classList.remove('sync', 'od-warning', 'od-soon');
+        btn.classList.toggle('od-timed');
+        await new Promise(r => setTimeout(r, 120));
+      }
+    });
+    await page.waitForTimeout(500);
+    assert.deepEqual(await page.evaluate(() => ({
+      loads: window.__tabLoads, redraws: window.__redraws,
+      sameGraph: window.__graphRef === document.querySelector('#homebtn .geo-network')
+    })), { loads:0, redraws:0, sameGraph:true }, 'Sync/warning classes reloaded or redrew the tabs');
+
+    // Adding a tab and reordering shortcuts in Settings appear in the bar.
+    await page.locator('#signin').tap();
+    await page.getByRole('button', { name:'Settings', exact:true }).tap();
+    await page.locator('#sets').getByRole('button', { name:'View', exact:true }).tap();
+    await page.locator('.home-tab-settings').waitFor();
+    await page.getByRole('button', { name:'+ Add a tab' }).tap();
+    await dock.locator('#homebtn .geo-network[data-corners="8"]').waitFor();
+    const rowsBefore = await page.locator('.shortcut-order .shortcut-label').allTextContents();
+    await page.getByRole('button', { name:'Move Tasks up', exact:true }).tap();
+    await page.waitForFunction(before => {
+      const labels = Array.from(document.querySelectorAll('.shortcut-label')).map(x => x.textContent);
+      return labels.indexOf('Tasks') === before.indexOf('Tasks') - 1;
+    }, rowsBefore);
+    await page.keyboard.press('Escape');
+
+    // A tab arriving from another device lands via sync's redraw (U.refresh
+    // on Home reloads the tabs), not via the sync wave classes above.
+    await page.evaluate(async () => {
+      const data = JSON.parse(await Ultima.data.read('/home-tabs.json'));
+      data.tabs[data.tabs.length - 1] = { id:'remote', name:'Remote', icon:'star', order:data.tabs.length - 1 };
+      delete data.shortcutOrder;
+      await Ultima.data.save('/home-tabs.json', JSON.stringify(data));
+      Ultima.refresh();
+    });
+    await page.waitForFunction(() => Array.from(document.querySelectorAll('#homebtn .geo-network [data-route]'))
+      .some(x => x.dataset.route === 'h/remote'));
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.evaluate(() => { localStorage.removeItem('gateTabs'); if (window.__releaseTabs) window.__releaseTabs(); }).catch(() => {});
+    await ctx.close();
+  }
+
+  // Signed out: the default bar shows at once and every button navigates.
+  const out = await browser.newContext({ viewport:{ width:390, height:820 }, hasTouch:true, isMobile:true, serviceWorkers:'block', reducedMotion:'reduce' });
+  await out.route('**/*', r => new URL(r.request().url()).origin === base.origin && r.request().method() === 'GET' ? r.continue() : r.abort());
+  await out.addInitScript(() => { localStorage.setItem('ultima.sync', '0'); localStorage.setItem('ultima.autobackup', 'off'); });
+  const page2 = await out.newPage();
+  page2.setDefaultTimeout(6000);
+  const errors2 = [];
+  page2.on('pageerror', error => errors2.push(error.message));
+  try {
+    await page2.goto(base.href);
+    await page2.locator('#bbar').waitFor({ state:'visible' });
+    assert.deepEqual(await page2.locator('#bbar .rbtn:visible').evaluateAll(buttons => buttons.map(b => b.id)),
+      ['tagsbtn', 'homebtn', 'graphbtn', 'searchbtn']);
+    for (const [id, hash] of [['tagsbtn', '#/tags'], ['graphbtn', '#/graph'], ['searchbtn', '#/search'], ['homebtn', '']]) {
+      await page2.locator('#' + id).tap();
+      await page2.waitForFunction(h => location.hash === h, hash);
+      assert.equal(await page2.locator('.gate h1').textContent(), 'Sign in to Ultima');
+    }
+    assert.deepEqual(errors2, []);
+  } finally {
+    await out.close();
+  }
+}
 try {
   await checkDockStartup('app');
   await checkDockStartup('home-network-dock');
   console.log('PASS dock stays hidden until signed-in startup and network are ready');
+  await checkHomeBar();
+  console.log('PASS home bar: no default shape on slow load, no reload on sync classes, add/reorder and signed-out navigation work');
   await reviewChanges();
   if (!process.env.REVIEW_ONLY) {
   await mobile(390, 100, 820);

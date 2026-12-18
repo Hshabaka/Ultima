@@ -1,5 +1,5 @@
 {
- "v": "6a8d89ba25",
+ "v": "9b038e9062",
  "files": [
   "./",
   "index.html",
@@ -77,7 +77,7 @@
   "js/format.js": "e2f57c68654c161e5bd179f63f0b427effc605877db1d161c84c015edfa11122",
   "js/graph.js": "7e044629158a694a083ca780d40c6efa31806576f981cc7521cebfda99ec055d",
   "js/guard.js": "2ec412b9b637a5aff96391e69b3051d3787e76ee523b3d53a4aa50ef0bdd3788",
-  "js/home-network-dock.js": "1b9be13438612d0f8d43115a61d8a08676ab49c09b0315bc79b7209d95569269",
+  "js/home-network-dock.js": "82a7791f93d5e48e4321f9126dbba0773a2a137fbdcb212d4a3556dc49506ba1",
   "js/home-tabs-view.js": "36ce081d9168901f278faa3efefaa4200ede9cf984d168baf4e5b56a8aca85ab",
   "js/itempage.js": "f930761baa4840fbaddf1bec4f395980fb5bae3e96a917ea4cc7aa3190d84bd0",
   "js/modal.js": "82af3aed9f55b89682b6ab1f53f54b9e7ffd1589757004bfbe734ce67fb9062a",
