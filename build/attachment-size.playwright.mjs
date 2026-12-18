@@ -1,6 +1,10 @@
 /* B26: an attachment that cannot fit must be refused before FileReader
    starts reading it into memory, while the exact 2,800,000-character
-   data-URL limit and the shrinkable-image path stay as they were.
+   data-URL limit and the shrinkable-image path stay as they were. That
+   includes the legacy fallback used when createImageBitmap is absent or
+   rejects the image: a metadata-only 500 MiB fake is refused with zero
+   reads there too, while a valid 5.76 MB BMP still downscales through
+   the legacy HTML image path instead of being refused.
    Synthetic files only; no account, cloud or real data is touched. Run:
      python3 -m http.server 8901     # from the repository root
      node build/attachment-size.playwright.mjs */
@@ -69,18 +73,46 @@ try {
       u8[i] = x % 256; u8[i + 1] = y % 256; u8[i + 2] = (x + y) % 256;
     }
     out.push(await attempt('large-shrinkable-bmp', new File([buf], 'photo.bmp', { type: 'image/bmp' })));
+
+    /* Legacy fallback: createImageBitmap absent, then rejecting. The
+       500 MiB PNG is metadata only (a small real PNG whose size property
+       is overridden); no file that large is ever created or read. */
+    const realCIB = window.createImageBitmap;
+    function fake500MiBPng() {
+      const f = new File([pngBlob], 'huge.png', { type: 'image/png' });
+      Object.defineProperty(f, 'size', { value: 500 * 1024 * 1024 });
+      return f;
+    }
+    window.createImageBitmap = undefined;
+    out.push(await attempt('fallback-500mib-png-no-cib', fake500MiBPng()));
+    out.push(await attempt('fallback-large-bmp-no-cib', new File([buf], 'photo.bmp', { type: 'image/bmp' })));
+    out.push(await attempt('fallback-small-png-no-cib', new File([pngBlob], 'dot.png', { type: 'image/png' })));
+    out.push(await attempt('exact-limit-fallback', new File([new Uint8Array(2099982)], 'exact.bin', { type: 'text/plainx' })));
+    out.push(await attempt('just-over-limit-fallback', new File([new Uint8Array(2099985)], 'over.bin', { type: 'text/plainx' })));
+    window.createImageBitmap = () => Promise.reject(new Error('native decode failed'));
+    out.push(await attempt('fallback-500mib-png-cib-rejects', fake500MiBPng()));
+    out.push(await attempt('fallback-large-bmp-cib-rejects', new File([buf], 'photo.bmp', { type: 'image/bmp' })));
+    out.push(await attempt('fallback-small-png-cib-rejects', new File([pngBlob], 'dot.png', { type: 'image/png' })));
+    window.createImageBitmap = realCIB;
     return out;
   });
 
   for (const r of results) console.log(JSON.stringify(r));
   const by = Object.fromEntries(results.map(r => [r.label, r]));
 
-  for (const label of ['oversized-text', 'oversized-gif', 'oversized-undecodable-png', 'just-over-limit', 'oversized-no-type']) {
+  for (const label of ['oversized-text', 'oversized-gif', 'just-over-limit', 'oversized-no-type',
+                       'fallback-500mib-png-no-cib', 'fallback-500mib-png-cib-rejects', 'just-over-limit-fallback']) {
     assert.equal(by[label].ok, false, label + ' is refused');
     assert.equal(by[label].code, 'MEDIA_TOO_BIG', label + ' keeps the MEDIA_TOO_BIG code');
     assert.equal(by[label].message, 'Files up to about 2 MB can be kept. This one is bigger.', label + ' keeps the message');
     assert.equal(by[label].reads, 0, label + ' is refused before any FileReader read starts');
   }
+  /* Undecodable oversized image: native decode rejects, so the bounded
+     legacy attempt reads it once, fails to decode, and it is refused
+     rather than kept over the limit. */
+  assert.equal(by['oversized-undecodable-png'].ok, false, 'oversized-undecodable-png is refused');
+  assert.equal(by['oversized-undecodable-png'].code, 'MEDIA_TOO_BIG');
+  assert.equal(by['oversized-undecodable-png'].reads, 1, 'oversized-undecodable-png gets one bounded legacy attempt');
   assert.equal(by['exact-limit'].ok, true, 'a data URL of exactly 2,800,000 is still accepted');
   assert.equal(by['exact-limit'].dataLen, 2800000, 'exact-limit data URL length');
   assert.equal(by['small-text'].ok, true, 'small valid attachment is accepted');
@@ -95,8 +127,20 @@ try {
   assert.equal(by['large-shrinkable-bmp'].mime, 'image/jpeg');
   assert.ok(by['large-shrinkable-bmp'].dataLen <= 2800000, 'shrunk image within the limit');
   assert.equal(by['large-shrinkable-bmp'].reads, 0, 'large shrinkable image is never read as a data URL');
+  for (const label of ['fallback-large-bmp-no-cib', 'fallback-large-bmp-cib-rejects']) {
+    assert.equal(by[label].ok, true, label + ': valid 5.76 MB BMP still downscales via the legacy path');
+    assert.equal(by[label].mime, 'image/jpeg', label + ' shrinks to jpeg');
+    assert.ok(by[label].dataLen <= 2800000, label + ' shrunk image within the limit');
+    assert.equal(by[label].reads, 1, label + ' uses exactly one bounded legacy read');
+  }
+  for (const label of ['fallback-small-png-no-cib', 'fallback-small-png-cib-rejects']) {
+    assert.equal(by[label].ok, true, label + ': small valid image is accepted via the legacy path');
+    assert.ok(by[label].dataLen <= 2800000, label + ' within the limit');
+  }
+  assert.equal(by['exact-limit-fallback'].ok, true, 'fallback: a data URL of exactly 2,800,000 is still accepted');
+  assert.equal(by['exact-limit-fallback'].dataLen, 2800000, 'fallback exact-limit data URL length');
   assert.deepEqual(errors, [], 'no page errors');
-  console.log('PASS B26: oversized attachments are refused with zero FileReader reads; exact-limit, small and large-shrinkable attachments are still accepted.');
+  console.log('PASS B26: oversized attachments (incl. metadata-only 500 MiB in the legacy fallback) are refused with zero FileReader reads; exact-limit, small and large-shrinkable attachments are still accepted, and the 5.76 MB BMP downscales via the legacy path when native decode is absent or rejects.');
 } finally {
   await browser.close();
 }

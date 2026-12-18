@@ -265,6 +265,17 @@
      size is checked before FileReader starts (B26): reading a huge file
      whole just to refuse it afterwards spikes memory for nothing. */
   var MEDIA_LIMIT = 2800000;
+  var SHRINK_MAX = 1280;   /* longest side kept when an image is shrunk */
+  /* Bound for the legacy fallback below, the one path that must hold the
+     whole file in memory as a data URL (the page CSP allows img-src data:
+     only, so no blob: object URL). It is not a cap on images: the
+     createImageBitmap path has no such bound. The fallback read is
+     bounded by the raw RGBA size of the largest image the shrinker
+     keeps (1280 x 1280 x 4 = 6,553,600 bytes), decided from file.size
+     metadata before FileReader starts, so a huge file is refused unread
+     there too while an image that can plausibly shrink under the limit
+     (e.g. a 5.76 MB BMP) still downscales through the legacy path. */
+  var FALLBACK_READ_LIMIT = SHRINK_MAX * SHRINK_MAX * 4;
   function mediaTooBig() {
     var e = new Error('Files up to about 2 MB can be kept. This one is bigger.');
     e.code = 'MEDIA_TOO_BIG';
@@ -281,6 +292,37 @@
       fr.onerror = function () { reject(new Error('read failed')); };
       fr.onload = function () { resolve(String(fr.result)); };
       fr.readAsDataURL(file);
+    });
+  }
+
+  /* Legacy shrink path, for when createImageBitmap is absent or rejects
+     an image the HTML image decoder can still handle (e.g. BMP): read the
+     file as a data URL and shrink through an <img>. The pre-read gate
+     above bounds that whole-file read; an image that turns out
+     undecodable here is kept as picked only if it already fits. */
+  async function readPickedLegacy(file) {
+    if (file.size > FALLBACK_READ_LIMIT) throw mediaTooBig();
+    var url = await readAsDataUrl(file);
+    return new Promise(function (resolve, reject) {
+      var im = new Image();
+      im.onerror = function () {
+        if (url.length > MEDIA_LIMIT) { reject(mediaTooBig()); return; }
+        resolve({ name: file.name, mime: file.type, data: url });
+      };
+      im.onload = function () {
+        try {
+          var w = im.naturalWidth, h = im.naturalHeight, k = Math.min(1, SHRINK_MAX / Math.max(w, h));
+          var c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(w * k));
+          c.height = Math.max(1, Math.round(h * k));
+          c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+          var out = c.toDataURL('image/jpeg', 0.82);
+          resolve({ name: file.name, mime: 'image/jpeg', data: out.length < url.length ? out : url });
+        } catch (e) {
+          reject(new Error('read failed'));
+        }
+      };
+      im.src = url;
     });
   }
 
@@ -306,13 +348,13 @@
           bm = await createImageBitmap(file);
         }
       } catch (e) {
-        /* Undecodable images were kept as picked; the same pre-read check applies. */
-        if (dataUrlLength(file) > MEDIA_LIMIT) throw mediaTooBig();
-        return { name: file.name, mime: file.type, data: await readAsDataUrl(file) };
+        /* Native decode unavailable for this image is not a refusal: the
+           legacy path may still downscale it, behind its pre-read gate. */
+        return readPickedLegacy(file);
       }
       var out;
       try {
-        var max = 1280, w = bm.width, h = bm.height, k = Math.min(1, max / Math.max(w, h));
+        var w = bm.width, h = bm.height, k = Math.min(1, SHRINK_MAX / Math.max(w, h));
         var c = document.createElement('canvas');
         c.width = Math.max(1, Math.round(w * k));
         c.height = Math.max(1, Math.round(h * k));
@@ -327,22 +369,8 @@
       if (dataUrlLength(file) > MEDIA_LIMIT) throw mediaTooBig();
       return { name: file.name, mime: 'image/jpeg', data: await readAsDataUrl(file) };
     }
-    /* No createImageBitmap (older browsers): the previous read-then-shrink path. */
-    var url = await readAsDataUrl(file);
-    return new Promise(function (resolve) {
-      var im = new Image();
-      im.onerror = function () { resolve({ name: file.name, mime: file.type, data: url }); };
-      im.onload = function () {
-        var max = 1280, w = im.naturalWidth, h = im.naturalHeight, k = Math.min(1, max / Math.max(w, h));
-        var c = document.createElement('canvas');
-        c.width = Math.max(1, Math.round(w * k));
-        c.height = Math.max(1, Math.round(h * k));
-        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
-        var out = c.toDataURL('image/jpeg', 0.82);
-        resolve({ name: file.name, mime: 'image/jpeg', data: out.length < url.length ? out : url });
-      };
-      im.src = url;
-    });
+    /* No createImageBitmap (older browsers): the gated legacy path. */
+    return readPickedLegacy(file);
   }
 
   function readMedia(file) {
