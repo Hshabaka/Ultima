@@ -87,7 +87,8 @@
           network: 'No connection. Your edits stay on this device and sync later.',
           auth: nm + ' sign-in expired. Log out and sign in again.',
           scope: 'The ' + nm + ' app has no permission for files.' + (nm === 'Dropbox' ? ' Check its permissions in the Dropbox console.' : ''),
-          limit: nm + ' asked to slow down. Trying again soon.'
+          limit: nm + ' asked to slow down. Trying again soon.',
+          'quota-backup': 'Not enough browser storage to keep both versions. Free space, then review the conflict again.'
         }[s.kind] || 'Sync failed. Trying again soon.';
         base = m + extra;
       } else if (s.lastOk) base = 'Synced ' + new Date(s.lastOk).toLocaleTimeString() + extra;
@@ -758,7 +759,12 @@
     entry.id = now.toString(36) + '-' + Math.random().toString(36).slice(2, 10);
     entry.ts = now;
     list.push(entry);
-    await store.setMeta('backups', list);
+    try { await store.setMeta('backups', list); }
+    catch (e) {
+      if (!e || e.name !== 'QuotaExceededError') throw e;
+      var full = new Error('Not enough browser storage to keep both versions. Free space, then review the conflict again.');
+      full.kind = 'quota-backup'; throw full;
+    }
     return entry;
   }
   S.backups = function () {
@@ -897,6 +903,12 @@
               return finishRecord(cur);
             });
           } catch (x) { setStatus({ phase: 'error', error: x.message, kind: x.kind, store: R.name }); }
+        } else if (e.kind === 'quota-backup') {
+          setStatus({ phase: 'error', kind: e.kind, error: e.message, store: R.name });
+          await U.modal.ask('Not enough browser storage',
+            'Neither version was replaced. ' + e.message,
+            [{ label: 'OK', value: true, primary: true }], true);
+          break;   /* Do not ask about more conflicts while their losing copies cannot be kept. */
         } else if (e.kind === 'format') {
           /* The choice stays open (asked stays set, so it is not re-asked this open);
              say plainly why "use mine" was refused. */
