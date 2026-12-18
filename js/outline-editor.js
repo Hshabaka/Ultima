@@ -444,7 +444,11 @@
     var row = this.rowOf(n.id), item = row && row.parentNode;
     if (n._fromBar || n._pendingBlock || failures.has(n.id) || (item && item.contains(document.activeElement))) return;
     delete n._homeBlock;
-    if (item) { item.classList.remove('home-block-line'); this.connect(); }
+    if (item) {
+      if (this.opts && this.opts.compactHome) item.remove();
+      else item.classList.remove('home-block-line');
+      this.connect();
+    }
   };
 
   /* ---------- tree reads on the in-memory nodes ---------- */
@@ -542,7 +546,11 @@
     var me = this;
     this._kidx = this.indexKids();
     try {
-      this.kids(this.root).forEach(function (n) { wrap.appendChild(me.item(n)); });
+      var rows = this.kids(this.root);
+      /* Keep the real sibling model for order and destinations. Only slash
+         block editors belong in compact Home's DOM. A full tab renders all. */
+      if (this.opts && this.opts.compactHome) rows = rows.filter(function (n) { return n._homeBlock; });
+      rows.forEach(function (n) { wrap.appendChild(me.item(n)); });
     } finally { this._kidx = null; }
     host.appendChild(wrap);
     this.connect();

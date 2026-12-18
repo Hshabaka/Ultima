@@ -157,7 +157,7 @@
     var wrap = el('div', null, 'home home-lines');
     pane.append(title, empty, wrap);
     screen.appendChild(pane);
-    var o = await U.outline.mount(wrap, null, { tab: target, tabName: selected.name, homeTabs: tabs }, ctx.seq);
+    var o = await U.outline.mount(wrap, null, { tab: target, tabName: selected.name, homeTabs: tabs, compactHome: true }, ctx.seq);
     if (!o || ctx.seq !== U._renderSeq) return;
 
     var host = el('div', null, 'home-composer');
@@ -208,7 +208,7 @@
           if (target !== targetId(t)) {
             U.select.clear();
             target = targetId(t);
-            o.opts = { tab: target, tabName: t.name, homeTabs: tabs };
+            o.opts = { tab: target, tabName: t.name, homeTabs: tabs, compactHome: true };
             o.draw();
             showTarget(t);
           }
