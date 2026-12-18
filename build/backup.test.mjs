@@ -107,6 +107,25 @@ test('zip: crc32 known value, unicode round-trip, foreign bytes refused', () => 
   assert.throws(() => U.zip.read(evil), /unsafe file name/);
 });
 
+test('raw backup: 65,534 and 65,535 archive entries round-trip; 65,536 cannot report a download', async () => {
+  const { U } = makeApp({ signedIn: false });
+  const files = Array.from({length: 65535}, (_, i) => node('limit-' + i));
+  for (const count of [65534, 65535]) {
+    const source = { files: files.slice(0, count - 1), queue: [] }; // one slot for manifest.json
+    const built = U.backup.build('raw', source);
+    const unpacked = U.backup.parseImport(built.bytes);
+    assert.equal(unpacked.files.length, count - 1);
+    assert.ok(unpacked.files.some(f => f.path === '/nodes/limit-65532.json'));
+    assert.equal(U.zip.read(built.bytes).length, count);
+  }
+  const oversized = { files, queue: [] };
+  assert.throws(() => U.backup.build('raw', oversized), /Too many files for one export zip/);
+  U.data.snapshot = async () => oversized;
+  const status = {};
+  assert.equal(await U.backup.exportNow('raw', status), false);
+  assert.match(status.textContent, /^Export failed: Too many files for one export zip/);
+});
+
 test('restore round-trip: raw export into an empty store reproduces every file and the waiting recording', async () => {
   const fx = fixture();
   const a = makeApp(fx);
