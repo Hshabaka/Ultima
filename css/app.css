@@ -772,10 +772,10 @@ main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 #hbar{position:fixed;top:0;left:0;right:0;z-index:24;box-sizing:border-box;height:calc(var(--hh) + env(safe-area-inset-top));padding:env(safe-area-inset-top) 10px 0 10px;display:flex;align-items:center;gap:8px;background:var(--bg)}
 #pathbox{flex:1 1 auto;min-width:0;height:34px;box-sizing:border-box;display:flex;align-items:center;gap:2px;padding:0 8px;border:1px solid var(--line);border-radius:999px;background:var(--chipbg);box-shadow:var(--chsh);font-size:13px;line-height:1;color:var(--muted);overflow-x:auto;overflow-y:hidden;white-space:nowrap;scrollbar-width:none}
 #pathbox::-webkit-scrollbar{display:none}
-#pathbox .pseg{flex:0 1 auto;min-width:0;max-width:46vw;padding:6px 5px;border:0;border-radius:8px;background:transparent;color:inherit;font:inherit;font-size:13px;line-height:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
-#pathbox button.pseg:hover{background:var(--act);color:var(--fg)}
+#pathbox .pseg{flex:0 1 auto;min-width:0;max-width:46vw;padding:6px 5px;border:0;border-radius:8px;background:transparent;color:inherit;font:inherit;font-size:13px;line-height:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-decoration:none;cursor:pointer}
+#pathbox :is(a,button).pseg:hover{background:var(--act);color:var(--fg)}
 #pathbox .pseg:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
-#pathbox .pcur{color:var(--fg);font-weight:700;cursor:default;flex:0 1 auto}
+#pathbox .pcur{color:var(--fg);font-weight:700;flex:0 1 auto}
 #pathbox .pfold{flex:none;letter-spacing:1px}
 #pathbox .pchev{flex:none;width:12px;height:12px;color:var(--muted);opacity:.8}
 [dir=rtl] #pathbox .pchev{transform:scaleX(-1)}
