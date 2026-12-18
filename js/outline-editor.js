@@ -261,38 +261,93 @@
     });
   }
 
-  /* Read a file picked by the user into a JSON-safe object. Images are shrunk. */
-  function readPicked(file) {
+  /* Attachments are kept as data URLs of at most this many characters. The
+     size is checked before FileReader starts (B26): reading a huge file
+     whole just to refuse it afterwards spikes memory for nothing. */
+  var MEDIA_LIMIT = 2800000;
+  function mediaTooBig() {
+    var e = new Error('Files up to about 2 MB can be kept. This one is bigger.');
+    e.code = 'MEDIA_TOO_BIG';
+    return e;
+  }
+  /* Exact length of the data URL FileReader would produce for this file:
+     the "data:<type>;base64," prefix plus 4 base64 chars per 3 bytes. */
+  function dataUrlLength(file) {
+    return ('data:' + (file.type || 'application/octet-stream') + ';base64,').length + 4 * Math.ceil(file.size / 3);
+  }
+  function readAsDataUrl(file) {
     return new Promise(function (resolve, reject) {
       var fr = new FileReader();
       fr.onerror = function () { reject(new Error('read failed')); };
-      fr.onload = function () {
-        var url = String(fr.result);
-        if (!/^image\//.test(file.type) || file.type === 'image/gif' || file.type === 'image/svg+xml') { resolve({ name: file.name, mime: file.type || 'application/octet-stream', data: url }); return; }
-        var im = new Image();
-        im.onerror = function () { resolve({ name: file.name, mime: file.type, data: url }); };
-        im.onload = function () {
-          var max = 1280, w = im.naturalWidth, h = im.naturalHeight, k = Math.min(1, max / Math.max(w, h));
-          var c = document.createElement('canvas');
-          c.width = Math.max(1, Math.round(w * k));
-          c.height = Math.max(1, Math.round(h * k));
-          c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
-          var out = c.toDataURL('image/jpeg', 0.82);
-          resolve({ name: file.name, mime: 'image/jpeg', data: out.length < url.length ? out : url });
-        };
-        im.src = url;
-      };
+      fr.onload = function () { resolve(String(fr.result)); };
       fr.readAsDataURL(file);
+    });
+  }
+
+  /* Read a file picked by the user into a JSON-safe object. Images are shrunk. */
+  async function readPicked(file) {
+    var shrinkable = /^image\//.test(file.type) && file.type !== 'image/gif' && file.type !== 'image/svg+xml';
+    if (!shrinkable) {
+      /* Kept exactly as picked, so an over-limit file is refused unread. */
+      if (dataUrlLength(file) > MEDIA_LIMIT) throw mediaTooBig();
+      return { name: file.name, mime: file.type || 'application/octet-stream', data: await readAsDataUrl(file) };
+    }
+    /* A shrinkable image may start over the limit and fit once shrunk, so it
+       is decoded directly from the file (createImageBitmap; an object URL
+       would be blocked by the page CSP) instead of a whole-file data URL.
+       The original bytes are read only when they are the smaller result and
+       are already known to fit, which bounds that read by the same limit. */
+    if (typeof createImageBitmap === 'function') {
+      var bm = null;
+      try {
+        try { bm = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+        catch (e) {
+          if (!(e instanceof TypeError)) throw e;   /* options unsupported: retry plain; a decode failure is not retried */
+          bm = await createImageBitmap(file);
+        }
+      } catch (e) {
+        /* Undecodable images were kept as picked; the same pre-read check applies. */
+        if (dataUrlLength(file) > MEDIA_LIMIT) throw mediaTooBig();
+        return { name: file.name, mime: file.type, data: await readAsDataUrl(file) };
+      }
+      var out;
+      try {
+        var max = 1280, w = bm.width, h = bm.height, k = Math.min(1, max / Math.max(w, h));
+        var c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(w * k));
+        c.height = Math.max(1, Math.round(h * k));
+        c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height);
+        out = c.toDataURL('image/jpeg', 0.82);
+      } catch (e) {
+        throw new Error('read failed');
+      } finally {
+        if (bm.close) bm.close();
+      }
+      if (out.length < dataUrlLength(file)) return { name: file.name, mime: 'image/jpeg', data: out };
+      if (dataUrlLength(file) > MEDIA_LIMIT) throw mediaTooBig();
+      return { name: file.name, mime: 'image/jpeg', data: await readAsDataUrl(file) };
+    }
+    /* No createImageBitmap (older browsers): the previous read-then-shrink path. */
+    var url = await readAsDataUrl(file);
+    return new Promise(function (resolve) {
+      var im = new Image();
+      im.onerror = function () { resolve({ name: file.name, mime: file.type, data: url }); };
+      im.onload = function () {
+        var max = 1280, w = im.naturalWidth, h = im.naturalHeight, k = Math.min(1, max / Math.max(w, h));
+        var c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(w * k));
+        c.height = Math.max(1, Math.round(h * k));
+        c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+        var out = c.toDataURL('image/jpeg', 0.82);
+        resolve({ name: file.name, mime: 'image/jpeg', data: out.length < url.length ? out : url });
+      };
+      im.src = url;
     });
   }
 
   function readMedia(file) {
     return readPicked(file).then(function (m) {
-      if (m.data.length > 2800000) {
-        var e = new Error('Files up to about 2 MB can be kept. This one is bigger.');
-        e.code = 'MEDIA_TOO_BIG';
-        throw e;
-      }
+      if (m.data.length > MEDIA_LIMIT) throw mediaTooBig();   /* backstop; the pre-read check is the gate */
       return m;
     });
   }

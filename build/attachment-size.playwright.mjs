@@ -1,0 +1,102 @@
+/* B26: an attachment that cannot fit must be refused before FileReader
+   starts reading it into memory, while the exact 2,800,000-character
+   data-URL limit and the shrinkable-image path stay as they were.
+   Synthetic files only; no account, cloud or real data is touched. Run:
+     python3 -m http.server 8901     # from the repository root
+     node build/attachment-size.playwright.mjs */
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+
+const base = new URL(process.env.BASE || 'http://127.0.0.1:8901/');
+assert.ok(['localhost', '127.0.0.1', '[::1]'].includes(base.hostname), 'Local app only');
+const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || '/usr/bin/google-chrome' });
+try {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 820 }, serviceWorkers: 'block' });
+  await ctx.route('**/*', r => new URL(r.request().url()).origin === base.origin ? r.continue() : r.abort());
+  await ctx.addInitScript(() => {
+    localStorage.setItem('ultima.sync', '0');
+    localStorage.setItem('ultima.autobackup', 'off');
+    localStorage.setItem('ultima.od.token', JSON.stringify({ access: 'synthetic', exp: Date.now() + 3600000 }));
+  });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(15000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto(base.href);
+  await page.waitForFunction(() => window.Ultima && Ultima.outline && Ultima.outline.readMedia);
+
+  const results = await page.evaluate(async () => {
+    /* Instrumentation: count every FileReader read that actually starts. */
+    window.__reads = 0;
+    for (const m of ['readAsDataURL', 'readAsArrayBuffer', 'readAsText', 'readAsBinaryString']) {
+      const orig = FileReader.prototype[m];
+      if (orig) FileReader.prototype[m] = function (...args) { window.__reads++; return orig.apply(this, args); };
+    }
+    async function attempt(label, file) {
+      window.__reads = 0;
+      try {
+        const m = await Ultima.outline.readMedia(file);
+        return { label, size: file.size, type: file.type, ok: true, name: m.name, mime: m.mime, dataLen: m.data.length, dataPrefix: m.data.slice(0, 30), reads: window.__reads };
+      } catch (e) {
+        return { label, size: file.size, type: file.type, ok: false, code: e.code || '', message: e.message, reads: window.__reads };
+      }
+    }
+    const out = [];
+    const big = new Uint8Array(2200000);   /* data URL would be ~2,933,359 chars, over the 2,800,000 limit */
+    out.push(await attempt('oversized-text', new File([big], 'big.txt', { type: 'text/plain' })));
+    out.push(await attempt('oversized-gif', new File([big], 'big.gif', { type: 'image/gif' })));
+    out.push(await attempt('oversized-undecodable-png', new File([big], 'big.png', { type: 'image/png' })));
+    /* Exact boundary: prefix "data:text/plainx;base64," is 24 chars and
+       2,099,982 bytes encode to 2,799,976, so the data URL is exactly
+       2,800,000; three more bytes make it 2,800,004. */
+    out.push(await attempt('exact-limit', new File([new Uint8Array(2099982)], 'exact.bin', { type: 'text/plainx' })));
+    out.push(await attempt('just-over-limit', new File([new Uint8Array(2099985)], 'over.bin', { type: 'text/plainx' })));
+    out.push(await attempt('oversized-no-type', new File([big], 'big.bin')));
+    out.push(await attempt('small-text', new File(['hello'], 'small.txt', { type: 'text/plain' })));
+    out.push(await attempt('small-no-type', new File(['hello'], 'small.bin')));
+    const pc = document.createElement('canvas'); pc.width = 64; pc.height = 48;
+    pc.getContext('2d').fillStyle = '#c33'; pc.getContext('2d').fillRect(0, 0, 64, 48);
+    const pngBlob = await new Promise(r => pc.toBlob(r, 'image/png'));
+    out.push(await attempt('small-png', new File([pngBlob], 'dot.png', { type: 'image/png' })));
+    /* A large but shrinkable raster (1600x1200 BMP, ~5.76 MB raw) must
+       still be accepted after shrinking, as it was before B26. */
+    const w = 1600, h = 1200, px = w * h * 3, buf = new ArrayBuffer(54 + px), dv = new DataView(buf), u8 = new Uint8Array(buf);
+    u8[0] = 0x42; u8[1] = 0x4d; dv.setUint32(2, 54 + px, true); dv.setUint32(10, 54, true);
+    dv.setUint32(14, 40, true); dv.setInt32(18, w, true); dv.setInt32(22, h, true);
+    dv.setUint16(26, 1, true); dv.setUint16(28, 24, true); dv.setUint32(34, px, true);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = 54 + (y * w + x) * 3;
+      u8[i] = x % 256; u8[i + 1] = y % 256; u8[i + 2] = (x + y) % 256;
+    }
+    out.push(await attempt('large-shrinkable-bmp', new File([buf], 'photo.bmp', { type: 'image/bmp' })));
+    return out;
+  });
+
+  for (const r of results) console.log(JSON.stringify(r));
+  const by = Object.fromEntries(results.map(r => [r.label, r]));
+
+  for (const label of ['oversized-text', 'oversized-gif', 'oversized-undecodable-png', 'just-over-limit', 'oversized-no-type']) {
+    assert.equal(by[label].ok, false, label + ' is refused');
+    assert.equal(by[label].code, 'MEDIA_TOO_BIG', label + ' keeps the MEDIA_TOO_BIG code');
+    assert.equal(by[label].message, 'Files up to about 2 MB can be kept. This one is bigger.', label + ' keeps the message');
+    assert.equal(by[label].reads, 0, label + ' is refused before any FileReader read starts');
+  }
+  assert.equal(by['exact-limit'].ok, true, 'a data URL of exactly 2,800,000 is still accepted');
+  assert.equal(by['exact-limit'].dataLen, 2800000, 'exact-limit data URL length');
+  assert.equal(by['small-text'].ok, true, 'small valid attachment is accepted');
+  assert.equal(by['small-text'].mime, 'text/plain');
+  assert.equal(by['small-text'].dataPrefix, 'data:text/plain;base64,aGVsbG8');
+  assert.equal(by['small-text'].dataLen, 31);
+  assert.equal(by['small-no-type'].ok, true, 'small typeless attachment is accepted');
+  assert.equal(by['small-no-type'].mime, 'application/octet-stream');
+  assert.equal(by['small-png'].ok, true, 'small valid image is accepted');
+  assert.ok(by['small-png'].dataLen <= 2800000, 'small png within the limit');
+  assert.equal(by['large-shrinkable-bmp'].ok, true, 'large shrinkable image is still accepted after shrinking');
+  assert.equal(by['large-shrinkable-bmp'].mime, 'image/jpeg');
+  assert.ok(by['large-shrinkable-bmp'].dataLen <= 2800000, 'shrunk image within the limit');
+  assert.equal(by['large-shrinkable-bmp'].reads, 0, 'large shrinkable image is never read as a data URL');
+  assert.deepEqual(errors, [], 'no page errors');
+  console.log('PASS B26: oversized attachments are refused with zero FileReader reads; exact-limit, small and large-shrinkable attachments are still accepted.');
+} finally {
+  await browser.close();
+}
