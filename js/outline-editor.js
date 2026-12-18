@@ -1359,7 +1359,7 @@
     U.record.start(t, {
       redraw: function () { me.redrawRow(t.id); },
       done: function (a) {
-        t.a = { dur: a.dur };
+        t.a = a.mime ? { dur: a.dur, mime: a.mime } : { dur: a.dur };
         me.markPlain(t);
         me.finishBlock(id, true);
         var saved = me.save(t.id, ['title', 'a', 'plain']);

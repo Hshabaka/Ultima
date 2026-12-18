@@ -9,7 +9,15 @@
   var U = window.Ultima, store = U.store;
   var errs = {}, pend = {}, busy = null, again = false;
 
-  function path(id) { return '/records/' + id + '.webm'; }
+  /* The stored name follows the recording's actual type (Safari: .m4a);
+     a recording with no type on its line is a legacy .webm. */
+  function path(id, mime) { return '/records/' + id + '.' + U.blob.extForMime(mime); }
+  /* Where a recording may live: its typed name first, then the legacy .webm
+     name older versions gave every recording whatever its real format. */
+  function paths(id, mime) {
+    var p = path(id, mime), legacy = '/records/' + id + '.webm';
+    return p === legacy ? [p] : [p, legacy];
+  }
   function same(a, b) {
     var x = U.blob.toBytes(a), y = U.blob.toBytes(b);
     if (x.length !== y.length) return false;
@@ -37,7 +45,7 @@
 
   /* Write to one store and check the copy: by hash when the upload answer carries one (no download), else by reading it back. */
   async function put(R, id, data) {
-    var p = path(id), m;
+    var p = path(id, U.blob.mimeOf(data)), m;   /* the waiting copy's own type names the file */
     try { m = await R.api.upload(p, data, null); }
     catch (e) {
       if (e.kind !== 'conflict') throw e;                    /* already there: replace it */
@@ -54,10 +62,12 @@
   function waiting() { return store.queueAll().then(function (a) { return a.filter(function (x) { return x.nid; }); }); }
 
   async function moveOld() {
-    var old = (await store.list('/records/')).filter(function (r) { return /\.webm$/i.test(r.path) && !r.deleted && r.content; });
+    var old = (await store.list('/records/')).filter(function (r) { return U.blob.mimeForPath(r.path) && !r.deleted && r.content; });
     for (var i = 0; i < old.length; i++) {
-      var id = old[i].path.replace(/^.*\//, '').replace(/\.webm$/i, '');
-      await store.addQueue({ nid: id, data: old[i].content });   /* kept in the waiting list first, then dropped from the file store */
+      var id = old[i].path.replace(/^.*\//, '').replace(/\.[a-z0-9]+$/i, '');
+      /* the file's extension is the type of record: retype the waiting copy to match */
+      var data = String(old[i].content).replace(/^data:[^;,]*/, 'data:' + U.blob.mimeForPath(old[i].path));
+      await store.addQueue({ nid: id, data: data });   /* kept in the waiting list first, then dropped from the file store */
       await store.remove(old[i].path);
     }
     return old.length;
@@ -108,12 +118,14 @@
 
     /* The recording as a data URL (waiting copy first, else the cloud), or null.
        Used by Backup's include-recordings export; never deletes anything. */
-    fetchData: async function (id) {
+    fetchData: async function (id, mime) {
       var w = (await waiting()).filter(function (x) { return x.nid === id; })[0];
       if (w && w.data) return w.data;
-      var rs = liveStores();
+      var rs = liveStores(), ps = paths(id, mime);
       for (var i = 0; i < rs.length; i++) {
-        try { return (await rs[i].api.download(path(id))).text; } catch (e) { /* try the next store */ }
+        for (var j = 0; j < ps.length; j++) {
+          try { return (await rs[i].api.download(ps[j])).text; } catch (e) { /* try the next name/store */ }
+        }
       }
       return null;
     },
@@ -140,31 +152,38 @@
     },
 
     /* A blob URL of the audio, or null with a reason in note(id). */
-    url: async function (id) {
+    url: async function (id, mime) {
       var w = (await waiting()).filter(function (x) { return x.nid === id; })[0];
       var data = w && w.data;
       if (!data) {
-        var rs = liveStores(), why = rs.length ? 'Could not load the audio.' : 'Connect Dropbox or OneDrive to play it.';
+        var rs = liveStores(), ps = paths(id, mime), why = rs.length ? 'Could not load the audio.' : 'Connect Dropbox or OneDrive to play it.';
         for (var i = 0; i < rs.length && !data; i++) {
-          try { data = (await rs[i].api.download(path(id))).text; }
-          catch (e) { why = e.kind === 'network' ? 'No connection. The audio is in your cloud.' : e.kind === 'notfound' ? 'The audio is not in your cloud.' : 'Could not load the audio.'; }
+          for (var j = 0; j < ps.length && !data; j++) {
+            try { data = (await rs[i].api.download(ps[j])).text; }
+            catch (e) { why = e.kind === 'network' ? 'No connection. The audio is in your cloud.' : e.kind === 'notfound' ? 'The audio is not in your cloud.' : 'Could not load the audio.'; }
+          }
         }
         if (!data) { errs[id] = why; return null; }
       }
       delete errs[id];
-      return URL.createObjectURL(new Blob([U.blob.toBytes(data)], { type: 'audio/webm' }));
+      /* Play as what it was recorded as: the line's type wins (it also corrects
+         a legacy .webm name), then the fetched copy's own type. */
+      var type = U.blob.cleanMime(mime) || U.blob.mimeOf(data) || 'audio/webm';
+      return URL.createObjectURL(new Blob([U.blob.toBytes(data)], { type: type }));
     },
 
     /* Delete from the cloud and the waiting list (the caller already hides it on screen and runs this in the background).
        Resolves false when a store could not be reached: a copy that was still waiting on this device is put back, so nothing is lost. */
-    remove: async function (id) {
+    remove: async function (id, mime) {
       if (busy) await busy;                                /* let a running upload finish first, so it cannot bring the file back */
       var q = (await waiting()).filter(function (x) { return x.nid === id; });
       for (var i = 0; i < q.length; i++) await store.queueRemove(q[i].id);
-      var rs = liveStores(), ok = !anyPaused();
+      var rs = liveStores(), ps = paths(id, mime), ok = !anyPaused();
       for (var j = 0; j < rs.length; j++) {
-        try { await rs[j].api.remove(path(id), null); }
-        catch (e) { if (e.kind !== 'notfound') ok = false; }
+        for (var k = 0; k < ps.length; k++) {              /* typed name and any legacy .webm copy */
+          try { await rs[j].api.remove(ps[k], null); }
+          catch (e) { if (e.kind !== 'notfound') ok = false; }
+        }
       }
       if (!ok) {
         for (var k = 0; k < q.length; k++) await store.addQueue({ nid: id, data: q[k].data });

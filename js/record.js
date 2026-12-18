@@ -1,5 +1,7 @@
-/* Voice records: a line carries a recording ({ a: { dur } }). The audio is kept in the cloud only (audio.js).
-   Recording is Opus in WebM (mono, 24 kbps). */
+/* Voice records: a line carries a recording ({ a: { dur, mime } }). The audio is kept in the cloud only (audio.js).
+   Recording asks for Opus in WebM (mono, 24 kbps); where that is refused (Safari)
+   the browser's own format is recorded instead and its actual MIME type is kept
+   on the line, so the stored file and playback use that type, not WebM. */
 (function () {
   'use strict';
   var U = window.Ultima;
@@ -79,7 +81,7 @@
     writing = true;
     U.blob.fromBlob(blob).then(function (dataUrl) {
       return U.audio.save(id, dataUrl);
-    }).then(function () { return hooks.done({ dur: dur }); })
+    }).then(function () { return hooks.done({ dur: dur, mime: blob.type.split(';')[0].trim().toLowerCase() || 'audio/webm' }); })
       .catch(function () { hooks.fail(); }).finally(function () { writing = false; });
   }
 
@@ -108,7 +110,7 @@
     stopPlay();
     var generation = playGeneration;
     loading = node.id;
-    U.audio.url(node.id).then(function (url) {
+    U.audio.url(node.id, node.a && node.a.mime).then(function (url) {
       if (generation !== playGeneration) { if (url) URL.revokeObjectURL(url); return; }
       loading = null;
       if (!url) { hooks.redraw(); return; }

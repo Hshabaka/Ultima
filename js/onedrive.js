@@ -22,7 +22,7 @@
   function fail(kind, msg) { var e = new Error(msg || kind); e.kind = kind; return e; }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function isSynced(path) { return !/^\/cloud files(?:\/|$)/i.test(path) && /\.json$/i.test(path); }
-  function isBin(path) { return /\.webm$/i.test(path); }
+  function isBin(path) { return !!(U.blob && U.blob.mimeForPath(path)); }   /* a recording file, whatever format it was recorded in */
 
   /* path <-> the one flat name used in OneDrive */
   function enc(path) {
@@ -178,7 +178,7 @@
       var m = known && known.rev ? known : await U.od.meta(path);
       if (!m) throw fail('notfound', 'not found');
       var r = await get(itemUrl(path) + '/content', true);
-      var text = isBin(path) ? await U.blob.fromBlob(new Blob([await r.arrayBuffer()], { type: 'audio/webm' })) : await r.text();
+      var text = isBin(path) ? await U.blob.fromBlob(new Blob([await r.arrayBuffer()], { type: U.blob.mimeForPath(path) })) : await r.text();
       var after = await U.od.meta(path);
       if (!after || after.rev !== m.rev) throw fail('conflict', 'OneDrive file changed while reading');
       return { text: text, rev: m.rev, modified: m.modified };

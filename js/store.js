@@ -226,6 +226,45 @@
       for (var k = 0; k < bin.length; k++) b[k] = bin.charCodeAt(k);
       return b;
     },
+    /* Recording type <-> file extension. Chrome/Firefox record WebM/Opus,
+       Safari records MP4; the stored name and the playback type must follow
+       the actual recording, never assume WebM. Legacy recordings (no type
+       recorded) keep the old .webm name. */
+    cleanMime: function (mime) {
+      var m = String(mime || '').split(';')[0].trim().toLowerCase();
+      return /^audio\/[a-z0-9][a-z0-9.+-]*$/.test(m) ? m : '';
+    },
+    extForMime: function (mime) {
+      var m = U.blob.cleanMime(mime);
+      var map = {
+        'audio/webm': 'webm', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a',
+        'audio/mpeg': 'mp3', 'audio/ogg': 'ogg', 'audio/opus': 'opus',
+        'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/aac': 'aac',
+        'audio/flac': 'flac', 'audio/3gpp': '3gp', 'audio/amr': 'amr'
+      };
+      if (map[m]) return map[m];
+      var sub = m.slice('audio/'.length).replace(/^x-/, '');
+      return /^[a-z0-9]+$/.test(sub) ? sub : 'webm';
+    },
+    mimeForExt: function (ext) {
+      var map = {
+        webm: 'audio/webm', m4a: 'audio/mp4', mp4: 'audio/mp4',
+        mp3: 'audio/mpeg', ogg: 'audio/ogg', opus: 'audio/opus',
+        wav: 'audio/wav', aac: 'audio/aac', flac: 'audio/flac',
+        '3gp': 'audio/3gpp', amr: 'audio/amr'
+      };
+      return map[String(ext || '').toLowerCase()] || '';
+    },
+    /* The MIME type a data URL declares ('' when it declares none). */
+    mimeOf: function (dataUrl) {
+      var m = /^data:([^;,]*)/.exec(String(dataUrl || ''));
+      return m ? U.blob.cleanMime(m[1]) : '';
+    },
+    /* The MIME type a recording path's extension stands for. */
+    mimeForPath: function (path) {
+      var m = /\.([a-z0-9]+)$/i.exec(String(path || ''));
+      return m ? U.blob.mimeForExt(m[1]) : '';
+    },
     /* Blob -> Promise of a data URL */
     fromBlob: function (blob) {
       return new Promise(function (resolve, reject) {

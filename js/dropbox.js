@@ -2,7 +2,7 @@
    Small functions over the Dropbox HTTP API. No library. Used only by sync.js.
    Paths are relative to the app folder ("/lists/groceries.json"). The Dropbox key is app-folder only,
    so the app folder is Dropbox's root for us.
-   Only ".json" files are synced. Audio (".webm") is read and written by audio.js through download and upload, never listed.
+   Only ".json" files are synced. Audio ("/records/<id>.<ext>", the extension of its actual format) is read and written by audio.js through download and upload, never listed.
 
    Every call goes through call(), which:
    - refreshes the token once on a 401,
@@ -16,7 +16,7 @@
   function fail(kind, msg) { var e = new Error(msg || kind); e.kind = kind; return e; }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
   function isSynced(path) { return !/^\/cloud files(?:\/|$)/i.test(path) && /\.json$/i.test(path); }
-  function isBin(path) { return /\.webm$/i.test(path); }
+  function isBin(path) { return !!(U.blob && U.blob.mimeForPath(path)); }   /* a recording file, whatever format it was recorded in */
 
   /* The Dropbox-API-Arg header must be plain ASCII: escape everything else. */
   function argHeader(o) {
@@ -125,7 +125,7 @@
         });
       });
       var m = JSON.parse(r.headers.get('Dropbox-API-Result') || '{}');
-      if (isBin(path)) return { text: await U.blob.fromBlob(new Blob([await r.arrayBuffer()], { type: 'audio/webm' })), rev: m.rev, modified: m.server_modified };
+      if (isBin(path)) return { text: await U.blob.fromBlob(new Blob([await r.arrayBuffer()], { type: U.blob.mimeForPath(path) })), rev: m.rev, modified: m.server_modified };
       return { text: await r.text(), rev: m.rev, modified: m.server_modified };
     },
 

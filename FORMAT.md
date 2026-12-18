@@ -21,7 +21,7 @@ this repository. Paths below are logical paths relative to that app folder.
 | `/home-tabs.json` | the Home tab list | yes |
 | `/media/<id>.json` | one attached image/file, base64 inside | yes |
 | `/cloud-links/<provider>-<sha256>.json` | one saved cloud-file link | yes |
-| `/records/<nodeId>.webm` | voice audio for one node | **no** — cloud only, see below |
+| `/records/<nodeId>.<ext>` | voice audio for one node, extension of its actual format (`.webm`, `.m4a`, …) | **no** — cloud only, see below |
 | `/cloud files/…` | the user's own uploaded cloud files | **no** — never app data |
 
 Sync carries **only `.json` files, as text**, and never anything under
@@ -49,7 +49,7 @@ path becomes one file name:
 Example: `/nodes/abc.json` → `nodes~abc.json`; `/home-tabs.json` →
 `home-tabs.json`. Decoding reverses it: `~` → `/`, then `%XX` → the character.
 Because `%` and `~` themselves are encoded, the mapping is unambiguous.
-Voice audio flattens the same way: `/records/<id>.webm` → `records~<id>.webm`.
+Voice audio flattens the same way: `/records/<id>.m4a` → `records~<id>.m4a`.
 
 ## Versioning: `v` and never-downgrade
 
@@ -125,7 +125,8 @@ node `t:"rec"` → absent (legacy recording line, see migrations).
   is the built-in Tasks hub, not a stored tab.
 - Cloud-link file name: `<provider>-<sha256 hex of the provider item id>`,
   provider `od` (OneDrive) or `dbx` (Dropbox).
-- A recording's file name is its node's id: `/records/<nodeId>.webm`.
+- A recording's file name is its node's id plus the extension of the format it was
+  recorded in: `/records/<nodeId>.webm`, `/records/<nodeId>.m4a` (Safari), …
 
 ## Node — `/nodes/<id>.json`
 
@@ -152,7 +153,7 @@ One file per page, folder or line. The tree is built on the device from
 | `img` | string | `img` lines: media id in `/media/` |
 | `cloud` | object | `cloud` lines: a cloud item reference (shape below) |
 | `fl` | array | fields typed on the line itself: `{id, name, type, value}`, type one of `text`, `date`, `number`, `url`; a date value uses the date encoding below |
-| `a` | object | voice recording on the line: `{dur}` duration in seconds; audio is `/records/<id>.webm` in the cloud |
+| `a` | object | voice recording on the line: `{dur, mime}` duration in seconds and the recorded MIME type (absent on legacy recordings, which are WebM); audio is `/records/<id>.<ext>` in the cloud, extension following `mime` |
 | `lk` | true, absent = unlocked | page lock: content of this page is not editable |
 | `dt` | number | when deleted, ms since epoch; pages deleted together share it. Only meaningful with `deleted:true` |
 | `tab` | string | root lines: Home tab id; absent/`""` = Not defined, `"tasks"` = Tasks hub |
@@ -276,15 +277,17 @@ file after its line is removed:
 `place` is where the line last lived (a breadcrumb, ≤280 chars), shown in the
 Saved links list.
 
-## Voice records — `/records/<nodeId>.webm`
+## Voice records — `/records/<nodeId>.<ext>`
 
-Raw WebM/Opus audio bytes, one per node that carries `a:{dur}`. This is the
-one content type with no `v`: it is opaque bytes, and its metadata (duration)
-lives in the node file. Audio is **not synced** through the device store: it
+Raw audio bytes in the format the recording browser produced (WebM/Opus where
+available, MP4 on Safari), one per node that carries `a:{dur, mime}`. The file
+extension follows `a.mime` (`.webm`, `.m4a`, …); a recording with no `mime` is
+a legacy `.webm`. This is the one content type with no `v`: it is opaque
+bytes, and its metadata (duration, type) lives in the node file. Audio is **not synced** through the device store: it
 uploads straight to every connected store's app folder and is fetched into
 memory to play. Until an upload is verified, the audio waits on the device
 (a device-local queue, exported under `queue/` in a raw export). Older
-versions kept waiting audio as `/records/<id>.webm` records in the device
+versions kept waiting audio as `/records/<id>.<ext>` records in the device
 store with base64 data-URL content; those migrate into the waiting queue and
 are still accepted on import.
 
@@ -296,7 +299,7 @@ Export (Settings → Backup) writes a zip whose first entry is
 ```json
 {"app":"ultima","kind":"full","format":1,"v":1,"created":"2026-12-12T21:00:00.000Z",
  "raw":{"files":[{"path":"/nodes/…","entry":"raw/files/nodes/…","size":123,"crc32":"…"}],
-        "queue":[{"nid":"…","entry":"raw/queue/….webm","size":123,"crc32":"…"}],
+        "queue":[{"nid":"…","entry":"raw/queue/….m4a","size":123,"crc32":"…"}],
         "counts":{…}},
  "markdown":{"counts":{…}},"notes":[…]}
 ```
@@ -311,7 +314,7 @@ Export (Settings → Backup) writes a zip whose first entry is
 - `raw/files…` entries are the local files **exactly as stored** (newer-format
   and unreadable files included, byte for byte); pending deletions are counted
   in `counts`, not included, so they stay deleted. `raw/queue/…` holds
-  waiting recordings as real `.webm` files. In a `raw`-only zip the `raw/`
+  waiting recordings as real audio files, named with their format's extension. In a `raw`-only zip the `raw/`
   prefix is dropped and `files`/`queue`/`counts` also sit at the top level.
 - `markdown/…` is a readable copy (index/tags/deleted pages, media and
   on-device recordings as real files); it is not importable. Cloud-only audio
