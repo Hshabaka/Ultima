@@ -176,6 +176,8 @@ try {
       assert.equal(await dial.isVisible(), true, 'Home click keeps the handoff covered until Home has rendered');
       await p.locator('#view .home-composer .abin').waitFor();
       await dial.waitFor({state:'hidden'});
+      await p.waitForTimeout(350);
+      assert.equal(await dial.isVisible(), false, 'a stationary pointer must not reopen the shortcuts after clicking Home');
     }
     await p.waitForURL(url => !url.hash);
     await choose('Search'); await search.fill('orchard');
