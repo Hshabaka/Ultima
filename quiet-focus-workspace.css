@@ -226,11 +226,11 @@ body:has(.hts-mouse:not([hidden],.hts-reveal)) #bbar::before {visibility:hidden;
   }
   body:has(#signin.on) #bbar::before,
   body:has(#signin.on) #bbar > .rbtn:not(#homebtn),
-  body:has(#view > .home-overview) #hbar #pathbox,
   .home-overview > :not(.home-composer),
   .home-composer .abtarget,
   #sets .navorder,
   body:has(.home-overview)::before {display:none;}
+  body:has(#view > .home-overview) #hbar #pathbox {visibility:hidden;}
   body:has(#signin.on) #view {padding-bottom:calc(var(--view-bottom) + var(--compact-dock-lift) - env(safe-area-inset-bottom));}
   body:has(#signin.on) #view:has(>.gwrap) {padding-bottom:calc(var(--compact-dock-bottom) + var(--nav-home-height));}
   body:has(#signin.on):not(.kbopen,:has(.home-overview, .gwrap))::before {

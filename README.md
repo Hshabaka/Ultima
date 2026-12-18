@@ -42,7 +42,7 @@ One page app. Live at https://hshabaka.github.io/Ultima/
 - `js/guard.js` - pure data-safety decisions: account identity comparison, empty-folder and mass-delete thresholds, conflict-backup keeping window
 - `js/sync.js` - sync engine, the data API views use, status text, paused-store decisions and conflict backups
 - `js/tree.js` - the tree of user-created pages and folders (/nodes/<id>.json, flat id-based)
-- `js/outline.js` - the list of lines used by Home and by the items of every page
+- `js/outline-editor.js` - the list of lines used by Home and by the items of every page
 - `js/home.js` - the landing when signed in
 - `js/itempage.js` - the screen a bullet opens (#/p/<id>)
 - `js/search.js` - one box that looks through everything at once
