@@ -72,7 +72,8 @@ try {
       await finger.send('Input.dispatchTouchEvent', { type:'touchStart', touchPoints:[{ x, y }] });
       const choice = p.locator('.hts-tool').filter({ hasText:name });
       await choice.waitFor();
-      await finger.send('Input.dispatchTouchEvent', { type:'touchMove', touchPoints:[{ x:x + ({Tags:-56, Graph:0, Search:56})[name], y:y + 12 }] });
+      const vertex = await choice.boundingBox();
+      await finger.send('Input.dispatchTouchEvent', { type:'touchMove', touchPoints:[{ x:vertex.x + vertex.width/2, y:vertex.y + vertex.height/2 }] });
       await choice.and(p.locator('.hot')).waitFor();
       await finger.send('Input.dispatchTouchEvent', { type:'touchEnd', touchPoints:[] });
       await p.locator('#home-tab-dial').waitFor({ state:'hidden' });

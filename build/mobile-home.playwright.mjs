@@ -25,7 +25,7 @@ async function boot(width, zoom = 100, touch = true, height = 820) {
 }
 const center = async node => { const r = await node.boundingBox(); assert(r); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
 const dial = p => p.locator('.hts-dial');
-const tool = (p, label) => p.locator('.hts-tool').filter({ hasText: label });
+const tool = (p, label) => p.locator('.hts-geo-vertex.hts-tool').filter({ hasText: label });
 async function touchp(ctx, p) {
   const cdp = await ctx.newCDPSession(p);
   const dispatch = (type, pt) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pt ? [pt] : [] });
@@ -67,6 +67,7 @@ async function mobile(width, zoom, height) {
     { id: 'work', name: 'Work', icon: 'briefcase', tint: 'blue', order: 1 },
   ] })));
   assert.equal(await p.locator('#bbar .rbtn:visible').count(), 1);
+  await p.locator('#homebtn .geo-network[data-corners="6"]').waitFor();
   assert.equal(await p.locator('.home-head, .home-pane, .htabs, .abtarget').and(p.locator(':visible')).count(), 0);
   assert(await p.locator('#hbar .ultima-brand').isVisible());
   assert(await p.getByRole('button', { name: 'Alerts' }).isVisible());
@@ -82,11 +83,13 @@ async function mobile(width, zoom, height) {
   async function assertDock(expected) {
     const b = await home.boundingBox();
     assert(b && Math.abs(height - b.y - b.height - 17) < 2, 'Home uses the lower dock');
-    const band = await p.evaluate(() => {
-      const css = getComputedStyle(document.body, '::before');
-      return css.display === 'none' ? 0 : parseFloat(css.height) * (Number(document.documentElement.style.zoom) || 1);
-    });
-    assert(b.y >= height - band - 1 && b.y + b.height <= height, 'Home fits inside the visible bottom bar');
+    const surface = await p.evaluate(() => ({
+      band:getComputedStyle(document.body, '::before').display,
+      home:getComputedStyle(document.getElementById('homebtn')).backgroundColor,
+      outline:getComputedStyle(document.getElementById('homebtn')).borderColor
+    }));
+    assert.deepEqual(surface,{band:'none',home:'rgba(0, 0, 0, 0)',outline:'rgba(0, 0, 0, 0)'});
+    assert(b.y + b.height <= height, 'Home target is fully in the viewport');
     if (expected) assert(Math.abs(b.y - expected.y) < 1, 'Home holds the same dock position on every route');
     return b;
   }
@@ -94,20 +97,31 @@ async function mobile(width, zoom, height) {
   if (width === 390 && zoom === 100) await shots(p, 'Home-idle');
   const start = await tap.start();
   const origin = await center(p.locator('.hts-start-dot'));
-  const panel = await center(p.locator('.hts-compact-panel'));
-  assert(Math.hypot(panel.x - origin.x, panel.y - origin.y) < 1.2, 'visible dot sits in the center of the panel');
-  const apex = await center(p.locator('.hts-home-choice'));
-  assert(Math.abs(start.x - width / 2) < 1, 'Home is at the physical center of the screen');
-  assert(Math.abs(apex.x - origin.x) < 1 && apex.y < origin.y && origin.y < start.y, 'Home at the apex; visible origin is separate');
-  const choices = await Promise.all(['Tags', 'Graph', 'Search'].map(name => center(tool(p, name).locator('.hts-tool-icon'))));
-  assert(choices[0].x < choices[1].x && choices[1].x < choices[2].x, 'physical left/center/right order');
-  assert(Math.abs(choices[1].x - origin.x) < 1, 'Graph is under the visible origin');
-  for (const target of choices) assert(target.y > origin.y && target.y + 28 <= height);
+  const hub = await center(p.locator('.hts-geo-center'));
+  assert(Math.hypot(hub.x - origin.x, hub.y - origin.y) < 1.2);
+  assert(Math.abs(start.x - width / 2) < 1);
   const cards = dial(p).locator('.hts-choice');
   assert.deepEqual(await cards.allTextContents(), ['Not defined', 'Work', 'Tasks']);
-  assert.equal(await dial(p).locator('line.hts-compact-guide').count(), 7);
-  const tabCenters = await Promise.all((await cards.all()).map(center));
-  assert(tabCenters[0].x < apex.x && apex.x < tabCenters[1].x && tabCenters[1].x < tabCenters[2].x);
+  assert.equal(await dial(p).locator('line.hts-compact-guide').count(), 6);
+  async function assertVertices(total) {
+    const shapes = await dial(p).evaluate(box => {
+      const root=box.getBoundingClientRect();
+      const pts=Array.from(box.querySelector('.hts-geo-perimeter').points, p => [root.left+p.x,root.top+p.y]);
+      const icons=Array.from(box.querySelectorAll('.hts-geo-vertex .hts-tool-icon'), el => el.getBoundingClientRect().toJSON());
+      const labels=Array.from(box.querySelectorAll('.hts-geo-vertex > :is(bdi, span:last-child)'), el => el.getBoundingClientRect().toJSON());
+      return {pts,icons,labels,w:innerWidth,h:innerHeight};
+    });
+    assert.equal(shapes.pts.length,total);
+    assert.equal(shapes.icons.length,total);
+    shapes.icons.forEach((b,i)=>assert(Math.hypot(b.x+b.width/2-shapes.pts[i][0],b.y+b.height/2-shapes.pts[i][1]) < 2));
+    const boxes=[...shapes.icons,...shapes.labels];
+    boxes.forEach((a,i)=>{
+      assert(a.left>=0 && a.top>=0 && a.right<=shapes.w+.5 && a.bottom<=shapes.h+.5);
+      boxes.slice(i+1).forEach(b=>assert(a.right<=b.left+1||b.right<=a.left+1||a.bottom<=b.top+1||b.bottom<=a.top+1));
+    });
+  }
+  await assertVertices(6);
+  assert.equal(await home.locator('.geo-network').getAttribute('data-network-beat'),'1', 'reduced motion freezes the graph');
   if (width === 390 && zoom === 100) await shots(p, 'Home-held');
   await tap.release();
   await dial(p).waitFor({ state: 'hidden' });
@@ -120,17 +134,15 @@ async function mobile(width, zoom, height) {
     await assertDock(resting);
     await home.tap(); await p.waitForURL(u => !u.hash); await homeMounted();
   }
-  for (const [name, dx] of [['Graph', 0], ['Search', 56], ['Tags', -56]]) {
-    const touch = await tap.start();
-    const endY = touch.y + 12;
-    assert(endY <= height - 12, 'the entire stroke stays away from the bottom edge');
-    await tap.slide({ x: touch.x + dx, y:endY });
-    assert.equal(await tool(p, name).evaluate(node => node.classList.contains('hot')), true);
+  for (const name of ['Graph', 'Search', 'Tags']) {
+    await tap.start();
+    await tap.move(tool(p, name));
+    assert(await tool(p, name).evaluate(node => node.classList.contains('hot')));
     await tap.release(); await p.waitForURL('**/#/' + name.toLowerCase());
     await dial(p).waitFor({ state: 'hidden' });
     await assertDock(resting);
   }
-  await tap.start(); await tap.move(p.locator('.hts-home-choice')); await tap.release();
+  await tap.start(); await tap.move(p.locator('.hts-geo-center')); await tap.release();
   await p.waitForURL(u => !u.hash);
   await home.tap(); await p.waitForURL(u => !u.hash); await homeMounted();
   await input.fill('Synthetic line from compact Home'); await input.press('Enter');
@@ -168,9 +180,11 @@ async function mobile(width, zoom, height) {
     })));
     const touch = await tap.start();
     assert.equal(await cards.count(), 5);
+    await assertVertices(8);
     await tap.slide({x: width - 17, y: touch.y});
     await p.waitForFunction(() => document.querySelector('.hts-page').textContent.startsWith('2 / 2'));
     assert.deepEqual(await cards.allTextContents(), ['Review tab 4', 'Review tab 5', 'Tasks']);
+    await assertVertices(6);
     await tap.move(cards.nth(0)); await tap.release();
     await p.waitForURL('**/#/h/tab4');
     await dial(p).waitFor({ state: 'hidden' });
@@ -188,7 +202,7 @@ try {
   assert(await p.locator('.home-pane').isVisible());
   await p.locator('#homebtn').hover();
   await dial(p).waitFor();
-  assert.equal(await p.locator('.hts-tools').count(), 0);
+  assert.equal(await p.locator('.hts-geo-vertex').count(), 0);
   await p.locator('.hts-choice').first().click();
   await p.waitForURL('**/#/h/nd');
   assert.deepEqual(errors, []);
