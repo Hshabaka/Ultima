@@ -10,8 +10,9 @@ deliberate edit to this list, never an accident. Known repo-only files
 are ignored silently.
 
 Size guard: a single served file may not exceed MAX_FILE_BYTES and the
-served total may not exceed MAX_TOTAL_BYTES. CI runs --check and --sizes,
-so crossing a cap fails CI until the cap is raised deliberately here."""
+served total may not exceed MAX_TOTAL_BYTES. --check (already run by CI)
+enforces both caps, so crossing one fails CI until the cap is raised
+deliberately here; --sizes just prints the current total against the cap."""
 import hashlib, json, os, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
