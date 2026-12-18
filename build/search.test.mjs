@@ -145,3 +145,170 @@ test('group by tag: rank kept inside groups, untagged last, pseudo-results suppr
   assert.equal(groups[0].rows.map(r => r.it.id).join(','), 'healthExact,health2');
   assert.equal(groups[2].rows.map(r => r.it.id).join(','), 'plain');
 });
+
+/* Minimal DOM just faithful enough to render the search view and count the
+   listeners it leaves on document/window/the shared search input. */
+class El {
+  constructor(tag) {
+    this.tagName = tag; this.children = []; this.parentNode = null;
+    this.className = ''; this._text = ''; this.attrs = {}; this.listeners = new Map();
+    this.style = { setProperty() {} }; this.hidden = false; this.value = '';
+  }
+  get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+  set textContent(v) { this._text = v == null ? '' : String(v); this.children.forEach(c => { c.parentNode = null; }); this.children = []; }
+  appendChild(c) {
+    if (c.isFragment) { [...c.children].forEach(x => this.appendChild(x)); return c; }
+    if (c.parentNode) c.remove();
+    c.parentNode = this; this.children.push(c); return c;
+  }
+  insertBefore(c, ref) {
+    if (c.parentNode) c.remove();
+    const i = ref ? this.children.indexOf(ref) : -1;
+    c.parentNode = this;
+    if (i < 0) this.children.push(c); else this.children.splice(i, 0, c);
+    return c;
+  }
+  remove() {
+    if (!this.parentNode) return;
+    const i = this.parentNode.children.indexOf(this);
+    if (i >= 0) this.parentNode.children.splice(i, 1);
+    this.parentNode = null;
+  }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
+  addEventListener(type, fn, opts) {
+    if (opts && opts.signal) {
+      if (opts.signal.aborted) return;
+      opts.signal.addEventListener('abort', () => this.removeEventListener(type, fn), { once: true });
+    }
+    if (!this.listeners.has(type)) this.listeners.set(type, new Set());
+    this.listeners.get(type).add(fn);
+  }
+  removeEventListener(type, fn) { const s = this.listeners.get(type); if (s) s.delete(fn); }
+  listenerCount() { let n = 0; this.listeners.forEach(s => { n += s.size; }); return n; }
+  fire(type, props = {}) {
+    const e = Object.assign({ type, target: this, stopPropagation() {}, preventDefault() {} }, props);
+    if (typeof this['on' + type] === 'function') this['on' + type](e);
+    [...(this.listeners.get(type) || [])].forEach(fn => fn(e));
+    return e;
+  }
+  matches(sel) {
+    return sel.split(',').some(s => {
+      s = s.trim();
+      if (s[0] === '.') return this.className.split(/\s+/).includes(s.slice(1));
+      if (s[0] === '[') return s.slice(1, -1) in this.attrs;
+      return this.tagName === s;
+    });
+  }
+  closest(sel) { for (let n = this; n; n = n.parentNode) if (n.matches && n.matches(sel)) return n; return null; }
+  querySelectorAll(sel) {
+    const out = [];
+    const walk = n => n.children.forEach(c => { if (c.matches(sel)) out.push(c); walk(c); });
+    walk(this); return out;
+  }
+  querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
+  focus() { this.focused = true; }
+}
+
+function searchView() {
+  const hbar = new El('div'), hright = new El('div');
+  hbar.appendChild(hright);
+  const document = new El('#document');
+  document.getElementById = id => ({ hbar, hright })[id] || null;
+  document.createElement = tag => new El(tag);
+  document.createDocumentFragment = () => { const f = new El('#fragment'); f.isFragment = true; return f; };
+  document.createTextNode = text => { const t = new El('#text'); t._text = String(text); return t; };
+  const win = new El('#window');
+  const inp = new El('input');
+  let view = null;
+  const Ultima = {
+    el: (tag, text, cls) => { const e = new El(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; },
+    register: v => { view = v; },
+    _renderSeq: 0, current: 'search', searchInput: inp, go() {},
+    tree: { load: async () => ({
+      nodes: { a: { title: 'Dentist', tab: 'work' }, b: { title: 'Dentist done', tab: 'work', cb: 2 } },
+      path: id => [id], visible: () => true }) },
+    tags: { list: async () => [], TDIR: '/tags/', parseData: r => r },
+    data: { list: async () => [], read: async () => { throw new Error('none'); } },
+    home: { load: async () => [{ id: 'work', name: 'Work' }],
+      effectiveTab: (tabs, id) => tabs.find(t => t.id === id) || tabs[0] },
+    outline: { isRealPage: () => true },
+    fields: { svg: () => new El('svg'), text: (f, v) => (v == null ? '' : String(v)) }
+  };
+  const location = { hash: '#/search' };
+  const ctx = {
+    window: Object.assign(win, { Ultima }), document, location,
+    history: { state: {}, replaceState(s) { this.state = s; } },
+    localStorage: { getItem: () => null, setItem() {} },
+    AbortController, setTimeout, clearTimeout
+  };
+  runInNewContext(script('search'), ctx);
+  const counts = () => ({
+    document: document.listenerCount(), window: win.listenerCount(), input: inp.listenerCount()
+  });
+  async function enter() {
+    location.hash = '#/search'; Ultima.current = 'search'; Ultima._renderSeq++;
+    const box = new El('div');
+    await view.render(box);
+    return box;
+  }
+  function leave() {
+    location.hash = '#/home'; Ultima.current = 'home'; Ultima._renderSeq++;
+    win.fire('hashchange');
+  }
+  return { Ultima, document, win, inp, hbar, counts, enter, leave };
+}
+
+test('C02: 100 enter/leave cycles return global listener counts to baseline', async () => {
+  const s = searchView();
+  const baseline = s.counts();
+  assert.deepEqual(baseline, { document: 0, window: 0, input: 0 });
+  for (let i = 0; i < 100; i++) {
+    await s.enter();
+    assert.deepEqual(s.counts(), { document: 2, window: 1, input: 2 }, 'cycle ' + i + ' entered');
+    s.leave();
+    assert.deepEqual(s.counts(), baseline, 'cycle ' + i + ' left');
+  }
+  /* A refresh re-render of the same view must not stack a second set either. */
+  await s.enter(); await s.enter();
+  assert.deepEqual(s.counts(), { document: 2, window: 1, input: 2 }, 're-render');
+  s.leave();
+  assert.deepEqual(s.counts(), baseline, 'after re-render leave');
+});
+
+test('C02: filters and Escape still work while in search, and go quiet after leaving', async () => {
+  const s = searchView();
+  const box = await s.enter();
+  const rows = () => box.querySelectorAll('.srow').length;
+  const filterBtns = () => s.hbar.querySelectorAll('.tkfbtn');
+  s.inp.value = 'dentist';
+  s.inp.fire('input');
+  await new Promise(r => setTimeout(r, 150)); /* the view debounces typing by 100ms */
+  assert.equal(rows(), 2);
+  filterBtns()[2].fire('click'); /* Done toggle: hide completed */
+  assert.equal(rows(), 1);
+  filterBtns()[2].fire('click');
+  assert.equal(rows(), 2);
+  filterBtns()[0].fire('click'); /* scope drop list */
+  assert.equal(s.hbar.querySelectorAll('.abp-row').length, 3); /* All, Tasks, Work */
+  s.document.fire('keydown', { key: 'Escape' }); /* closes the menu, focus back to its button */
+  assert.equal(s.hbar.querySelector('.srchmenu'), null);
+  assert.equal(filterBtns()[0].focused, true);
+  filterBtns()[0].fire('click');
+  s.hbar.querySelectorAll('.abp-row')[2].fire('click'); /* scope = Work */
+  assert.equal(s.hbar.querySelector('.srchmenu'), null);
+  assert.match(filterBtns()[0].title, /Work/);
+  assert.equal(rows(), 2);
+  filterBtns()[0].fire('click');
+  s.document.fire('click', { target: new El('div') }); /* outside tap closes the menu */
+  assert.equal(s.hbar.querySelector('.srchmenu'), null);
+  s.inp.fire('keydown', { key: 'Escape' }); /* clears the query */
+  assert.equal(s.inp.value, '');
+  s.leave();
+  assert.deepEqual(s.counts(), { document: 0, window: 0, input: 0 });
+  s.document.fire('keydown', { key: 'Escape' }); /* nothing left to react, nothing throws */
+  s.inp.value = 'dentist';
+  s.inp.fire('input');
+  await new Promise(r => setTimeout(r, 150));
+  assert.equal(box.querySelectorAll('.srow').length, 0); /* stale input handler is gone */
+});
