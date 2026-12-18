@@ -1,5 +1,5 @@
 {
- "v": "16a4f76767",
+ "v": "352866046b",
  "files": [
   "./",
   "index.html",
@@ -52,7 +52,13 @@
   "js/vendor/pdf.min.js",
   "js/vendor/pdf.worker.part1.txt",
   "js/vendor/pdf.worker.part2.txt",
-  "js/vendor/pdf.worker.part3.txt"
+  "js/vendor/pdf.worker.part3.txt",
+  "js/vendor/wasm/LICENSE_JBIG2",
+  "js/vendor/wasm/LICENSE_OPENJPEG",
+  "js/vendor/wasm/LICENSE_PDFJS_JBIG2",
+  "js/vendor/wasm/LICENSE_PDFJS_OPENJPEG",
+  "js/vendor/wasm/jbig2_nowasm_fallback.js",
+  "js/vendor/wasm/openjpeg_nowasm_fallback.js"
  ],
  "sha256": {
   "index.html": "a988f52da7193439fa73f030c6fe2e73f408008a05b1ab8f38e57c7ec00ec7a8",
@@ -99,13 +105,19 @@
   "js/tasks.js": "3aee05e1fca376d8d4695375533c893b18198a4953f88f1e956e7fa91a509de7",
   "js/theme.js": "7872c3136e964be27b9beba584bc9010282452e0afd378ad90b91db985fe74c5",
   "js/tree.js": "05c1c775a39524551308c9401e9a1b601c1efe884d9777bbe7bef0541c564db6",
-  "js/viewer.js": "db6d015415232b383755b9daeee16c610f26435a74ecef0fb91161f061880489",
+  "js/viewer.js": "f3d33c967724b0c8a5aab95f3f7de203b02c3adfdaae9cc9a66eef005be73ea1",
   "js/zip.js": "df20b921d38e23fc8514fd9548cbdfb5c613f4f4f556b6a4ad8113517619bf4b",
-  "js/vendor/VENDOR.md": "535455969068136a0c9e42c362b3e865f69fc3ab6fc5e6fcf66e58ff0569c6e6",
-  "js/vendor/pdf.min.js": "978fd1b2d134a98e98966186a97777bebf87d8e770dadab1ece3687e21a5aa6c",
-  "js/vendor/pdf.worker.part1.txt": "bb247afed5ee7594bfdeedbe7158e9e3152a25aa8ac09cc5f912481b0cae35d9",
-  "js/vendor/pdf.worker.part2.txt": "3a340b4a268b48609d97c4d1a6f90b1b4650e344848ee0e4ab01c8230469d070",
-  "js/vendor/pdf.worker.part3.txt": "2d235a28379646855858b83f1b3e12bbe05033e7701f0a1a51b2ddf9e26b3cd8",
+  "js/vendor/VENDOR.md": "8749942796c1ad7ad8cb76d09022014a310be211ad6256f4e2760b7502cc305f",
+  "js/vendor/pdf.min.js": "522ad2c83bc8a0010e7f0cc60d0892b77c8d2bf2c9702dc12288311d94270f42",
+  "js/vendor/pdf.worker.part1.txt": "085f2270dda2f489a9f4d9faed237f7c2234362451de0eafb340c4845ace79f5",
+  "js/vendor/pdf.worker.part2.txt": "13218f14e1fecc76164bca5a99ed9832bafd96f57f51c68232679624c0f7096d",
+  "js/vendor/pdf.worker.part3.txt": "84f4a365a699b69a4508172b30306a131a406b78c23f83fc0c139ac08a1db48a",
+  "js/vendor/wasm/LICENSE_JBIG2": "9e66b7f1b934a28b37f3bc4dac97915de1674271e79a0a88182a18ed9731b4d1",
+  "js/vendor/wasm/LICENSE_OPENJPEG": "a6af136f3e15038a666b61f376612a07d9a4e48cb7c01adbf3e33b3f14ab49b6",
+  "js/vendor/wasm/LICENSE_PDFJS_JBIG2": "aad3cce09842e00e9e11ad5e8fef8cc02fbc3a3768fe2f007443b9cee37aaee5",
+  "js/vendor/wasm/LICENSE_PDFJS_OPENJPEG": "717fc62da03292dbb4dd0c8280bd4ce7bb8550dcf31d772bc93455fb50313425",
+  "js/vendor/wasm/jbig2_nowasm_fallback.js": "70150223396487e1ccfef7eac61fc780074ad7fcc9e843b702a8a3bc23107494",
+  "js/vendor/wasm/openjpeg_nowasm_fallback.js": "2855f1590e7fd7abbbf204cd13a5c09d30c92fe2c9313fb72b64aa763fe8b4f3",
   "./": "a988f52da7193439fa73f030c6fe2e73f408008a05b1ab8f38e57c7ec00ec7a8"
  }
 }
