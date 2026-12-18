@@ -96,9 +96,9 @@
       q.placeholder = 'Search pages';
       q.setAttribute('aria-label', 'Search pages');
       var list = el('div', null, 'picklist');
-      var hasTabs = opts.home && opts.tabs && opts.tabs.length;
-      var tabIds = hasTabs ? new Set(opts.tabs.map(function (t) { return t.id; })) : null;
-      var tabbed = hasTabs && matchMedia('(max-width:620px)').matches;
+      /* Move and Reference share the same Home tabs on desktop and mobile. */
+      var tabbed = opts.home && opts.tabs && opts.tabs.length;
+      var tabIds = tabbed ? new Set(opts.tabs.map(function (t) { return t.id; })) : null;
       var activeTab = tabbed ? opts.tabs[0].id : null;
       var tabsBar, moveRoot, moveLabel;
       function choose(id) { finish(id); U.modal.close(); }
@@ -123,7 +123,6 @@
       body.appendChild(list);
       var all = [];
       if (opts.home && !tabbed && !opts.groupsOnly) all.push({ id: '__home', title: 'Home', trail: '', label: 'Home' });
-      if (hasTabs && !tabbed && !opts.groupsOnly) opts.tabs.forEach(function (t) { all.push({ id: '__tab:' + t.id, title: t.name, trail: 'Home', label: 'Home ' + t.name, tab: t.id }); });
       (function walk(parent, trail, tabId) {
         tree.children(parent).forEach(function (n) {
           if (opts.block && opts.block.indexOf(n.id) >= 0) return;   /* a blocked page hides with everything under it */
@@ -152,11 +151,9 @@
       (function expand(parent, depth) {
         kidsOf(parent).forEach(function (n) { if (total <= 60 || depth < 1) openIds[n.id] = true; expand(n.id, depth + 1); });
       })(null, 0);
-      openIds.__home = true;
-      if (opts.tabs) opts.tabs.forEach(function (t) { openIds['__tab:' + t.id] = true; });
-      function treeRow(id, title, depth, isHome, hasKids, tab) {
+      function treeRow(id, title, depth, isHome, hasKids) {
         var b = el('div', null, 'pkrow pktree');
-        var canPick = id !== excludeId && (!opts.groupsOnly || !isHome && !tab);
+        var canPick = id !== excludeId && (!opts.groupsOnly || !isHome);
         if (canPick) { b.setAttribute('role', 'button'); b.tabIndex = 0; }
         b.dataset.depth = String(depth);
         b.classList.add('d' + Math.min(depth, 8));
@@ -169,7 +166,6 @@
         } else ch.disabled = true;
         b.appendChild(ch);
         if (isHome) b.appendChild(icon('home', 'pkhome'));
-        else if (tab) b.appendChild(U.home.ticon(tab, 'pkhome'));
         else b.appendChild(el('span', null, 'pkdot'));
         b.appendChild(el('span', title, 'pkt'));
         if (canPick) {
@@ -193,14 +189,6 @@
         if (tabbed) {
           addPages(null, 0, activeTab);
           if (!list.firstChild) list.appendChild(el('p', 'No pages in this tab.', 'ptext'));
-        } else if (hasTabs) {
-          /* Desktop keeps Home > its tabs > each tab's pages > their sub pages. */
-          list.appendChild(treeRow('__home', 'Home', 0, true, true));
-          if (openIds.__home) opts.tabs.forEach(function (t) {
-            var key = '__tab:' + t.id, has = kidsOf(null, t.id).length > 0;
-            list.appendChild(treeRow(key, t.name, 1, false, has, t));
-            if (has && openIds[key]) addPages(null, 2, t.id);
-          });
         } else {
           if (opts.home) list.appendChild(treeRow('__home', 'Home', 0, true, false));
           addPages(null, opts.home ? 1 : 0);
@@ -442,6 +430,17 @@
   };
   P.flushAll = function () { for (var id in this.timers) this.flush(id); };
 
+  /* Desktop Home shows an editor for new slash blocks, not a second copy of saved lines. */
+  P.hideSavedHomeBlock = async function (n) {
+    if (!n._homeBlock || !matchMedia('(hover:hover) and (pointer:fine)').matches) return;
+    this.flush(n.id);
+    await queue;
+    var row = this.rowOf(n.id), item = row && row.parentNode;
+    if (n._fromBar || n._pendingBlock || failures.has(n.id) || (item && item.contains(document.activeElement))) return;
+    delete n._homeBlock;
+    if (item) { item.classList.remove('home-block-line'); this.connect(); }
+  };
+
   /* ---------- tree reads on the in-memory nodes ---------- */
   function byOrder(a, b) { return a.order - b.order || (a.id < b.id ? -1 : 1); }
   P.kids = function (parent) {
@@ -640,7 +639,14 @@
   P.item = function (n) {
     var me = this, item = el('div', null, 'oitem');
     item.dataset.id = n.id;
-    if (n._homeBlock && (!n._fromBar || (U.record && U.record.recording() === n.id))) item.classList.add('home-block-line');
+    if (n._homeBlock && (!n._fromBar || (U.record && U.record.recording() === n.id))) {
+      item.classList.add('home-block-line');
+      item.addEventListener('blur', function (e) {
+        if (item.contains(e.relatedTarget) || (me.menu && me.menu.id === n.id)) return;
+        /* Let field change handlers finish queuing the value save and repaint before checking focus. */
+        requestAnimationFrame(function () { me.hideSavedHomeBlock(n); });
+      }, true);
+    }
     var line = el('div', null, 'oline');
     line.tabIndex = -1;
     var tags = this.tagsOf(n.id), rows = this.fieldRows(n), kids = this.kids(n.id);
@@ -1279,6 +1285,7 @@
         me.finishBlock(id, true);
         var saved = me.save(t.id, ['title', 'a', 'plain']);
         if (me.host.isConnected) me.redrawRow(t.id);
+        me.hideSavedHomeBlock(t);
         return saved;
       },
       fail: function () {
@@ -1300,6 +1307,8 @@
     this.finishBlock(id, true);
     this.markPlain(t);
     this.save(t.id, ['title', 't', 'ref', 'parent', 'order', 'plain']);
+    await this.hideSavedHomeBlock(n);
+    if (n !== t) await this.hideSavedHomeBlock(t);
     this.draw();
   };
   P.doFile = function (id) {
@@ -1322,6 +1331,8 @@
         me.markPlain(t);
         me.finishBlock(id, true);
         me.save(t.id, ['title', 't', 'img', 'parent', 'order', 'plain']);
+        await me.hideSavedHomeBlock(n);
+        if (n !== t) await me.hideSavedHomeBlock(t);
         me.draw();
       } catch (e) {
         if (e.code === 'MEDIA_TOO_BIG') await U.modal.ask('File too big', e.message, [{ label: 'OK', value: 'ok', primary: true }], 'ok');
@@ -1341,6 +1352,8 @@
     var t = this.special_at(id, { t: 'cloud', cloud: value, title: value.name });
     this.markPlain(t); this.finishBlock(id, true);
     await this.save(t.id, ['title', 't', 'cloud', 'parent', 'order', 'plain']);
+    await this.hideSavedHomeBlock(n);
+    if (n !== t) await this.hideSavedHomeBlock(t);
     this.draw();
   };
 
@@ -1353,6 +1366,14 @@
     var pos = ta.selectionStart, end = ta.selectionEnd;
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
+      if (n._homeBlock && !n._fromBar && matchMedia('(hover:hover) and (pointer:fine)').matches && addbar.parked) {
+        n.title = ta.value;
+        this.flush(id);
+        this.save(id, ['title']);
+        addbar.inp.focus({ preventScroll: true });
+        this.hideSavedHomeBlock(n);
+        return;
+      }
       var before = ta.value.slice(0, pos), after = ta.value.slice(end);
       n.title = before;
       this.flush(id);
