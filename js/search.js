@@ -3,7 +3,6 @@
   'use strict';
   var U = window.Ultima, el = U.el;
   var PAGE = 50;
-  var PROMPT = 'Search across all tabs, folders, tasks, tags and fields.';
 
   /* Arabic-aware folding: hamza/alef variants, taa marbuta, alef maksura,
      diacritics and tatweel, and Arabic-Indic digits all match their plain form,
@@ -342,7 +341,8 @@
     var inp = U.searchInput || el('input');
     inp.value = (history.state && history.state.searchQuery) || '';
     var list = el('div', null, 'srchres');
-    var note = el('p', PROMPT, 'srchnote');
+    var note = el('p', null, 'srchnote');
+    note.hidden = true;
     var filters = el('div', null, 'srchfilters');
     var menuSlot = el('div', null, 'srchmenuslot');
     wrap.appendChild(menuSlot); wrap.appendChild(note); wrap.appendChild(list);
@@ -467,7 +467,7 @@
       list.textContent = '';
       var q = inp.value, w = words(q);
       if (!w.length) {
-        note.textContent = PROMPT; note.hidden = false;
+        note.hidden = true;
         recents().forEach(function (r) {
           var row = el('button', null, 'srow srecent');
           row.type = 'button';
