@@ -1,5 +1,5 @@
 {
- "v": "fa70edf611",
+ "v": "a72e552d91",
  "files": [
   "./",
   "index.html",
@@ -85,7 +85,7 @@
   "js/onedrive.js": "0735823bc4f1f4e252951dae383fefd1344e80ee25d0287f115d0bd261cb9348",
   "js/outline-editor.js": "39fe40972b5d59f2c12f1b37b2f64e59d8a8e60fc8c04409451ced5c6cbd19d7",
   "js/pathbar.js": "f1ccabfcd214b5c4449dd97f165c0ea0ae5c08177675417eac8a6f62b891fb56",
-  "js/pwa.js": "27045f5c11d7672f1c6214c0ae10bc24a5551284601010455cfdbf47b73356c1",
+  "js/pwa.js": "27f768665b59f27b8efd2ff64a6a6dbc1cd30f747160a789b1599f934ed06e19",
   "js/record.js": "6bfba549454a012e9d479673c892df03120e68df2bb3c408fe565777619f02d8",
   "js/registry.js": "65a06c6c2f3fcb78120a005f046bc3d18388b77a7636c39ed6fa0f0e460ecc84",
   "js/remotes.js": "fafa1c08f2a28600ab6450577e6f56c679b75062e947d93553a323ec34d7a08f",
