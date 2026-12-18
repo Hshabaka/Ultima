@@ -68,11 +68,12 @@ try {
     const choose = async name => {
       if (!mobile) { await p.locator('#' + name.toLowerCase() + 'btn').click(); return; }
       const home = await p.locator('#homebtn').boundingBox();
-      await finger.send('Input.dispatchTouchEvent', { type:'touchStart', touchPoints:[{ x:home.x+home.width/2, y:home.y+home.height/2 }] });
+      const x = home.x + home.width/2, y = home.y + home.height/2;
+      await finger.send('Input.dispatchTouchEvent', { type:'touchStart', touchPoints:[{ x, y }] });
       const choice = p.locator('.hts-tool').filter({ hasText:name });
       await choice.waitFor();
-      const box = await choice.boundingBox();
-      await finger.send('Input.dispatchTouchEvent', { type:'touchMove', touchPoints:[{ x:box.x+box.width/2, y:box.y+box.height/2 }] });
+      await finger.send('Input.dispatchTouchEvent', { type:'touchMove', touchPoints:[{ x:x + ({Tags:-56, Graph:0, Search:56})[name], y:y + 12 }] });
+      await choice.and(p.locator('.hot')).waitFor();
       await finger.send('Input.dispatchTouchEvent', { type:'touchEnd', touchPoints:[] });
       await p.locator('#home-tab-dial').waitFor({ state:'hidden' });
     };
