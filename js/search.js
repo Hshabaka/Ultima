@@ -4,34 +4,7 @@
   var U = window.Ultima, el = U.el;
   var PAGE = 50;
 
-  /* Arabic-aware folding: hamza/alef variants, taa marbuta, alef maksura,
-     diacritics and tatweel, and Arabic-Indic digits all match their plain form,
-     so "مدرسه" finds "مَدْرَسَة" and "احمد" finds "أحمد". */
-  var FOLD = { '\u0622': '\u0627', '\u0623': '\u0627', '\u0625': '\u0627', '\u0671': '\u0627',
-    '\u0624': '\u0648', '\u0626': '\u064a', '\u0629': '\u0647', '\u0649': '\u064a' };
-  function foldChar(c) {
-    var code = c.charCodeAt(0);
-    if ((code >= 0x064b && code <= 0x0652) || code === 0x0670 || code === 0x0640) return '';
-    if (code >= 0x0660 && code <= 0x0669) return String(code - 0x0660);
-    if (code >= 0x06f0 && code <= 0x06f9) return String(code - 0x06f0);
-    return FOLD[c] || c;
-  }
-  function norm(s) {
-    if (U.fields && U.fields.normText) return U.fields.normText(s);
-    var t = String(s == null ? '' : s).toLowerCase(), out = '';
-    for (var i = 0; i < t.length; i++) out += foldChar(t[i]);
-    return out;
-  }
-  /* norm() plus, for each kept character, its index in the original string,
-     so highlighting lands on the right letters even with diacritics removed. */
-  function normMap(s) {
-    var t = String(s == null ? '' : s), low = t.toLowerCase(), out = '', map = [];
-    for (var i = 0; i < t.length; i++) {
-      var f = foldChar(low[i] || t[i]);
-      for (var j = 0; j < f.length; j++) { out += f[j]; map.push(i); }
-    }
-    return { text: out, map: map };
-  }
+  var norm = U.fields.normText;
 
   function visible(tree, id) {
     if (tree.visible) return tree.visible(id);
@@ -301,15 +274,17 @@
   }
 
   function mark(text, w) {
-    var box = document.createDocumentFragment(), nm = normMap(text), low = nm.text, i = 0, pos = 0;
+    var box = document.createDocumentFragment(), nm = norm(text, true), low = nm.text, i = 0, pos = 0;
     while (i < low.length) {
       var best = -1, bl = 0;
       w.forEach(function (x) { var p = low.indexOf(x, i); if (p >= 0 && (best < 0 || p < best)) { best = p; bl = x.length; } });
       if (best < 0) break;
-      var start = nm.map[best], end = nm.map[best + bl - 1] + 1;
+      var start = Math.max(pos, nm.from[best]), end = nm.to[best + bl - 1];
+      i = best + bl;
+      if (end <= pos) continue;    /* two folded units may be one original character */
       if (start > pos) box.appendChild(document.createTextNode(text.slice(pos, start)));
       box.appendChild(el('mark', text.slice(start, end)));
-      pos = end; i = best + bl;
+      pos = end;
     }
     if (pos < text.length) box.appendChild(document.createTextNode(text.slice(pos)));
     return box;
