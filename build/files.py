@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""Write files.json: every file the site serves, plus a version.
+"""Write files.json: every file the app needs offline, plus a version.
 Run from the repo root before every publish:  python3 build/files.py
-Anything new in the repo is picked up automatically. Only build/, files.json, README, FORMAT.md, DECISIONS.md and dot files are left out."""
+The application shell is stored once as './'. The browser manages sw.js
+separately, while its contents still count toward the release version.
+Developer docs are not cached. Keep vendored license notices available
+with the decoders offline."""
 import hashlib, json, os, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SKIP_DIRS = {'build', '.git', 'node_modules'}
-SKIP_FILES = {'files.json', 'README.md', 'FORMAT.md', 'DECISIONS.md', 'CNAME'}
+SKIP_FILES = {'files.json', 'sw.js', 'README.md', 'FORMAT.md', 'DECISIONS.md', 'CNAME'}
 
 def collect():
     out = []
@@ -15,20 +18,30 @@ def collect():
         for n in sorted(names):
             if n in SKIP_FILES or n.startswith('.'):
                 continue
-            out.append(os.path.relpath(os.path.join(d, n), ROOT).replace(os.sep, '/'))
+            rel = os.path.relpath(os.path.join(d, n), ROOT).replace(os.sep, '/')
+            if rel in ('index.html', 'js/vendor/VENDOR.md'):
+                continue
+            out.append(rel)
     return out
 
 def build():
     files = collect()
     h = hashlib.sha256()
     digests = {}
+    with open(os.path.join(ROOT, 'index.html'), 'rb') as served:
+        shell = hashlib.sha256(served.read()).digest()
+    h.update(b'./\0')
+    h.update(shell)
+    with open(os.path.join(ROOT, 'sw.js'), 'rb') as worker:
+        h.update(b'sw.js\0')
+        h.update(hashlib.sha256(worker.read()).digest())
     for f in files:
         with open(os.path.join(ROOT, f), 'rb') as served:
             digest = hashlib.sha256(served.read()).digest()
         h.update(f.encode() + b'\0')
         h.update(digest)
         digests[f] = digest.hex()
-    digests['./'] = digests['index.html']
+    digests['./'] = shell.hex()
     return {'v': h.hexdigest()[:10], 'files': ['./'] + files, 'sha256': digests}
 
 if __name__ == '__main__':

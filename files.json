@@ -1,11 +1,9 @@
 {
- "v": "2c2ed9ef1c",
+ "v": "d10c5c4ad4",
  "files": [
   "./",
-  "index.html",
   "manifest.webmanifest",
   "quiet-focus-network.css",
-  "sw.js",
   "viewer.html",
   "css/app.css",
   "css/viewer.css",
@@ -48,7 +46,6 @@
   "js/tree.js",
   "js/viewer.js",
   "js/zip.js",
-  "js/vendor/VENDOR.md",
   "js/vendor/pdf.min.js",
   "js/vendor/pdf.worker.part1.txt",
   "js/vendor/pdf.worker.part2.txt",
@@ -61,10 +58,8 @@
   "js/vendor/wasm/openjpeg_nowasm_fallback.js"
  ],
  "sha256": {
-  "index.html": "a988f52da7193439fa73f030c6fe2e73f408008a05b1ab8f38e57c7ec00ec7a8",
   "manifest.webmanifest": "35dfe9052ec78f3668cbf2df5dec5d90413d747838b63e2bf745d464d4ba461e",
   "quiet-focus-network.css": "4152cb0c64d5862375bb040806f5f34f73a42612fa9bc2be5e5f389e8885834a",
-  "sw.js": "25350e401b0fb650d2c0f086d84adb000b75a1713d939ef6a319034ba77f8a65",
   "viewer.html": "8a560425b26ee95cb71e62d98aff2a9f50113e5b1d96a5021f55ac8d51e250e7",
   "css/app.css": "2c64845cecb542458a3db78a432534c305cfc076fbda06721e63b665894f68ac",
   "css/viewer.css": "98d00c768e2ea9ce09fd8f70e4160339c0a75a71c394fb02f3b9f4444b0ff56a",
@@ -107,7 +102,6 @@
   "js/tree.js": "05c1c775a39524551308c9401e9a1b601c1efe884d9777bbe7bef0541c564db6",
   "js/viewer.js": "f3d33c967724b0c8a5aab95f3f7de203b02c3adfdaae9cc9a66eef005be73ea1",
   "js/zip.js": "df20b921d38e23fc8514fd9548cbdfb5c613f4f4f556b6a4ad8113517619bf4b",
-  "js/vendor/VENDOR.md": "8749942796c1ad7ad8cb76d09022014a310be211ad6256f4e2760b7502cc305f",
   "js/vendor/pdf.min.js": "522ad2c83bc8a0010e7f0cc60d0892b77c8d2bf2c9702dc12288311d94270f42",
   "js/vendor/pdf.worker.part1.txt": "085f2270dda2f489a9f4d9faed237f7c2234362451de0eafb340c4845ace79f5",
   "js/vendor/pdf.worker.part2.txt": "13218f14e1fecc76164bca5a99ed9832bafd96f57f51c68232679624c0f7096d",
