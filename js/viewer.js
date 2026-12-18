@@ -48,20 +48,22 @@
   }
 
   function renderPdf() {
-    var s = document.createElement('script');
-    s.src = 'js/vendor/pdf.min.js';
-    s.onload = function () {
-      var lib = window.pdfjsLib;
-      if (!lib) { pdfFallback(); return; }
-      /* The pdf.js worker ships as text parts joined here into a blob: worker, because the
-         app must stay fully offline: every part is precached by the service worker. */
-      Promise.all([1, 2, 3].map(function (i) {
+    /* pdf.js 6.5.438 ships only as an ES module (no window.pdfjsLib global), so it is
+       loaded with a dynamic import; the vendored file keeps its historical .js name.
+       The old isEvalSupported option no longer exists upstream: the eval-based glyph
+       path it guarded was removed in the 4.2.67 security fix. This viewer also never
+       builds an annotation layer, so embedded PDF scripting never runs. */
+    import('./vendor/pdf.min.js').then(function (lib) {
+      /* The pdf.js worker ships as text parts joined here into a blob: module worker,
+         because the app must stay fully offline: every part is precached by the
+         service worker. */
+      return Promise.all([1, 2, 3].map(function (i) {
         return fetch('js/vendor/pdf.worker.part' + i + '.txt').then(function (r) { return r.text(); });
       })).then(function (parts) {
         lib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob(parts, { type: 'text/javascript' }));
         return fetch(src);
       }).then(function (r) { return r.arrayBuffer(); }).then(function (buf) {
-        return lib.getDocument({ data: buf, isEvalSupported: false }).promise;
+        return lib.getDocument({ data: buf }).promise;
       }).then(async function (pdf) {
         var m = document.getElementById('m');
         var wrap = document.createElement('div');
@@ -82,9 +84,7 @@
           if (dpr !== 1) params.transform = [dpr, 0, 0, dpr, 0, 0];
           await page.render(params).promise;
         }
-      }).catch(function () { pdfFallback(); });
-    };
-    s.onerror = function () { pdfFallback(); };
-    document.head.appendChild(s);
+      });
+    }).catch(function () { pdfFallback(); });
   }
 })();
