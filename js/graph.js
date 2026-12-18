@@ -11,7 +11,13 @@
    Drag a dot up into the glowing strip under the header to isolate it: the dot, its line up to
    Home and everything under it stay, the rest hides. Double-tap empty space to show all again.
    Motion is time-based (fixed-step physics), dragging is elastic, and hovering or pressing a dot
-   highlights its neighbours while the rest fades, Obsidian-style. */
+   highlights its neighbours while the rest fades, Obsidian-style.
+   Reduced motion: the layout is settled in one step and nothing moves on its own - no springs,
+   coasting, pan inertia or animated zoom - while dragging, panning and zooming still follow the
+   pointer (or keys) directly. Keyboard: Tab to the canvas, arrow keys move between dots,
+   [ and ] cycle through all of them, Enter opens the selected dot, +/- zoom, 0 recenters,
+   I isolates the selected dot and Escape clears isolation/selection. The selected dot is
+   announced in a polite live region. */
 (function () {
   'use strict';
   var U = window.Ultima, el = U.el;
@@ -20,6 +26,24 @@
   var TKEY = 'ultima.graph.tasks', TMODES = ['all', 'none', 'open'];
   function taskMode() { try { var v = localStorage.getItem(TKEY); return TMODES.indexOf(v) >= 0 ? v : 'all'; } catch (e) { return 'all'; } }
   function setTaskMode(v) { try { localStorage.setItem(TKEY, v); } catch (e) { /* storage blocked */ } }
+  /* The system reduced-motion setting, read live so changing it takes effect at once. */
+  var motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  function reducedMotion() { return !!(motionQuery && motionQuery.matches); }
+  /* Keyboard travel: the best dot in direction (dx, dy) from `from`, favouring dots that lie
+     straight ahead over nearer diagonal ones. `ok(i)` filters hidden dots. -1 when none. */
+  function spatialNext(nodes, from, dx, dy, ok) {
+    var a = nodes[from], best = -1, bestScore = Infinity;
+    nodes.forEach(function (n, i) {
+      if (i === from || (ok && !ok(i))) return;
+      var vx = n.x - a.x, vy = n.y - a.y;
+      var along = vx * dx + vy * dy;
+      if (along <= 1) return;
+      var perp = Math.abs(vx * dy - vy * dx);
+      var score = perp * perp / along + along * 0.25;
+      if (score < bestScore) { bestScore = score; best = i; }
+    });
+    return best;
+  }
 
   /* One of each for the whole app: a render replaces them, so revisiting the page never stacks them up. */
   var liveWake = null, stopView = null;
@@ -239,6 +263,14 @@
     var taskAnchor = el('div', null, 'tool-anchor');
     taskAnchor.appendChild(tb); taskAnchor.appendChild(menu); bar.appendChild(taskAnchor);
     var cv = el('canvas', null, 'gcv');
+    cv.tabIndex = 0;
+    cv.setAttribute('role', 'application');
+    cv.setAttribute('aria-roledescription', 'interactive graph');
+    cv.setAttribute('aria-label', 'Graph. Arrow keys move between nodes, bracket keys cycle through all nodes, Enter opens the selected node, plus and minus zoom, 0 recenters.');
+    cv.textContent = 'Graph of connected pages, tabs and tags. Use the arrow keys to move between nodes and Enter to open one.';
+    /* Announces the keyboard-selected dot to screen readers. */
+    var live = el('div', null, 'glive');
+    live.setAttribute('role', 'status'); live.setAttribute('aria-live', 'polite');
     /* The isolate drop zone: a glowing strip at the top of the graph, under the header.
        It never takes pointer events, so the header controls stay usable. */
     var zone = el('div', null, 'gzone'); zone.setAttribute('aria-hidden', 'true');
@@ -257,7 +289,7 @@
     var center = el('button', null, 'gcenter');
     center.type = 'button'; center.disabled = true;
     center.append(U.fields.svg('center'), el('span', 'Recenter'));
-    wrap.append(cv, zone, cap, center);
+    wrap.append(cv, zone, cap, center, live);
     box.appendChild(wrap);
     /* Give the route a paint before reading the local graph, including on large stores. */
     requestAnimationFrame(function () {
@@ -270,7 +302,7 @@
           await new Promise(function (ready) { requestAnimationFrame(ready); });
           if (!cv.isConnected) return;
           cap.hidden = true;
-          repaint = mount(cv, G, show, closeMenu, zone, center);
+          repaint = mount(cv, G, show, closeMenu, zone, center, live);
           Object.keys(chips).forEach(function (key) { chips[key].disabled = false; });
           tb.disabled = false;
         } catch (e) {
@@ -281,7 +313,7 @@
     });
   }
 
-  function mount(cv, G, show, closeMenu, zone, center) {
+  function mount(cv, G, show, closeMenu, zone, center, live) {
     var N = G.nodes, E = G.edges;
     var structural = new Set(E.filter(function (e) { return e.type === 'parent'; }).map(function (e) {
       return Math.min(e.a, e.b) + ':' + Math.max(e.a, e.b);
@@ -317,20 +349,52 @@
     /* Isolated dot indices, or null for the whole map. Hidden dots are not drawn, hit or moved. */
     var iso = null;
     function visible(i) { return !iso || iso.has(i); }
-    function fitView() { var t = fitTarget(); zt = { k: t.k, px: t.px, py: t.py, wx: t.cx, wy: t.cy }; }
+    cv.setAttribute('aria-label', 'Graph, ' + N.length + ' nodes. Arrow keys move between nodes, bracket keys cycle through all nodes, Enter opens the selected node, plus and minus zoom, 0 recenters.');
+    /* Keyboard selection: index into N, or -1. Highlight reuses the hover focus. */
+    var kb = -1, cvFocused = false;
+    function firstVisible() { for (var i = 0; i < N.length; i++) if (visible(i)) return i; return -1; }
+    function announce() {
+      if (!live) return;
+      if (kb < 0 || !visible(kb)) { live.textContent = ''; return; }
+      var pos = 0, total = 0;
+      N.forEach(function (n, i) { if (visible(i)) { total++; if (i <= kb) pos = total; } });
+      live.textContent = N[kb].label + ', ' + (N[kb].kind === 'root' ? 'home' : N[kb].kind) + ', ' +
+        pos + ' of ' + total + '. Press Enter to open.';
+    }
+    function viewTo(k, px, py, wx, wy) {
+      if (reducedMotion()) { view.k = k; view.x = px - wx * k; view.y = py - wy * k; zt = null; }
+      else zt = { k: k, px: px, py: py, wx: wx, wy: wy };
+      wake();
+    }
+    function ensureVisible(n) {
+      if (!W || !H) return;
+      var sx = n.x * view.k + view.x, sy = n.y * view.k + view.y, m = 56;
+      if (sx < m || sx > W - m || sy < m || sy > H - m) viewTo(view.k, W / 2, H / 2, n.x, n.y);
+    }
+    function selectKb(i) {
+      if (i < 0 || i >= N.length || !visible(i)) return;
+      kb = i; setFocus(N[i]); ensureVisible(N[i]); announce(); wake();
+    }
+    function fitView() { var t = fitTarget(); viewTo(t.k, t.px, t.py, t.cx, t.cy); }
     function applyIsolation(key, animate) {
       var set = isolationSet(N, E, key);
       if (!set.keys.length) { iso = null; isolatedKey = null; return; }
       var byKey = {}; N.forEach(function (n, i) { byKey[n.key] = i; });
       iso = new Set(set.keys.map(function (k) { return byKey[k]; }));
       isolatedKey = key;
+      if (kb >= 0 && !visible(kb)) kb = byKey[key];
       setFocus(null); alpha = Math.max(alpha, 0.35);
+      if (reducedMotion()) settle();
+      if (cvFocused && kb >= 0) { setFocus(N[kb]); announce(); }
       if (animate) fitView();
       wake();
     }
     function clearIsolation() {
       iso = null; isolatedKey = null;
-      setFocus(null); alpha = Math.max(alpha, 0.35); fitView(); wake();
+      setFocus(null); alpha = Math.max(alpha, 0.35);
+      if (reducedMotion()) settle();
+      if (cvFocused && kb >= 0) { setFocus(N[kb]); announce(); }
+      fitView(); wake();
     }
     center.disabled = false;
     center.addEventListener('click', function () { if (iso) clearIsolation(); else { fitView(); wake(); } });
@@ -400,6 +464,14 @@
         p.x += p.vx * alpha; p.y += p.vy * alpha;
       });
     }
+    /* Reduced motion: run the layout to rest in one go, so the map opens settled
+       instead of animating, and no spring motion is left running. */
+    function settle() {
+      var guard = 0;
+      while (alpha > 0.025 && guard++ < 400) { step(); alpha *= 0.965; }
+      alpha = 0;
+      N.forEach(function (n) { n.vx = 0; n.vy = 0; });
+    }
     /* dots grow with the zoom only up to 1.5x, so zooming in does not turn them into huge discs */
     function rr(n) { return view.k > 1.5 ? n.r * 1.5 / view.k : n.r; }
     /* Theme colors are read once per mount and on every theme switch, not on every frame. */
@@ -458,6 +530,10 @@
           ctx.globalAlpha = focusAmt; ctx.lineWidth = 1.6 / view.k; ctx.strokeStyle = tl;
           ctx.beginPath(); ctx.arc(n.x, n.y, rr(n) + 4 / view.k, 0, 6.2832); ctx.stroke();
         }
+        if (i === kb && cvFocused) {
+          ctx.globalAlpha = 1; ctx.lineWidth = 2.4 / view.k; ctx.strokeStyle = tl;
+          ctx.beginPath(); ctx.arc(n.x, n.y, rr(n) + 7 / view.k, 0, 6.2832); ctx.stroke();
+        }
       });
       ctx.globalAlpha = 1;
       /* 11px at and above 1.5x zoom; below that the label shrinks with the dots, whose screen size
@@ -483,7 +559,9 @@
       if (document.hidden) { lastFrame = 0; return; }
       var dt = lastFrame ? Math.min(100, Math.max(0, now - lastFrame)) : STEP;
       lastFrame = now;
-      if (coast) {
+      var rm = reducedMotion();
+      if (rm) coast = null;
+      else if (coast) {
         var cdt = Math.min(32, Math.max(0, now - coast.t));
         coast.t = now;
         var decay = Math.exp(-cdt / 65), dist = 65 * (1 - decay) / view.k;
@@ -494,11 +572,13 @@
       /* Elastic drag: the dot springs after the pointer instead of teleporting to it,
          so its neighbours are pulled along smoothly. */
       if (drag && drag.node && drag.moved) {
-        var dn = drag.node, pull = ease(dt, 45);
+        /* Reduced motion: the dot follows the pointer directly, no elastic lag. */
+        var dn = drag.node, pull = rm ? 1 : ease(dt, 45);
         dn.x += (drag.tx - dn.x) * pull; dn.y += (drag.ty - dn.y) * pull;
-        alpha = Math.max(alpha, 0.23);
+        if (!rm) alpha = Math.max(alpha, 0.23);
       }
-      if (alpha > 0.025) {
+      if (rm) { alpha = 0; acc = 0; }
+      else if (alpha > 0.025) {
         acc += dt;
         var until = performance.now() + 3, sub = touched || N.length > MAX ? 1 : 3, ran = false;
         while (acc >= STEP) {
@@ -509,16 +589,20 @@
         if (ran && !touched) fit(ease(dt, 95));
       } else acc = 0;
       var focusTarget = focus ? 1 : 0;
-      if (focusAmt !== focusTarget) {
+      if (rm) focusAmt = focusTarget;
+      else if (focusAmt !== focusTarget) {
         focusAmt += (focusTarget - focusAmt) * ease(dt, 110);
         if (Math.abs(focusTarget - focusAmt) < 0.01) focusAmt = focusTarget;
       }
-      if (!drag && !pinch && (Math.abs(vel.x) > 0.15 || Math.abs(vel.y) > 0.15)) {
+      if (rm) { vel.x = 0; vel.y = 0; }
+      else if (!drag && !pinch && (Math.abs(vel.x) > 0.15 || Math.abs(vel.y) > 0.15)) {
         var vf = dt / STEP;
         view.x += vel.x * vf; view.y += vel.y * vf;
         var vd = Math.pow(0.92, vf); vel.x *= vd; vel.y *= vd;
       } else if (!drag) { vel.x = 0; vel.y = 0; }
-      if (zt) {
+      if (zt && rm) {
+        view.k = zt.k; view.x = zt.px - zt.wx * zt.k; view.y = zt.py - zt.wy * zt.k; zt = null;
+      } else if (zt) {
         var done = Math.abs(zt.k - view.k) < 0.002 && Math.abs(zt.px - zt.wx * zt.k - view.x) < 0.25 && Math.abs(zt.py - zt.wy * zt.k - view.y) < 0.25;
         var zf = done ? 1 : 1 - Math.pow(1 - 0.28, dt / STEP);
         view.k += (zt.k - view.k) * zf;
@@ -529,12 +613,22 @@
       updateZone();
       draw();
       if (alpha > 0.025 || coast || zt || focusAmt !== focusTarget ||
-          (drag && drag.node && drag.moved) ||
+          (drag && drag.node && drag.moved && !rm) ||
           (!drag && (Math.abs(vel.x) > 0.15 || Math.abs(vel.y) > 0.15))) wake();
     }
     function wake() { if (!raf && cv.isConnected && !document.hidden) raf = requestAnimationFrame(frame); }
     function leaving() { if (location.hash !== '#/graph') stop(); }
+    function onMotion() {
+      if (reducedMotion()) {
+        coast = null; vel.x = 0; vel.y = 0;
+        if (zt) { view.k = zt.k; view.x = zt.px - zt.wx * zt.k; view.y = zt.py - zt.wy * zt.k; zt = null; }
+        alpha = Math.max(alpha, 0.35); settle();
+      }
+      wake();
+    }
+    if (motionQuery && motionQuery.addEventListener) motionQuery.addEventListener('change', onMotion);
     function stop() {
+      if (motionQuery && motionQuery.removeEventListener) motionQuery.removeEventListener('change', onMotion);
       if (raf) cancelAnimationFrame(raf);
       raf = 0; if (ro) ro.disconnect(); themeWatch.disconnect(); closeMenu(); window.removeEventListener('hashchange', leaving);
       if (zone) zone.className = 'gzone';
@@ -546,6 +640,7 @@
       ro = new ResizeObserver(function () { if (cv.isConnected) { size(); wake(); } else stop(); });
       ro.observe(cv);
     }
+    if (reducedMotion()) settle();
     size(); draw(); wake();
 
     function pos(ev) { var r = cv.getBoundingClientRect(); return { x: ev.clientX - r.left, y: ev.clientY - r.top }; }
@@ -573,10 +668,10 @@
         drag.node.vx = 0; drag.node.vy = 0;
         /* Coasting tracks a recent flick, not a finger that paused before lifting. */
         var age = stamp - drag.lastMove, factor = Math.min(1, Math.max(0, (110 - age) / 55));
-        if (glide && factor * Math.hypot(drag.sx, drag.sy) >= 0.016) {
+        if (glide && !reducedMotion() && factor * Math.hypot(drag.sx, drag.sy) >= 0.016) {
           coast = { node: drag.node, x: drag.sx * factor, y: drag.sy * factor, t: performance.now() };
         }
-        alpha = Math.max(alpha, 0.20);
+        alpha = reducedMotion() ? 0 : Math.max(alpha, 0.20);
       }
     }
     cv.addEventListener('pointerdown', function (ev) {
@@ -593,6 +688,7 @@
         releaseNode(ev.timeStamp, false); drag = null; lastTap = 0; setFocus(null); wake(); return;
       }
       var n = hit(p), w = world(p);
+      if (n) kb = N.indexOf(n);
       setFocus(n);
       drag = { pointer: ev.pointerId, node: n, x: p.x, y: p.y, vx: view.x, vy: view.y, lx: p.x, ly: p.y,
         threshold: ev.pointerType === 'mouse' ? 1 : 4, sx: 0, sy: 0, sample: ev.timeStamp,
@@ -652,13 +748,13 @@
       var was = drag, drop = !canceled && inZone();
       if (drop) {
         drag = null; updateZone();
-        if (ev.pointerType !== 'mouse') setFocus(null);
+        if (ev.pointerType !== 'mouse') setFocus(cvFocused && kb >= 0 ? N[kb] : null);
         vel.x = 0; vel.y = 0; lastTap = 0;
         applyIsolation(was.node.key, true);
         return;
       }
       releaseNode(ev.timeStamp, !canceled); drag = null; updateZone();
-      if (ev.pointerType !== 'mouse') setFocus(null);
+      if (ev.pointerType !== 'mouse') setFocus(cvFocused && kb >= 0 ? N[kb] : null);
       if (canceled || ev.timeStamp - was.lastMove > 80) { vel.x = 0; vel.y = 0; }
       if (!canceled && !was.moved) {
         if (was.node) { U.go(was.node.link); return; }
@@ -671,7 +767,49 @@
       wake();
     }
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('lostpointercapture', up);
-    cv.addEventListener('pointerleave', function () { if (!drag) { setFocus(null); cv.style.cursor = ''; } });
+    cv.addEventListener('pointerleave', function () {
+      if (!drag) { setFocus(cvFocused && kb >= 0 ? N[kb] : null); cv.style.cursor = ''; }
+    });
+    cv.addEventListener('focus', function () {
+      cvFocused = true;
+      if (kb < 0 || !visible(kb)) selectKb(firstVisible());
+      else { setFocus(N[kb]); announce(); }
+      wake();
+    });
+    cv.addEventListener('blur', function () { cvFocused = false; wake(); });
+    cv.addEventListener('keydown', function (ev) {
+      if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      var k = ev.key, handled = true;
+      var dirs = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+      if (dirs[k]) {
+        if (kb < 0 || !visible(kb)) selectKb(firstVisible());
+        else {
+          var nx = spatialNext(N, kb, dirs[k][0], dirs[k][1], visible);
+          if (nx >= 0) selectKb(nx); else announce();
+        }
+      } else if (k === ']' || k === '[') {
+        var vis = [];
+        N.forEach(function (n, i) { if (visible(i)) vis.push(i); });
+        if (vis.length) {
+          var at = vis.indexOf(kb);
+          selectKb(vis[(at + (k === ']' ? 1 : -1) + vis.length) % vis.length]);
+        }
+      } else if (k === 'Home') selectKb(firstVisible());
+      else if (k === 'End') { var last = firstVisible(); N.forEach(function (n, i) { if (visible(i)) last = i; }); selectKb(last); }
+      else if (k === 'Enter' || k === ' ') {
+        if (kb >= 0 && visible(kb)) U.go(N[kb].link); else handled = false;
+      } else if (k === '+' || k === '=' || k === '-' || k === '_') {
+        var f = (k === '+' || k === '=') ? 1.25 : 1 / 1.25;
+        viewTo(clamp((zt ? zt.k : view.k) * f), W / 2, H / 2, (W / 2 - view.x) / view.k, (H / 2 - view.y) / view.k);
+      } else if (k === '0') { if (iso) clearIsolation(); else fitView(); }
+      else if (k === 'i' || k === 'I') { if (kb >= 0 && visible(kb)) applyIsolation(N[kb].key, true); else handled = false; }
+      else if (k === 'Escape') {
+        if (iso) clearIsolation();
+        else if (kb >= 0) { kb = -1; setFocus(null); announce(); wake(); }
+        else handled = false;
+      } else handled = false;
+      if (handled) { ev.preventDefault(); ev.stopPropagation(); }
+    });
     cv.addEventListener('wheel', function (ev) {
       ev.preventDefault();
       if (pts.size) return;
@@ -684,7 +822,8 @@
     return function () { if (focus) { var n = focus; focus = null; setFocus(n); } wake(); };
   }
 
-  U.graphMotion = { stepMs: STEP_MS, ease: function (dt, tau) { return 1 - Math.exp(-dt / tau); } };
+  U.graphMotion = { stepMs: STEP_MS, ease: function (dt, tau) { return 1 - Math.exp(-dt / tau); },
+    reduced: reducedMotion, next: spatialNext };
   U.graphIsolation = { set: isolationSet, zoneHeight: ZONE_H };
   U.register({ id: 'graph', title: 'Graph', parent: 'home', render: render });
 })();

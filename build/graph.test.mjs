@@ -6,7 +6,9 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
 const Ultima = { el: () => ({}), register() {} };
-const ctx = { window: { Ultima }, document: { addEventListener() {} }, console };
+let reducedFlag = false;
+const motionQuery = { get matches() { return reducedFlag; }, media: '(prefers-reduced-motion: reduce)' };
+const ctx = { window: { Ultima, matchMedia: () => motionQuery }, document: { addEventListener() {} }, console };
 runInNewContext(readFileSync(new URL('../js/graph.js', import.meta.url), 'utf8'), ctx);
 const M = Ultima.graphMotion;
 
@@ -91,4 +93,35 @@ test('isolation edges are exactly those with both ends kept; unknown key is empt
   });
   const none = ISO.set(f.nodes, f.edges, 'nope'); assert.equal(none.keys.length + none.edges.length, 0);
   assert.equal(ISO.zoneHeight, 56);
+});
+
+/* B20: the reduced-motion setting is read live, so toggling it applies at once. */
+test('reduced motion follows the live media query', () => {
+  reducedFlag = false; assert.equal(M.reduced(), false);
+  reducedFlag = true; assert.equal(M.reduced(), true);
+  reducedFlag = false; assert.equal(M.reduced(), false);
+});
+
+/* B21: keyboard travel picks the dot straight ahead, skips hidden dots,
+   and reports -1 when nothing lies that way. */
+test('spatialNext moves in the pressed direction only', () => {
+  const nodes = [
+    { x: 0, y: 0 },      // 0 start
+    { x: 100, y: 4 },    // 1 straight right
+    { x: 30, y: 45 },    // 2 nearer but diagonal
+    { x: -80, y: 0 },    // 3 left
+    { x: 2, y: -90 },    // 4 up
+    { x: 0, y: 70 },     // 5 down
+  ];
+  assert.equal(M.next(nodes, 0, 1, 0), 1);
+  assert.equal(M.next(nodes, 0, -1, 0), 3);
+  assert.equal(M.next(nodes, 0, 0, -1), 4);
+  assert.equal(M.next(nodes, 0, 0, 1), 5);
+  assert.equal(M.next(nodes, 1, 1, 0), -1);
+});
+
+test('spatialNext skips dots the visibility filter hides', () => {
+  const nodes = [{ x: 0, y: 0 }, { x: 50, y: 0 }, { x: 120, y: 0 }];
+  assert.equal(M.next(nodes, 0, 1, 0, i => i !== 1), 2);
+  assert.equal(M.next(nodes, 0, 1, 0, () => false), -1);
 });
