@@ -335,7 +335,30 @@
     try { localStorage.setItem(RKEY, JSON.stringify(r.slice(0, 8))); } catch (e) { /* storage blocked */ }
   }
 
+  /* The global listeners of one render (document click/Escape, the shared
+     search input, and the address watch below) are registered under an
+     AbortController, as in Tasks, and dropped together when the view is
+     left or re-rendered, instead of stacking up a pair per visit. The
+     router only calls leave() for Tasks, so search watches the address
+     itself: leaving #/search retires the render's listeners. */
+  var renderAbort = null;
+  function leave() {
+    if (renderAbort) renderAbort.abort();
+    renderAbort = null;
+  }
+
   async function render(box) {
+    leave(); /* a re-render (refresh) replaces the previous render's listeners */
+    renderAbort = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var sig = renderAbort ? { signal: renderAbort.signal } : undefined;
+    var mine = renderAbort;
+    function retire() {
+      if (mine) mine.abort();
+      if (renderAbort === mine) renderAbort = null;
+    }
+    if (mine) window.addEventListener('hashchange', function () {
+      if (location.hash !== '#/search') retire();
+    }, sig);
     var seq = U._renderSeq;
     var wrap = el('div', null, 'srch');
     var inp = U.searchInput || el('input');
@@ -450,16 +473,19 @@
       menuSlot.appendChild(menu);
     }
     document.addEventListener('click', function (e) {
-      if (!openMenu || seq !== U._renderSeq) return;
+      /* Left without an address change (e.g. sign-out): retire on first use. */
+      if (seq !== U._renderSeq) { retire(); return; }
+      if (!openMenu) return;
       if (e.target && e.target.closest && e.target.closest('.srchfilters, .srchmenu')) return;
       openMenu = null; drawFilters();
-    });
+    }, sig);
     document.addEventListener('keydown', function (e) {
-      if (e.key !== 'Escape' || !openMenu || seq !== U._renderSeq) return;
+      if (seq !== U._renderSeq) { retire(); return; }
+      if (e.key !== 'Escape' || !openMenu) return;
       openMenu = null; drawFilters();
       var scopeButton = filters.querySelector('[aria-haspopup]');
       if (scopeButton) scopeButton.focus();
-    });
+    }, sig);
     drawFilters();
     function draw() {
       if (seq !== U._renderSeq) return;
@@ -534,8 +560,18 @@
     }
     more.addEventListener('click', function () { limit += PAGE; draw(); });
     function saveQuery() { history.replaceState(Object.assign({}, history.state, { searchQuery: inp.value }), ''); }
-    inp.oninput = function () { limit = PAGE; saveQuery(); clearTimeout(t); t = setTimeout(draw, 100); };
-    inp.onkeydown = function (e) { if (e.key === 'Enter') remember(inp.value); if (e.key === 'Escape') { inp.value = ''; limit = PAGE; saveQuery(); clearTimeout(t); draw(); } };
+    /* The input outlives the view (the path bar keeps it), so its handlers
+       retire with the render too; without AbortController they stay
+       property assignments, overwritten by the next render as before. */
+    function onInput() { limit = PAGE; saveQuery(); clearTimeout(t); t = setTimeout(draw, 100); }
+    function onKeydown(e) { if (e.key === 'Enter') remember(inp.value); if (e.key === 'Escape') { inp.value = ''; limit = PAGE; saveQuery(); clearTimeout(t); draw(); } }
+    if (mine) {
+      inp.addEventListener('input', onInput, sig);
+      inp.addEventListener('keydown', onKeydown, sig);
+    } else {
+      inp.oninput = onInput;
+      inp.onkeydown = onKeydown;
+    }
     saveQuery(); draw();
     if (loadingFiles) addMedia(idx, function () { return seq === U._renderSeq; }).then(function () {
       loadingFiles = false;
