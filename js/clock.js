@@ -15,18 +15,59 @@
   function pad(n) { return ('0' + n).slice(-2); }
 
   function open(box, t0, done) {
-    var m0 = /^(\d{2}):(\d{2})$/.exec(t0 || '') || [0, '09', '00'];
+    /* Only a real HH:MM seeds the clock; 25:99 and friends fall back to 09:00
+       instead of producing an invalid time on OK. */
+    var m0 = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(t0 || '') || [0, '09', '00'];
     var h24 = +m0[1], s = { h: h24 % 12 || 12, m: +m0[2], pm: h24 >= 12, mode: 'h' };
+    var finished = false;
+    function finish(v) { if (finished) return; finished = true; done(v); }   /* double OK/Cancel finishes once */
     box.textContent = '';
     box.classList.add('tclk');
 
     var head = el('div', null, 'tc-head'), read = el('div', null, 'tc-read');
-    var hb = el('button', null, 'tc-h'), mb = el('button', null, 'tc-m');
-    hb.type = mb.type = 'button';
+    /* Hour and minutes are text inputs: type a value (hour 1-12, minutes 0-59)
+       or use ArrowUp/ArrowDown. Invalid entries are marked and rejected, never saved. */
+    var hb = el('input', null, 'tc-h'), mb = el('input', null, 'tc-m');
+    hb.type = mb.type = 'text';
+    hb.inputMode = mb.inputMode = 'numeric';
+    hb.autocomplete = mb.autocomplete = 'off';
     hb.setAttribute('aria-label', 'Hour');
     mb.setAttribute('aria-label', 'Minutes');
-    hb.onclick = function () { s.mode = 'h'; paint(); };
-    mb.onclick = function () { s.mode = 'm'; paint(); };
+    function commit(inp, kind) {
+      var txt = inp.value.trim(), n = /^\d{1,2}$/.test(txt) ? +txt : NaN;
+      var ok = kind === 'h' ? (n >= 1 && n <= 12) : (n >= 0 && n <= 59);
+      inp.dataset.dirty = '';
+      if (!ok) { inp.setAttribute('aria-invalid', 'true'); return false; }
+      inp.removeAttribute('aria-invalid');
+      if (kind === 'h') s.h = n; else s.m = n;
+      paintDyn();
+      return true;
+    }
+    function wire(inp, kind) {
+      inp.addEventListener('focus', function () {
+        if (s.mode !== kind) { s.mode = kind; paint(); }
+        inp.select();
+      });
+      inp.addEventListener('input', function () { inp.dataset.dirty = '1'; inp.removeAttribute('aria-invalid'); });
+      inp.addEventListener('change', function () { commit(inp, kind); });
+      inp.addEventListener('blur', function () {
+        /* A typed value is checked on the way out; an invalid one stays visible and
+           marked (and blocks OK) until it is fixed, so it can never slip into a save. */
+        if (inp.dataset.dirty) commit(inp, kind);
+      });
+      inp.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); if (commit(inp, kind)) inp.blur(); }
+        else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          var d = e.key === 'ArrowUp' ? 1 : -1;
+          if (kind === 'h') s.h = ((s.h - 1 + d + 12) % 12) + 1;
+          else s.m = (s.m + d + 60) % 60;
+          inp.dataset.dirty = ''; inp.removeAttribute('aria-invalid');
+          paintDyn(); inp.select();
+        }
+      });
+    }
+    wire(hb, 'h'); wire(mb, 'm');
     read.appendChild(hb); read.appendChild(el('span', ':')); read.appendChild(mb);
     var ap = el('div', null, 'tc-ap'), am = el('button', 'AM'), pm = el('button', 'PM');
     am.type = pm.type = 'button';
@@ -44,8 +85,14 @@
     var foot = el('div', null, 'tc-foot');
     var cancel = el('button', 'Cancel', 'dclear'), ok = el('button', 'OK', 'ddone');
     cancel.type = ok.type = 'button';
-    cancel.onclick = function () { done(null); };
-    ok.onclick = function () { done(pad(s.h % 12 + (s.pm ? 12 : 0)) + ':' + pad(s.m)); };
+    cancel.onclick = function () { finish(null); };
+    ok.onclick = function () {
+      /* An uncommitted typed value is checked first; an invalid one (25, 99, ...)
+         keeps the clock open and marked instead of saving an invalid time. */
+      if (hb.dataset.dirty || hb.getAttribute('aria-invalid')) { if (!commit(hb, 'h')) { hb.focus(); hb.select(); return; } }
+      if (mb.dataset.dirty || mb.getAttribute('aria-invalid')) { if (!commit(mb, 'm')) { mb.focus(); mb.select(); return; } }
+      finish(pad(s.h % 12 + (s.pm ? 12 : 0)) + ':' + pad(s.m));
+    };
     foot.appendChild(cancel); foot.appendChild(ok);
     box.appendChild(foot);
 
@@ -85,8 +132,8 @@
 
     /* Per-frame update: the header, the hand, the knob and the selected number. No nodes are added or removed. */
     function paintDyn() {
-      hb.textContent = String(s.h);
-      mb.textContent = pad(s.m);
+      if (!hb.dataset.dirty && !hb.getAttribute('aria-invalid')) hb.value = String(s.h);         /* never overwrite a value being typed */
+      if (!mb.dataset.dirty && !mb.getAttribute('aria-invalid')) mb.value = pad(s.m);
       hb.classList.toggle('on', s.mode === 'h');
       mb.classList.toggle('on', s.mode === 'm');
       am.classList.toggle('on', !s.pm);

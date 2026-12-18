@@ -657,22 +657,23 @@ textarea.vtxtarea{box-sizing:border-box;min-height:28px;padding:4px 6px}
 .dmh{display:flex;align-items:center;justify-content:space-between;font-weight:600;margin-bottom:8px}
 .dnav{width:34px;height:34px;border:0;border-radius:8px;background:transparent;color:var(--fg);font-size:20px;cursor:pointer}
 .dnav:hover{background:var(--hov)}
-.dwk,.dgr{display:grid;grid-template-columns:repeat(7,1fr);text-align:center}
+.dwk,.dgr{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center}
 .dwk div{font-size:11.5px;color:var(--muted);padding:4px 0}
-.dday{height:36px;border:0;border-radius:50%;background:transparent;color:var(--fg);font:inherit;font-size:14px;cursor:pointer;margin:1px}
+.dday{height:36px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--fg);font:inherit;font-size:14px;cursor:pointer;margin:1px}
 .dday:hover{background:var(--hov)}
 .dday.dout{color:var(--muted);opacity:.55}
 .dday.dtoday{outline:1.5px solid var(--focus);outline-offset:-2px}
 .dday.dsel{background:var(--focus);color:#fff;opacity:1}
 .dstrip{display:flex;gap:8px;margin-top:10px}
-.dtg{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;height:36px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);font:inherit;font-size:13.5px;cursor:pointer}
-.dtg svg{width:16px;height:16px}
+.dtg{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:6px;height:36px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);font:inherit;font-size:13.5px;cursor:pointer}
+.dtg svg{width:16px;height:16px;flex:none}
+.dtg span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dtg.on{border-color:var(--focus);color:var(--focus);background:color-mix(in srgb,var(--focus) 10%,transparent)}
 .drow{display:flex;align-items:center;gap:10px;margin-top:10px}
 .drow>svg{width:18px;height:18px;color:var(--muted);flex:none}
-.dbx{flex:1;height:36px;box-sizing:border-box;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;display:flex;align-items:center}
+.dbx{flex:1;min-width:0;height:36px;box-sizing:border-box;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;display:flex;align-items:center}
 .dnote{margin:6px 0 0 28px;font-size:12px;color:var(--muted)}
-.dfoot{display:flex;justify-content:space-between;margin-top:12px}
+.dfoot{display:flex;justify-content:space-between;margin:12px 0 -12px;position:sticky;bottom:-12px;background:inherit;padding:8px 0 12px}
 .dclear,.ddone{height:34px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;cursor:pointer}
 .ddone{background:var(--focus);border-color:var(--focus);color:#fff}
 
@@ -681,24 +682,24 @@ textarea.vtxtarea{box-sizing:border-box;min-height:28px;padding:4px 6px}
 .vdate{max-width:100%;min-width:0}
 .vdate .vtxt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .vicons{flex:none}
-.dcus{flex:1;display:flex;align-items:center;gap:8px}
-.dnum{width:64px;height:34px;box-sizing:border-box;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit}
+.dcus{flex:1;min-width:0;display:flex;align-items:center;gap:8px}
+.dnum{width:64px;min-width:0;height:34px;box-sizing:border-box;padding:0 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit}
 .dunit{flex:1;height:34px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit}
-.dday{width:36px;aspect-ratio:1/1;justify-self:center}
+.dday{width:min(36px,100%);aspect-ratio:1/1;justify-self:center}
 .dback{position:fixed;inset:0;z-index:49;background:rgba(0,0,0,.35)}
 .dpanel.dmob{padding:10px}
 .dmob .dmh{margin-bottom:4px}
 .dmob .dnav{width:30px;height:30px}
-.dmob .dday{width:32px;height:32px;font-size:13.5px;margin:0 auto}
+.dmob .dday{width:min(32px,100%);height:auto;font-size:13.5px;margin:0 auto}
 .dmob .dwk div{padding:2px 0}
 .dmob .dstrip{margin-top:8px;gap:6px}
 .dmob .dtg{height:32px;font-size:13px;gap:4px}
 .dmob .drow{margin-top:8px;gap:8px}
 .dmob .dbx{height:32px}
 .dmob .dnum{width:52px;height:32px}
-.dmob .dunit{height:32px;flex:none;width:84px}
+.dmob .dunit{height:32px;flex:1;width:auto;min-width:0}
 .dmob .dnote{margin:4px 0 0 26px;font-size:11.5px}
-.dmob .dfoot{margin-top:10px}
+.dmob .dfoot{margin:10px 0 -10px;bottom:-10px;padding-bottom:10px}
 .alr .alt{cursor:pointer}
 .alo{border:0;background:transparent;color:var(--muted);padding:4px;display:grid;place-items:center;cursor:pointer}
 .ald{flex:none;width:28px;height:28px;padding:0;display:grid;place-items:center;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;font-size:12.5px;cursor:pointer}
@@ -767,8 +768,9 @@ textarea.vtxtarea{box-sizing:border-box;min-height:28px;padding:4px 6px}
 .dtime:hover{background:var(--hov)}
 .tclk .tc-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
 .tclk .tc-read{display:flex;align-items:center;font-size:36px;font-weight:600;color:var(--muted)}
-.tclk .tc-read button{border:0;background:transparent;color:inherit;font:inherit;padding:0 2px;cursor:pointer;border-radius:8px}
-.tclk .tc-read button.on{color:var(--focus)}
+.tclk .tc-read input{width:54px;border:0;background:transparent;color:inherit;font:inherit;padding:0 2px;cursor:text;border-radius:8px;text-align:center}
+.tclk .tc-read input.on{color:var(--focus)}
+.tclk .tc-read input[aria-invalid=true]{outline:2px solid var(--err);outline-offset:-2px}
 .tclk .tc-ap{display:flex;flex-direction:column;gap:6px}
 .tclk .tc-ap button{width:54px;height:32px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;font-size:14px;cursor:pointer}
 .tclk .tc-ap button.on{background:var(--focus);border-color:var(--focus);color:#fff}
@@ -781,7 +783,7 @@ textarea.vtxtarea{box-sizing:border-box;min-height:28px;padding:4px 6px}
 .tclk .tc-knob{fill:var(--focus)}
 .tclk .tc-n{fill:var(--fg);font-size:17px;text-anchor:middle;dominant-baseline:central;pointer-events:none}
 .tclk .tc-n.sel{fill:#fff}
-.tclk .tc-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+.tclk .tc-foot{display:flex;justify-content:flex-end;gap:8px;margin:12px 0 -12px;position:sticky;bottom:-12px;background:inherit;padding:8px 0 12px}
 
 
 /* ============ Header (path bar at the top left, bell and user at the top right) and bottom bar: round chips ============ */

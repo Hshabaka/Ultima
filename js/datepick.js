@@ -15,9 +15,23 @@
     var c = cur; cur = null;
     document.removeEventListener('mousedown', c.away, true);
     document.removeEventListener('keydown', c.key, true);
+    window.removeEventListener('hashchange', c.nav);
+    window.removeEventListener('popstate', c.nav);
+    window.removeEventListener('resize', c.place);
+    if (window.visualViewport) {
+      window.visualViewport.removeEventListener('resize', c.place);
+      window.visualViewport.removeEventListener('scroll', c.place);
+    }
+    var hadFocus = c.box.contains(document.activeElement);
     c.box.remove();
     if (c.back) c.back.remove();
     if (c.onClose) c.onClose();
+    /* Never leave focus inside the removed panel: hand it back to the anchor when that
+       anchor is still on the page (after navigation it usually is not, and focus then
+       simply rests on the body of the new page). */
+    if (hadFocus && c.anchor && c.anchor.isConnected && typeof c.anchor.focus === 'function') {
+      try { c.anchor.focus({ preventScroll: true }); } catch (e) { c.anchor.focus(); }
+    }
   }
 
   function open(anchor, st, onChange, onClose) {
@@ -30,7 +44,12 @@
     var T0 = U.fields.today(), base = /^\d{4}-\d{2}-\d{2}$/.test(st.d) ? st.d : T0;
     var vy = +base.slice(0, 4), vm = +base.slice(5, 7) - 1;
 
-    function changed() { onChange({ d: st.d, t: st.t, rem: st.rem, rep: st.rep }); }
+    /* A change from a panel that is already closed (or replaced by a newer one) must
+       never save: a late clock callback or a second synthetic click ends here. */
+    function changed() {
+      if (!cur || cur.box !== box) return;
+      onChange({ d: st.d, t: st.t, rem: st.rem, rep: st.rep });
+    }
     function toggle(name, icon, on, fn) {
       var b = el('button', null, 'dtg' + (on ? ' on' : ''));
       b.type = 'button';
@@ -90,15 +109,21 @@
         var ti;
         if (mob) {                                           /* phones keep their own time input */
           ti = el('input', null, 'dbx'); ti.type = 'time'; ti.value = st.t;
-          ti.addEventListener('change', function () { st.t = ti.value || '09:00'; changed(); });
+          ti.addEventListener('change', function () {
+            /* Reject anything that is not a real HH:MM (e.g. 25:99): keep the old time. */
+            if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(ti.value)) { ti.value = st.t; return; }
+            st.t = ti.value; changed();
+          });
         } else {                                             /* desktop: the big clock */
           ti = el('button', U.fields.timeText(st.t), 'dbx dtime'); ti.type = 'button';
           ti.addEventListener('click', function () {
             U.clock.open(box, st.t, function (v) {
+              if (!cur || cur.box !== box) return;          /* panel closed meanwhile: no save, no redraw */
               box.classList.remove('tclk');
               if (v) { st.t = v; changed(); }
               draw();
             });
+            place();                                         /* the clock is taller: fit it in the viewport too */
           });
         }
         ti.setAttribute('aria-label', 'Time');
@@ -127,42 +152,70 @@
       }
       var foot = el('div', null, 'dfoot');
       var clr = el('button', 'Clear date', 'dclear'); clr.type = 'button';
-      clr.addEventListener('click', function () { st.d = ''; st.t = ''; st.rem = false; st.rep = ''; changed(); close(); });
+      clr.addEventListener('click', function () {
+        if (!cur || cur.box !== box) return;                 /* double-confirm saves/closes once */
+        st.d = ''; st.t = ''; st.rem = false; st.rep = ''; changed(); close();
+      });
       var done = el('button', 'Done', 'ddone'); done.type = 'button';
-      done.addEventListener('click', close);
+      done.addEventListener('click', function () { if (cur && cur.box === box) close(); });
       foot.appendChild(clr); foot.appendChild(done);
       box.appendChild(foot);
       place();
     }
 
+    /* Fit the whole panel inside the part of the screen that is actually visible
+       (visualViewport: browser zoom, enlarged text and an on-screen keyboard all
+       shrink it), in layout pixels, so the app zoom on <html> is divided back out.
+       Below the anchor when it fits, above it when that fits, otherwise clamped to
+       the visible area; taller than the screen means the panel scrolls with its
+       Done footer stuck to the bottom (see .dfoot), so Done is always reachable. */
     function place() {
-      if (mob) {
-        box.style.width = Math.min(340, window.innerWidth / (parseFloat(document.documentElement.style.zoom) || 1) - 24) + 'px';
-        box.style.left = '50%';
-        box.style.top = '50%';
-        box.style.transform = 'translate(-50%,-50%)';
-        box.style.maxHeight = Math.max(240, window.innerHeight / (parseFloat(document.documentElement.style.zoom) || 1) - 40) + 'px';
-        return;
-      }
       var Z = parseFloat(document.documentElement.style.zoom) || 1;
-      var r = anchor.getBoundingClientRect(), iw = window.innerWidth / Z, ih = window.innerHeight / Z, w = Math.min(360, iw - 20);
+      var vv = window.visualViewport;
+      var vl = (vv ? vv.offsetLeft : 0) / Z, vt = (vv ? vv.offsetTop : 0) / Z;
+      var vw = (vv ? vv.width : window.innerWidth) / Z, vh = (vv ? vv.height : window.innerHeight) / Z;
+      var m = 10, w = Math.min(mob ? 340 : 360, Math.max(160, vw - 2 * m));
+      box.style.transform = 'none';
       box.style.width = w + 'px';
-      box.style.left = (iw < 600 ? 10 : Math.max(10, Math.min(r.left / Z, iw - w - 10))) + 'px';
-      var top = r.bottom / Z + 6;
+      box.style.maxHeight = 'none';
+      box.style.left = vl + m + 'px';
+      box.style.top = vt + m + 'px';
+      var h = Math.min(box.getBoundingClientRect().height / Z, Math.max(120, vh - 2 * m));
+      box.style.maxHeight = h + 'px';
+      var left, top;
+      if (mob) {
+        left = vl + Math.max(m, (vw - w) / 2);
+        top = vt + Math.max(m, (vh - h) / 2);
+      } else {
+        var r = anchor.getBoundingClientRect();
+        left = Math.max(vl + m, Math.min(r.left / Z, vl + vw - w - m));
+        var below = r.bottom / Z + 6, above = r.top / Z - 6 - h;
+        if (below + h <= vt + vh - m) top = below;
+        else if (above >= vt + m) top = above;
+        else top = Math.max(vt + m, Math.min(below, vt + vh - m - h));
+      }
+      box.style.left = left + 'px';
       box.style.top = top + 'px';
-      box.style.maxHeight = Math.max(240, ih - top - 84) + 'px';
     }
 
     var back = null;
     if (mob) { back = el('div', null, 'dback'); document.body.appendChild(back); }
     document.body.appendChild(box);
     cur = {
-      back: back, box: box, onClose: onClose,
+      back: back, box: box, anchor: anchor, onClose: onClose, place: place,
       away: function (e) { if (!box.contains(e.target) && (mob || !anchor.contains(e.target))) close(); },
-      key: function (e) { if (e.key === 'Escape') close(); }
+      key: function (e) { if (e.key === 'Escape') close(); },
+      nav: function () { close(); }                          /* page change or Back: never float over the next screen */
     };
     document.addEventListener('mousedown', cur.away, true);
     document.addEventListener('keydown', cur.key, true);
+    window.addEventListener('hashchange', cur.nav);
+    window.addEventListener('popstate', cur.nav);
+    window.addEventListener('resize', place);
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', place);
+      window.visualViewport.addEventListener('scroll', place);
+    }
     draw();
   }
 
