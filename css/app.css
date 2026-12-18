@@ -300,6 +300,8 @@ main#view{display:block;padding:0 0 var(--view-bottom);height:100%;overflow-y:au
 .tvals .tvi{width:13px;height:13px;color:var(--muted);opacity:.35}
 .tvals .tvi.on{color:var(--c, var(--f2));opacity:1}
 .tvals .tvsep{color:var(--muted)}
+.tvals .tvedit{color:inherit;font:inherit;line-height:inherit;background:none;border:0;padding:0;cursor:pointer}
+.tvals .tvedit:hover,.tvals .tvedit:focus-visible{text-decoration:underline;opacity:1}
 .tvals .tvurl{display:inline-flex;align-items:center;gap:4px;color:var(--focus);text-decoration:none;cursor:pointer;vertical-align:-2px}
 .tvals .tvurl:hover{text-decoration:underline}
 .tvals .tvli{width:12px;height:12px;flex:none}
