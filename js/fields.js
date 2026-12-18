@@ -219,16 +219,33 @@
      variants, taa marbuta, alef maksura, diacritics, tatweel, Arabic digits. */
   var FOLD = { '\u0622': '\u0627', '\u0623': '\u0627', '\u0625': '\u0627', '\u0671': '\u0627',
     '\u0624': '\u0648', '\u0626': '\u064a', '\u0629': '\u0647', '\u0649': '\u064a' };
-  function normText(s) {
-    var t = String(s == null ? '' : s).toLowerCase(), out = '';
-    for (var i = 0; i < t.length; i++) {
-      var c = t[i], code = c.charCodeAt(0);
-      if ((code >= 0x064b && code <= 0x0652) || code === 0x0670 || code === 0x0640) continue;
-      if (code >= 0x0660 && code <= 0x0669) { out += String(code - 0x0660); continue; }
-      if (code >= 0x06f0 && code <= 0x06f9) { out += String(code - 0x06f0); continue; }
-      out += FOLD[c] || c;
+  function foldChar(c) {
+    var code = c.charCodeAt(0);
+    if ((code >= 0x064b && code <= 0x0652) || code === 0x0670 || code === 0x0640) return '';
+    if (code >= 0x0660 && code <= 0x0669) return String(code - 0x0660);
+    if (code >= 0x06f0 && code <= 0x06f9) return String(code - 0x06f0);
+    return FOLD[c] || c;
+  }
+  function normText(s, withOffsets) {
+    var raw = String(s == null ? '' : s), low = raw.toLowerCase(), out = '';
+    if (withOffsets !== true) {
+      for (var i = 0; i < low.length; i++) out += foldChar(low[i]);
+      return out;
     }
-    return out;
+    var from = [], to = [], pos = 0, offset = 0;
+    /* Use the actual lowercased string (context matters for final sigma) and
+       take widths from each source code point. An expanded character such as
+       İ still maps back to its one source position, not the following letter. */
+    for (var source of raw) {
+      var next = pos + source.length;
+      for (var n = source.toLowerCase().length; n > 0; n--) {
+        var folded = foldChar(low[offset++]);
+        if (!folded) continue;
+        out += folded; from.push(pos); to.push(next);
+      }
+      pos = next;
+    }
+    return { text: out, from: from, to: to };
   }
 
   /* Does a stored value pass one filter? filter = { field, op, value }. fieldDef = the tag's field. */

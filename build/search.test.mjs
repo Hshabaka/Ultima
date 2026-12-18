@@ -8,6 +8,7 @@ const script = name => readFileSync(new URL(`../js/${name}.js`, import.meta.url)
 function core() {
   const Ultima = { el: () => ({}), register() {} };
   const ctx = { window: { Ultima }, document: { createDocumentFragment: () => ({}) } };
+  runInNewContext(script('fields'), ctx);
   runInNewContext(script('search'), ctx);
   return Ultima.searchCore;
 }
@@ -242,6 +243,9 @@ function searchView() {
     localStorage: { getItem: () => null, setItem() {} },
     AbortController, setTimeout, clearTimeout
   };
+  const { svg, text } = Ultima.fields;
+  runInNewContext(script('fields'), ctx);
+  Object.assign(Ultima.fields, { svg, text });
   runInNewContext(script('search'), ctx);
   const counts = () => ({
     document: document.listenerCount(), window: win.listenerCount(), input: inp.listenerCount()
@@ -311,4 +315,16 @@ test('C02: filters and Escape still work while in search, and go quiet after lea
   s.inp.fire('input');
   await new Promise(r => setTimeout(r, 150));
   assert.equal(box.querySelectorAll('.srow').length, 0); /* stale input handler is gone */
+});
+
+test('shared folding maps original Arabic, case expansions and supplementary code points without shifting offsets', () => {
+  const { norm } = core();
+  const raw = 'İ — 🧭 مَدْرَسَة ١١ ΟΣ';
+  const n = norm(raw, true);
+  assert.equal(n.text, norm(raw));
+  for (const [query, shown] of [['i\u0307', 'İ'], ['🧭', '🧭'], ['مدرسه', 'مَدْرَسَة'], ['11', '١١'], ['ος', 'ΟΣ']]) {
+    const hit = n.text.indexOf(query);
+    assert.ok(hit >= 0, query);
+    assert.equal(raw.slice(n.from[hit], n.to[hit + query.length - 1]), shown);
+  }
 });

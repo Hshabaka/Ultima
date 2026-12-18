@@ -14,12 +14,14 @@
      moving the date or the time brings the alert back, and a repeat comes back on its next day. */
   function dkey(r) { return [r.id, r.tag.id, r.p.f.id, r.p.eff + 'T' + (r.p.time || '')].join('|'); }
   /* A task that was checked is handled: dismissals against it are spent. Uncheck it later and a still-due alert comes back. */
-  async function spendDone(ds) {
+  function alertInputs() {
+    return Promise.all([U.tree.load(), U.tags.list(), U.data.list(U.tags.TDIR)]);
+  }
+  function spendDone(ds, parts) {
     var ids = {};
     Object.keys(ds).forEach(function (k) { ids[k.split('|')[0]] = 1; });
     ids = Object.keys(ids);
     if (!ids.length) return;
-    var parts = await Promise.all([U.tree.load(), U.tags.list(), U.data.list(U.tags.TDIR)]);
     var tree = parts[0], defs = parts[1], ch = false, tdata = {};
     parts[2].forEach(function (r) { var d = U.tags.parseData(r); tdata[d.id] = d; });
     function purge(id) { Object.keys(ds).forEach(function (k) { if (k.split('|')[0] === id) { delete ds[k]; ch = true; } }); }
@@ -78,13 +80,10 @@
   }
 
   /* Every Date that is not done and is overdue or due today, or has a reminder. */
-  async function collect() {
+  function collect(parts) {
     var out = [];
-    if (!U.session.signedIn()) return out;
-    /* One parallel read of tree, tag definitions and tag data. The old loop
-       re-listed every tagdata file per dated tag and then read each item again. */
-    var parts = await Promise.all([U.tags.list(), U.tree.load(), U.data.list(U.tags.TDIR)]);
-    var defs = parts[0], tree = parts[1], t0 = U.fields.today(), byTag = {};
+    if (!parts || !U.session.signedIn()) return out;
+    var tree = parts[0], defs = parts[1], t0 = U.fields.today(), byTag = {};
     defs.forEach(function (d) { if (!d.deleted && U.fields.dateField(d)) byTag[d.id] = d; });
     parts[2].forEach(function (r) {
       var td = U.tags.parseData(r), node = tree.get(td.id);
@@ -310,8 +309,12 @@
     try {
       await pullDismissed();
       var ds = dset(), keep = {};
-      await spendDone(ds);
-      rows = (await collect()).filter(function (r) {
+      /* Read both views from one snapshot. This avoids listing node, tag and
+         tagdata files twice when there are remembered dismissals. A later
+         edit still schedules another refresh, as before. */
+      var parts = U.session.signedIn() || Object.keys(ds).length ? await alertInputs() : null;
+      if (parts) spendDone(ds, parts);
+      rows = collect(parts).filter(function (r) {
         /* Keys saved before the exact-time change hold only the day: they still dismiss that day at any time. */
         var k = dkey(r), legacy = r.id + '|' + r.p.f.id + '|' + r.p.eff;
         return (r.state || r.p.rem || r.p.rep) && !ds[k] && !ds[legacy] && !ds[legacy + 'T' + (r.p.time || '')];

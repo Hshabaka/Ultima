@@ -43,6 +43,7 @@ try {
         completed: { tab: 'work', title: 'Orchard Receipts', cb: 2 },
         captured: { tab: 'tasks', title: 'Orchard Follow-up' },
         arabic: { tab: 'work', title: 'مَدْرَسَة أحمد' },
+        mappedArabic: { tab: 'work', title: 'İ 🧭 مَدْرَسَة ١١' },
         link: { parent: 'folder', t: 'link', url: 'https://example.test/boarding-check' },
         field: { tab: 'work', plain: true, fl: [{id:'f', type:'text', name:'Badge', value:'Altimeter access code'}] },
         ref: { parent: 'folder', t: 'ref', ref: 'arabic' },
@@ -118,6 +119,11 @@ try {
     }
     await query('مدرسه احمد', 'مَدْرَسَة أحمد', 'Orchard Work');
     await hit('مَدْرَسَة أحمد', 'Orchard Itinerary').waitFor();
+    const mapped = await query('مدرسه 11', 'İ 🧭 مَدْرَسَة ١١', 'Orchard Work');
+    assert.deepEqual(await mapped.locator('.stitle mark').allTextContents(), ['مَدْرَسَة', '١١']);
+    assert.equal(await mapped.locator('.stitle').textContent(), 'İ 🧭 مَدْرَسَة ١١');
+    if (shots) await p.screenshot({path:`${shots}/c04-arabic-highlights-${mobile ? 'mobile' : 'desktop'}.png`});
+
     await search.fill('Hidden result'); await p.getByText('No results.', {exact:true}).waitFor(); assert.equal(await results.count(), 0);
     await query('overflow record', 'Overflow record');
     const more = p.getByRole('button', {name:'Show more results'});
