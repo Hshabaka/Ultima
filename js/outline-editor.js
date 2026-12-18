@@ -1470,8 +1470,10 @@
     } else if (how === 'down') {
       if (i < 0 || i >= sibs.length - 1) return;
       n.order = this.orderAfter(n.parent, sibs[i + 1].id, id);
-    }
-    this.save(id, ['parent', 'order', 'title']);
+    } else return;
+    /* flush() handles an actual title edit. The outline snapshot may have an
+       old title (or, for a reorder, an old parent) written by another tab. */
+    this.save(id, how === 'in' || how === 'out' ? ['parent', 'order'] : ['order']);
     if (U.select && U.select.on()) { this.draw(); return; }   /* select mode: no focus, so no keyboard */
     var pos = null, ta = this.taOf(id);
     if (ta && document.activeElement === ta) pos = ta.selectionStart;
