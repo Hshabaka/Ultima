@@ -329,7 +329,35 @@ async function mobile(width, zoom, height) {
   console.log('PASS phone', width, zoom, height);
   await ctx.close();
 }
+// Leave either startup script pending across a paint. The dock must never
+// render the signed-out buttons while a signed-in reload is still starting.
+async function checkDockStartup(script) {
+  const { ctx, page, errors } = await boot(1280, 100, false);
+  const dock = page.locator('#bbar');
+  let reached, resume;
+  const waiting = new Promise(resolve => { reached = resolve; });
+  const blocked = new Promise(resolve => { resume = resolve; });
+  const url = new URL(`js/${script}.js`, base).href;
+  await page.route(url, async r => { reached(); await blocked; await r.continue(); }, { times: 1 });
+  try {
+    const reload = page.reload({ waitUntil:'commit' });
+    await Promise.all([reload, waiting]);
+    await dock.waitFor({state:'attached'});
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await dock.isVisible(), false, `Dock visible while ${script}.js is pending`);
+    resume();
+    await dock.locator('#homebtn .geo-network').waitFor();
+    assert.deepEqual(await dock.locator('.rbtn:visible').evaluateAll(buttons => buttons.map(b => b.id)), ['homebtn']);
+    assert.deepEqual(errors, []);
+  } finally {
+    resume();
+    await ctx.close();
+  }
+}
 try {
+  await checkDockStartup('app');
+  await checkDockStartup('home-network-dock');
+  console.log('PASS dock stays hidden until signed-in startup and network are ready');
   await reviewChanges();
   if (!process.env.REVIEW_ONLY) {
   await mobile(390, 100, 820);
