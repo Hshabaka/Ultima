@@ -221,8 +221,8 @@ body:has(#view>.gwrap) #bbar {bottom:calc(14px + env(safe-area-inset-bottom));}
   --line:#303b36; --hov:#202823; --act:#2c3732; --teal:#377969; --focus:#addfce;
   --qf-active:#203d34; --qf-active-ink:#b0ddd0; --qf-ring:#79bca9;
 }
-/* Paint the dock only after session startup and the Home network are ready. */
-#bbar[hidden],#bbar:not(:has(#homebtn > .geo-network)) {display:none;}
+/* Basic navigation is visible after startup, even without the enhanced Home network. */
+#bbar[hidden] {display:none;}
 /* Keep the larger pointer targets on touch and the same Home target size on desktop. */
 :root:has(#signin.on) {--nav-home-height:calc(50px * var(--hts-unit,1));}
 body:has(#signin.on) #bbar #homebtn {width:var(--nav-home-height);height:var(--nav-home-height);}
@@ -235,7 +235,7 @@ body:has(#signin.on) #bbar {
   bottom:var(--compact-dock-bottom);
 }
 body:not(.kbopen) .home-composer .addbar {top:50%;bottom:auto!important;transform:translateY(-50%);}
-body:has(#signin.on) #bbar > .rbtn:not(#homebtn),
+body:has(#signin.on) #bbar:has(#homebtn > .geo-network) > .rbtn:not(#homebtn),
 .home-overview > :not(.home-composer) {display:none;}
 /* On compact Home, expose only slash blocks made here, never the whole tab. */
 .home-overview > .home-pane:has(.outline > .home-block-line) {display:block;max-height:32dvh;overflow:auto;overscroll-behavior:contain;}
