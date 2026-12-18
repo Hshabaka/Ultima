@@ -1,5 +1,5 @@
 {
- "v": "0423b520d9",
+ "v": "16a4f76767",
  "files": [
   "./",
   "index.html",
@@ -78,12 +78,12 @@
   "js/graph.js": "002569b4df0e97880ceb4ae9fc08770dc4b4a1b682a418f131e6d57679ef07cd",
   "js/guard.js": "2ec412b9b637a5aff96391e69b3051d3787e76ee523b3d53a4aa50ef0bdd3788",
   "js/home-network-dock.js": "22f54c0175ea1d08bfd6b33f811ebd49eac02581ed6d78ed0160f29a77774a30",
-  "js/home-tabs-view.js": "36ce081d9168901f278faa3efefaa4200ede9cf984d168baf4e5b56a8aca85ab",
+  "js/home-tabs-view.js": "0927efbf3fa24293701fb0aad51064c3646f4f9db2db5ef2073a0cfc5069d552",
   "js/itempage.js": "3bfe29e035f700d2a9bb5353e9b6e5041202b563ac4f7a89970d48b7287e8357",
   "js/modal.js": "0a6aa164b546b3ee652e154119fac44e63084aa0cf7d6a39c5d43486f2423d78",
   "js/onedrive-auth.js": "efb3636e3ee04cd71172072c1d51944433fed5a98006bf678ad6f85915a0ec26",
   "js/onedrive.js": "0735823bc4f1f4e252951dae383fefd1344e80ee25d0287f115d0bd261cb9348",
-  "js/outline-editor.js": "8c132fc32485eca53a7830bb2089268ff9c5a7b4d4d9c76723ca10fafb0a6c4c",
+  "js/outline-editor.js": "762642bd4126d694b5f3c4cd47fbee9d12674dba520ff78f0693bd419148bbd9",
   "js/pathbar.js": "f1ccabfcd214b5c4449dd97f165c0ea0ae5c08177675417eac8a6f62b891fb56",
   "js/pwa.js": "27f768665b59f27b8efd2ff64a6a6dbc1cd30f747160a789b1599f934ed06e19",
   "js/record.js": "cac881cfde0aa9c3e75ac81b80493faf975a78a08a6840a2a26e6f13a83d7baf",

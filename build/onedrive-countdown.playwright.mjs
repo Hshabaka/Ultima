@@ -151,6 +151,11 @@ try {
       await U.store.addQueue({ nid: nodeId, data: recording });
       await U.refresh();
     }, { nodeId, recording });
+    /* Compact Home does not mount saved lines. Use the visible full tab so the
+       renewal check exercises an editor a signed-in user can actually reach. */
+    await p.goto(new URL('#/h/nd', base).href);
+    const outline = p.locator('.oitem[data-id="' + nodeId + '"] .ltxt');
+    await outline.waitFor({ state: 'visible' });
     await click(p, '#signin');
     await p.evaluate(() => {
       navigator.mediaDevices.getUserMedia = () => new Promise((_, reject) => { window.stopTestRequest = reject; });
@@ -162,8 +167,6 @@ try {
     await p.evaluate(() => window.stopTestRequest());
 
     /* Programmatic input/click avoid advancing the fake browser clock and keep the edit within its debounce. */
-    const outline = p.locator('.oitem[data-id="' + nodeId + '"] .ltxt');
-    await outline.waitFor({ state: 'attached' });
     await outline.evaluate(ta => {
       ta.value = 'Edited just before signing in again';
       ta.dispatchEvent(new Event('input', { bubbles: true }));
