@@ -138,13 +138,17 @@ try {
       const hb = await home.boundingBox(), tb = await target.boundingBox();
       const hx = hb.x + hb.width/2, hy = hb.y + hb.height/2;
       const tx = tb.x + tb.width/2, ty = tb.y + tb.height/2;
-      // Approach from the inside of the arc, without crossing another tab.
-      await p.mouse.move(hx, ty + 35, {steps:12});
-      await p.mouse.move(tx, ty + 35, {steps:12});
+      // Approach from inside the shape. The label below the icon is also a hover target.
+      const caption = await target.locator('bdi').boundingBox();
+      const below = Math.max(tb.y + tb.height, caption.y + caption.height) + 10;
+      await p.mouse.move(hx, below, {steps:12});
+      await p.mouse.move(tx, below, {steps:12});
       assert.equal(new URL(p.url()).hash, '#/search');
       await p.mouse.move(tx, ty);
-      await p.waitForTimeout(200);
-      await p.mouse.move(tx, ty + 35);
+      assert(await target.evaluate(b => b.matches(':hover')));
+      await p.waitForTimeout(140);
+      await p.mouse.move(tx, below);
+      assert(await target.evaluate(b => !b.matches(':hover')), 'the pointer actually left the tab');
       await p.waitForTimeout(400);
       assert.equal(new URL(p.url()).hash, '#/search', 'passing over a tab does not navigate');
       await p.mouse.move(tx, ty);

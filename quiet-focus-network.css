@@ -227,7 +227,6 @@ body:has(#view>.gwrap) #bbar {bottom:calc(14px + env(safe-area-inset-bottom));}
     bottom:var(--compact-dock-bottom);
   }
   body:not(.kbopen) .home-composer .addbar {top:50%;bottom:auto!important;transform:translateY(-50%);}
-  body:has(.hts-compact:not([hidden])) #homebtn {opacity:0;}
   body:has(#signin.on) #bbar > .rbtn:not(#homebtn),
   .home-overview > :not(.home-composer),
   .home-composer .abtarget,
@@ -239,19 +238,7 @@ body:has(#view>.gwrap) #bbar {bottom:calc(14px + env(safe-area-inset-bottom));}
   .home-pane .outline > .home-block-line + .home-block-line {border-top:1px solid var(--line);}
   body:has(#signin.on) #view {padding-bottom:calc(var(--view-bottom) + var(--compact-dock-lift) - env(safe-area-inset-bottom));}
   body:has(#signin.on) #view:has(>.gwrap) {padding-bottom:calc(var(--compact-dock-bottom) + var(--nav-home-height));}
-  .hts-dial.hts-compact .hts-legend {bottom:calc(100% + 31px);}
-  .hts-compact .hts-choice bdi {overflow-wrap:normal;}
-  .hts-compact .hts-legend-title {font-size:15px;}
-  .hts-compact-guide {fill:none;stroke:var(--qf-ring);stroke-width:1;stroke-dasharray:2 4;opacity:.59;stroke-linecap:round;}
-  .hts-compact-guide.hot {stroke-width:2;opacity:1;}
-  .hts-start {position:fixed;box-sizing:border-box;z-index:123;transform:translate(-50%,-50%);pointer-events:none;zoom:var(--hts-inverse,1);}
-  .hts-start:not([hidden]) {display:flex;align-items:center;}
-  .hts-start-dot {display:grid;place-items:center;width:38px;height:38px;}
-  .hts-compact .hts-edge {bottom:auto;top:calc(100% + 34px);width:34px;}
-  .hts-compact .hts-edge.prev {left:6px;}
-  .hts-compact .hts-edge.next {right:6px;}
-  .hts-tool-icon {display:grid;place-items:center;width:44px;height:44px;box-sizing:border-box;border:1px solid var(--line);border-radius:50%;background:var(--paper);color:var(--fg);}
-  .hts-tool-icon svg {width:21px;height:21px;}
+
 }
 
 /* Geometric Home: the dock button keeps its full target without a visible bar. */
@@ -265,7 +252,6 @@ body:has(#view>.gwrap) #bbar {bottom:calc(14px + env(safe-area-inset-bottom));}
 .geo-home-hot .geo-home-spoke {stroke-opacity:1;stroke-width:1.6;}
 .geo-home-hot .geo-home-node {r:2.55;stroke-width:.85;}
 .hts-start-dot .geo-home {height:35px;width:35px;}
-.hts-compact-guide.hot {stroke-dasharray:none;}
 /* Only the resting icon uses the live network. The menu center stays flat. */
 .geo-network-edge {stroke:currentColor;stroke-linecap:round;}
 .geo-network-node {fill:currentColor;stroke:var(--paper);stroke-width:.48;}
@@ -275,22 +261,25 @@ body:has(#view>.gwrap) #bbar {bottom:calc(14px + env(safe-area-inset-bottom));}
 }
 
 /* Expanded geometric shortcuts: the icon centers sit on the outline vertices. */
-@media (max-width:620px) and (pointer:coarse) {
-  .hts-dial.hts-compact .hts-legend {bottom:calc(100% + 5px);}
-  .hts-geo-perimeter {fill:color-mix(in srgb,var(--qf-active) 19%,var(--bg));stroke:color-mix(in srgb,var(--qf-ring) 56%,var(--line));stroke-width:1.45;stroke-linejoin:round;}
-  .hts-compact-guide {stroke-dasharray:none;opacity:.25;}
-  .hts-compact-guide.hot {stroke:var(--qf-active-ink);stroke-width:2.2;opacity:1;}
-  .hts-dial.hts-compact .hts-geo-vertex {position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;gap:0;padding:0;width:38px;height:38px;min-height:0;border:0;background:none;box-shadow:none;overflow:visible;white-space:nowrap;}
-  .hts-dial.hts-compact .hts-geo-vertex .hts-tool-icon {width:38px;height:38px;display:grid;place-items:center;border:1px solid color-mix(in srgb,var(--qf-ring) 32%,var(--line));border-radius:50%;background:var(--paper);color:var(--fg);box-shadow:0 2px 5px var(--shadow);transition:background-color .12s,color .12s;}
-  .hts-dial.hts-compact .hts-geo-vertex .hts-tool-icon svg {width:19px;height:19px;}
-  .hts-dial.hts-compact .hts-geo-vertex :is(bdi,span:last-child):not(.hts-tool-icon) {position:absolute;top:calc(100% + 4px);left:50%;transform:translateX(-50%);font-size:11px;line-height:15px;font-weight:680;color:var(--fg);padding:0 4px;border-radius:8px;background:var(--bg);max-width:var(--hts-card-max);width:max-content;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-  .hts-dial.hts-compact .hts-geo-vertex:is(.hot,.hts-chosen) .hts-tool-icon {background:var(--qf-active-ink);border-color:var(--qf-active-ink);color:var(--paper);box-shadow:0 0 0 3px color-mix(in srgb,var(--qf-ring) 23%,transparent);}
-  .hts-dial.hts-compact .hts-geo-vertex:is(.hot,.hts-chosen) svg {color:currentColor!important;}
-  .hts-dial.hts-compact .hts-geo-vertex:is(.hot,.hts-chosen) :is(bdi,span:last-child):not(.hts-tool-icon) {color:var(--qf-active-ink);font-weight:800;}
-  .hts-geo-center {position:absolute;transform:translate(-50%,-50%);width:46px;height:46px;border-radius:50%;border:1px solid color-mix(in srgb,var(--qf-ring) 35%,var(--line));background:var(--paper);padding:0;}
-  .hts-geo-center-label {position:absolute;top:100%;left:50%;transform:translateX(-50%);font-size:11px;line-height:15px;font-weight:700;white-space:nowrap;color:var(--qf-active-ink);background:var(--bg);border-radius:8px;padding:0 5px;}
-  .hts-geo-center.hot {border-color:var(--qf-ring);box-shadow:0 0 0 3px var(--qf-active);}
-  .hts-compact .hts-edge {top:auto;bottom:7px;}
-  .hts-compact .hts-edge.prev {left:17px;}
-  .hts-compact .hts-edge.next {right:17px;}
-}
+.hts-dial .hts-legend {bottom:calc(100% + 5px);width:205px;}
+.hts-legend-title {font-size:15px;}
+.hts-start {position:fixed;place-items:center;box-sizing:border-box;z-index:123;transform:translate(-50%,-50%);pointer-events:none;}
+.hts-start-dot {display:grid;place-items:center;width:38px;height:38px;}
+.hts-tool-icon {box-sizing:border-box;}
+body:has(.hts-dial:not([hidden],.hts-mouse)) #homebtn {opacity:0;}
+.hts-geo-perimeter {fill:color-mix(in srgb,var(--qf-active) 19%,var(--bg));stroke:color-mix(in srgb,var(--qf-ring) 56%,var(--line));stroke-width:1.45;stroke-linejoin:round;}
+.hts-compact-guide {stroke-dasharray:none;opacity:.25;}
+.hts-compact-guide.hot {stroke:var(--qf-active-ink);stroke-width:2.2;opacity:1;}
+.hts-dial .hts-geo-vertex {position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;gap:0;padding:0;color:var(--fg);font:inherit;width:38px;height:38px;min-height:0;border:0;background:none;box-shadow:none;overflow:visible;white-space:nowrap;}
+.hts-dial .hts-geo-vertex .hts-tool-icon {width:38px;height:38px;display:grid;place-items:center;border:1px solid color-mix(in srgb,var(--qf-ring) 32%,var(--line));border-radius:50%;background:var(--paper);color:var(--fg);box-shadow:0 2px 5px var(--shadow);transition:background-color .12s,color .12s;}
+.hts-dial .hts-geo-vertex .hts-tool-icon svg {width:19px;height:19px;}
+.hts-dial .hts-geo-vertex :is(bdi,span:last-child):not(.hts-tool-icon) {position:absolute;top:calc(100% + 4px);left:50%;transform:translateX(-50%);font-size:11px;line-height:15px;font-weight:680;color:var(--fg);padding:0 4px;border-radius:8px;background:var(--bg);max-width:var(--hts-card-max);width:max-content;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.hts-dial .hts-geo-vertex:is(.hot,.hts-chosen,:hover,:focus-visible) .hts-tool-icon {background:var(--qf-active-ink);border-color:var(--qf-active-ink);color:var(--paper);box-shadow:0 0 0 3px color-mix(in srgb,var(--qf-ring) 23%,transparent);}
+.hts-dial .hts-geo-vertex:is(.hot,.hts-chosen,:hover,:focus-visible) svg {color:currentColor!important;}
+.hts-dial .hts-geo-vertex:is(.hot,.hts-chosen,:hover,:focus-visible) :is(bdi,span:last-child):not(.hts-tool-icon) {color:var(--qf-active-ink);font-weight:800;}
+.hts-geo-center {position:absolute;transform:translate(-50%,-50%);width:46px;height:46px;border-radius:50%;border:1px solid color-mix(in srgb,var(--qf-ring) 35%,var(--line));background:var(--paper);padding:0;}
+.hts-geo-center-label {position:absolute;top:100%;left:50%;transform:translateX(-50%);font-size:11px;line-height:15px;font-weight:700;white-space:nowrap;color:var(--qf-active-ink);background:var(--bg);border-radius:8px;padding:0 5px;}
+.hts-geo-center.hot {border-color:var(--qf-ring);box-shadow:0 0 0 3px var(--qf-active);}
+.hts-dial .hts-edge {top:auto;bottom:7px;}
+.hts-dial .hts-edge.prev {left:17px;}
+.hts-dial .hts-edge.next {right:17px;}
