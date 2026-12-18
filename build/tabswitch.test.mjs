@@ -1,4 +1,4 @@
-/* Static guards for the tab-arc haptics: tabswitch.js is a DOM module
+/* Static guards for the tab-arc haptics: home-dial.js is a DOM module
    with no extractable core, so these pin the wiring that matters.
    The first-time hint was removed at the owner's request (Dec 16);
    these also pin that it stays gone. */
@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const js = readFileSync(new URL('../js/tabswitch.js', import.meta.url), 'utf8');
+const js = readFileSync(new URL('../js/home-dial.js', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
 
 test('haptics: guarded vibrate, perceptible pulses, touch only', () => {
