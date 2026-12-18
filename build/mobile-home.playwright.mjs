@@ -253,8 +253,9 @@ try {
   for (const [width, zoom] of [[1280, 100], [900, 150], [620, 100]]) {
     const { ctx, page:p, errors } = await boot(width, zoom, false);
     const home = p.locator('#homebtn');
-    assert.equal(await p.locator('#bbar .rbtn:visible').count(), 4);
-    assert(await p.locator('.home-pane').isVisible());
+    assert.equal(await p.locator('#bbar .rbtn:visible').count(), 1);
+    assert.equal(await p.locator('.home-head, .home-pane, .htabs, .abtarget').and(p.locator(':visible')).count(), 0);
+    assert(Math.abs((await center(p.locator('.abin'))).y - 410) < 2, 'desktop composer uses the compact Home center');
     await p.evaluate(() => Ultima.data.save('/home-tabs.json', JSON.stringify({v:1, tabs:[
       {id:'nd', name:'Not defined', icon:'hash', order:0},
       {id:'work', name:'Work', icon:'briefcase', tint:'blue', order:1},
@@ -262,6 +263,28 @@ try {
     await p.evaluate(() => Ultima.home.load());
     await home.locator('.geo-network[data-corners="6"]').waitFor();
     assert.equal(await home.locator('.geo-network').getAttribute('data-network-beat'),'1','desktop honors reduced motion');
+    if (width === 1280) {
+      await home.focus(); await p.keyboard.press('ArrowUp'); await dial(p).waitFor();
+      assert.equal(await p.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Not defined');
+      await p.keyboard.press('Shift+Tab');
+      assert.equal(await p.evaluate(() => document.activeElement.textContent), 'Home');
+      await p.keyboard.press('Escape'); await dial(p).waitFor({state:'hidden'});
+      assert.equal(await p.evaluate(() => document.activeElement.id), 'homebtn');
+      await p.keyboard.press('ArrowUp'); await dial(p).waitFor();
+      await p.keyboard.press('Tab'); await p.keyboard.press('Tab'); await p.keyboard.press('Enter');
+      await p.waitForURL('**/#/tasks'); await dial(p).waitFor({state:'hidden'});
+      assert.equal(await p.evaluate(() => document.activeElement.id), 'homebtn');
+      await p.locator('.tkhead .tkbar').waitFor();
+      assert.deepEqual(await p.locator('#pathbox .pseg:visible').allTextContents(), ['Tasks']);
+      await p.keyboard.press('Enter'); await p.waitForURL(u => !u.hash);
+      await p.locator('#signin').click();
+      await p.getByRole('button', {name:'Settings',exact:true}).click();
+      await p.locator('#sets').getByRole('button', {name:'View',exact:true}).click();
+      await p.locator('#sets').getByText('Home tabs',{exact:true}).waitFor();
+      assert.equal(await p.locator('#sets .stabs').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length), 3);
+      assert.equal(await p.locator('#sets .navorder').isVisible(), false);
+      await p.keyboard.press('Escape');
+    }
     const show = async () => { await p.mouse.move(4,74); await home.hover(); await dial(p).waitFor(); };
     await show();
     const destinations = await dial(p).locator('.hts-geo-vertex').allTextContents();
