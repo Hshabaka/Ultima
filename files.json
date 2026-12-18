@@ -1,5 +1,5 @@
 {
- "v": "b14f568402",
+ "v": "0423b520d9",
  "files": [
   "./",
   "index.html",
@@ -92,7 +92,7 @@
   "js/search.js": "4c6ef46123495e643cbb8bf99710ede826eb754e5969038e02bf2fabfaaa9e80",
   "js/select.js": "3f1749cfa56b5d3f44f91bcc9b122f8177a4977cc62516d9a2e33e875a600bf6",
   "js/store.js": "393aa0faf018b0cb6b1d50c88969955ab0b5cc77b3c16a5aac4a9803286e07e1",
-  "js/sync.js": "e12c580d8c114164cab4ddc2b8c6dd75f9b7f9fbf1d3cbd28cdca39e39fb85c7",
+  "js/sync.js": "d3062566135c6fe199cf160e9ab88f805c9f23947d31db92bc970ab969a4fd5f",
   "js/tagpage.js": "53eb385a0b136db12cc1b2ba46e3c388b061895dc041a6334086302f8cc3c5d5",
   "js/tags.js": "e267adc33aac7f2a32eaa245990bea97247c96a737e0a0212e78fd69efcda8b8",
   "js/tagslist.js": "6dadaff2ebfff13df183fa3488a5b558f75306af2e5bcaf520a6a4c9fcc30700",

@@ -60,7 +60,7 @@ jobs:
           set -euo pipefail
           TESTS="$RUNNER_TEMP/ultima-tests"
           mkdir -p "$TESTS/build" "$TESTS/shots"
-          cp build/{ui,data-safety,onedrive-countdown,review-followups,search-regression,repair-ui-only,mobile-home,datetime,graph-a11y,tag-create,item-date-save,startup-shell,signin-firstpaint,cloud-preview,record-outline,modal-focus}.playwright.mjs "$TESTS/build/"
+          cp build/{ui,data-safety,onedrive-countdown,review-followups,search-regression,repair-ui-only,mobile-home,datetime,graph-a11y,tag-create,item-date-save,startup-shell,signin-firstpaint,cloud-preview,record-outline,modal-focus,quota-conflict}.playwright.mjs "$TESTS/build/"
           python3 -m http.server 8901 --bind 127.0.0.1 > "$TESTS/http.log" 2>&1 &
           SERVER=$!
           trap 'kill "$SERVER"' EXIT
@@ -81,3 +81,4 @@ jobs:
           node "$TESTS/build/cloud-preview.playwright.mjs"
           node "$TESTS/build/record-outline.playwright.mjs"
           CHROME_BIN=/usr/bin/google-chrome node "$TESTS/build/modal-focus.playwright.mjs"
+          node "$TESTS/build/quota-conflict.playwright.mjs"
