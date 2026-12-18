@@ -5,7 +5,6 @@
   var dial = el('div', null, 'hts-dial');
   var wash = el('div', null, 'hts-wash');
   var trigger = document.getElementById('homebtn');
-  var house = trigger.querySelector('svg');
   var startMarker = el('div', null, 'hts-start');
   startMarker.setAttribute('aria-hidden', 'true');
   var startBadge = startMarker.appendChild(el('span', null, 'hts-start-dot'));
@@ -216,7 +215,7 @@
       dockKey = key;
       if (restMotion) restMotion.pause();
       var nextGraph = makeNetwork(visible);
-      (dockGraph || house).replaceWith(nextGraph);
+      trigger.replaceChildren(nextGraph);
       dockGraph = nextGraph;
       syncRestMotion();
     }

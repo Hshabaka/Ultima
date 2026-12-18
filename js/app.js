@@ -815,6 +815,7 @@
     var fin = await U.session.finishLogin();
     if (fin === 'failed') openPop('Sign-in did not finish. Try again.');
     paint();
+    document.getElementById('bbar').hidden = false;
     schedule();
     U.refresh();
     if (U.session.signedIn()) {
