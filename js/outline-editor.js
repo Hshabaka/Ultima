@@ -389,9 +389,15 @@
     }
     return false;
   }
-  function saveTask(key, fn) {
+  function saveTask(key, fn, retryPending) {
     return append(async function () {
       var lane = failures.get(key);
+      /* A fresh date edit is an explicit retry. Drain in order so an older
+         failed edit cannot run after the newer one or affect a different page. */
+      if (lane && retryPending && !lane.running) {
+        while (lane.jobs.length && await trySave(lane.jobs[0])) lane.jobs.shift();
+        if (!lane.jobs.length) { failures.delete(key); saveMsg(); lane = null; }
+      }
       if (!lane && await trySave(fn)) return true;
       if (!lane) { lane = { jobs: [], running: false }; failures.set(key, lane); }
       if (lastSaveError && lastSaveError.kind === 'format') lane.note = lastSaveError.message;
@@ -1687,18 +1693,22 @@
     /* lit date icons take the owning tag's color */
     if (td && td.color) setColor(r, td.color);
     var dn = !!td && U.fields.isDone(td, tv, n);
-    function set(k, val) {
+    function set(values, retryPending) {
       var d = me.tdata[n.id];
-      if (!d || d.tags.indexOf(row.tag) < 0) return;
-      (d.values[row.tag] || (d.values[row.tag] = {}))[k] = val;
-      var snapshot = structuredClone(val);
-      return me.bg(async function () {
-        await U.tags.setValue(n.id, row.tag, k, snapshot);
+      if (!d || d.tags.indexOf(row.tag) < 0) return false;
+      var local = d.values[row.tag] || (d.values[row.tag] = {});
+      Object.keys(values).forEach(function (id) { local[id] = values[id]; });
+      var snapshot = structuredClone(values);
+      return saveTask(n.id, async function () {
+        await U.tags.setValues(n.id, row.tag, snapshot);
         if (U.alerts) U.alerts.refresh();
-      }, n.id);
+      }, retryPending);
     }
-    var ctl = U.page.editor(row.def, row.value, n.id, function (val) { return set(row.def.id, val); },
-      function () { me.redrawRow(n.id); }, { vals: tv, done: dn, hasDate: !!td && td.fields.some(function (g) { return g.type === 'date'; }), set: set });
+    function date(value, reminder, repeat) {
+      return set({ [row.def.id]: value, [U.fields.remKey(row.def)]: reminder, [U.fields.repKey(row.def)]: repeat }, true);
+    }
+    var ctl = U.page.editor(row.def, row.value, n.id, function (val) { return set({ [row.def.id]: val }); },
+      function () { me.redrawRow(n.id); }, { vals: tv, done: dn, hasDate: !!td && td.fields.some(function (g) { return g.type === 'date'; }), setDate: date });
     if (ctl) v.appendChild(ctl);
     r.appendChild(v);
     return r;

@@ -31,8 +31,9 @@
       remove.setAttribute('aria-label', 'Remove file from ' + (f.name || 'Attach file'));
       remove.addEventListener('click', async function () {
         action.disabled = remove.disabled = true;
-        try { await onSet(null); redraw(); }
-        catch (e) { action.disabled = remove.disabled = false; await showError('The attachment could not be removed.'); }
+        try { if (await onSet(null) !== false) redraw(); }
+        catch (e) { await showError('The attachment could not be removed.'); }
+        finally { action.disabled = remove.disabled = false; }
       });
       w.appendChild(remove);
       Promise.resolve().then(function () {
@@ -67,8 +68,7 @@
         var m = await U.outline.readMedia(file);
         if (!w.isConnected) return;
         var id = await U.outline.saveMedia(m);
-        await onSet(id);
-        redraw();
+        if (await onSet(id) !== false) redraw();
       } catch (e) {
         await showError(e.code === 'MEDIA_TOO_BIG' ? e.message : 'The file could not be attached.');
       } finally {
@@ -90,7 +90,7 @@
       U.cloudUI.choose(provider).then(function (picked) {
         btn.disabled = false;
         if (!picked) return;
-        Promise.resolve(onSet(picked)).then(redraw);
+        Promise.resolve(onSet(picked)).then(function (ok) { if (ok !== false) redraw(); });
       });
     }
     if (item) {
@@ -103,8 +103,9 @@
       remove.setAttribute('aria-label', 'Remove ' + item.name + ' from ' + (f.name || U.cloudUI.names[provider]));
       remove.addEventListener('click', async function () {
         remove.disabled = true;
-        try { await onSet(null); redraw(); }
-        catch (e) { remove.disabled = false; }
+        try { if (await onSet(null) !== false) redraw(); }
+        catch (e) { /* Keep the previous field visible if its writer rejects. */ }
+        finally { remove.disabled = false; }
       });
       w.appendChild(remove);
       var replace = el('button', 'Replace', 'pfilebtn');
@@ -129,7 +130,7 @@
     if (f.type === 'options') {
       var choices = [{ id: '', label: 'Not set' }].concat(f.options || []);
       return U.modal.fieldPicker('vctl', f.name || 'Options', choices, v || '', function (id) {
-        Promise.resolve(onSet(id || null)).then(redraw);
+        Promise.resolve(onSet(id || null)).then(function (ok) { if (ok !== false) redraw(); });
       });
     }
     if (f.type === 'checkbox') {
@@ -139,7 +140,7 @@
       ctl.checked = !!v;
       ctl.addEventListener('change', function () {
         var p = Promise.resolve(onSet(ctl.checked));
-        if (ctx && ctx.hasDate) p.then(redraw);               /* a done page loses its overdue color at once */
+        if (ctx && ctx.hasDate) p.then(function (ok) { if (ok !== false) redraw(); });               /* a done page loses its overdue color at once */
       });
       return ctl;
     }
@@ -149,7 +150,7 @@
       var btn = el('button', null, 'vctl vdate');
       btn.type = 'button';
       btn.setAttribute('aria-label', f.name || 'Date');
-      var chain = Promise.resolve();
+      var chain = Promise.resolve(), saveError = false;
       function paint() {
         btn.textContent = '';
         var nxt = stt.rep && stt.d ? F.nextDay(stt.d, stt.rep) : stt.d;
@@ -161,6 +162,11 @@
           if (stt.d) ic.appendChild(F.svg(x[0], 'vi' + (x[1] ? ' on' : '')));
         });
         btn.appendChild(ic);
+        if (saveError) {
+          var msg = el('span', 'Date change not saved. Try again.', 'note');
+          msg.setAttribute('role', 'status');
+          btn.appendChild(msg);
+        }
       }
       paint();
       var dirty = false;
@@ -168,15 +174,31 @@
         if (U.datepick.isOpen()) { U.datepick.close(); return; }
         U.datepick.open(btn, stt, function (n) {
           stt = n; dirty = true; paint();
-          chain = chain.then(function () {
-            var out = onSet(stt.d ? stt.d + (stt.t ? 'T' + stt.t : '') : null);
-            if (ctx && ctx.set) {
-              return Promise.resolve(out).then(function () { return ctx.set(F.remKey(f), stt.d && stt.rem ? 'at' : null); })
-                .then(function () { return ctx.set(F.repKey(f), stt.d && stt.rep ? stt.rep : null); });
+          var edit = Object.assign({}, n);
+          chain = chain.then(async function () {
+            var value = edit.d ? edit.d + (edit.t ? 'T' + edit.t : '') : null;
+            var reminder = edit.d && edit.rem ? 'at' : null, repeat = edit.d && edit.rep ? edit.rep : null;
+            var good;
+            if (ctx && ctx.setDate) good = (await ctx.setDate(value, reminder, repeat)) !== false;
+            else {
+              good = (await onSet(value)) !== false;
+              if (ctx && ctx.set) {
+                good = (await ctx.set(F.remKey(f), reminder)) !== false && good;
+                good = (await ctx.set(F.repKey(f), repeat)) !== false && good;
+              }
             }
-            return out;
+            saveError = !good;
+            paint();
+            return good;
+          }).catch(function () {
+            saveError = true; paint(); return false;
           });
-        }, function () { if (dirty) chain.then(redraw).then(function () { if (U.alerts) U.alerts.refresh(); }); });
+        }, function () {
+          if (dirty) chain.then(function (ok) {
+            if (!ok) return;
+            redraw(); if (U.alerts) U.alerts.refresh();
+          });
+        });
       });
       return btn;
     }
@@ -237,7 +259,7 @@
         var t = await U.tree.load();
         var opts = ctx && ctx.pageFields ? { home: true, tabs: await U.home.load(), pagesOnly: true, groupsOnly: true, nofocus: true } : undefined;
         var pick = await U.outline.pickPage(t, nodeId, opts);
-        if (pick) { Promise.resolve(onSet(pick)).then(redraw); }
+        if (pick) { Promise.resolve(onSet(pick)).then(function (ok) { if (ok !== false) redraw(); }); }
       });
       var nw = el('span', null, 'nlwrap');
       nw.appendChild(ctl);
@@ -251,12 +273,10 @@
           unlink.disabled = true;
           var wasDisabled = ctl.disabled;
           ctl.disabled = true;
-          try { await onSet(null); redraw(); }
+          try { if (await onSet(null) !== false) redraw(); }
           catch (e) {
-            ctl.disabled = wasDisabled;
-            unlink.disabled = false;
             await U.modal.ask('Reference', 'The reference could not be removed.', [{ label: 'OK', value: 'ok', primary: true }], 'ok');
-          }
+          } finally { ctl.disabled = wasDisabled; unlink.disabled = false; }
         });
         nw.appendChild(unlink);
       }
@@ -305,6 +325,15 @@
       if (d0) defs.push(d0);
     }
     var redraw = function () { U.refresh(); };
+    var lane = function (fn, retryPending) { return U.outline.saveTask(node.id, fn, retryPending); };
+    function patchPage(patch) { return lane(function () { return U.tree.change(node.id, function () { return patch; }); }); }
+    function saveInline(id, raw, retryPending) {
+      var value = raw == null ? '' : raw;
+      return lane(function () { return U.tree.change(node.id, function (latest) {
+        if (!latest.fl.some(function (f) { return f.id === id; })) throw new Error('This field is no longer available.');
+        return { fl: latest.fl.map(function (f) { return f.id === id ? Object.assign({}, f, { value: value }) : f; }) };
+      }); }, retryPending);
+    }
     /* Title band with the soft tint of the first tag (gray with no tag) */
     var band = el('div', null, 'tintband');
     setColor(band, defs.length ? defs[0].color : '#9aa0a6');
@@ -327,7 +356,7 @@
       cbx.appendChild(icon('check'));
       cbx.addEventListener('click', function () {
         node.cb = node.cb === 2 ? 1 : 2;
-        U.tree.patch(node.id, { cb: node.cb }).then(function () { if (U.alerts) U.alerts.refresh(); redraw(); });
+        patchPage({ cb: node.cb }).then(function (ok) { if (ok) { if (U.alerts) U.alerts.refresh(); redraw(); } });
       });
       trow.appendChild(cbx);
     }
@@ -335,7 +364,7 @@
     title.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); title.blur(); } });
     title.addEventListener('change', function () {
       var v = title.value.replace(/\n/g, ' ').trim();
-      if (v !== node.title) U.tree.patch(node.id, { title: v });
+      if (v !== node.title) { node.title = v; patchPage({ title: v }); }
     });
     grow.appendChild(title);
     trow.appendChild(grow);
@@ -343,7 +372,7 @@
       /* the page's own voice record: in the title row, next to the title */
       var timer = null;
       var rec = U.outline.recRow({
-        save: function () { return U.tree.patch(node.id, { a: node.a }); },
+        save: function () { return patchPage({ a: structuredClone(node.a) }); },
         draw: function () { if (!timer) timer = setTimeout(function () { timer = null; redraw(); }, 250); }
       }, node);
       rec.classList.add('phrec');
@@ -371,7 +400,13 @@
         n > 1 ? 'This page and ' + (n - 1) + ' under it will be deleted.' : 'This page will be deleted.',
         [{ label: 'Cancel', value: 'cancel', primary: true }, { label: 'Delete', value: 'del' }], 'cancel');
       if (answer !== 'del') return;
-      await U.tree.remove(node.id);          /* soft delete: everything stays stored in the Recycle Bin */
+      try {
+        await U.tree.remove(node.id);          /* this explicit confirmation is not replayed in a background queue */
+      } catch (e) {
+        await U.modal.ask('Delete page', 'The page could not be moved to the Recycle Bin. Try again.',
+          [{ label: 'OK', value: 'ok', primary: true }], 'ok');
+        return;
+      }
       U.go(node.parent ? 'p/' + node.parent : 'home');
       if (U.bin && U.bin.undoToast) U.bin.undoToast(node.id, node.title || '');
     });
@@ -388,7 +423,7 @@
       var x = el('button', '\u00d7', 'cx');
       x.type = 'button';
       x.setAttribute('aria-label', 'Remove tag from item');
-      x.addEventListener('click', function (e) { e.stopPropagation(); U.tags.untag(node.id, d.id).then(redraw); });
+      x.addEventListener('click', function (e) { e.stopPropagation(); lane(function () { return U.tags.untag(node.id, d.id); }).then(function (ok) { if (ok) redraw(); }); });
       c.appendChild(el('span', 'Remove tag from item', 'tip')); c.appendChild(x);
       var nm = el('button', '# ' + d.name, 'cname');
       nm.type = 'button';
@@ -412,7 +447,7 @@
           b.type = 'button';
           b.appendChild(U.fields.dot(d.color, 'dotsvg'));
           b.appendChild(el('span', d.name));
-          b.addEventListener('click', function () { U.modal.close(); U.tags.tag(node.id, d.id).then(redraw); });
+          b.addEventListener('click', function () { U.modal.close(); lane(function () { return U.tags.tag(node.id, d.id); }).then(function (ok) { if (ok) redraw(); }); });
           body.appendChild(b);
         });
         U.modal.open('Add tag', body);
@@ -429,9 +464,18 @@
     /* Every field of every tag: filled or empty */
     defs.forEach(function (d) {
       var vals = data.values[d.id] || {};
-      var cx = { pageFields: true, done: U.fields.isDone(d, vals, node), hasDate: d.fields.some(function (g) { return g.type === 'date'; }), vals: vals, set: function (k, val) { return U.tags.setValue(node.id, d.id, k, val); } };
+      var cx = { pageFields: true, done: U.fields.isDone(d, vals, node), hasDate: d.fields.some(function (g) { return g.type === 'date'; }), vals: vals };
       d.fields.forEach(function (f) {
-        var ctl = editor(f, vals[f.id], node.id, function (val) { return U.tags.setValue(node.id, d.id, f.id, val); }, redraw, cx);
+        function saveTag(val) {
+          var snapshot = structuredClone(val);
+          return lane(function () { return U.tags.setValue(node.id, d.id, f.id, snapshot); });
+        }
+        var fieldContext = Object.assign({}, cx, { setDate: function (value, reminder, repeat) {
+          var patch = Object.create(null);
+          patch[f.id] = value; patch[U.fields.remKey(f)] = reminder; patch[U.fields.repKey(f)] = repeat;
+          return lane(function () { return U.tags.setValues(node.id, d.id, patch); }, true);
+        } });
+        var ctl = editor(f, vals[f.id], node.id, saveTag, redraw, fieldContext);
         /* lit date icons take the owning tag's color (the same color the field's label gets) */
         if (ctl) ctl.style.setProperty('--c', d.color);
         if (ctl) fields.appendChild(frow(f, ctl, null, d.color));
@@ -450,12 +494,11 @@
         ctl.setAttribute('aria-label', f.name || 'Text');
         var grow2 = function () { ctl.style.height = 'auto'; ctl.style.height = ctl.scrollHeight + 'px'; };
         ctl.addEventListener('input', grow2);
-        ctl.addEventListener('change', function () { f.value = ctl.value; U.tree.patch(node.id, { fl: node.fl }); });
+        ctl.addEventListener('change', function () { saveInline(f.id, ctl.value); });
         setTimeout(grow2, 0);
       } else {
         ctl = editor({ type: f.type, name: f.name }, f.value, node.id, function (val) {
-          f.value = val == null ? '' : val;
-          return U.tree.patch(node.id, { fl: node.fl });
+          return saveInline(f.id, val, f.type === 'date');
         }, redraw);
       }
       if (ctl) fields.appendChild(frow(f, ctl));

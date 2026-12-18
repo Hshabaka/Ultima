@@ -212,19 +212,25 @@
     });
   }
 
-  async function setValue(nodeId, tagId, fieldId, value) {
+  async function setValues(nodeId, tagId, values) {
     await changeTags(nodeId, function (d) {
       if (d.tags.indexOf(tagId) < 0) throw new Error('item does not carry tag ' + tagId);
       if (!d.values[tagId]) d.values[tagId] = {};
-      d.values[tagId][fieldId] = value;
+      Object.keys(values).forEach(function (id) { d.values[tagId][id] = values[id]; });
     });
+  }
+
+  function setValue(nodeId, tagId, fieldId, value) {
+    var values = Object.create(null);
+    values[fieldId] = value;
+    return setValues(nodeId, tagId, values);
   }
 
   U.tags = {
     FMT: FMT, DIR: DIR, TDIR: TDIR,
     saveDef: saveDef, saveData: saveData, parseDef: parseDef, encodeDef: encodeDef,
     parseData: parseData, encodeData: encodeData, tpath: tpath, path: path,
-    list: list, get: get, items: items, editDef: editDef, dataOf: dataOf, tag: tag, untag: untag, setValue: setValue,
+    list: list, get: get, items: items, editDef: editDef, dataOf: dataOf, tag: tag, untag: untag, setValue: setValue, setValues: setValues,
 
     /* New tag with one default List view, placed after its siblings. */
     create: async function (opts) {
