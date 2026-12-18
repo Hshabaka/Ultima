@@ -157,7 +157,27 @@
         var view = new URL('viewer.html', location.href);
         view.search = new URLSearchParams({ src: url, name: d.item.name, type: type }).toString();
         win.location.replace(view.href);
-        setTimeout(function () { URL.revokeObjectURL(url); }, 600000);
+        /* The temporary link lives as long as the preview does: a fixed timeout
+           broke long previews (video seek, PDF paging) at 10 minutes while the
+           viewer was still open. Instead watch the preview window this click
+           opened and revoke exactly once when it truly ends -- the window is
+           closed, or it navigates away from the viewer (a cross-origin
+           navigation makes its location unreadable, which also ends it).
+           Until the viewer URL is first seen, only closing counts, so a slow
+           first load is never mistaken for leaving. A hash change on the
+           viewer URL is still the same preview. If this app window itself
+           goes away, the browser revokes its blob links with it, as before. */
+        var seen = false, watch = setInterval(function () {
+          var ended = false;
+          try {
+            if (win.closed) ended = true;
+            else if (win.location.href.split('#')[0] === view.href) seen = true;
+            else if (seen) ended = true;
+          } catch (e) { ended = seen; }
+          if (!ended) return;
+          clearInterval(watch);
+          URL.revokeObjectURL(url);
+        }, 1000);
         return;
       }
       if (win) win.close();
