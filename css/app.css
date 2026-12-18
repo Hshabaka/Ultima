@@ -807,6 +807,8 @@ main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 .rbtn:hover{background:var(--act)}
 #hbar .rbtn svg,#bbar .rbtn svg{width:20px;height:20px}
 #hbar #signin{border:2px solid var(--red)}
+/* Keep the space but hide the account state until it has actually been read. */
+#hbar #signin[data-starting]{visibility:hidden}
 #hbar #signin.on{border-color:var(--ring)}
 #hbar #signin.sync{border-color:transparent}
 #hbar #spin{inset:-2px;width:36px;height:36px}
