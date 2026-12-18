@@ -4,7 +4,7 @@
   var U = window.Ultima, el = U.el;
   var dial = el('div', null, 'hts-dial');
   var wash = el('div', null, 'hts-wash');
-  var trigger = document.getElementById('homebtn');
+  var trigger = document.getElementById('homebtn'), fallback = trigger.querySelector('.home-fallback');
   var startMarker = el('div', null, 'hts-start');
   startMarker.setAttribute('aria-hidden', 'true');
   var startBadge = startMarker.appendChild(el('span', null, 'hts-start-dot'));
@@ -41,7 +41,6 @@
     lastZoom = root.style.zoom; clearDial(); fitBar();
   }).observe(root, { attributes: true, attributeFilter: ['style'] });
   new MutationObserver(clearDial).observe(trigger.parentNode, { childList: true });
-  new MutationObserver(fitBar).observe(document.getElementById('signin'), { attributes:true, attributeFilter:['class'] });
   fitBar();
 
   function destinationButton(entry) {
@@ -240,15 +239,47 @@
     ], { duration:245, easing:'cubic-bezier(.2,.75,.26,1)' });
   }
   U.home.onTabsLoaded = function (entries) {
+    /* A read that lands after sign-out must not repaint the real tabs. */
+    if (!U.session.signedIn()) return;
     lastEntries = entries;
     setRestingGraph(lastEntries);
   };
   function updateGraph() { if (lastEntries) setRestingGraph(lastEntries); }
   window.addEventListener('hashchange', function () { requestAnimationFrame(updateGraph); });
-  setRestingGraph(U.home.shortcutEntries(U.home.decode(null)));
-  if (U.session.signedIn()) U.home.load().catch(function () {});
+  function defaultEntries() { return U.home.shortcutEntries(U.home.decode(null)); }
+  /* B09: signed in, never paint the default network while the real tabs are
+     still being read. Basic navigation stays usable and onTabsLoaded paints
+     the real network only when the actual tabs arrive.
+     Signed out, the default shape is the correct one and paints at once.
+     B10: the sign-in button's other classes (sync wave, OneDrive warnings)
+     only refit the bar; tabs reload solely on a signed-in transition.
+     Adding or reordering tabs still arrives through the explicit loads in
+     Settings, Home and the dial, which all end in onTabsLoaded above. */
+  var signedInShown = U.session.signedIn();
+  function loadRealTabs() {
+    U.home.load().catch(function () {
+      /* Keep basic navigation on a failed read, never a guessed network. */
+    });
+  }
+  if (signedInShown) loadRealTabs();
+  else setRestingGraph(defaultEntries());
   new MutationObserver(function () {
-    if (U.session.signedIn()) U.home.load().catch(function () {});
+    fitBar();
+    var on = document.getElementById('signin').classList.contains('on');
+    if (on === signedInShown) return;
+    signedInShown = on;
+    if (on) {
+      /* Do not show the signed-out default shape for this account while its
+         real tabs load; clearing dockKey forces a fresh graph even when the
+         real routes happen to match the default ones. */
+      lastEntries = null; dockKey = null; dockGraph = null;
+      if (restMotion) restMotion.pause();
+      if (fallback) trigger.replaceChildren(fallback); else trigger.replaceChildren();
+      loadRealTabs();
+    } else {
+      lastEntries = null;
+      setRestingGraph(defaultEntries());
+    }
   }).observe(document.getElementById('signin'), { attributes:true, attributeFilter:['class'] });
   function line(svgNode, x1, y1, x2, y2, cls) {
     return svgNode.appendChild(svg('line', { x1:x1, y1:y1, x2:x2, y2:y2, class:cls }));

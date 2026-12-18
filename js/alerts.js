@@ -7,6 +7,7 @@
   var btn = document.getElementById('bellbtn'), badge = document.getElementById('bellbadge');
   var panel = null, list = null, permissionButton = null, permissionNote = null;
   var asking = false, rows = [], timers = [], busy = false, again = false, dirtyT = 0;
+  var sending = {}, retries = {}, retryT = 0;   /* B12: in-flight displays, and bounded retries after a failed one */
   var KEY = 'ultima.notified', DKEY = 'ultima.dismissed';
 
   /* Dismissed = seen on this device. Kept per device, per page + field + the exact date and time shown:
@@ -61,7 +62,9 @@
     try {
       var reg = navigator.serviceWorker && (await navigator.serviceWorker.getRegistration());
       if (!reg || !reg.getNotifications) return;
-      (await reg.getNotifications()).forEach(function (n) { if (!keep[n.tag]) n.close(); });
+      /* The welcome (B13) is not an alert row: never close it here, or granting
+         permission would dismiss it before it can be read. */
+      (await reg.getNotifications()).forEach(function (n) { if (!keep[n.tag] && n.tag !== 'welcome') n.close(); });
     } catch (e) { /* none open */ }
   }
   function dismiss(r) {
@@ -85,7 +88,9 @@
     defs.forEach(function (d) { if (!d.deleted && U.fields.dateField(d)) byTag[d.id] = d; });
     parts[2].forEach(function (r) {
       var td = U.tags.parseData(r), node = tree.get(td.id);
-      if (!node || node.deleted) return;
+      /* B11: visible() also rejects a live page under a deleted (or missing/recovered)
+         ancestor, which would otherwise alert and open as an orphan. */
+      if (!node || !tree.visible(td.id)) return;
       td.tags.forEach(function (tid) {
         var d = byTag[tid];
         if (!d) return;
@@ -120,14 +125,29 @@
     if (!('Notification' in window) || Notification.permission !== 'granted') return;
     var key = dkey(r);
     var prior = seen(), legacy = r.id + '|' + r.p.f.id + '|' + r.p.eff + 'T' + (r.p.time || '09:00');
-    if (prior[key] || prior[legacy]) return;
-    mark(key);
+    if (prior[key] || prior[legacy] || sending[key]) return;
+    sending[key] = 1;
     var body = r.tag.name + ' · ' + (r.p.f.name || 'Date') + ' · ' + (r.p.time ? 'Due ' + U.fields.timeText(r.p.time) : 'Due today');
     var o = { body: body, tag: dkey(r), data: { url: '#/p/' + r.id, key: dkey(r) }, actions: [{ action: 'dismiss', title: 'Dismiss' }] };
     try {
       var reg = navigator.serviceWorker && (await navigator.serviceWorker.getRegistration());
       if (reg && reg.showNotification) await reg.showNotification(r.title, o); else new Notification(r.title, o);
-    } catch (e) { /* the list still shows it */ }
+      /* B12: record as shown only after the display actually succeeded, so a
+         failure stays unmarked and a later refresh (or the retry below) shows it.
+         sending[] above keeps overlapping refreshes from showing it twice meanwhile. */
+      mark(key);
+      delete retries[key];
+    } catch (e) {
+      /* Not marked: retry on a timer (bounded, so a permanently failing display
+         does not loop forever), and any later refresh retries it too. */
+      if ((retries[key] || 0) < 3) {
+        retries[key] = (retries[key] || 0) + 1;
+        clearTimeout(retryT);
+        retryT = setTimeout(refresh, 60000);
+      }
+    } finally {
+      delete sending[key];
+    }
   }
   function schedule(list) {
     timers.forEach(clearTimeout); timers = [];
@@ -212,9 +232,16 @@
       asking = false;
       updatePermission();
       if (result === 'granted') {
+        /* B13: say what will arrive, and keep it up until the user dismisses it
+           (requireInteraction; closeSystem also exempts the welcome tag). */
+        var welcome = {
+          body: 'Notifications are on. Ultima can show reminders on this device.',
+          tag: 'welcome', requireInteraction: true
+        };
         if (navigator.serviceWorker) navigator.serviceWorker.ready.then(function (reg) {
-          return reg.showNotification('Ultima', { body: 'Notifications are on', tag: 'welcome' });
+          return reg.showNotification('Ultima', welcome);
         }).catch(function () { /* the next reminder can still show */ });
+        else try { new Notification('Ultima', welcome); } catch (e) { /* the next reminder can still show */ }
         refresh();
       } else if (permissionNote === note) {
         note.textContent = result === 'denied' ? 'Notifications are blocked. Allow them in the browser or app site settings.'
