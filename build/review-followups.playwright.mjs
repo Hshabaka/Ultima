@@ -239,6 +239,40 @@ try {
     await page.waitForFunction(() => window.syncCalls === 1);
     await ctx.close();
   }
+
+  // B02: skip invalid tag definition members without rewriting source data.
+  {
+    const ctx=await browser.newContext({serviceWorkers:'block'});
+    await ctx.route('**/*',r=>new URL(r.request().url()).origin===base.origin?r.continue():r.abort());
+    await ctx.addInitScript(()=>{localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.od.token',JSON.stringify({access:'synthetic',exp:Date.now()+3600000}));});
+    const p=await ctx.newPage(), errors=[];
+    p.on('pageerror',e=>errors.push(e.message)); p.setDefaultTimeout(8000);
+    await p.goto(base.href);
+    const raw=JSON.stringify({v:1,id:'b02-tag',name:'Orchard Demo Tag',task:true,_future:'retain',
+      fields:[null,[],'legacy',{id:'state',name:'Progress',type:'options',options:[null,false,{id:'open',label:'Ready'}],later:'keep'}],
+      views:[null,false,[],{id:'list',name:'My list',type:'list'}]});
+    const read=await p.evaluate(async content=>{
+      const U=window.Ultima;
+      await U.data.save('/tags/b02-tag.json',content);
+      await U.tree.patch('b02-note',{title:'Orchard Demo Note',cb:1});
+      await U.tags.saveData({id:'b02-note',tags:['b02-tag'],values:{'b02-tag':{state:'open'}}});
+      const d=await U.tags.get('b02-tag');
+      return {fields:d.fields.map(f=>[f.id,f.options.map(o=>o.id),f._x.later]),views:d.views.map(v=>v.id),future:d._x._future};
+    },raw);
+    assert.deepEqual(read,{fields:[['state',['open'],'keep']],views:['list'],future:'retain'});
+    await p.goto(new URL('#/h/nd',base).href);
+    await p.locator('.oitem[data-id="b02-note"]').waitFor();
+    await p.getByText('Ready',{exact:true}).waitFor();
+    await p.goto(new URL('#/search',base).href);
+    await p.getByRole('textbox',{name:'Search',exact:true}).fill('Orchard Demo Note');
+    await p.locator('.srow .stitle').filter({hasText:'Orchard Demo Note'}).waitFor();
+    await p.goto(new URL('#/tasks',base).href);
+    await p.locator('.tkbar').waitFor();
+    assert.equal(await p.evaluate(()=>window.Ultima.data.read('/tags/b02-tag.json')),raw,'reading does not rewrite the original data');
+    assert.deepEqual(errors,[]);
+    console.log('B02: null and invalid members in fields/options/views are skipped, valid members and stored bytes survive, Home/Search/Tasks work.');
+    await ctx.close();
+  }
   assert.deepEqual(noErrors, []);
   console.log('Ultima follow-ups passed: cross-tab tag and tab edits, retry ordering, conflict review, and auto/manual sync.');
 } finally { await browser.close(); }
