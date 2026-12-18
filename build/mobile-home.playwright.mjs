@@ -69,15 +69,16 @@ async function mobile(width, zoom, height) {
   assert.equal(await p.locator('#bbar .rbtn:visible').count(), 1);
   await p.locator('#homebtn .geo-network[data-corners="6"]').waitFor();
   assert.equal(await p.locator('.home-head, .home-pane, .htabs, .abtarget').and(p.locator(':visible')).count(), 0);
-  assert(await p.locator('#hbar .ultima-brand').isVisible());
+  assert(await p.locator('#signin .ultima-account-mark').isVisible());
   assert(await p.getByRole('button', { name: 'Alerts' }).isVisible());
-  assert.equal(await p.locator('#pathbox').isVisible(), false);
+  const activePath = p.locator('#pathbox a[aria-current=page]');
+  assert.equal(await activePath.innerText(), 'Home');
+  assert.equal(await activePath.getAttribute('href'), base.pathname + base.search);
   assert.equal(await p.locator('html').evaluate(el => getComputedStyle(el).getPropertyValue('--bg').trim()), '#f3f4f0');
   await p.locator('#signin').tap();
   await p.getByRole('button', { name: 'Settings', exact: true }).waitFor();
   await p.keyboard.press('Escape');
-  assert.equal(await p.locator('#hbar .ultima-brand').innerText(), 'TIMA');
-  assert.equal(await p.locator('#hbar .ultima-brand').getAttribute('aria-label'), 'Ultima');
+  assert.equal(await p.getByText('TIMA', { exact: true }).count(), 0);
   const composer = await center(input);
   assert(Math.abs(composer.y - height / 2) < 2, 'Add a line is centered vertically');
   async function assertDock(expected) {
@@ -161,6 +162,12 @@ async function mobile(width, zoom, height) {
     });
     await p.goto(new URL('#/p/project-demo', base).href);
     await p.locator('.ptitle').waitFor();
+    await activePath.filter({ hasText: 'Project notes' }).waitFor();
+    assert.equal(await activePath.getAttribute('href'), '#/p/project-demo');
+    await p.locator('#pathbox').getByRole('link', { name: 'Home', exact: true }).tap();
+    await p.waitForURL(u => !u.hash);
+    await p.goBack();
+    await activePath.filter({ hasText: 'Project notes' }).waitFor();
     await assertDock(resting);
     for (const [theme, bg, paper] of [['dark', '#151719', '#1d2023'], ['oled', '#000', '#060707']]) {
       await p.locator('#signin').tap();

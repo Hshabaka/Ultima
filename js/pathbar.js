@@ -1,6 +1,6 @@
 /* Ultima path bar: the box at the top left of the header, e.g. Home > Work > Weekly plan.
    It only reads (the page tree, tag names, the view registry) and draws; it never changes data.
-   - Every part except the last one is a button that goes to that page.
+   - The page names are links; the last one identifies the current page.
    - A path with more than three parts is folded to Home > ... > Last. Tap the "..." to unfold it.
    - It is redrawn each time the page is drawn (U.refresh), so a renamed page shows its new name. */
 (function () {
@@ -32,7 +32,7 @@
     var out = [{ t: 'Home', go: 'home' }];
     if (!U.session.signedIn()) return out;
     /* Search, Graph and Tags stand alone in the bar: the view name is the whole path. */
-    if (U.current === 'search' || U.current === 'graph' || U.current === 'tags') return [{ t: U.views[U.current].title, go: null }];
+    if (U.current === 'search' || U.current === 'graph' || U.current === 'tags') return [{ t: U.views[U.current].title, go: U.current }];
     if (htab) {
       var tname = 'Not defined';
       if (U.home && U.home.load) {
@@ -49,11 +49,10 @@
       var def = null;
       try { def = await U.tags.get(tag); } catch (e) { /* unknown tag */ }
       /* A tag page belongs to the standalone Tags view: Tags > Name, no Home part. */
-      return [{ t: 'Tags', go: 'tags' }, { t: (def && def.name) || 'Tag', go: null }];
+      return [{ t: 'Tags', go: 'tags' }, { t: (def && def.name) || 'Tag', go: 't/' + tag }];
     } else if (U.current && U.current !== 'home' && U.views[U.current]) {
       U.path(U.current).slice(1).forEach(function (id) { out.push({ t: U.views[id].title, go: id }); });
     }
-    out[out.length - 1].go = null;   /* the last part is where you are */
     return out;
   }
 
@@ -65,20 +64,25 @@
     var shown = folded ? [list[0], { t: '\u2026', fold: true }, list[list.length - 1]] : list;
     shown.forEach(function (p, i) {
       if (i) box.appendChild(chev());
-      var b;
+      var b, current = i === shown.length - 1;
       if (p.fold) {
         b = el('button', '\u2026', 'pseg pfold');
         b.title = 'Show the whole path';
         b.setAttribute('aria-label', 'Show the whole path');
         b.addEventListener('click', function () { open = true; draw(list); box.scrollLeft = box.scrollWidth; });
-      } else if (p.go) {
-        b = el('button', p.t, 'pseg');
-        b.addEventListener('click', function () { U.go(p.go); });
-      } else if (U.current === 'search' && i === shown.length - 1) {
+      } else if (current && U.current === 'search') {
         b = sin;
       } else {
-        b = el('span', p.t, 'pseg pcur');
-        b.setAttribute('aria-current', 'page');
+        b = el(p.go ? 'a' : 'span', p.t, current ? 'pseg pcur' : 'pseg');
+        if (p.go) {
+          b.href = p.go === 'home' ? location.pathname + location.search : '#/' + p.go;
+          b.addEventListener('click', function (e) {
+            if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+            e.preventDefault();
+            U.go(p.go);
+          });
+        }
+        if (current) b.setAttribute('aria-current', 'page');
       }
       box.appendChild(b);
     });
@@ -88,7 +92,7 @@
   var seq = 0;
   async function update() {
     var my = ++seq, list;
-    try { list = await parts(); } catch (e) { list = [{ t: 'Home', go: null }]; }
+    try { list = await parts(); } catch (e) { list = [{ t: 'Home', go: 'home' }]; }
     if (my !== seq) return;
     var key = location.hash;
     if (key !== shownKey) { open = false; shownKey = key; }
