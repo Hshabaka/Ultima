@@ -21,7 +21,7 @@
   marker.setAttribute('aria-hidden', 'true');
   var startMarker = el('div', null, 'hts-start');
   startMarker.setAttribute('aria-hidden', 'true');
-  startMarker.append(el('span', null, 'hts-start-dot'), el('span', 'Finger start', 'hts-start-label'));
+  startMarker.appendChild(el('span', null, 'hts-start-dot'));
   trigger.setAttribute('aria-expanded', 'false');
   dial.id = 'home-tab-dial';
   trigger.setAttribute('aria-controls', dial.id);
@@ -92,21 +92,16 @@
     var part = allTabs.slice(page * slots, (page + 1) * slots);
     var leftCount = Math.floor(part.length / 2);
     var face = svg('svg', { viewBox:'0 0 ' + width + ' ' + h, class:'hts-face', 'aria-hidden':'true' });
-    function outline(inset) {
-      return 'M' + (mid - rx + inset) + ' ' + rise + ' A' + (rx - inset) + ' ' + (rise - inset) +
-        ' 0 0 1 ' + (mid + rx - inset) + ' ' + rise;
-    }
-    face.appendChild(svg('path', { d:outline(0) + ' v' + (drop - 15) + ' q0 15 -15 15 h' + (30 - 2 * rx) + ' q-15 0 -15 -15 Z', class:'hts-compact-panel' }));
-    face.appendChild(svg('path', { d:outline(9), class:'hts-compact-rim' }));
-    for (var t = 0; t <= 16; t++) {
-      var a = Math.PI * t / 16, len = t % 4 === 0 ? 11 : 7;
-      line(face, mid + (rx - 3) * Math.cos(a), rise - (rise - 3) * Math.sin(a),
-        mid + (rx - len) * Math.cos(a), rise - (rise - len) * Math.sin(a), t % 4 === 0 ? 'hts-tick major' : 'hts-tick');
-    }
+    // Keep the live arch, with one even contour and matching rounded lower corners.
+    var radius = 16;
+    var outline = 'M' + (mid-rx) + ' ' + rise + ' A' + rx + ' ' + rise + ' 0 0 1 ' + (mid+rx) + ' ' + rise;
+    face.appendChild(svg('path', {d:outline + ' V' + (h-radius) + ' a' + radius + ' ' + radius + ' 0 0 1 -' + radius + ' ' + radius +
+      ' H' + (mid-rx+radius) + ' a' + radius + ' ' + radius + ' 0 0 1 -' + radius + ' -' + radius + ' Z', class:'hts-compact-panel'}));
+    var centerY=h/2;
     dial.style.width = width + 'px'; dial.style.height = h + 'px';
     dial.style.left = left + 'px'; dial.style.top = top + 'px';
     dial.style.setProperty('--hts-card-max', Math.min(108, width * .27) + 'px');
-    startMarker.style.left = cx + 'px'; startMarker.style.top = startY + 'px';
+    startMarker.style.left = cx + 'px'; startMarker.style.top = (top + centerY) + 'px';
     dial.replaceChildren(face);
     var info = el('div', null, 'hts-legend');
     info.append(el('div', 'Home shortcuts', 'hts-legend-title'), el('div', 'Slide, then release to open', 'hts-hint'));
@@ -114,13 +109,11 @@
     tools.style.top = (h - 22) + 'px'; tools.style.left = mid + 'px';
     dial.appendChild(tools);
     function guide(pick, x, y, clearance) {
-      var dx = x - mid, dy = y - rise, distance = Math.hypot(dx, dy);
+      var dx = x - mid, dy = y - centerY, distance = Math.hypot(dx, dy);
       var ux = dx / distance, uy = dy / distance;
-      var sx = mid + 20 * ux, sy = rise + 20 * uy;
-      var ex = x - clearance * ux, ey = y - clearance * uy;
-      var bx = ex - ux * 5, by = ey - uy * 5;
-      pick.guide = svg('path', { d:'M' + sx + ' ' + sy + ' L' + ex + ' ' + ey + ' M' +
-        (bx + uy * 3) + ' ' + (by - ux * 3) + ' L' + ex + ' ' + ey + ' L' + (bx - uy * 3) + ' ' + (by + ux * 3), class:'hts-compact-guide' });
+      var end = Math.max(16,distance-clearance);
+      pick.guide = svg('line', {x1:mid+16*ux,y1:centerY+16*uy,
+        x2:mid+end*ux,y2:centerY+end*uy,class:'hts-compact-guide'});
       face.appendChild(pick.guide);
     }
     function place(pick, x, y, clearance) {
