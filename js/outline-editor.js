@@ -741,7 +741,7 @@
     });
     if (!bare || main.childNodes.length) line.appendChild(main);   /* a bare plain line skips an empty title area so its fields take the line */
     if (bare && fold(n.id) === 0) {
-      var infl = el('div', null, 'ofields inrow');
+      var infl = el('div', null, 'ofields inrow inlinefields');
       rows.forEach(function (r) { infl.appendChild(me.fieldRow(n, r)); });
       line.appendChild(infl);
     }
@@ -754,13 +754,47 @@
     if (hasBody && fold(n.id) < 2) {
       var box = el('div', null, 'ochildren');
       if (rows.length && fold(n.id) === 0 && !bare) {
-        var fl = el('div', null, 'ofields');
+        var fl = el('div', null, 'ofields inlinefields');
         /* Tag-template fields collapse to one thin line "value1 | value2 | value3" under the title;
            slash-menu (inline) fields keep their own Label | value rows. */
         var tagVals = [], inl = [];
         rows.forEach(function (r) { (r.tag ? tagVals : inl).push(r); });
         if (tagVals.length) {
-          var tl = el('div', null, 'tvals'), icons = [];
+          var tl = el('div', null, 'tvals'), icons = [], active = null;
+          function tagEdit(row, content, cls) {
+            var trigger = el('button', content, cls + ' tvedit');
+            trigger.type = 'button';
+            trigger.setAttribute('aria-label', 'Edit ' + (row.name || 'tag field'));
+            trigger.setAttribute('aria-expanded', 'false');
+            trigger.dataset.tagId = row.tag;
+            trigger.dataset.fieldId = row.def.id;
+            trigger.addEventListener('click', function (e) {
+              e.stopPropagation();
+              if (active) {
+                active.editor.remove();
+                active.trigger.setAttribute('aria-expanded', 'false');
+                var same = active.trigger === trigger;
+                active = null;
+                if (same) {
+                  me.redrawRow(n.id);
+                  var item = me.rowOf(n.id);
+                  var reopened = item && Array.from(item.parentElement.querySelectorAll(':scope > .ochildren > .ofields > .tvals > .tvedit')).find(function (t) {
+                    return t.dataset.tagId === row.tag && t.dataset.fieldId === row.def.id;
+                  });
+                  if (reopened) reopened.focus();
+                  return;
+                }
+              }
+              var actual = (me.tdata[n.id] && me.tdata[n.id].values[row.tag]) || {};
+              var editor = me.tagEditor(n, Object.assign({}, row, { value: actual[row.def.id] }));
+              tl.after(editor);
+              active = { trigger: trigger, editor: editor };
+              trigger.setAttribute('aria-expanded', 'true');
+              var control = editor.querySelector('textarea, input, button');
+              if (control && !control.disabled) control.focus();
+            });
+            return trigger;
+          }
           tagVals.forEach(function (r, i) {
             if (i) tl.appendChild(el('span', ' | ', 'tvsep'));
             var opt = r.def && r.def.options && r.def.options.filter(function (o) { return o.id === r.value; })[0];
@@ -783,6 +817,8 @@
               ua.appendChild(U.fields.svg('node', 'tvli'));
               ua.addEventListener('click', function (e) { e.stopPropagation(); });
               tl.appendChild(ua);
+              var edit = tagEdit(r, '\u270e', 'tv');
+              tl.appendChild(edit);
               return;
             }
             var tcls = 'tv';
@@ -795,7 +831,7 @@
               if (tsh) tcls += ' d-' + tsh;
               icons.push(['clock', !!U.fields.tpart(String(r.value))], ['bell', trem], ['repeat', !!trep]);
             }
-            tl.appendChild(el('span', txt, tcls));
+            tl.appendChild(tagEdit(r, txt, tcls));
           });
           /* lit icons take the line's own first tag color (like the tag chip) */
           var ptag = me.tagsOf(n.id);
@@ -845,6 +881,9 @@
   };
 
   P.fieldRow = function (n, r) {
+    /* Bind each rendered row to its actual source, never the mixed field-list index. */
+    if (r.inline) return this.inlineEditor(n, r.inline);
+    if (r.tag && r.def && r.type !== 'file') return this.tagEditor(n, r);
     var row = el('div', null, 'ofrow');
     var nm = el('span', null, 'ofname');
     nm.appendChild(icon(r.type === 'options' ? 'options' : r.type === 'checkbox' ? 'checkbox' : r.type === 'node' ? 'node' : r.type, 'ic'));
@@ -1633,30 +1672,11 @@
   document.addEventListener('visibilitychange', function () { if (document.hidden) flushCurrent(); });
   addEventListener('pagehide', flushCurrent);
 
-  /* Inline fields typed on a line are edited here (name and value). */
-  var base = P.item;
-  P.item = function (n) {
-    var item = base.call(this, n), me = this;
-    if (fold(n.id) === 0) {
-      /* every field row on the line is editable in place (tag fields with data, and fields typed on the line) */
-      var box = item.querySelector(':scope > .oline > .ofields, :scope > .ochildren > .ofields');
-      if (box) {
-        var tpl = me.fieldRows(n);
-        Array.prototype.slice.call(box.querySelectorAll('.ofrow')).forEach(function (r, idx) {
-          var row = tpl[idx];
-          if (!row) return;
-          if (row.inline) r.replaceWith(me.inlineEditor(n, row.inline));
-          else if (row.def && row.tag && row.type !== 'file') r.replaceWith(me.tagEditor(n, row));
-        });
-        box.classList.add('inlinefields');
-      }
-    }
-    return item;
-  };
-
   /* A tag field with data, edited in place on the line. */
   P.tagEditor = function (n, row) {
     var me = this, r = el('div', null, 'ofrow edit');
+    r.dataset.tagId = row.tag;
+    r.dataset.fieldId = row.def.id;
     var nm = el('span', null, 'ofname');
     nm.appendChild(icon(row.type, 'ic'));
     nm.appendChild(el('span', row.name || 'Field'));
@@ -1687,6 +1707,7 @@
   P.inlineEditor = function (n, fid) {
     var me = this, f = n.fl.filter(function (x) { return x.id === fid; })[0];
     var row = el('div', null, 'ofrow edit');
+    row.dataset.inlineField = fid;
     /* A field with a value drops its type icon and reads as one plain line "Label | value", the label in the
        parent line's first tag color. Empty fields keep the normal boxed look. */
     var filled = f.value != null && String(f.value).trim() !== '';
