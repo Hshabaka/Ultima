@@ -189,6 +189,7 @@
     row.appendChild(bar);
     counts.appendChild(presetSlot); counts.appendChild(miniSlot);
     var hbarEl = document.getElementById('hbar'), hr = document.getElementById('hright');
+    var desktop = window.matchMedia && window.matchMedia('(min-width: 900px) and (pointer: fine)');
     if (hbarEl) {
       var previous = hbarEl.querySelector('.tkcounts');
       if (previous) previous.remove();
@@ -205,6 +206,12 @@
     function syncHeadSpace() {
       if (openMenu || !head.isConnected) return;
       wrap.style.paddingTop = head.offsetHeight + 'px';
+    }
+    function placeBar() {
+      // On desktop, the page filters share the slot just before the bell, like Search and Graph.
+      var wide = !!(desktop && desktop.matches && hbarEl && hr);
+      if (wide && bar.parentNode !== hbarEl) hbarEl.insertBefore(bar, hr);
+      if (!wide && bar.parentNode !== row) row.appendChild(bar);
     }
     var data = await build(), items = data.items, defs = data.defs, tree = data.tree;
     if (seq !== U._renderSeq) return;
@@ -523,7 +530,11 @@
       if (openMenu) { openMenu = null; draw(); }
     }, sig);
     window.addEventListener('resize', syncHeadSpace, sig);
-    draw();
+    if (desktop) desktop.addEventListener('change', function () {
+      if (!wrap.isConnected) return;
+      placeBar(); draw();
+    }, sig);
+    placeBar(); draw();
   }
 
   U.tasksHub = { build: build, buildFrom: buildFrom, leave: leave, groupsOf: groupsOf, rankStep: rankStep, menuToggle: menuToggle };
