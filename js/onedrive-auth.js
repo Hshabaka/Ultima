@@ -42,7 +42,8 @@
     var r;
     try {
       r = await fetch(BASE + '/token', {
-        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body)
+        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams(body), signal: AbortSignal.timeout(8000)
       });
     } catch (x) { var n = new Error('No connection'); n.kind = 'network'; throw n; }
     if (!r.ok) {

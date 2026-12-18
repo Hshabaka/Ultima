@@ -22,7 +22,8 @@
     var r;
     try {
       r = await fetch('https://api.dropboxapi.com/oauth2/token', {
-        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body)
+        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams(body), signal: AbortSignal.timeout(8000)
       });
     } catch (x) { var n = new Error('No connection'); n.kind = 'network'; throw n; }
     if (!r.ok) {
@@ -80,7 +81,7 @@
     loadAccount: async function () {
       var a = await access();
       if (!a) return null;
-      var r = await fetch('https://api.dropboxapi.com/2/users/get_current_account', { method: 'POST', headers: { Authorization: 'Bearer ' + a } });
+      var r = await fetch('https://api.dropboxapi.com/2/users/get_current_account', { method: 'POST', headers: { Authorization: 'Bearer ' + a }, signal: AbortSignal.timeout(8000) });
       if (!r.ok) throw new Error('account ' + r.status);
       var j = await r.json();
       var o = { id: j.account_id || '', name: (j.name && j.name.display_name) || '', email: j.email || '' };
