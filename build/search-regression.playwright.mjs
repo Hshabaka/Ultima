@@ -66,7 +66,13 @@ try {
     const search = p.getByRole('textbox', { name: title, exact: true }), results = p.locator('.srow');
     const finger = mobile && await ctx.newCDPSession(p);
     const choose = async name => {
-      if (!mobile) { await p.locator('#' + name.toLowerCase() + 'btn').click(); return; }
+      if (!mobile) {
+        await p.mouse.move(4, 74);
+        await p.locator('#homebtn').hover();
+        await p.locator('#home-tab-dial').getByRole('button', {name, exact:true}).click();
+        await p.locator('#home-tab-dial').waitFor({state:'hidden'});
+        return;
+      }
       const home = await p.locator('#homebtn').boundingBox();
       const x = home.x + home.width/2, y = home.y + home.height/2;
       await finger.send('Input.dispatchTouchEvent', { type:'touchStart', touchPoints:[{ x, y }] });
@@ -168,8 +174,10 @@ try {
       await p.mouse.click(hx, hy);
       await p.waitForURL(url => !url.hash);
       assert.equal(await dial.isVisible(), true, 'Home click keeps the handoff covered until Home has rendered');
-      await p.locator('#view .htabs').waitFor();
+      await p.locator('#view .home-composer .abin').waitFor();
       await dial.waitFor({state:'hidden'});
+      await p.waitForTimeout(350);
+      assert.equal(await dial.isVisible(), false, 'a stationary pointer must not reopen the shortcuts after clicking Home');
     }
     await p.waitForURL(url => !url.hash);
     await choose('Search'); await search.fill('orchard');

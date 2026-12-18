@@ -1,5 +1,5 @@
 {
- "v": "accb4b7701",
+ "v": "cda74990df",
  "files": [
   "./",
   "index.html",
@@ -57,7 +57,7 @@
  "sha256": {
   "index.html": "02b064cef5d7d139d342136c626b81627cc794ee5370e2a2c4677abaf5916b12",
   "manifest.webmanifest": "35dfe9052ec78f3668cbf2df5dec5d90413d747838b63e2bf745d464d4ba461e",
-  "quiet-focus-network.css": "88d07672c9f04386d9175e599bf31f2d83f7c18231a92d664c52579c6ddf09a8",
+  "quiet-focus-network.css": "a0f7162679447cc908bdff796480ecfe9dd0a7e03fe7e314f3ca8315008a629a",
   "sw.js": "25350e401b0fb650d2c0f086d84adb000b75a1713d939ef6a319034ba77f8a65",
   "viewer.html": "8a560425b26ee95cb71e62d98aff2a9f50113e5b1d96a5021f55ac8d51e250e7",
   "css/app.css": "80b6a03201bbf0778c392c71fd7bed2521bebe39d9a6e051da012e680ea594e3",
@@ -77,7 +77,7 @@
   "js/format.js": "e2f57c68654c161e5bd179f63f0b427effc605877db1d161c84c015edfa11122",
   "js/graph.js": "7e044629158a694a083ca780d40c6efa31806576f981cc7521cebfda99ec055d",
   "js/guard.js": "2ec412b9b637a5aff96391e69b3051d3787e76ee523b3d53a4aa50ef0bdd3788",
-  "js/home-network-dock.js": "d94477b706670ba59f305cb3f7c6e7ba57f2c1df983ce65e1d02cced8e95ad39",
+  "js/home-network-dock.js": "fde801fca5bde18e246dee93dc51d3e837289e8ee9c60d624cdd9c83a6983434",
   "js/home-tabs-view.js": "2974b3c039a8a16af8bee45ecfd2cd2aa2e7b7f0a359716959fb5ddb75784f4a",
   "js/itempage.js": "f930761baa4840fbaddf1bec4f395980fb5bae3e96a917ea4cc7aa3190d84bd0",
   "js/modal.js": "82af3aed9f55b89682b6ab1f53f54b9e7ffd1589757004bfbe734ce67fb9062a",
@@ -96,7 +96,7 @@
   "js/tagpage.js": "5c32c24575d74dde4566b4c1df0696a512e04593dbc2871c237a631d50a96fbe",
   "js/tags.js": "645643cdd29c8a6ea0ec8a48d9e685535a4d573c4fae25a3b34a1e6923d50b73",
   "js/tagslist.js": "01cd4ccf02647fcf9a05ee4602227a9d883d9158a8d240b484e6afc9f1751fa9",
-  "js/tasks.js": "9cd6de09bbed724c48668639671ce248b6ccfd0a8961d835a81c3560e1911beb",
+  "js/tasks.js": "62a44a766489c777fb01dcaf8af61120fbd0c52e3b47d74080578204b9f4f8ff",
   "js/theme.js": "7872c3136e964be27b9beba584bc9010282452e0afd378ad90b91db985fe74c5",
   "js/tree.js": "05c1c775a39524551308c9401e9a1b601c1efe884d9777bbe7bef0541c564db6",
   "js/viewer.js": "db6d015415232b383755b9daeee16c610f26435a74ecef0fb91161f061880489",

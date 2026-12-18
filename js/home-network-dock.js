@@ -5,7 +5,6 @@
   var dial = el('div', null, 'hts-dial');
   var wash = el('div', null, 'hts-wash');
   var trigger = document.getElementById('homebtn');
-  U.compactDock = matchMedia('(max-width:620px) and (pointer:coarse)');
   var shortcuts = ['tags', 'graph', 'search'].map(function (route) {
     var source = document.getElementById(route + 'btn'), name = source.getAttribute('aria-label');
     var choice = el('button', null, 'hts-tool');
@@ -20,6 +19,8 @@
   var startMarker = el('div', null, 'hts-start');
   startMarker.setAttribute('aria-hidden', 'true');
   var startBadge = startMarker.appendChild(el('span', null, 'hts-start-dot'));
+  trigger.setAttribute('aria-keyshortcuts', 'ArrowUp');
+  trigger.setAttribute('aria-description', 'Press Up Arrow for Home shortcuts.');
   trigger.setAttribute('aria-expanded', 'false');
   dial.id = 'home-tab-dial';
   trigger.setAttribute('aria-controls', dial.id);
@@ -39,7 +40,7 @@
   var root = document.documentElement;
   function fitBar() {
     var z = Number(root.style.zoom) || 1;
-    var barWidth = U.compactDock.matches && U.session.signedIn() ? 50 : Number(getComputedStyle(root).getPropertyValue('--hts-bar-width')) || 248;
+    var barWidth = U.session.signedIn() ? 50 : Number(getComputedStyle(root).getPropertyValue('--hts-bar-width')) || 248;
     var fit = Math.min(1, (window.innerWidth - 32) / (barWidth * z));
     var unit = String(fit), inverse = String(1 / z);
     if (root.style.getPropertyValue('--hts-unit') !== unit) root.style.setProperty('--hts-unit', unit);
@@ -65,7 +66,7 @@
   var holdTimer = 0, edgeTimer = 0, destinationTimer = 0, hoverSequence = 0;
   var pointer = null, allTabs = [], picks = [], highlight = null, page = 0, prev, next, origin;
   var touchX = 0, touchY = 0, edgeDirection = 0, pageLock = false;
-  var mouse = false, generation = 0, blockTouchClick = false, held = false;
+  var mouse = false, keyboard = false, waitForMouseExit = false, generation = 0, blockTouchClick = false, held = false;
   var S = 'http://www.w3.org/2000/svg';
   function svg(tag, attrs) {
     var s = document.createElementNS(S, tag);
@@ -313,7 +314,7 @@
     dial.appendChild(center);
     picks.push({button:center,route:'home'});
     var info = el('div', null, 'hts-legend');
-    info.append(el('div', 'Home shortcuts', 'hts-legend-title'), el('div', mouse ? 'Hover or click to open' : 'Slide, then release to open', 'hts-hint'));
+    info.append(el('div', 'Home shortcuts', 'hts-legend-title'), el('div', keyboard ? 'Tab to choose, Enter to open' : mouse ? 'Hover or click to open' : 'Slide, then release to open', 'hts-hint'));
     dial.appendChild(info);
     var pages = Math.ceil(allTabs.length / restingPages);
     if (pages > 1) {
@@ -324,7 +325,7 @@
   }
   function bindDestination(button, route) {
     button.addEventListener('pointerenter', function (ev) {
-      if (!mouse || ev.pointerType !== 'mouse' || ev.buttons) return;
+      if (!mouse || keyboard || ev.pointerType !== 'mouse' || ev.buttons) return;
       clearTimeout(destinationTimer);
       destinationTimer = setTimeout(function () {
         if (button.isConnected && button.matches(':hover')) openFromDial(route, button);
@@ -338,10 +339,10 @@
     var edge = el('button', direction < 0 ? '‹' : '›', 'hts-edge ' + (direction < 0 ? 'prev' : 'next'));
     edge.type = 'button';
     edge.setAttribute('aria-label', direction < 0 ? 'Previous tabs' : 'More tabs');
-    function turn() { page += direction; layout(); }
+    function turn() { page += direction; layout(); if (keyboard) focusChoice(); }
     if (mouse) {
       edge.addEventListener('pointerenter', function (ev) {
-        if (ev.pointerType !== 'mouse' || pendingReveal) return;
+        if (keyboard || ev.pointerType !== 'mouse' || pendingReveal) return;
         clearTimeout(edgeTimer);
         edgeTimer = setTimeout(function () {
           edgeTimer = 0;
@@ -385,9 +386,10 @@
     startMarker.classList.remove('hts-reveal');
     dial.inert = false;
   }
-  function showDial(options, byMouse) {
+  function focusChoice() { if (picks.length) picks[0].button.focus({preventScroll:true}); }
+  function showDial(options, byMouse, byKeyboard) {
     if (!U.session.signedIn() || document.body.classList.contains('kbopen')) return;
-    mouse = byMouse;
+    mouse = byMouse; keyboard = !!byKeyboard;
     if (!byMouse) arcOpenedAt = Date.now();
     dial.classList.toggle('hts-mouse', mouse);
     allTabs = options; page = 0; pageLock = false; edgeDirection = 0; layout();
@@ -395,17 +397,21 @@
     wash.hidden = dial.hidden = startMarker.hidden = false;
     liftGraph();
     trigger.setAttribute('aria-expanded', 'true');
+    if (keyboard) focusChoice();
     syncRestMotion();
   }
   function clearDial() {
     if (pendingReveal) return;
     generation++;
+    var restoreFocus = keyboard && (dial.contains(document.activeElement) || document.activeElement === document.body);
+    keyboard = false;
     if (pointer !== null && held) blockTouchClick = true;
     clearTimeout(holdTimer); clearTimeout(edgeTimer); clearTimeout(destinationTimer); hoverSequence++;
     edgeTimer = 0; pointer = null; mouse = false; held = false;
     dial.hidden = startMarker.hidden = true;
     wash.hidden = true;
     trigger.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) trigger.focus({preventScroll:true});
     syncRestMotion();
   }
   function paintSelection(pick) {
@@ -464,15 +470,38 @@
   // Desktop Home opens the dial on mouse entry without a dwell timer.
   wash.addEventListener('click', function () { if (mouse) clearDial(); });
   trigger.addEventListener('pointerenter', async function (ev) {
-    if (ev.pointerType !== 'mouse' || ev.buttons || !dial.hidden || !U.session.signedIn()) return;
+    if (ev.pointerType !== 'mouse' || ev.buttons || waitForMouseExit || !dial.hidden || !U.session.signedIn()) return;
     var started = generation, hover = ++hoverSequence, options;
     try { options = await destinations(); } catch (_) { return; }
     if (started === generation && hover === hoverSequence && trigger.matches(':hover')) showDial(options, true);
   });
+  trigger.addEventListener('keydown', async function (ev) {
+    if (ev.key !== 'ArrowUp' || ev.repeat || !U.session.signedIn() || pendingReveal) return;
+    ev.preventDefault();
+    if (!dial.hidden) clearDial();
+    var started = generation, options;
+    try { options = await destinations(); } catch (_) { return; }
+    if (started === generation && document.activeElement === trigger) showDial(options, true, true);
+  });
+  dial.addEventListener('keydown', function (ev) {
+    if (!keyboard || ev.key !== 'Tab') return;
+    var choices = dial.querySelectorAll('button');
+    if ((ev.shiftKey && document.activeElement === choices[0]) ||
+        (!ev.shiftKey && document.activeElement === choices[choices.length-1])) {
+      ev.preventDefault();
+      choices[ev.shiftKey ? choices.length-1 : 0].focus({preventScroll:true});
+    }
+  });
   trigger.addEventListener('pointerleave', function (ev) {
     if (ev.pointerType === 'mouse') hoverSequence++;
   });
+  // Closing the overlay can dispatch a new pointerenter under a still cursor.
+  // Rearm hover only after the mouse physically moves out of the Home target.
+  window.addEventListener('pointermove', function (ev) {
+    if (waitForMouseExit && ev.pointerType === 'mouse' && !inside(trigger, ev.clientX, ev.clientY)) waitForMouseExit = false;
+  }, { passive:true });
   trigger.addEventListener('click', function (ev) {
+    if (ev.pointerType === 'mouse') waitForMouseExit = true;
     var skip = blockTouchClick && ev.detail > 0;
     blockTouchClick = false;
     if (mouse && !dial.hidden) {
@@ -519,14 +548,11 @@
     touchX = ev.clientX; touchY = ev.clientY;
     update(touchX, touchY);
   });
-  function compactTrigger(ev) {
-    return U.compactDock.matches && inside(trigger, ev.clientX, ev.clientY);
-  }
   trigger.addEventListener('pointerup', function (ev) {
     if (ev.pointerId !== pointer) return;
     update(ev.clientX, ev.clientY);
     var chosen = !dial.hidden && highlight;
-    var tap = !held && compactTrigger(ev);
+    var tap = !held && inside(trigger, ev.clientX, ev.clientY);
     blockTouchClick = held || tap;
     if (chosen) { buzz(5); openFromDial(chosen.route, chosen.button); }
     else {
