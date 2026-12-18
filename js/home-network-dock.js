@@ -6,22 +6,20 @@
   var wash = el('div', null, 'hts-wash');
   var trigger = document.getElementById('homebtn');
   U.compactDock = matchMedia('(max-width:620px) and (pointer:coarse)');
-  var tools = el('div', null, 'hts-tools');
   var shortcuts = ['tags', 'graph', 'search'].map(function (route) {
     var source = document.getElementById(route + 'btn'), name = source.getAttribute('aria-label');
     var choice = el('div', null, 'hts-tool');
     var icon = el('span', null, 'hts-tool-icon');
     icon.appendChild(source.querySelector('svg').cloneNode(true));
     choice.append(icon, el('span', name));
-    tools.appendChild(choice);
     return { button:choice, route:route };
   });
   var marker = el('div', null, 'hts-origin');
-  marker.appendChild(trigger.querySelector('svg').cloneNode(true));
+  var house = trigger.querySelector('svg');
   marker.setAttribute('aria-hidden', 'true');
   var startMarker = el('div', null, 'hts-start');
   startMarker.setAttribute('aria-hidden', 'true');
-  startMarker.appendChild(el('span', null, 'hts-start-dot'));
+  var startBadge = startMarker.appendChild(el('span', null, 'hts-start-dot'));
   trigger.setAttribute('aria-expanded', 'false');
   dial.id = 'home-tab-dial';
   trigger.setAttribute('aria-controls', dial.id);
@@ -75,76 +73,239 @@
     Object.keys(attrs).forEach(function (k) { s.setAttribute(k, attrs[k]); });
     return s;
   }
+  var dockGraph, dockKey, openGraph, openKey, lastEntries;
+  var restingPages = 5;
+  function graphGlyph(entries) {
+    var routes = entries.map(function (entry) { return entry.route; });
+    var all = geometryRoutes(routes);
+    var n = all.length;
+    var icon = svg('svg', { viewBox:'0 0 32 32', class:'geo-home', 'aria-hidden':'true', 'data-corners':n });
+    var lattice = svg('g', { class:'geo-home-lattice' });
+    var points = [];
+    for (var j = 0; j < n; j++) {
+      var angle = geometryAngle(j, routes.length, n);
+      points.push([16 + 12.4 * Math.cos(angle), 16 + 12.4 * Math.sin(angle)]);
+    }
+    lattice.appendChild(svg('polygon', { points:points.map(function (p) { return p.join(','); }).join(' '), class:'geo-home-edge' }));
+    points.forEach(function (p, i) {
+      var branch = svg('g', { 'data-route':all[i] });
+      line(branch, 16, 16, p[0], p[1], 'geo-home-spoke');
+      branch.appendChild(svg('circle', { cx:p[0], cy:p[1], r:1.62, class:'geo-home-node' }));
+      lattice.appendChild(branch);
+    });
+    icon.appendChild(lattice);
+    icon.appendChild(svg('circle', { cx:16, cy:16, r:3.08, class:'geo-home-core' }));
+    return icon;
+  }
+  var networkMotion = matchMedia('(prefers-reduced-motion: reduce)'), refreshNetwork = null;
+  function makeNetwork(entries) {
+    var tabRoutes = entries.map(function (entry) { return entry.route; });
+    var routes = geometryRoutes(tabRoutes), count = routes.length;
+    var graph = svg('svg', {viewBox:'0 0 32 32',class:'geo-home geo-network','aria-hidden':'true','data-corners':count});
+    var lines = graph.appendChild(svg('g', {class:'geo-network-edges'}));
+    var nodes = graph.appendChild(svg('g', {class:'geo-network-nodes'}));
+    var markerLayer = nodes.appendChild(svg('g', {class:'geo-network-front'}));
+    var points = routes.concat('home').map(function (route, i) {
+      var branch = markerLayer.appendChild(svg('g', {'data-route':route}));
+      return {i:i, branch:branch, node:branch.appendChild(svg('circle', {class:'geo-network-node'})),
+        angle:geometryAngle(i,tabRoutes.length,count), isHome:i===count};
+    });
+    var edges = [];
+    points.forEach(function (_,a) {
+      for (var b=a+1; b<points.length; b++) {
+        edges.push({a:a,b:b,key:a+'-'+b,from:0,to:0,alpha:0,
+          line:svg('line', {class:'geo-network-edge','data-edge':a+'-'+b})});
+      }
+    });
+    // Independent local motion around loose tab anchors, with camera perspective.
+    function place(t) {
+      points.forEach(function (p,i) {
+        var a=p.angle, phase=i*1.91, f=.71+i*.127;
+        var bx=p.isHome?0:10.15*Math.cos(a), by=p.isHome?0:10.15*Math.sin(a);
+        var x=bx+(p.isHome?3.05:4.25)*Math.sin(f*t+phase)+.63*Math.sin(t*1.99+i);
+        var y=by+(p.isHome?2.25:3.46)*Math.cos((f*.82+.19)*t-phase)+.64*Math.cos(t*1.48-i);
+        var z=11.6*Math.sin((f*.65+.48)*t+phase*.87)+2.6*Math.cos(t*1.38-i*2.17);
+        var depth=47/(47-z), r=Math.hypot(x,y)*depth;
+        var scale=depth*Math.min(1,r===0?1:13.55/r);
+        p.x=x; p.y=y; p.z=z; p.px=16+x*scale; p.py=16+y*scale;
+        p.size=(p.isHome?2.42:1.78)*depth;
+      });
+    }
+    var next=0, changed=0, epoch=0, lastSort='', lastTick=-100, origin=performance.now();
+    function tie(index, beat) {
+      var x=Math.sin((index+1)*12.9898+(beat+1)*78.233)*43758.5453;
+      return x-Math.floor(x);
+    }
+    function reroute(t) {
+      epoch++;
+      var groups=points.map(function (p) { return p.i; });
+      var order=edges.map(function (e,i) {
+        var a=points[e.a],b=points[e.b];
+        return {edge:e,cost:Math.hypot(a.x-b.x,a.y-b.y,(a.z-b.z)*.53)+13*tie(i,epoch)};
+      }).sort(function (a,b) { return a.cost-b.cost; });
+      var chosen=new Set(), extras=[];
+      order.forEach(function (choice) {
+        var e=choice.edge, ga=groups[e.a], gb=groups[e.b];
+        if (ga===gb) { extras.push(e); return; }
+        groups=groups.map(function (g) { return g===gb?ga:g; });
+        chosen.add(e);
+      });
+      extras.slice(0,2+(epoch%3===0?1:0)).forEach(function (e) { chosen.add(e); });
+      edges.forEach(function (e) { e.from=e.alpha;e.to=chosen.has(e)?1:0; });
+      changed=t; next=t+.62+.45*tie(7,epoch);
+    }
+    function paint(t,still) {
+      place(t);
+      if (t>=next) reroute(t);
+      graph.setAttribute('data-network-beat',String(epoch));
+      var blend=still?1:Math.min(1,(t-changed)/.19);
+      edges.forEach(function (e) {
+        e.alpha=e.from+(e.to-e.from)*blend;
+        if (e.alpha<.016) { e.line.remove(); return; }
+        var a=points[e.a],b=points[e.b];
+        if (!e.line.parentNode) lines.appendChild(e.line);
+        e.line.setAttribute('x1',a.px.toFixed(2));e.line.setAttribute('y1',a.py.toFixed(2));
+        e.line.setAttribute('x2',b.px.toFixed(2));e.line.setAttribute('y2',b.py.toFixed(2));
+        var closeness=(a.z+b.z+29)/58;
+        e.line.setAttribute('stroke-width',(.60+.46*closeness).toFixed(2));
+        e.line.setAttribute('opacity',(e.alpha*(.41+.42*closeness)).toFixed(2));
+      });
+      var ordered=points.slice().sort(function(a,b) {return a.z-b.z;});
+      var key=ordered.map(function (p) {return p.i;}).join(',');
+      if (key!==lastSort) {lastSort=key;ordered.forEach(function (p) {markerLayer.appendChild(p.branch);});}
+      points.forEach(function (p) {
+        p.node.setAttribute('cx',p.px.toFixed(2));p.node.setAttribute('cy',p.py.toFixed(2));
+        p.node.setAttribute('r',p.size.toFixed(2));
+      });
+    }
+    var raf=0;
+    function tick(now) {
+      raf=0;
+      if (!graph.isConnected || networkMotion.matches) return;
+      if (now-lastTick>=30 && trigger.getAttribute('aria-expanded')!=='true' && !document.body.classList.contains('kbopen')) {
+        lastTick=now;paint((now-origin)/1000,false);
+      }
+      raf=requestAnimationFrame(tick);
+    }
+    refreshNetwork=function () {
+      next=0;epoch=0;origin=performance.now();lastTick=-100;
+      cancelAnimationFrame(raf);
+      paint(0,true);
+      if (!networkMotion.matches) raf=requestAnimationFrame(tick);
+    };
+    refreshNetwork();
+    return graph;
+  }
+  networkMotion.addEventListener('change',function () { if (refreshNetwork) refreshNetwork(); });
+  function activateNode(graph, route) {
+    if (!graph) return;
+    graph.querySelectorAll('[data-route]').forEach(function (branch) {
+      branch.classList.toggle('geo-home-hot', branch.getAttribute('data-route') === route);
+    });
+  }
+  function setRestingGraph(entries) {
+    var visible = entries.slice(0, restingPages);
+    var key = visible.map(function (entry) { return entry.route; }).join('|');
+    if (key !== dockKey) {
+      dockKey = key;
+      var nextGraph = makeNetwork(visible);
+      (dockGraph || house).replaceWith(nextGraph);
+      dockGraph = nextGraph;
+      marker.replaceChildren(graphGlyph(visible));
+    }
+    activateNode(dockGraph, U.current);
+    activateNode(marker.firstChild, U.current);
+  }
+  function drawOpenGraph(entries) {
+    var key = entries.map(function (entry) { return entry.route; }).join('|');
+    if (key === openKey) { activateNode(openGraph, null); return; }
+    openKey = key;
+    openGraph = graphGlyph(entries);
+    startBadge.replaceChildren(openGraph);
+  }
+  function liftGraph() {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    var from = trigger.getBoundingClientRect(), to = startMarker.getBoundingClientRect();
+    var dx = (from.left + from.right - to.left - to.right) / 2;
+    var dy = (from.top + from.bottom - to.top - to.bottom) / 2;
+    startBadge.getAnimations().forEach(function (a) { a.cancel(); });
+    startBadge.animate([
+      { transform:'translate(' + dx + 'px,' + dy + 'px) scale(.69)', opacity:.35 },
+      { transform:'translate(0,0) scale(1)', opacity:1 }
+    ], { duration:245, easing:'cubic-bezier(.2,.75,.26,1)' });
+  }
+  U.home.onTabsLoaded = function (tabs) {
+    lastEntries = U.home.destinations(tabs);
+    setRestingGraph(lastEntries);
+  };
+  function updateGraph() { if (lastEntries) setRestingGraph(lastEntries); }
+  window.addEventListener('hashchange', function () { requestAnimationFrame(updateGraph); });
+  setRestingGraph([{ route:'h/nd' }, { route:'tasks' }]);
+  if (U.session.signedIn()) U.home.load().catch(function () {});
+  new MutationObserver(function () {
+    if (U.session.signedIn()) U.home.load().catch(function () {});
+  }).observe(document.getElementById('signin'), { attributes:true, attributeFilter:['class'] });
   function line(svgNode, x1, y1, x2, y2, cls) {
     return svgNode.appendChild(svg('line', { x1:x1, y1:y1, x2:x2, y2:y2, class:cls }));
   }
-  /* The held drawing moves up, but the captured finger cannot teleport with it.
-     Read motion from pointerdown, reserving a short stroke for the lower row. */
+  function geometryRoutes(tabRoutes) { return tabRoutes.concat(['search', 'graph', 'tags']); }
+  function geometryAngle(i, tabCount, n) {
+    return -Math.PI / 2 + (i - (tabCount - 1) / 2) * 2 * Math.PI / n;
+  }
+  var compactGeo = null;
   function layoutCompact() {
     var r = trigger.getBoundingClientRect(), cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
-    var width = Math.min(440, window.innerWidth), left = cx - width / 2, mid = width / 2;
+    var width = Math.min(440, window.innerWidth), mid = width / 2;
     var ceiling = document.getElementById('hbar').getBoundingClientRect().bottom;
-    var rowY = Math.min(cy, window.innerHeight - 36);
-    var drop = 48, startY = rowY - drop;
-    var rise = Math.max(55, Math.min(146, width * .38, startY - ceiling - 90));
-    var top = startY - rise, rx = width / 2 - 27;
-    var h = rise + drop, slots = 5;
-    var part = allTabs.slice(page * slots, (page + 1) * slots);
-    var leftCount = Math.floor(part.length / 2);
+    var radius = Math.max(50, Math.min(127, mid - 49, (cy - ceiling - 132) / 2));
+    var h = radius * 2 + 70, y0 = radius + 26, top = Math.max(ceiling + 23, cy - h - 12);
+    var part = allTabs.slice(page * restingPages, (page + 1) * restingPages);
+    var routes = geometryRoutes(part.map(function (entry) { return entry.route; }));
+    compactGeo = {x:cx,y:top+y0,r:radius};
+    drawOpenGraph(part);
     var face = svg('svg', { viewBox:'0 0 ' + width + ' ' + h, class:'hts-face', 'aria-hidden':'true' });
-    // Keep the live arch, with one even contour and matching rounded lower corners.
-    var radius = 16;
-    var outline = 'M' + (mid-rx) + ' ' + rise + ' A' + rx + ' ' + rise + ' 0 0 1 ' + (mid+rx) + ' ' + rise;
-    face.appendChild(svg('path', {d:outline + ' V' + (h-radius) + ' a' + radius + ' ' + radius + ' 0 0 1 -' + radius + ' ' + radius +
-      ' H' + (mid-rx+radius) + ' a' + radius + ' ' + radius + ' 0 0 1 -' + radius + ' -' + radius + ' Z', class:'hts-compact-panel'}));
-    var centerY=h/2;
     dial.style.width = width + 'px'; dial.style.height = h + 'px';
-    dial.style.left = left + 'px'; dial.style.top = top + 'px';
-    dial.style.setProperty('--hts-card-max', Math.min(108, width * .27) + 'px');
-    startMarker.style.left = cx + 'px'; startMarker.style.top = (top + centerY) + 'px';
+    dial.style.left = (cx - mid) + 'px'; dial.style.top = top + 'px';
+    dial.style.setProperty('--hts-card-max', (width < 360 ? 73 : 85) + 'px');
+    startMarker.style.left = cx + 'px'; startMarker.style.top = (top + y0) + 'px';
     dial.replaceChildren(face);
+    var polygon = svg('polygon', {class:'hts-geo-perimeter'});
+    face.appendChild(polygon);
+    var points = [];
+    routes.forEach(function (route, i) {
+      var ang = geometryAngle(i, part.length, routes.length), ux = Math.cos(ang), uy = Math.sin(ang);
+      var x = mid + radius * ux, y = y0 + radius * uy;
+      points.push([x,y]);
+      var entry = part[i], button = entry ? destinationButton(entry) :
+        shortcuts.find(function (tool) { return tool.route === route; }).button;
+      if (entry) {
+        var tabIcon = button.firstChild;
+        var iconWell = el('span', null, 'hts-tool-icon');
+        button.prepend(iconWell);
+        iconWell.appendChild(tabIcon);
+      }
+      button.classList.add('hts-geo-vertex');
+      button.style.left = x + 'px'; button.style.top = y + 'px';
+      if (button.tagName === 'BUTTON' && !button.dataset.usesGeoClick) {
+        button.dataset.usesGeoClick = 'true';
+        button.addEventListener('click',function () { openFromDial(route, button); });
+      }
+      button.classList.toggle('current',route === U.current);
+      dial.appendChild(button);
+      picks.push({button:button,route:route,angle:ang,guide:line(face,mid+20*ux,y0+20*uy,x-17*ux,y-17*uy,'hts-compact-guide')});
+    });
+    polygon.setAttribute('points',points.map(function (p) { return p.join(','); }).join(' '));
+    var center = el('button', null, 'hts-geo-center');
+    center.type = 'button';
+    center.style.left = mid + 'px'; center.style.top = y0 + 'px';
+    center.appendChild(el('span','Home','hts-geo-center-label'));
+    center.addEventListener('click',function () { openFromDial('home', center); });
+    dial.appendChild(center);
+    picks.push({button:center,route:'home'});
     var info = el('div', null, 'hts-legend');
     info.append(el('div', 'Home shortcuts', 'hts-legend-title'), el('div', 'Slide, then release to open', 'hts-hint'));
     dial.appendChild(info);
-    tools.style.top = (h - 22) + 'px'; tools.style.left = mid + 'px';
-    dial.appendChild(tools);
-    function guide(pick, x, y, clearance) {
-      var dx = x - mid, dy = y - centerY, distance = Math.hypot(dx, dy);
-      var ux = dx / distance, uy = dy / distance;
-      var end = Math.max(16,distance-clearance);
-      pick.guide = svg('line', {x1:mid+16*ux,y1:centerY+16*uy,
-        x2:mid+end*ux,y2:centerY+end*uy,class:'hts-compact-guide'});
-      face.appendChild(pick.guide);
-    }
-    function place(pick, x, y, clearance) {
-      pick.button.style.left = x + 'px'; pick.button.style.top = y + 'px';
-      // Angles reflect physical movement from the resting button, not the virtual marker.
-      pick.angle = Math.atan2(Math.max(0, cy - top - y), x - mid);
-      dial.appendChild(pick.button);
-      picks.push(pick);
-      guide(pick, x, y, clearance);
-    }
-    var home = el('div', null, 'hts-home-choice'), icon = el('span', null, 'hts-tool-icon');
-    icon.appendChild(trigger.querySelector('svg').cloneNode(true));
-    home.append(icon, el('span', 'Home', 'hts-home-label'));
-    place({ button:home, route:'home' }, mid, 0, 45);
-    part.forEach(function (entry, j) {
-      var onLeft = j < leftCount, count = onLeft ? leftCount : part.length - leftCount;
-      var offset = onLeft ? leftCount - j - 1 : j - leftCount;
-      var steps = count === 1 ? [1.12] : count === 2 ? [.72, 1.26] : [.58, .99, 1.36];
-      var ang = steps[offset], b = destinationButton(entry);
-      if (U.current === entry.route) b.setAttribute('aria-current', 'true');
-      var x = mid + (onLeft ? -1 : 1) * rx * Math.sin(ang);
-      // Clamp the pill inside the viewport, including long or wrapped tab names.
-      var pad = Math.min(108, width * .27) / 2 + 5;
-      x = Math.max(pad, Math.min(width - pad, x));
-      place({ button:b, route:entry.route }, x, rise * (1 - Math.cos(ang)), 33);
-    });
-    shortcuts.forEach(function (pick, i) {
-      pick.button.classList.toggle('current', pick.route === U.current);
-      guide(pick, mid + (i - 1) * (57 + Math.max(8, Math.min(24, window.innerWidth * .05))), h, 26);
-    });
-    var pages = Math.ceil(allTabs.length / slots);
+    var pages = Math.ceil(allTabs.length / restingPages);
     if (pages > 1) {
       info.appendChild(el('div', (page+1) + ' / ' + pages + ' · Hold at an arrow for more', 'hts-page'));
       if (page > 0) { prev = el('span', '‹', 'hts-edge prev'); dial.appendChild(prev); }
@@ -308,6 +469,7 @@
     wash.style.top = compact ? document.getElementById('hbar').getBoundingClientRect().bottom + 'px' : '';
     wash.hidden = dial.hidden = false;
     marker.hidden = compact; startMarker.hidden = !compact;
+    if (compact) liftGraph();
     trigger.setAttribute('aria-expanded', 'true');
   }
   function clearDial() {
@@ -322,13 +484,13 @@
   }
   function directionalPick(dx, dy) {
     var distance = Math.hypot(dx, dy);
-    if (compact ? (dy > 1 || distance < 18) : (distance < (highlight ? homeRadius : homeRadius + 6) || dy > Math.max(7, Math.abs(dx) * .7))) return null;
+    if (distance < (highlight ? homeRadius : homeRadius + 6) || dy > Math.max(7, Math.abs(dx) * .7)) return null;
     var angle = Math.atan2(Math.max(0, -dy), dx);
     var best = picks.reduce(function (selected, pick) {
       return !selected || Math.abs(pick.angle - angle) < Math.abs(selected.angle - angle) ? pick : selected;
     }, null);
     // Hold the current sector through tiny changes near a boundary.
-    if (best && highlight && typeof highlight.angle === 'number' && Math.abs(highlight.angle - angle) < Math.abs(best.angle - angle) + (compact ? .035 : .09)) return highlight;
+    if (best && highlight && typeof highlight.angle === 'number' && Math.abs(highlight.angle - angle) < Math.abs(best.angle - angle) + .09) return highlight;
     return best;
   }
   function paintSelection(pick) {
@@ -343,7 +505,8 @@
     if (pick && !mouse && Date.now() - arcOpenedAt > 150) buzz(3);
     if (pick) pick.button.classList.add('hot');
     if (compact) {
-      if (pick) pick.guide.classList.add('hot');
+      activateNode(openGraph, pick && pick.route);
+      if (pick && pick.guide) pick.guide.classList.add('hot');
       return;
     }
     var tab = pick && picks.indexOf(pick) >= 0;
@@ -378,12 +541,6 @@
     if (dial.hidden) return;
     var start = compact ? origin : landing;
     var dx = x - start[0], dy = y - start[1];
-    var shortcut = null;
-    if (compact && dy >= 9) {
-      // Accept a modest downward component even for the diagonals, so the
-      // gesture need not enter the system's navigation strip.
-      shortcut = shortcuts[dx < -24 ? 0 : dx > 24 ? 2 : 1];
-    }
     var nearPager = compact ? (Math.abs(dx) > dial.offsetWidth * .40 && dy >= -24) :
       (Math.hypot(dx, dy) >= homeRadius && dy >= 8 && Math.abs(dx) >= 12 && dy >= Math.abs(dx) * .30);
     var direction = inside(prev,x,y) || (prev && nearPager && dx < 0) ? -1 :
@@ -397,13 +554,31 @@
         edgeTimer = 0; pageLock = true; page += direction; layout();
       }, 430);
     }
-    var exact = compact && dy <= -18 && picks.find(function (p) { return inside(p.button, x, y); });
-    paintSelection(direction || pageLock ? null : (shortcut || exact || directionalPick(dx, dy)));
+    var pick = null;
+    if (!direction && !pageLock) {
+      if (compact && Math.hypot(dx,dy) >= 18) {
+        pick = picks.find(function (p) {
+          return inside(p.button,x,y) || inside(p.button.lastElementChild,x,y);
+        });
+        if (!pick) {
+          var vx=x-compactGeo.x, vy=y-compactGeo.y, d=Math.hypot(vx,vy);
+          if (d > compactGeo.r*.45 && d < compactGeo.r+30) {
+            var angle=Math.atan2(vy,vx), best=Infinity;
+            picks.forEach(function (p) {
+              if (typeof p.angle!=='number') return;
+              var delta=Math.abs(Math.atan2(Math.sin(angle-p.angle),Math.cos(angle-p.angle)));
+              if (delta<best) { best=delta; pick=p; }
+            });
+          }
+        }
+      } else if (!compact) pick=directionalPick(dx,dy);
+    }
+    paintSelection(pick);
     if (dot && bandGeo) {
       var rect = dial.getBoundingClientRect();
       var fx = (x - rect.left) * bandGeo.w / rect.width, fy = (y - rect.top) * bandGeo.h / rect.height;
       var fdx = fx - bandGeo.hx, fdy = bandGeo.hy - fy;
-      var shown = !!highlight && !shortcut;
+      var shown = !!highlight;
       dot.classList.toggle('on', shown);
       if (shown) {
         var th = Math.atan2(fdy, fdx);
