@@ -201,3 +201,44 @@ body:has(.hts-mouse:not([hidden],.hts-reveal)) #bbar::before {visibility:hidden;
   .vtab {min-height:38px;padding-inline:8px;}
   .vtab.hasx {padding-inline-end:34px;}
 }
+
+/* Touch phones: a single Home control with the tab arc above and tools below. */
+@media (max-width:620px) and (pointer:coarse) {
+  :root[data-theme=dark] {
+    --bg:#151719; --paper:#1d2023; --chipbg:#25292c; --fbox:#24282a; --fbox2:#2a2e30;
+    --fg:#eff1f1; --ico:#eff1f1; --f2:#dce0e1; --f3:#afb7bb; --muted:#afb7bb;
+    --line:#373d41; --hov:#2a2f32; --act:#333a3d; --teal:#507e76; --focus:#a5cdc5;
+    --qf-active:#293b39; --qf-active-ink:#bad8d2; --qf-ring:#749d94;
+  }
+  :root[data-theme=oled] {
+    --bg:#000; --paper:#060707; --chipbg:#111514; --fbox:#111514; --fbox2:#191e1c;
+    --fg:#eef2ef; --ico:#eef2ef; --f2:#e2eae5; --f3:#afbbb5; --muted:#afbbb5;
+    --line:#303b36; --hov:#202823; --act:#2c3732; --teal:#377969; --focus:#addfce;
+    --qf-active:#203d34; --qf-active-ink:#b0ddd0; --qf-ring:#79bca9;
+  }
+  body:has(#signin.on) {
+    --compact-dock-bottom:calc((75px + env(safe-area-inset-bottom)) * var(--hts-inverse,1));
+    --compact-dock-lift:calc(var(--compact-dock-bottom) - 14px);
+  }
+  body:has(#signin.on) #bbar {
+    --nav-side-space:0px;
+    bottom:var(--compact-dock-bottom);
+  }
+  body:has(#signin.on) #bbar::before,
+  body:has(#signin.on) #bbar > .rbtn:not(#homebtn),
+  .home-overview > :not(.home-composer),
+  .home-composer .abtarget,
+  #sets .navorder,
+  body:has(.home-overview)::before {display:none;}
+  body:has(#view > .home-overview) #hbar #pathbox {visibility:hidden;}
+  body:has(#signin.on) #view {padding-bottom:calc(var(--view-bottom) + var(--compact-dock-lift) - env(safe-area-inset-bottom));}
+  body:has(#signin.on) #view:has(>.gwrap) {padding-bottom:calc(var(--compact-dock-bottom) + var(--nav-home-height));}
+  body:has(#signin.on):not(.kbopen,:has(.home-overview, .gwrap))::before {
+    height:calc(var(--compact-dock-bottom) + var(--nav-home-height));
+  }
+  .hts-tools {position:absolute;display:flex;gap:24px;transform:translateX(-50%);direction:ltr;}
+  .hts-tool {display:grid;justify-items:center;gap:2px;width:57px;color:var(--muted);font-size:11px;font-weight:650;}
+  .hts-tool-icon {display:grid;place-items:center;width:44px;height:44px;box-sizing:border-box;border:1px solid var(--line);border-radius:50%;background:var(--paper);color:var(--fg);}
+  .hts-tool-icon svg {width:21px;height:21px;}
+  .hts-tool:is(.current,.hot,.hts-chosen) .hts-tool-icon {border-color:var(--qf-ring);background:var(--qf-active);color:var(--qf-active-ink);}
+}
