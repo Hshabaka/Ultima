@@ -232,6 +232,11 @@ body:has(#view>.gwrap) #bbar {bottom:calc(14px + env(safe-area-inset-bottom));}
   .home-overview > :not(.home-composer),
   .home-composer .abtarget,
   #sets .navorder {display:none;}
+  /* On compact Home, expose only slash blocks made here, never the whole tab. */
+  .home-overview > .home-pane:has(.outline > .home-block-line) {display:block;max-height:32dvh;overflow:auto;overscroll-behavior:contain;}
+  .home-pane > h2,.home-pane .outline > .oitem:not(.home-block-line),.home-pane .outline > .conn {display:none;}
+  .home-pane .outline > .home-block-line {border-top:0;}
+  .home-pane .outline > .home-block-line + .home-block-line {border-top:1px solid var(--line);}
   body:has(#signin.on) #view {padding-bottom:calc(var(--view-bottom) + var(--compact-dock-lift) - env(safe-area-inset-bottom));}
   body:has(#signin.on) #view:has(>.gwrap) {padding-bottom:calc(var(--compact-dock-bottom) + var(--nav-home-height));}
   .hts-dial.hts-compact .hts-legend {bottom:calc(100% + 31px);}

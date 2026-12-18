@@ -1,5 +1,5 @@
 {
- "v": "c37b3f3294",
+ "v": "2764391ff2",
  "files": [
   "./",
   "index.html",
@@ -57,7 +57,7 @@
  "sha256": {
   "index.html": "02b064cef5d7d139d342136c626b81627cc794ee5370e2a2c4677abaf5916b12",
   "manifest.webmanifest": "35dfe9052ec78f3668cbf2df5dec5d90413d747838b63e2bf745d464d4ba461e",
-  "quiet-focus-network.css": "ad030c78092fd93d5f4e699cd5a524d9b3ddaee1637dac982b725dbf84fb3147",
+  "quiet-focus-network.css": "352b66ce228444aae84bebf3f3469315f9616bf85eb589aaf1cffed9e126d226",
   "sw.js": "25350e401b0fb650d2c0f086d84adb000b75a1713d939ef6a319034ba77f8a65",
   "viewer.html": "8a560425b26ee95cb71e62d98aff2a9f50113e5b1d96a5021f55ac8d51e250e7",
   "css/app.css": "6e3f38d1a021a0cdae410a5f03f0d375cd9a195e5d220dcb6c4a7049e3d934b0",
@@ -83,7 +83,7 @@
   "js/modal.js": "82af3aed9f55b89682b6ab1f53f54b9e7ffd1589757004bfbe734ce67fb9062a",
   "js/onedrive-auth.js": "134ad9a6d3d96b0a45f4217e1b947bf8fa7492b32464f3009c9e2c67e94462e4",
   "js/onedrive.js": "0735823bc4f1f4e252951dae383fefd1344e80ee25d0287f115d0bd261cb9348",
-  "js/outline-editor.js": "12bf3e8f0b460c869c1cd179a84629ae019b0bf339bdede51a0420a9fb4bc393",
+  "js/outline-editor.js": "ae2bddc324be8ed3a36a35dd7ad4fa693595c98c0094dcb1b52a42db29cac105",
   "js/pathbar.js": "f1ccabfcd214b5c4449dd97f165c0ea0ae5c08177675417eac8a6f62b891fb56",
   "js/pwa.js": "27045f5c11d7672f1c6214c0ae10bc24a5551284601010455cfdbf47b73356c1",
   "js/record.js": "6bfba549454a012e9d479673c892df03120e68df2bb3c408fe565777619f02d8",
