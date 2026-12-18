@@ -735,7 +735,7 @@
       main.appendChild(grow);
     }
     tags.forEach(function (d) { main.appendChild(me.chip(n, d)); });
-    if (n.a || (U.record && U.record.recording() === n.id)) main.appendChild(this.recrow(n));
+    if (n.a || n._recError || (U.record && U.record.recording() === n.id)) main.appendChild(this.recrow(n));
     main.addEventListener('click', function (e) {
       if (e.target === main) { var t = main.querySelector('.ltxt'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); } }
     });
@@ -932,6 +932,27 @@
       r0.appendChild(st);
       w.appendChild(r0);
       return w;
+    }
+
+    /* A failed recording stays on its line until retried or dismissed: the
+       failure is stated where the recording was, with Retry in the same place
+       (B18: silently restoring the line left the user no way to know or retry). */
+    if (n._recError) {
+      var fr = el('div', null, 'recline recfail');
+      var msg = el('span', 'Recording failed — nothing was saved.', 'recerr');
+      msg.setAttribute('role', 'alert');
+      fr.appendChild(msg);
+      var retry = el('button', 'Retry', 'recretry');
+      retry.type = 'button';
+      retry.setAttribute('aria-label', 'Retry recording');
+      retry.addEventListener('click', function () { me.doRec(n.id); });
+      fr.appendChild(retry);
+      var dismiss = el('button', 'Dismiss', 'recretry');
+      dismiss.type = 'button';
+      dismiss.setAttribute('aria-label', 'Dismiss recording error');
+      dismiss.addEventListener('click', function () { delete n._recError; me.redrawRow(n.id); });
+      fr.appendChild(dismiss);
+      w.appendChild(fr);
     }
 
     if (a.dur) {
@@ -1205,7 +1226,7 @@
   };
 
   P.emptyDraft = function (n) {
-    return n._new && !n._pendingBlock && !n.title.trim() && !n.t && !n.cb && !n.ref && !n.url && !n.img && !n.a &&
+    return n._new && !n._pendingBlock && !n._recError && !n.title.trim() && !n.t && !n.cb && !n.ref && !n.url && !n.img && !n.a &&
       !(n.fl && n.fl.length) && !this.tagsOf(n.id).length && !this.kids(n.id).length;
   };
 
@@ -1218,7 +1239,7 @@
     delete n._pendingBlock;
     delete n._hadTrigger;
     if (picked) return;
-    if ((fromBar && n._new) || this.emptyDraft(n)) {
+    if (((fromBar && n._new) || this.emptyDraft(n)) && !n._recError) {   /* a failed recording keeps its line: the error and Retry live there */
       if (fromBar && this.host.isConnected && !addbar.inp.value) addbar.inp.value = n.title;
       delete this.nodes[id];
       var row = this.rowOf(id);
@@ -1314,6 +1335,7 @@
     var me = this, t = this.nodes[id];
     if (!t) return;
     if (t.a && t.a.dur) { this.finishBlock(id, false); return; }   /* a line holds one record; delete its audio first */
+    delete t._recError;   /* a fresh attempt (or Retry) clears the failure row */
     t._pendingBlock = true;
     this.draw();
     U.record.start(t, {
@@ -1328,9 +1350,10 @@
         return saved;
       },
       fail: function () {
+        t._recError = true;   /* shown on the line with Retry; finishBlock keeps the line for it */
         me.finishBlock(id, false);
         if (me.nodes[id] && me.host.isConnected) me.redrawRow(id);
-      }   /* no microphone or recording failed: the line stays as it was */
+      }   /* no microphone or recording failed: say so on the line, retryable in place */
     });
   };
 
