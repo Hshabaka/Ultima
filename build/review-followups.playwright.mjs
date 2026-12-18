@@ -31,6 +31,46 @@ const boot = async (ctx, path = '') => {
 };
 
 try {
+  /* Mixed inline and tagged fields retain their own identities. */
+  {
+    const ctx=await makeContext(), pg=await boot(ctx);
+    const tag=await pg.evaluate(async()=>{
+      const U=window.Ultima;
+      const a=await U.tags.create({name:'Demo tag'}), b=await U.tags.create({name:'Other demo tag'});
+      for(const [d,name] of [[a,'Tag memo'],[b,'Second tag memo']]) await U.tags.update(d.id,{fields:[{id:'same',name,type:'text'},{id:'empty',name:'Unused tag value',type:'text'}]});
+      await U.tree.patch('b01-note',{title:'Mixed test note',fl:[{id:'same',name:'Name inline',type:'text',value:''},{id:'full',name:'Quantity inline',type:'number',value:3}]});
+      await U.tags.tag('b01-note',a.id); await U.tags.tag('b01-note',b.id);
+      await U.tags.setValue('b01-note',a.id,'same','Tag note'); await U.tags.setValue('b01-note',b.id,'same','Separate value');
+      return a.id;
+    });
+    await pg.goto(new URL('#/h/nd',base).href);
+    const row=pg.locator('.oitem[data-id="b01-note"]');
+    await row.getByRole('textbox',{name:'Line',exact:true}).waitFor();
+    assert.deepEqual(await row.getByRole('textbox',{name:'Field name',exact:true}).evaluateAll(inputs=>inputs.map(x=>x.value)),['Name inline','Quantity inline']);
+    const inline=row.locator('[data-inline-field="same"]');
+    await inline.getByRole('textbox',{name:'Field value'}).fill('Inline value');
+    await inline.getByRole('textbox',{name:'Field value'}).press('Tab');
+    const number=row.locator('[data-inline-field="full"]').getByRole('spinbutton',{name:'Field value'});
+    await number.fill('4'); await number.press('Tab');
+    await row.getByRole('button',{name:'Edit Tag memo',exact:true}).focus();
+    await row.getByRole('button',{name:'Edit Tag memo',exact:true}).press('Enter');
+    const tagBox=row.locator('.ofrow[data-tag-id="'+tag+'"]').getByRole('textbox',{name:'Tag memo',exact:true});
+    await tagBox.fill('Revised tag note'); await tagBox.press('Tab');
+    await row.getByRole('button',{name:'Edit Tag memo',exact:true}).click();
+    await row.getByText('Revised tag note',{exact:true}).waitFor();
+    await row.getByText('Separate value',{exact:true}).waitFor();
+    await row.getByRole('button',{name:'Fields and sub pages shown'}).click();
+    await inline.waitFor({state:'detached'});
+    await row.getByRole('button',{name:'Only sub pages shown'}).click();
+    assert.equal(await inline.getByRole('textbox',{name:'Field value'}).inputValue(),'Inline value');
+    assert.equal(await number.inputValue(),'4');
+    await pg.reload();
+    await row.getByText('Revised tag note',{exact:true}).waitFor();
+    assert.equal(await inline.getByRole('textbox',{name:'Field value'}).inputValue(),'Inline value');
+    if (shots) await pg.screenshot({path:shots+'/ultima-b01-mixed-fields.png'});
+    console.log('B01: mixed tag and inline fields keep independent values after editing and reload.');
+    await ctx.close();
+  }
   /* Two stale Home settings panels cannot write over each other. Missing tabs still surface their lines. */
   {
     const ctx = await makeContext(), first = await boot(ctx), second = await boot(ctx);
