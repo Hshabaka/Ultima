@@ -1034,7 +1034,7 @@ body.selmode .otool{display:none !important}
 
 /* Home composer destination and tabs. Tabs remain full pages and are managed in Settings > View. */
 .addbar .abgo{flex:0 1 auto;min-width:36px;max-width:42%;display:flex;align-items:center;gap:7px;background:transparent;border:0;border-radius:18px;padding:0;cursor:pointer;color:var(--muted);font:inherit}
-.addbar .abtarget{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;font-weight:400}
+.addbar .abtarget{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;font-weight:550;color:var(--f2)}
 .addbar .abarrow{flex:none;width:36px;height:36px;border-radius:50%;background:var(--chipbg);display:grid;place-items:center;box-shadow:var(--chsh),inset 0 0 0 1px var(--line)}
 .addbar .abgo svg{width:16px;height:16px}
 .htabs{display:flex;flex-wrap:wrap;gap:8px;padding:12px 2px 0;justify-content:center}
@@ -1058,12 +1058,9 @@ body.selmode .otool{display:none !important}
 .sttabrow .stmv{flex:none;width:26px;height:26px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--muted);display:grid;place-items:center;padding:0;cursor:pointer}
 .sttabrow .stmv:disabled{opacity:.35;cursor:default}
 .sttabrow .stmv svg{width:14px;height:14px}
-.navorder-list{margin:8px 0}
-.navorder .navorder-icon{cursor:default}
-.navorder-label{flex:1;min-width:0;padding:0 4px;color:var(--fg);font-size:13.5px}
-.navorder .stmv{width:32px;height:32px}
-.navorder-reset{min-height:32px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;font-size:12px;cursor:pointer}
-.navorder-reset:disabled{opacity:.45;cursor:default}
+.shortcut-order .shortcut-icon{cursor:default}
+.shortcut-label{flex:1;min-width:0;padding:0 4px;color:var(--fg);font-size:13.5px;overflow-wrap:anywhere}
+.shortcut-order .stmv{width:32px;height:32px}
 .stadd{margin-top:10px;height:36px;width:100%;padding:0 14px;border:1px dashed var(--line);border-radius:10px;background:transparent;color:var(--f2);font:inherit;cursor:pointer}
 .stadd:hover{background:var(--hov)}
 .icogrid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
@@ -1280,6 +1277,10 @@ body:has(.hts-mouse:not([hidden],.hts-reveal)) #homebtn{pointer-events:auto}
 /* Search and Graph set the wide desktop header layout for the whole workspace.
    Keep individual views' tools in their existing places. */
 .tool-anchor,.tool-anchor>.srchmenuslot{display:contents}
+/* Task controls use the same placement on tablet even without a fine pointer. */
+body:has(#hbar>.tkbar) .tkhead{display:none}
+#hbar>.tkbar{align-items:center;flex-wrap:nowrap;margin-inline-start:auto;gap:4px}
+#hbar:has(>.tkbar) #hright{margin-inline-start:0}
 @media (min-width:900px) and (pointer:fine){
   body{--hh:62px;--desktop-rail:1000px;--desktop-inset:20px}
   #hbar #hright{margin-inline-start:auto;gap:10px}
@@ -1313,6 +1314,7 @@ body:has(.hts-mouse:not([hidden],.hts-reveal)) #homebtn{pointer-events:auto}
     max-height:min(360px,calc(100vh - 72px));overflow:auto;margin:0;z-index:36;
     background:var(--paper)
   }
+  #hbar>.tkbar .tkmenu{inset-block-start:calc(50% + var(--hh)/2 + 5px)}
   #hbar .tool-anchor .abp-lab{min-width:0;overflow-wrap:anywhere}
   #hbar .tool-anchor .abp-tag{flex:none}
   #hbar .tkcounts{padding-inline-start:12px;border-inline-start:1px solid var(--line)}
@@ -1320,10 +1322,26 @@ body:has(.hts-mouse:not([hidden],.hts-reveal)) #homebtn{pointer-events:auto}
   #hbar .tkpreset{padding-inline:3px;font-size:13px}
   #hbar .tktotal{padding-inline-start:8px;font-size:12px}
   main#view>.srch{max-width:var(--desktop-rail,1000px);box-sizing:border-box;padding-inline:var(--desktop-inset,20px)}
-  body:has(#hbar>.tkbar) .tkhead{display:none}
   @container hb (max-width:800px){
     #hbar:has(>.tkbar) .tkcounts-inline{display:none}
     #hbar:has(>.tkbar) .tkcounts-narrow{display:flex;gap:5px}
     #hbar .tkbar .tool-anchor:nth-child(3) .tkflab{max-width:70px}
   }
+}
+
+
+@media not all and (min-width:900px) and (pointer:fine){
+  #hbar>.tkbar .tool-anchor{display:block;position:relative;min-width:0}
+  #hbar>.tkbar .tkfbtn{min-width:0;max-width:100%;height:34px;padding:0 5px;border:0;border-radius:8px;gap:3px;background:transparent;box-shadow:none}
+  #hbar>.tkbar .tkfbtn>svg:first-child{display:none}
+  #hbar>.tkbar .tkfbtn .tkfchev{width:9px;height:9px}
+  #hbar>.tkbar .tkfbtn:is(:hover,[aria-expanded=true]){background:var(--hov)}
+  #hbar>.tkbar .tkflab{max-width:100px}
+  #hbar>.tkbar .tkmenu{
+    position:absolute;inset-block:calc(50% + var(--hh)/2 + 5px) auto;inset-inline:auto 0;width:220px;
+    max-height:min(360px,calc(100vh - 65px));overflow:auto;margin:0;z-index:36;background:var(--paper)
+  }
+  #hbar>.tkbar .tkmenu .abp-lab{min-width:0;overflow-wrap:anywhere}
+  #hbar:has(>.tkbar) .tkcounts-inline{display:none}
+  #hbar:has(>.tkbar) .tkcounts-narrow{display:flex;gap:4px}
 }
