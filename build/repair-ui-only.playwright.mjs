@@ -37,8 +37,26 @@ try {
   assert.equal(await apkLink.getAttribute('href'),apkURL);
   assert.equal(await pane.locator('a').count(),1,'only the approved APK is a navigation link');
   await ctx.route(apkURL,r=>r.fulfill({status:200,contentType:'application/vnd.android.package-archive',headers:{'content-disposition':'attachment; filename="Ultima.apk"'},body:'APK route fixture'}));
-  const [apk]=await Promise.all([p.waitForEvent('download'),apkLink.click()]);
-  assert.equal(apk.suggestedFilename(),'Ultima.apk');
+  /* A download from target=_blank is reported on either the opener or its
+     new page, depending on how promptly Chromium creates the new target. */
+  const downloadPages=new Set([p]);
+  let gotApk;
+  const apkEvent=new Promise(resolve=>{gotApk=resolve;});
+  const onApk=d=>{if(d.url()===apkURL)gotApk(d);};
+  const onPage=q=>{downloadPages.add(q);q.on('download',onApk);};
+  p.on('download',onApk);ctx.on('page',onPage);
+  let apkTimeout;
+  try {
+   const deadline=new Promise((_,reject)=>{apkTimeout=setTimeout(()=>reject(new Error('No simulated APK download from opener or new page')),8000);});
+   const [apk]=await Promise.all([Promise.race([apkEvent,deadline]),apkLink.click()]);
+   assert.equal(apk.suggestedFilename(),'Ultima.apk');
+   const payload=[];
+   for await (const chunk of await apk.createReadStream())payload.push(chunk);
+   assert.equal(Buffer.concat(payload).toString(),'APK route fixture');
+  } finally {
+   clearTimeout(apkTimeout);ctx.off('page',onPage);
+   downloadPages.forEach(q=>q.off('download',onApk));
+  }
   await bt('Download standalone HTML').click();
   await pane.getByText(/Could not download/).waitFor();
   failDownload=false;

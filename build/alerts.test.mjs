@@ -1,0 +1,193 @@
+/* Alerts (B11/B12/B13): synthetic data only, simulated Notification API.
+   Loads the real format/tree/fields/alerts modules in a VM with a stub DOM,
+   so no real notification is ever sent and no real data is touched. */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+
+const script = name => readFileSync(new URL(`../js/${name}.js`, import.meta.url), 'utf8');
+const flush = async () => { for (let i = 0; i < 20; i++) await new Promise(r => setImmediate(r)); };
+
+class El {
+  constructor(tag) {
+    this.tagName = tag; this.children = []; this.attrs = {}; this.listeners = {};
+    this.className = ''; this._text = ''; this.hidden = false; this.firstChild = null;
+    const self = this;
+    this.classList = {
+      toggle(cls, on) {
+        const set = new Set(self.className.split(/\s+/).filter(Boolean));
+        if (on) set.add(cls); else set.delete(cls);
+        self.className = [...set].join(' ');
+      },
+      contains: cls => self.className.split(/\s+/).includes(cls)
+    };
+  }
+  set textContent(v) { this._text = v == null ? '' : String(v); if (v === '') this.children = []; }
+  get textContent() { return this._text + this.children.map(c => c.textContent).join(''); }
+  set innerHTML(v) { this._html = v; this.firstChild = v ? new El('svg') : null; }
+  get innerHTML() { return this._html || ''; }
+  appendChild(c) { this.children.push(c); return c; }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  getAttribute(k) { return this.attrs[k]; }
+  addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
+  click() { (this.listeners.click || []).forEach(fn => fn({ target: this })); }
+  remove() { this.removed = true; }
+  contains(node) { return node === this || this.children.some(c => c.contains(node)); }
+  find(cls) {
+    if (this.classList.contains(cls)) return this;
+    for (const c of this.children) { const hit = c.find(cls); if (hit) return hit; }
+    return null;
+  }
+}
+
+/* One demo world: a visible due task, plus a due task under a deleted parent. */
+function world({ permission = 'granted', show } = {}) {
+  const today = new Date();
+  const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+  const nodes = [
+    { v: 1, id: 'gone-parent', parent: null, title: 'Deleted demo page', order: 0, deleted: true },
+    { v: 1, id: 'hidden-task', parent: 'gone-parent', title: 'Hidden demo task', order: 0, deleted: false },
+    { v: 1, id: 'visible-task', parent: null, title: 'Visible demo task', order: 1, deleted: false }
+  ];
+  const tag = { id: 'tg1', name: 'Task', color: '#34a46c', fields: [{ id: 'due', name: 'Due', type: 'date' }] };
+  const tdata = ['hidden-task', 'visible-task'].map(id => ({
+    path: `/tagdata/${id}.json`,
+    content: JSON.stringify({ v: 1, id, tags: ['tg1'], values: { tg1: { due: `${iso}T00:00`, 'due~r': 'at' } } })
+  }));
+
+  const shown = [], closed = [], storage = new Map();
+  const reg = {
+    showNotification(title, opts) {
+      if (show) return show(title, opts, shown);
+      shown.push({ title, ...opts }); return Promise.resolve();
+    },
+    getNotifications() {
+      return Promise.resolve(shown.map(n => ({ tag: n.tag, close: () => closed.push(n.tag) })));
+    }
+  };
+  class FakeNotification {
+    static permission = permission;
+    static requestPermission(cb) {
+      FakeNotification.permission = 'granted';
+      if (cb) cb('granted');
+      return Promise.resolve('granted');
+    }
+    constructor(title, opts) { shown.push({ title, ...opts }); }
+  }
+
+  const bell = new El('button'), badge = new El('span'), body = new El('body');
+  const Ultima = {
+    el: (tag, text, cls) => { const e = new El(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; },
+    refresh() {},
+    go() {},
+    session: { signedIn: () => true },
+    store: { list: async () => nodes.map(n => ({ path: `/nodes/${n.id}.json`, content: JSON.stringify(n) })) },
+    data: { list: async () => tdata },
+    tags: {
+      TDIR: '/tagdata/',
+      list: async () => [tag],
+      parseData: rec => JSON.parse(rec.content)
+    }
+  };
+  const timers = [];
+  const ctx = {
+    console,
+    setTimeout: (fn, ms) => { timers.push({ fn, ms }); return timers.length; },
+    clearTimeout: () => {},
+    localStorage: {
+      getItem: k => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v))
+    },
+    navigator: { serviceWorker: { getRegistration: async () => reg, ready: Promise.resolve(reg) } },
+    document: {
+      body, hidden: false,
+      getElementById: id => (id === 'bellbtn' ? bell : badge),
+      createElement: tag => new El(tag),
+      addEventListener: () => {}
+    },
+    Notification: FakeNotification
+  };
+  ctx.window = { Ultima, Notification: FakeNotification, addEventListener: () => {} };
+  runInNewContext(script('format'), ctx);
+  runInNewContext(script('tree'), ctx);
+  runInNewContext(script('fields'), ctx);
+  runInNewContext(script('alerts'), ctx);
+  return { Ultima, bell, badge, body, shown, closed, storage, timers, FakeNotification };
+}
+
+test('B11: no alert, badge count, or notification for a task under a deleted page', async () => {
+  const w = world();
+  await w.Ultima.alerts.refresh();
+  await flush();
+  assert.equal(w.badge.textContent, '1', 'only the visible task counts');
+  assert.deepEqual(w.shown.map(n => n.title), ['Visible demo task']);
+});
+
+test('B12: a failed display is not recorded as shown; the retry shows it exactly once', async () => {
+  let attempts = 0;
+  const w = world({
+    show(title, opts, shown) {
+      attempts++;
+      if (attempts === 1) return Promise.reject(new Error('simulated display failure'));
+      shown.push({ title, ...opts });
+      return Promise.resolve();
+    }
+  });
+  await w.Ultima.alerts.refresh();
+  await flush();
+  assert.equal(w.shown.length, 0, 'first display failed');
+  assert.equal(w.storage.get('ultima.notified'), undefined, 'failure must not be recorded as shown');
+  assert.ok(w.timers.some(t => t.ms === 60000), 'a retry is scheduled after the failure');
+
+  await w.Ultima.alerts.refresh();
+  await flush();
+  assert.deepEqual(w.shown.map(n => n.title), ['Visible demo task'], 'retry displays it');
+  assert.ok(w.storage.get('ultima.notified'), 'success is recorded');
+
+  await w.Ultima.alerts.refresh();
+  await flush();
+  assert.equal(attempts, 2, 'no third attempt after a successful display');
+  assert.equal(w.shown.length, 1, 'shown exactly once');
+});
+
+test('B12: overlapping refreshes cannot display the same alert twice', async () => {
+  let attempts = 0, release;
+  const w = world({
+    show(title, opts, shown) {
+      attempts++;
+      return new Promise(resolve => { release = () => { shown.push({ title, ...opts }); resolve(); }; });
+    }
+  });
+  await w.Ultima.alerts.refresh();
+  await flush();
+  await w.Ultima.alerts.refresh();
+  await flush();
+  assert.equal(attempts, 1, 'second refresh waits instead of duplicating');
+  release();
+  await flush();
+  await w.Ultima.alerts.refresh();
+  await flush();
+  assert.equal(attempts, 1);
+  assert.equal(w.shown.length, 1);
+});
+
+test('B13: granting permission shows a readable welcome that the next refresh does not close', async () => {
+  const w = world({ permission: 'default' });
+  w.bell.click();                       /* open the Alerts panel */
+  await flush();
+  const permBtn = w.body.find('alperm');
+  assert.ok(permBtn, 'permission button is in the panel');
+  permBtn.click();                      /* simulated grant */
+  await flush();
+  const welcome = w.shown.find(n => n.tag === 'welcome');
+  assert.ok(welcome, 'welcome notification was shown');
+  assert.match(welcome.body, /Notifications are on/);
+  assert.match(welcome.body, /reminder/i, 'welcome explains what can arrive');
+  assert.doesNotMatch(welcome.body, /set time|always|guarantee/i, 'welcome does not promise delivery timing');
+  assert.equal(welcome.requireInteraction, true, 'welcome stays until the user dismisses it');
+
+  await w.Ultima.alerts.refresh();
+  await flush();
+  assert.ok(!w.closed.includes('welcome'), 'refresh must not close the welcome');
+});
