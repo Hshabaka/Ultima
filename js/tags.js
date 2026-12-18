@@ -28,6 +28,10 @@
   function path(id) { return DIR + id + '.json'; }
   function tpath(nodeId) { return TDIR + nodeId + '.json'; }
 
+  function objects(list) {
+    return (Array.isArray(list) ? list : []).filter(function (x) { return x && typeof x === 'object' && !Array.isArray(x); });
+  }
+
   function parseDef(rec) {
     var n;
     try { n = JSON.parse(rec.content); } catch (e) { return null; }
@@ -38,22 +42,22 @@
       id: String(n.id),
       name: n.name != null ? String(n.name) : '',
       color: hex(n.color),
-      fields: Array.isArray(n.fields) ? n.fields.map(function (f) {
+      fields: objects(n.fields).map(function (f) {
         var fknown = { id: 1, name: 1, type: 1, options: 1 }, fx = {};
         for (var fk in f) if (!fknown[fk]) fx[fk] = f[fk];
         return {
           id: String(f.id || rid()),
           name: String(f.name || ''),
           type: U.fields.def(f.type).id,
-          options: Array.isArray(f.options) ? f.options.map(function (o) {
+          options: Array.isArray(f.options) ? objects(f.options).map(function (o) {
             var oknown = { id: 1, label: 1, color: 1 }, ox = {};
             for (var ok in o) if (!oknown[ok]) ox[ok] = o[ok];
             return { id: String(o.id || rid()), label: String(o.label || ''), color: hex(o.color), _x: ox };
           }) : undefined,
           _x: fx
         };
-      }) : [],
-      views: Array.isArray(n.views) ? n.views.map(function (w) {
+      }),
+      views: objects(n.views).map(function (w) {
         var wknown = { id: 1, type: 1, name: 1, range: 1, groupBy: 1, filters: 1 }, wx = {};
         for (var wk in w) if (!wknown[wk]) wx[wk] = w[wk];
         return {
@@ -65,7 +69,7 @@
           filters: Array.isArray(w.filters) ? w.filters : [],
           _x: wx
         };
-      }) : [],
+      }),
       order: isFinite(+n.order) ? +n.order : 0,
       task: !!n.task,
       deleted: !!n.deleted,
