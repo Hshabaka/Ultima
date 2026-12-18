@@ -63,7 +63,23 @@
         lib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob(parts, { type: 'text/javascript' }));
         return fetch(src);
       }).then(function (r) { return r.arrayBuffer(); }).then(function (buf) {
-        return lib.getDocument({ data: buf }).promise;
+        /* JPEG2000 (JPXDecode) and JBIG2/CCITT images are decoded by pdf.js from
+           decoder assets under vendor/wasm/ (OpenJPEG and JBIG2, vendored from
+           the same pdfjs-dist release); without wasmUrl those images render
+           blank, as they did before this was provisioned. The URL must be
+           absolute: the worker runs from a blob:, so a relative path would
+           resolve against the blob. Every asset is precached by the service
+           worker, so decoding works offline too.
+           useWasm stays off on purpose: the viewer CSP (unchanged, no
+           wasm-unsafe-eval) refuses WebAssembly compilation, so the .wasm
+           builds could never run here; pdf.js instead loads the vendored
+           *_nowasm_fallback.js builds of the same decoders, which is the
+           upstream-supported no-Wasm path. */
+        return lib.getDocument({
+          data: buf,
+          useWasm: false,
+          wasmUrl: new URL('js/vendor/wasm/', location.href).href
+        }).promise;
       }).then(async function (pdf) {
         var m = document.getElementById('m');
         var wrap = document.createElement('div');

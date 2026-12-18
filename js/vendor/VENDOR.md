@@ -20,19 +20,40 @@
   `js/viewer.js` loads the library with a dynamic `import()` and joins the
   worker parts into a blob: module worker so every part is precached for
   offline use.
+- `wasm/openjpeg_nowasm_fallback.js` + `wasm/jbig2_nowasm_fallback.js`
+  (with their `LICENSE_*` files): the OpenJPEG (JPEG2000/JPXDecode) and
+  JBIG2/CCITT image decoders from the same `pdfjs-dist` release's `wasm/`
+  folder, byte-identical to upstream. In 3.11.174 these decoders were plain
+  JavaScript inside the worker; upstream later moved them out, so without
+  provisioning them those images render blank. `js/viewer.js` passes
+  `wasmUrl` (absolute, because the worker runs from a blob:) so pdf.js loads
+  them, and the service worker precaches them like every other release file,
+  so decoding works offline. Only the `*_nowasm_fallback.js` builds are
+  vendored, not the `.wasm` binaries: the viewer CSP deliberately has no
+  `wasm-unsafe-eval`, so WebAssembly compilation is refused there and the
+  `.wasm` builds could never run (verified: `WebAssembly.instantiate`
+  throws a CSP `CompileError`, then pdf.js falls back). `useWasm: false`
+  makes pdf.js take the fallback path directly instead of attempting the
+  refused compile on every first decode. If the CSP ever gains
+  `wasm-unsafe-eval`, vendor the `.wasm` files alongside and drop that flag.
 - Not vendored: the optional renderer worker (`pdf.renderer.min.mjs`, only
   used when `GlobalWorkerOptions.rendererSrc` is set), the scripting sandbox
   (this viewer never builds an annotation layer, so embedded PDF scripting
-  never runs), and the `cmaps/`, `standard_fonts/`, `wasm/` asset folders.
-  Without those assets, CJK CMaps, non-embedded standard fonts beyond system
-  substitution, and JBIG2/JPEG2000/ICC decoding may degrade for some files;
-  that matches the previous vendoring except the wasm decoders, which were
-  plain JavaScript in 3.11.174. Vendoring them is a separate decision.
+  never runs), and the `cmaps/`, `standard_fonts/` asset folders. Without
+  those, CJK CMaps and non-embedded standard fonts beyond system
+  substitution may degrade for some files, as with the previous vendoring.
+  Also not vendored: `wasm/qcms_bg.wasm` (ICC color-profile conversion).
+  Upstream ships it as WebAssembly only, with no `*_nowasm_fallback.js`, so
+  under the current CSP it cannot run either; ICCBased images render through
+  their alternate color space instead. Provisioning real ICC conversion
+  would need a CSP change, which is a separate decision.
 - To update: take `legacy/build/pdf.min.mjs` and
   `legacy/build/pdf.worker.min.mjs` from the pinned `pdfjs-dist` release,
-  store them under the names above, split the worker into three parts, run
-  `python3 build/files.py`, and pass `build/pdf-viewer.playwright.mjs`
-  (dummy PDF renders online and offline) plus the UI Playwright PDF checks.
+  store them under the names above, split the worker into three parts, copy
+  `wasm/openjpeg_nowasm_fallback.js`, `wasm/jbig2_nowasm_fallback.js` and
+  their licenses into `js/vendor/wasm/`, run `python3 build/files.py`, and
+  pass `build/pdf-viewer.playwright.mjs` (plain, JPEG2000 and CCITT dummy
+  PDFs render online and offline) plus the UI Playwright PDF checks.
   The viewer page runs under a strict CSP (`viewer.html`: no network, no
   storage). The `isEvalSupported` option was removed upstream along with the
   eval-based glyph path it guarded, so the viewer no longer passes it.
