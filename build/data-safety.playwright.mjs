@@ -22,6 +22,45 @@ try {
   await a.evaluate(async () => {
     const U = window.Ultima;
     await U.store.clear();
+    await U.data.save('/nodes/a06-child.json', JSON.stringify({ v: 1, id: 'a06-child', parent: 'a06-parent', title: 'Has parent reference', a: { dur: 3, tx: 'Old transcript' } }));
+  });
+  const early = await a.evaluate(async () => (await window.Ultima.tree.load()).get('a06-child').parent);
+  assert.equal(early, null); // the current view cannot yet place the child
+  assert.equal(await b.evaluate(async () => JSON.parse(await window.Ultima.data.read('/nodes/a06-child.json')).parent), 'a06-parent');
+  await b.evaluate(async () => {
+    const U = window.Ultima;
+    await U.tree.patch('a06-parent', { title: 'Later parent' });
+    await U.data.change('/nodes/a06-child.json', text => JSON.stringify({ ...JSON.parse(text), title: 'Other tab edit' }));
+  });
+  const gated = await a.evaluate(async () => {
+    const U = window.Ultima, path = '/nodes/a06-child.json';
+    await U.store.mutateFile(path, r => { r.conflict = { od: { rev: 'synthetic-conflict' } }; return r; });
+    await U.tree.cleanLegacyAudio();
+    const conflictUntouched = JSON.parse(await U.data.read(path)).a.tx;
+    await U.store.mutateFile(path, r => { r.conflict = null; return r; });
+    const original = localStorage.getItem('ultima.od.token');
+    U.session.changing = true;
+    try { await U.tree.cleanLegacyAudio(); } finally { U.session.changing = false; }
+    const signOutUntouched = JSON.parse(await U.data.read(path)).a.tx;
+    localStorage.setItem('ultima.od.token', JSON.stringify({ access: 'synthetic-next', exp: Date.now()+3600000 }));
+    await U.tree.cleanLegacyAudio();
+    const discoveredForOldSignIn = JSON.parse(await U.data.read(path)).a.tx;
+    localStorage.setItem('ultima.od.token', original);
+    await U.tree.load();
+    return { conflictUntouched, signOutUntouched, discoveredForOldSignIn };
+  });
+  assert.deepEqual(gated, { conflictUntouched: 'Old transcript', signOutUntouched: 'Old transcript', discoveredForOldSignIn: 'Old transcript' });
+  const placed = await a.evaluate(async () => {
+    const U = window.Ultima;
+    await U.tree.cleanLegacyAudio();
+    const child = (await U.tree.load()).children('a06-parent')[0];
+    return { id: child.id, title: child.title, audio: child.a, stored: JSON.parse(await U.data.read('/nodes/a06-child.json')) };
+  });
+  assert.deepEqual(placed, { id: 'a06-child', title: 'Other tab edit', audio: { dur: 3 }, stored: { v: 1, id: 'a06-child', parent: 'a06-parent', title: 'Other tab edit', a: { dur: 3 } } });
+  console.log('A06 local: child placed automatically when its parent arrives; cleanup preserves the other tab edit.');
+  await a.evaluate(async () => {
+    const U = window.Ultima;
+    await U.store.clear();
     await U.tree.patch('demo', { title: 'Base' });
   });
   await Promise.all([

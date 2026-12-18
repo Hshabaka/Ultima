@@ -1,5 +1,5 @@
 {
- "v": "7738f5888f",
+ "v": "dee6f6d567",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -93,13 +93,13 @@
   "js/search.js": "9114dadf2a89e9a26bafaaefc665a30297cb37d9197f3ff43ac2bcb965904f16",
   "js/select.js": "3f1749cfa56b5d3f44f91bcc9b122f8177a4977cc62516d9a2e33e875a600bf6",
   "js/store.js": "892895aa2bd71924acbc166f3ec01c22f20adb32ba558334d2dab9afd971dd67",
-  "js/sync.js": "1b424b8ded29d73061514cf7a36e31e25cbd0b664a47f638f5dda78d89945fab",
+  "js/sync.js": "22b83dcd68a9892bf09879c51f3da8c96fbcc0f87c37e6604ae896b0b7f9f930",
   "js/tagpage.js": "53eb385a0b136db12cc1b2ba46e3c388b061895dc041a6334086302f8cc3c5d5",
   "js/tags.js": "e267adc33aac7f2a32eaa245990bea97247c96a737e0a0212e78fd69efcda8b8",
   "js/tagslist.js": "6dadaff2ebfff13df183fa3488a5b558f75306af2e5bcaf520a6a4c9fcc30700",
   "js/tasks.js": "3aee05e1fca376d8d4695375533c893b18198a4953f88f1e956e7fa91a509de7",
   "js/theme.js": "7872c3136e964be27b9beba584bc9010282452e0afd378ad90b91db985fe74c5",
-  "js/tree.js": "ba6fc71e7c8178f817a53c9e30522cf92ac283e155d19493058aa8e317cfdfb2",
+  "js/tree.js": "a623e00d5a15fee03cc13871939df45133249ec999c176c09959888b2f0e347d",
   "js/viewer.js": "f3d33c967724b0c8a5aab95f3f7de203b02c3adfdaae9cc9a66eef005be73ea1",
   "js/zip.js": "df20b921d38e23fc8514fd9548cbdfb5c613f4f4f556b6a4ad8113517619bf4b",
   "js/vendor/pdf.min.js": "522ad2c83bc8a0010e7f0cc60d0892b77c8d2bf2c9702dc12288311d94270f42",

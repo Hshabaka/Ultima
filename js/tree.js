@@ -174,9 +174,22 @@
     return count;
   };
 
-  /* Read every node file from the device store and build the tree. */
+  var legacyAudio = new Set(), legacyScope;
+  function storageSession() {
+    try { return JSON.stringify([localStorage.getItem('ultima.dbx.token'), localStorage.getItem('ultima.od.token')]); }
+    catch (e) { return null; }
+  }
+  function rescopeLegacy(scope) {
+    if (scope !== legacyScope) { legacyAudio.clear(); legacyScope = scope; }
+  }
+
+  /* Read every node file and build the view. Cleanups are discovered here but
+     never written from a view, so an unresolved parent cannot leak to disk. */
   async function load() {
+    var scope = storageSession();
+    rescopeLegacy(scope);
     var recs = await U.store.list(DIR), nodes = {}, problems = [], orphans = [], newer = [];
+    var discover = scope !== null && storageSession() === scope && legacyScope === scope;
     for (var i = 0; i < recs.length; i++) {
       var r = recs[i];
       if (r.deleted) continue;                       // file-level delete not yet synced
@@ -186,6 +199,7 @@
         problems.push('newer format v' + p.node.fmt + ' in ' + r.path + ' (read-only; update Ultima to edit it)');
         newer.push({ id: p.node.id, reason: 'newer-format', v: p.node.fmt });
       }
+      if (discover && p.node._strip && p.node.fmt <= FMT) legacyAudio.add(r.path);
       nodes[p.node.id] = p.node;
     }
     /* Detach nodes whose chain to the top is missing or loops. Each chain is
@@ -211,12 +225,35 @@
       var bad = resolve(id);
       if (bad) { recovered.push({ id: id, reason: bad }); nodes[id].parent = null; nodes[id]._recovered = true; }
     }
-    /* Drop old transcripts from the stored file. A newer-format node is never
-       rewritten here: the strip waits until an app that understands it opens it. */
-    for (var sid in nodes) if (nodes[sid]._strip && nodes[sid].fmt <= FMT) { nodes[sid]._strip = false; await saveNode(nodes[sid]); }
     var t = new Tree(nodes, problems);
     t._recovered = recovered.concat(newer);
     return t;
+  }
+
+  /* Called from the write-capable sync path, after pulls. Change only obsolete
+     audio fields in the newest stored record, never the displayed tree copy. */
+  async function cleanLegacyAudio() {
+    var scope = storageSession();
+    rescopeLegacy(scope);
+    if (scope === null) return;
+    function stillHere() { return legacyScope === scope && storageSession() === scope; }
+    for (var path of Array.from(legacyAudio)) {
+      if (!stillHere()) break;
+      var completed = false;
+      try {
+        completed = await U.data.maintainNode(path, function (text) {
+          if (text === null || U.format.isNewer(text)) return;
+          var node;
+          try { node = JSON.parse(text); } catch (e) { return; }
+          if (!node || !node.a || typeof node.a !== 'object') return;
+          if (!(+node.a.dur > 0)) delete node.a;
+          else if (node.a.tx !== undefined || node.a.hide !== undefined) { delete node.a.tx; delete node.a.hide; }
+          else return;
+          return JSON.stringify(node);
+        }, stillHere);
+      } catch (e) { /* Safe to retry; a failure never blocks drawing the tree. */ }
+      if (completed && stillHere()) legacyAudio.delete(path);
+    }
   }
 
   /* Serialize and save through the data API (sync does the rest). */
@@ -272,6 +309,7 @@
     rid: rid,
     path: nodePath,
     load: load,
+    cleanLegacyAudio: cleanLegacyAudio,
     parse: parse,          // one stored record -> { node } or { problem }; encode is its inverse
     encode: encodeNode,
     splitLine: function (n, expectedTitle, before, child, stillHere) {
