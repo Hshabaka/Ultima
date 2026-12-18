@@ -535,7 +535,7 @@
         latest.type = id;
         if (id === 'options') latest.options = latest.options || []; else delete latest.options;
       });
-    });
+    }, { columns: true });
     row.appendChild(ts);
     var del = btn('trash', 'gbtn delb', 'Delete field');
     del.addEventListener('click', function () {

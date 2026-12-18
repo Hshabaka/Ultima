@@ -96,18 +96,33 @@
       q.placeholder = 'Search pages';
       q.setAttribute('aria-label', 'Search pages');
       var list = el('div', null, 'picklist');
+      var hasTabs = opts.home && opts.tabs && opts.tabs.length;
+      var tabIds = hasTabs ? new Set(opts.tabs.map(function (t) { return t.id; })) : null;
+      var tabbed = hasTabs && matchMedia('(max-width:620px)').matches;
+      var activeTab = tabbed ? opts.tabs[0].id : null;
+      var tabsBar;
       body.appendChild(q);
+      if (tabbed) {
+        tabsBar = el('div', null, 'picktabs');
+        tabsBar.setAttribute('role', 'tablist');
+        tabsBar.setAttribute('aria-label', 'Home tabs');
+        list.id = 'pick-pages';
+        list.setAttribute('role', 'tabpanel');
+        list.tabIndex = 0;
+        body.appendChild(tabsBar);
+      }
       body.appendChild(list);
       var all = [];
       if (opts.home && !opts.groupsOnly) all.push({ id: '__home', title: 'Home', trail: '', label: 'Home' });
-      if (opts.home && opts.tabs && !opts.groupsOnly) opts.tabs.forEach(function (t) { all.push({ id: '__tab:' + t.id, title: t.name, trail: 'Home', label: 'Home ' + t.name }); });
-      (function walk(parent, trail) {
+      if (opts.home && opts.tabs && !opts.groupsOnly) opts.tabs.forEach(function (t) { all.push({ id: '__tab:' + t.id, title: t.name, trail: 'Home', label: 'Home ' + t.name, tab: t.id }); });
+      (function walk(parent, trail, tabId) {
         tree.children(parent).forEach(function (n) {
           if (opts.block && opts.block.indexOf(n.id) >= 0) return;   /* a blocked page hides with everything under it */
           if (opts.pagesOnly && (!isRealPage(n) || n._new)) return;               /* slash-made lines are not pages */
           var t = n.title || 'Untitled';
-          if (n.id !== excludeId) all.push({ id: n.id, title: t, trail: trail, label: trail + ' ' + t });
-          walk(n.id, trail ? trail + ' \u203a ' + t : t);
+          var group = parent === null && tabbed ? tabKey(n) : tabId;
+          if (n.id !== excludeId) all.push({ id: n.id, title: t, trail: trail, label: trail + ' ' + t, tab: group });
+          walk(n.id, trail ? trail + ' \u203a ' + t : t, group);
         });
       })(null, '');
       /* With nothing typed the list is the real page tree: indent per level, chevrons to open and close.
@@ -122,7 +137,7 @@
       /* which Home tab a top-level page belongs to: its tab field ('' = Not defined), or the first tab if that tab is gone */
       function tabKey(n) {
         var k = n.tab ? n.tab : 'nd';
-        return opts.tabs.some(function (t) { return t.id === k; }) ? k : opts.tabs[0].id;
+        return tabIds.has(k) ? k : opts.tabs[0].id;
       }
       (function count(parent) { kidsOf(parent).forEach(function (n) { total++; count(n.id); }); })(null);
       (function expand(parent, depth) {
@@ -166,8 +181,17 @@
         });
       }
       function drawTree() {
-        if (opts.home && opts.tabs) {
-          /* Home > its tabs > each tab's pages > their sub pages */
+        if (tabbed) {
+          if (!opts.groupsOnly) {
+            var t = opts.tabs.find(function (it) { return it.id === activeTab; });
+            list.appendChild(treeRow('__home', 'Home', 0, true, false));
+            list.appendChild(treeRow('__tab:' + t.id, t.name, 0, false, false, t));
+          }
+          var before = list.childElementCount;
+          addPages(null, 0, activeTab);
+          if (list.childElementCount === before) list.appendChild(el('p', 'No pages in this tab.', 'ptext'));
+        } else if (hasTabs) {
+          /* Desktop keeps Home > its tabs > each tab's pages > their sub pages. */
           list.appendChild(treeRow('__home', 'Home', 0, true, true));
           if (openIds.__home) opts.tabs.forEach(function (t) {
             var key = '__tab:' + t.id, has = kidsOf(null, t.id).length > 0;
@@ -186,7 +210,8 @@
         if (!t) { list.classList.add('tree'); drawTree(); return; }
         list.classList.remove('tree');
         all.forEach(function (p) {
-          if (t && p.label.toLowerCase().indexOf(t) < 0) return;
+          if (tabbed && p.id !== '__home' && p.tab !== activeTab) return;
+          if (p.label.toLowerCase().indexOf(t) < 0) return;
           if (++n > 60) return;
           var b = el('button', null, 'pkrow');
           b.type = 'button';
@@ -197,8 +222,44 @@
         });
         if (!n) list.appendChild(el('p', 'No pages found.', 'ptext'));
       }
-      q.addEventListener('input', draw);
-      draw();
+      if (tabbed) {
+        var buttons = opts.tabs.map(function (t, i) {
+          var b = el('button', null, 'picktab');
+          b.type = 'button';
+          b.id = 'pick-tab-' + i;
+          b.setAttribute('role', 'tab');
+          b.setAttribute('aria-controls', list.id);
+          b.appendChild(U.home.ticon(t));
+          b.appendChild(el('span', t.name));
+          b.addEventListener('click', function () { selectTab(i); });
+          tabsBar.appendChild(b);
+          return b;
+        });
+        function selectTab(i) {
+          activeTab = opts.tabs[i].id;
+          buttons.forEach(function (b, k) {
+            b.setAttribute('aria-selected', String(i === k));
+            b.tabIndex = i === k ? 0 : -1;
+          });
+          list.setAttribute('aria-labelledby', buttons[i].id);
+          list.scrollTop = 0;
+          draw();
+        }
+        tabsBar.addEventListener('keydown', function (e) {
+          var i = buttons.indexOf(e.target), key = e.key;
+          if (i < 0) return;
+          if (key === 'ArrowLeft') i = (i + buttons.length - 1) % buttons.length;
+          else if (key === 'ArrowRight') i = (i + 1) % buttons.length;
+          else if (key === 'Home') i = 0;
+          else if (key === 'End') i = buttons.length - 1;
+          else return;
+          e.preventDefault();
+          selectTab(i);
+          buttons[i].focus();
+        });
+        selectTab(0);
+      } else draw();
+      q.addEventListener('input', function () { list.scrollTop = 0; draw(); });
       U.modal.open('Choose a page', body, { cls: opts.selectPick ? 'pick selectpick movepick' : 'pick', onClose: function () { finish(null); } });
       if (!opts.nofocus && !matchMedia('(pointer: coarse)').matches) q.focus();
     });
@@ -997,9 +1058,10 @@
     box.textContent = '';
     box.setAttribute('role', 'listbox');
     box.setAttribute('aria-label', m.kind === 'slash' ? 'Blocks' : 'Super tags');
+    var grouped = m.anchor !== addbar.inp;
     var section = box, previous = '';
     items.forEach(function (it, i) {
-      if (it.group && previous !== it.group) {
+      if (grouped && it.group && previous !== it.group) {
         previous = it.group;
         section = el('div', null, 'omenu-group');
         section.setAttribute('role', 'group');
