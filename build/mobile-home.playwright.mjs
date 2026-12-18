@@ -253,6 +253,13 @@ try {
   for (const [width, zoom] of [[1280, 100], [900, 150], [620, 100]]) {
     const { ctx, page:p, errors } = await boot(width, zoom, false);
     const home = p.locator('#homebtn');
+    const headerGeometry = () => Promise.all(['#hbar','#bellbtn','#signin'].map(s => p.locator(s).boundingBox()));
+    const homeHeader = await headerGeometry();
+    const assertNextToBell = async toolbar => {
+      const b = await p.locator(toolbar).boundingBox(), bell = await p.locator('#bellbtn').boundingBox();
+      assert(b && bell && bell.x - b.x - b.width >= 0 && bell.x - b.x - b.width <= 19,
+        'page controls sit alongside the bell without overlap');
+    };
     assert.equal(await p.locator('#bbar .rbtn:visible').count(), 1);
     assert.equal(await p.locator('.home-head, .home-pane, .htabs, .abtarget').and(p.locator(':visible')).count(), 0);
     assert(Math.abs((await center(p.locator('.abin'))).y - 410) < 2, 'desktop composer uses the compact Home center');
@@ -274,7 +281,10 @@ try {
       await p.keyboard.press('Tab'); await p.keyboard.press('Tab'); await p.keyboard.press('Enter');
       await p.waitForURL('**/#/tasks'); await dial(p).waitFor({state:'hidden'});
       assert.equal(await p.evaluate(() => document.activeElement.id), 'homebtn');
-      await p.locator('.tkhead .tkbar').waitFor();
+      await p.locator('#hbar > .tkbar').waitFor();
+      assert.deepEqual(await headerGeometry(), homeHeader);
+      await assertNextToBell('#hbar > .tkbar');
+      assert.equal(await p.locator('.tkhead').isVisible(), false);
       assert.deepEqual(await p.locator('#pathbox .pseg:visible').allTextContents(), ['Tasks']);
       await p.keyboard.press('Enter'); await p.waitForURL(u => !u.hash);
       await p.locator('#signin').click();
@@ -297,6 +307,9 @@ try {
     await p.waitForURL(u=>!u.hash); await dial(p).waitFor({state:'hidden'});
     await show(); await dial(p).getByRole('button',{name:'Search',exact:true}).click();
     await p.waitForURL('**/#/search'); await dial(p).waitFor({state:'hidden'});
+    await p.locator('#hbar > .srchfilters').waitFor();
+    assert.deepEqual(await headerGeometry(), homeHeader);
+    if (width >= 900) await assertNextToBell('#hbar > .srchfilters');
     await show(); await p.keyboard.press('Escape'); await dial(p).waitFor({state:'hidden'});
     assert.equal(new URL(p.url()).hash,'#/search');
     await show(); await home.click(); await p.waitForURL(u=>!u.hash); await dial(p).waitFor({state:'hidden'});

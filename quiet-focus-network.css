@@ -288,3 +288,23 @@ body:has(.hts-dial:not([hidden],.hts-mouse)) #homebtn {opacity:0;}
 .hts-dial .hts-edge {top:auto;bottom:7px;}
 .hts-dial .hts-edge.prev {left:17px;}
 .hts-dial .hts-edge.next {right:17px;}
+
+/* One desktop header surface, including the inline tools and Tasks counts. */
+@media (pointer:fine) {
+  #hbar {--desktop-header-bg:var(--paper);}
+  @media (max-width:625px) {
+    #hbar,#hbar:has(:is(.tkcounts,.gbar,.srchfilters)) {padding-inline:6px;gap:5px;}
+    #hbar #hright,#hbar:has(:is(.tkcounts,.gbar,.srchfilters)) #hright {gap:6px;}
+  }
+  @container hb (max-width:250px) {
+    #hbar #hright,#hbar:has(:is(.tkcounts,.gbar,.srchfilters)) #hright {gap:4px;}
+    #hbar #hright :is(.rbtn,#spin,#od-clock-ring) {width:30px;height:30px;}
+  }
+}
+@media (min-width:900px) and (pointer:fine) {
+  #hbar {
+    --desktop-header-bg:linear-gradient(to bottom,var(--bg) 75%,transparent);
+    max-width:var(--desktop-rail);margin-inline:auto;padding-inline:var(--desktop-inset);gap:12px;
+    background:var(--desktop-header-bg);
+  }
+}

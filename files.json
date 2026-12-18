@@ -1,5 +1,5 @@
 {
- "v": "cda74990df",
+ "v": "daa07c4082",
  "files": [
   "./",
   "index.html",
@@ -57,10 +57,10 @@
  "sha256": {
   "index.html": "02b064cef5d7d139d342136c626b81627cc794ee5370e2a2c4677abaf5916b12",
   "manifest.webmanifest": "35dfe9052ec78f3668cbf2df5dec5d90413d747838b63e2bf745d464d4ba461e",
-  "quiet-focus-network.css": "a0f7162679447cc908bdff796480ecfe9dd0a7e03fe7e314f3ca8315008a629a",
+  "quiet-focus-network.css": "45478adf36b2785a7a74ab054deaaf7fad17abac6dc7d092ca4df11d53618697",
   "sw.js": "25350e401b0fb650d2c0f086d84adb000b75a1713d939ef6a319034ba77f8a65",
   "viewer.html": "8a560425b26ee95cb71e62d98aff2a9f50113e5b1d96a5021f55ac8d51e250e7",
-  "css/app.css": "80b6a03201bbf0778c392c71fd7bed2521bebe39d9a6e051da012e680ea594e3",
+  "css/app.css": "d21b26a6c33cf38d4c731b148909f439f5cfa262a2e6dd0f4f793d609fb511d8",
   "css/viewer.css": "98d00c768e2ea9ce09fd8f70e4160339c0a75a71c394fb02f3b9f4444b0ff56a",
   "js/alerts.js": "5a2bc43137a9eb5737246efec4540a3be4f191ef260eb1cdde053e773db7f758",
   "js/app.js": "b637a170dc40122099db8448a27191dbee35b9551df562e7269d69c183c0dcfb",
@@ -96,7 +96,7 @@
   "js/tagpage.js": "5c32c24575d74dde4566b4c1df0696a512e04593dbc2871c237a631d50a96fbe",
   "js/tags.js": "645643cdd29c8a6ea0ec8a48d9e685535a4d573c4fae25a3b34a1e6923d50b73",
   "js/tagslist.js": "01cd4ccf02647fcf9a05ee4602227a9d883d9158a8d240b484e6afc9f1751fa9",
-  "js/tasks.js": "62a44a766489c777fb01dcaf8af61120fbd0c52e3b47d74080578204b9f4f8ff",
+  "js/tasks.js": "4cd91ddb57289efda29d7e5ed10893ac0c808f2675d980bdbe6c6a530ffcd0a6",
   "js/theme.js": "7872c3136e964be27b9beba584bc9010282452e0afd378ad90b91db985fe74c5",
   "js/tree.js": "05c1c775a39524551308c9401e9a1b601c1efe884d9777bbe7bef0541c564db6",
   "js/viewer.js": "db6d015415232b383755b9daeee16c610f26435a74ecef0fb91161f061880489",
