@@ -198,6 +198,7 @@
   function paint() {
     var on = U.session.signedIn();
     btn.classList.toggle('on', on);
+    btn.removeAttribute('data-starting');
     updateOneDrive();
   }
 

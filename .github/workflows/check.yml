@@ -60,7 +60,7 @@ jobs:
           set -euo pipefail
           TESTS="$RUNNER_TEMP/ultima-tests"
           mkdir -p "$TESTS/build" "$TESTS/shots"
-          cp build/{ui,data-safety,onedrive-countdown,review-followups,search-regression,repair-ui-only,mobile-home,datetime,graph-a11y,tag-create,item-date-save,startup-shell}.playwright.mjs "$TESTS/build/"
+          cp build/{ui,data-safety,onedrive-countdown,review-followups,search-regression,repair-ui-only,mobile-home,datetime,graph-a11y,tag-create,item-date-save,startup-shell,signin-firstpaint}.playwright.mjs "$TESTS/build/"
           python3 -m http.server 8901 --bind 127.0.0.1 > "$TESTS/http.log" 2>&1 &
           SERVER=$!
           trap 'kill "$SERVER"' EXIT
@@ -77,3 +77,4 @@ jobs:
           node "$TESTS/build/tag-create.playwright.mjs"
           node "$TESTS/build/item-date-save.playwright.mjs"
           node "$TESTS/build/startup-shell.playwright.mjs"
+          node "$TESTS/build/signin-firstpaint.playwright.mjs"
