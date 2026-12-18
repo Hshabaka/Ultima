@@ -716,6 +716,9 @@ textarea.vtxtarea{box-sizing:border-box;min-height:28px;padding:4px 6px}
 @keyframes recpulse{0%,100%{opacity:1}50%{opacity:.35}}
 .rectime{font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
 .recerr{color:var(--err);background:none;border:0;padding:2px 0;font:inherit;font-size:13px;cursor:pointer;text-align:start}
+.recfail .recerr{cursor:default;flex:1;min-width:0}
+.recretry{flex:none;height:28px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:var(--bg);color:var(--fg);font:inherit;font-size:13px;cursor:pointer}
+.recretry:hover{background:var(--act)}
 .recwrap{flex-basis:100%;min-width:0}
 .recbar{position:relative;flex:1;height:6px;border-radius:3px;background:var(--line);cursor:pointer;min-width:40px;touch-action:none}
 .recbar::before{content:'';position:absolute;inset:-12px 0}
