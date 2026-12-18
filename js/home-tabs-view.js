@@ -1,6 +1,6 @@
 /* Home lists the chosen stored tab and keeps the composer above the dock. Tab buttons open full
    tab pages, and the composer picker changes which outline and destination are active on Home.
-   Storage, order, and the default mapping for older root lines are unchanged. */
+   The shortcut dial shares the order in Settings > View; tab destinations and root-line mapping stay intact. */
 (function () {
   'use strict';
   var U = window.Ultima, el = U.el;
@@ -15,7 +15,7 @@
   /* The colors a tab icon can take. 'dark' and 'gray' are the two the first version stored; the rest are new. */
   var TINTS = { dark: '', gray: 'var(--muted)', blue: '#3b82f6', teal: '#14b8a6', green: '#22c55e', yellow: '#eab308', orange: '#f97316', red: '#ef4444', pink: '#ec4899', purple: '#8b5cf6' };
 
-  var cache = null;   /* parsed tabs for this session; re-read after every save */
+  var cache = null;   /* parsed Home settings, re-read after every save */
 
   function norm(t, i) {
     return {
@@ -36,11 +36,7 @@
     data.tabs.sort(function (a, b) { return a.order - b.order; });
     return data;
   }
-  async function load() {
-    cache = decode(await U.data.read(TPATH)).tabs;
-    if (U.home.onTabsLoaded) U.home.onTabsLoaded(cache);
-    return cache;
-  }
+  async function load() { await shortcuts(); return cache.tabs; }
   /* Serialize the tab list, v stamped and unknown keys (top level and per tab) kept. */
   function encodeTabs(data) { return U.format.encode(data); }
   function editTabs(doEdit) {
@@ -55,7 +51,7 @@
         }
       }
       var data = decode(text);
-      if (doEdit(data.tabs) === false) return;
+      if (doEdit(data.tabs, data) === false) return;
       data.tabs.forEach(function (t, i) { t.order = i; });
       return encodeTabs(data);
     });
@@ -87,6 +83,45 @@
     return tabs.map(function (t) { return { tab: t, route: 'h/' + t.id }; }).concat([
       { tab: { name: 'Tasks', icon: 'checkbox' }, route: 'tasks' }
     ]);
+  }
+
+  var tools = [
+    { route: 'search', name: 'Search' }, { route: 'graph', name: 'Graph' }, { route: 'tags', name: 'Tags' }
+  ];
+  function shortcutEntries(data) {
+    var entries = destinations(data.tabs).map(function (d) {
+      return { route: d.route, name: d.tab.name, tab: d.tab };
+    }).concat(tools);
+    var byRoute = new Map(entries.map(function (d) { return [d.route, d]; }));
+    var ordered = [];
+    if (Array.isArray(data.shortcutOrder)) data.shortcutOrder.forEach(function (route) {
+      if (!byRoute.has(route)) return;
+      ordered.push(byRoute.get(route));
+      byRoute.delete(route);
+    });
+    return ordered.concat(Array.from(byRoute.values()));
+  }
+  async function shortcuts() {
+    var data = decode(await U.data.read(TPATH));
+    cache = data;
+    var entries = shortcutEntries(data);
+    if (U.home.onTabsLoaded) U.home.onTabsLoaded(entries);
+    return entries;
+  }
+  function shortcutIcon(d) {
+    return d.tab ? ticon(d.tab) : document.getElementById(d.route + 'btn').querySelector('svg').cloneNode(true);
+  }
+  function moveShortcut(route, neighbor, step) {
+    return editTabs(function (tabs, data) {
+      var entries = shortcutEntries(data).map(function (d) { return d.route; });
+      var at = entries.indexOf(route), to = entries.indexOf(neighbor);
+      if (at < 0 || to < 0 || (to - at) * step <= 0) return false;
+      entries.splice(to, 0, entries.splice(at, 1)[0]);
+      data.shortcutOrder = entries;
+      // Keep existing tab-only consumers (and older installations) in the same tab order.
+      var ranks = new Map(entries.map(function (r, i) { return [r, i]; }));
+      tabs.sort(function (a, b) { return ranks.get('h/' + a.id) - ranks.get('h/' + b.id); });
+    });
   }
 
   /* The visible outline and the fixed composer always point to the same tab. */
@@ -198,8 +233,8 @@
   }
 
   /* ---------- Settings > View: the "Home tabs" section ---------- */
-  function settingsBuild(box, done) {
-    var sec = el('div', null, 'stsec');
+  function settingsBuild(box, done, previous) {
+    var sec = el('div', null, 'stsec home-tab-settings');
     sec.appendChild(el('div', 'Home tabs', 'stsechead'));
 
     async function saved(fn) {
@@ -207,7 +242,7 @@
       catch (e) { await U.modal.ask('Could not save Home tabs', e && e.kind === 'format' ? e.message : 'Try the change again.', [{ label: 'OK', value: true }], true); done(); }
     }
 
-    (cache || []).forEach(function (t, i) {
+    cache.tabs.forEach(function (t) {
       var row = el('div', null, 'sttabrow');
 
       var ib = el('button', null, 'stico');
@@ -262,35 +297,14 @@
       });
       row.appendChild(inp);
 
-      [['up', 'chevu', -1], ['down', 'chevd', 1]].forEach(function (m) {
-        var b = el('button', null, 'stmv');
-        b.type = 'button';
-        b.title = 'Move ' + m[0];
-        b.setAttribute('aria-label', 'Move ' + t.name + ' ' + m[0]);
-        b.appendChild(U.fields.svg(m[1]));
-        b.disabled = (m[2] < 0 && i === 0) || (m[2] > 0 && i === cache.length - 1);
-        b.addEventListener('click', function () {
-          var neighbor = cache[i + m[2]];
-          if (!neighbor) return;
-          saved(function () { return editTabs(function (tabs) {
-            var at = tabs.findIndex(function (x) { return x.id === t.id; });
-            var to = tabs.findIndex(function (x) { return x.id === neighbor.id; });
-            if (at < 0 || to < 0 || (to - at) * m[2] <= 0) return false;
-            var moved = tabs.splice(at, 1)[0];
-            tabs.splice(to, 0, moved);
-          }); });
-        });
-        row.appendChild(b);
-      });
-
       var del = el('button', null, 'stmv');
       del.type = 'button';
       del.title = 'Delete tab';
       del.setAttribute('aria-label', 'Delete ' + t.name);
       del.appendChild(U.fields.svg('trash'));
-      del.disabled = cache.length <= 1;   /* the last tab cannot be deleted */
+      del.disabled = cache.tabs.length <= 1;   /* the last tab cannot be deleted */
       del.addEventListener('click', async function () {
-        var home0 = cache.find(function (x) { return x.id !== t.id; });
+        var home0 = cache.tabs.find(function (x) { return x.id !== t.id; });
         if (!home0) return;
         var v = await U.modal.ask('Delete tab', 'Delete "' + t.name + '"? Its lines move to ' + home0.name + '.',
           [{ label: 'Cancel', value: 'no' }, { label: 'Delete', value: 'yes', primary: true }], 'no');
@@ -335,8 +349,58 @@
     });
     sec.appendChild(add);
     sec.appendChild(el('div', 'Tap the round icon to pick another icon and color. The last tab cannot be deleted.', 'note'));
-    box.appendChild(sec);
+    if (previous) previous.replaceWith(sec);
+    else box.appendChild(sec);
   }
 
-  U.home = { destinations: destinations, effectiveTab: effectiveTab, ticon: ticon, render: render, renderTab: renderTab, settingsBuild: settingsBuild, load: load, decode: decode, encodeTabs: encodeTabs, editTabs: editTabs, TPATH: TPATH };
+  function shortcutSettings(box, done, previous) {
+    var sec = el('div', null, 'stsec shortcut-order');
+    sec.appendChild(el('div', 'Home shortcut order', 'stsechead'));
+    var note = el('p', 'Listed in clockwise order around Home. Shared across your devices.', 'note');
+    note.setAttribute('role', 'status');
+    sec.appendChild(note);
+    var entries = shortcutEntries(cache);
+    var busy = false;
+    entries.forEach(function (d, i) {
+      var row = el('div', null, 'sttabrow');
+      row.dataset.route = d.route;
+      var emblem = el('span', null, 'stico shortcut-icon');
+      emblem.appendChild(shortcutIcon(d));
+      row.append(emblem, el('bdi', d.name, 'shortcut-label'));
+      [-1, 1].forEach(function (step) {
+        var b = el('button', null, 'stmv');
+        b.type = 'button';
+        var label = 'Move ' + d.name + (step < 0 ? ' up' : ' down');
+        b.title = label;
+        b.setAttribute('aria-label', label);
+        b.appendChild(U.fields.svg(step < 0 ? 'chevu' : 'chevd'));
+        var neighbor = entries[i + step];
+        b.disabled = !neighbor;
+        b.addEventListener('click', async function () {
+          if (busy) return;
+          busy = true;
+          try { await moveShortcut(d.route, neighbor.route, step); await load(); }
+          catch (e) {
+            note.textContent = e && e.kind === 'format' ? e.message : 'Could not save shortcut order. Try the change again.';
+            busy = false;
+            return;
+          }
+          if (!sec.isConnected) return;
+          settingsBuild(box, done, box.querySelector('.home-tab-settings'));
+          shortcutSettings(box, done, sec);
+          var current = Array.from(box.querySelectorAll('.shortcut-order .sttabrow')).find(function (r) { return r.dataset.route === d.route; });
+          if (!current) return;
+          var arrows = current.querySelectorAll('button');
+          var focused = arrows[step < 0 ? 0 : 1];
+          (focused.disabled ? arrows[step < 0 ? 1 : 0] : focused).focus({ preventScroll: true });
+        });
+        row.appendChild(b);
+      });
+      sec.appendChild(row);
+    });
+    if (previous) previous.replaceWith(sec);
+    else box.appendChild(sec);
+  }
+
+  U.home = { shortcutEntries: shortcutEntries, shortcuts: shortcuts, shortcutIcon: shortcutIcon, shortcutSettings: shortcutSettings, effectiveTab: effectiveTab, ticon: ticon, render: render, renderTab: renderTab, settingsBuild: settingsBuild, load: load, decode: decode, encodeTabs: encodeTabs, editTabs: editTabs, TPATH: TPATH };
 })();

@@ -17,7 +17,7 @@ test('haptics: guarded vibrate, perceptible pulses, touch only', () => {
 });
 
 test('haptics fire synchronously in the gesture, never after an await', () => {
-  assert.ok(js.indexOf('buzz(6)') < js.lastIndexOf('await destinations()'),
+  assert.match(js, /buzz\(6\);\s*var options;\s*try \{ options = await U\.home\.shortcuts\(\); \}/,
     'arc-open buzz must precede the destinations await');
 });
 

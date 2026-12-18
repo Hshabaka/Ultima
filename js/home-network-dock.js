@@ -5,16 +5,6 @@
   var dial = el('div', null, 'hts-dial');
   var wash = el('div', null, 'hts-wash');
   var trigger = document.getElementById('homebtn');
-  var shortcuts = ['tags', 'graph', 'search'].map(function (route) {
-    var source = document.getElementById(route + 'btn'), name = source.getAttribute('aria-label');
-    var choice = el('button', null, 'hts-tool');
-    choice.type = 'button';
-    choice.setAttribute('aria-label', name);
-    var icon = el('span', null, 'hts-tool-icon');
-    icon.appendChild(source.querySelector('svg').cloneNode(true));
-    choice.append(icon, el('span', name));
-    return { button:choice, route:route };
-  });
   var house = trigger.querySelector('svg');
   var startMarker = el('div', null, 'hts-start');
   startMarker.setAttribute('aria-hidden', 'true');
@@ -55,12 +45,13 @@
   new MutationObserver(fitBar).observe(document.getElementById('signin'), { attributes:true, attributeFilter:['class'] });
   fitBar();
 
-  async function destinations() { return U.home.destinations(await U.home.load()); }
   function destinationButton(entry) {
-    var b = el('button', null, 'hts-choice');
+    var b = el('button', null, entry.tab ? 'hts-choice' : 'hts-tool');
     b.type = 'button';
-    b.append(U.home.ticon(entry.tab), el('bdi', entry.tab.name));
-    b.setAttribute('aria-label', entry.tab.name);
+    b.setAttribute('aria-label', entry.name);
+    var icon = el('span', null, 'hts-tool-icon');
+    icon.appendChild(U.home.shortcutIcon(entry));
+    b.append(icon, el('bdi', entry.name));
     return b;
   }
   var holdTimer = 0, edgeTimer = 0, destinationTimer = 0, hoverSequence = 0;
@@ -74,21 +65,25 @@
     return s;
   }
   var dockGraph, dockKey, openGraph, openKey, lastEntries;
-  var restingPages = 5;
+  var tabsPerPage = 5;
+  function pageEntries(entries, pageIndex) {
+    // Keep the built-in tools reachable on every page, at their configured position relative to the tabs.
+    var visibleTabs = new Set(entries.filter(function (d) { return d.tab; })
+      .slice(pageIndex * tabsPerPage, (pageIndex + 1) * tabsPerPage));
+    return entries.filter(function (d) { return !d.tab || visibleTabs.has(d); });
+  }
   function graphGlyph(entries) {
-    var routes = entries.map(function (entry) { return entry.route; });
-    var all = geometryRoutes(routes);
-    var n = all.length;
+    var n = entries.length, tabCount = entries.filter(function (d) { return d.tab; }).length;
     var icon = svg('svg', { viewBox:'0 0 32 32', class:'geo-home', 'aria-hidden':'true', 'data-corners':n });
     var lattice = svg('g', { class:'geo-home-lattice' });
     var points = [];
     for (var j = 0; j < n; j++) {
-      var angle = geometryAngle(j, routes.length, n);
+      var angle = geometryAngle(j, tabCount, n);
       points.push([16 + 12.4 * Math.cos(angle), 16 + 12.4 * Math.sin(angle)]);
     }
     lattice.appendChild(svg('polygon', { points:points.map(function (p) { return p.join(','); }).join(' '), class:'geo-home-edge' }));
     points.forEach(function (p, i) {
-      var branch = svg('g', { 'data-route':all[i] });
+      var branch = svg('g', { 'data-route':entries[i].route });
       line(branch, 16, 16, p[0], p[1], 'geo-home-spoke');
       branch.appendChild(svg('circle', { cx:p[0], cy:p[1], r:1.62, class:'geo-home-node' }));
       lattice.appendChild(branch);
@@ -99,8 +94,8 @@
   }
   var networkMotion = matchMedia('(prefers-reduced-motion: reduce)'), restMotion;
   function makeNetwork(entries) {
-    var tabRoutes = entries.map(function (entry) { return entry.route; });
-    var routes = geometryRoutes(tabRoutes), count = routes.length;
+    var routes = entries.map(function (d) { return d.route; });
+    var count = routes.length, tabCount = entries.filter(function (d) { return d.tab; }).length;
     var graph = svg('svg', {viewBox:'0 0 32 32',class:'geo-home geo-network','aria-hidden':'true','data-corners':count});
     var lines = graph.appendChild(svg('g', {class:'geo-network-edges'}));
     var nodes = graph.appendChild(svg('g', {class:'geo-network-nodes'}));
@@ -108,7 +103,7 @@
     var points = routes.concat('home').map(function (route, i) {
       var branch = markerLayer.appendChild(svg('g', {'data-route':route}));
       return {i:i, branch:branch, node:branch.appendChild(svg('circle', {class:'geo-network-node'})),
-        angle:geometryAngle(i,tabRoutes.length,count), isHome:i===count};
+        angle:geometryAngle(i,tabCount,count), isHome:i===count};
     });
     var edges = [];
     points.forEach(function (_,a) {
@@ -215,7 +210,7 @@
     });
   }
   function setRestingGraph(entries) {
-    var visible = entries.slice(0, restingPages);
+    var visible = pageEntries(entries, 0);
     var key = visible.map(function (entry) { return entry.route; }).join('|');
     if (key !== dockKey) {
       dockKey = key;
@@ -245,13 +240,13 @@
       { transform:'translate(0,0) scale(1)', opacity:1 }
     ], { duration:245, easing:'cubic-bezier(.2,.75,.26,1)' });
   }
-  U.home.onTabsLoaded = function (tabs) {
-    lastEntries = U.home.destinations(tabs);
+  U.home.onTabsLoaded = function (entries) {
+    lastEntries = entries;
     setRestingGraph(lastEntries);
   };
   function updateGraph() { if (lastEntries) setRestingGraph(lastEntries); }
   window.addEventListener('hashchange', function () { requestAnimationFrame(updateGraph); });
-  setRestingGraph([{ route:'h/nd' }, { route:'tasks' }]);
+  setRestingGraph(U.home.shortcutEntries(U.home.decode(null)));
   if (U.session.signedIn()) U.home.load().catch(function () {});
   new MutationObserver(function () {
     if (U.session.signedIn()) U.home.load().catch(function () {});
@@ -259,21 +254,19 @@
   function line(svgNode, x1, y1, x2, y2, cls) {
     return svgNode.appendChild(svg('line', { x1:x1, y1:y1, x2:x2, y2:y2, class:cls }));
   }
-  function geometryRoutes(tabRoutes) { return tabRoutes.concat(['search', 'graph', 'tags']); }
   function geometryAngle(i, tabCount, n) {
     return -Math.PI / 2 + (i - (tabCount - 1) / 2) * 2 * Math.PI / n;
   }
   var compactGeo = null;
   function layout() {
     highlight = null; picks = []; prev = next = null;
-    shortcuts.forEach(function (s) { s.button.classList.remove('hot', 'hts-chosen'); });
     var r = trigger.getBoundingClientRect(), cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
     var width = Math.min(440, window.innerWidth), mid = width / 2;
     var ceiling = document.getElementById('hbar').getBoundingClientRect().bottom;
     var radius = Math.max(50, Math.min(127, mid - 49, (cy - ceiling - 132) / 2));
     var h = radius * 2 + 70, y0 = radius + 26, top = Math.max(ceiling + 23, cy - h - 12);
-    var part = allTabs.slice(page * restingPages, (page + 1) * restingPages);
-    var routes = geometryRoutes(part.map(function (entry) { return entry.route; }));
+    var part = pageEntries(allTabs, page);
+    var tabCount = part.filter(function (d) { return d.tab; }).length;
     compactGeo = {x:cx,y:top+y0,r:radius};
     drawOpenGraph(part);
     var face = svg('svg', { viewBox:'0 0 ' + width + ' ' + h, class:'hts-face', 'aria-hidden':'true' });
@@ -285,21 +278,15 @@
     var polygon = svg('polygon', {class:'hts-geo-perimeter'});
     face.appendChild(polygon);
     var points = [];
-    routes.forEach(function (route, i) {
-      var ang = geometryAngle(i, part.length, routes.length), ux = Math.cos(ang), uy = Math.sin(ang);
+    part.forEach(function (entry, i) {
+      var route = entry.route;
+      var ang = geometryAngle(i, tabCount, part.length), ux = Math.cos(ang), uy = Math.sin(ang);
       var x = mid + radius * ux, y = y0 + radius * uy;
       points.push([x,y]);
-      var entry = part[i], button = entry ? destinationButton(entry) :
-        shortcuts.find(function (tool) { return tool.route === route; }).button;
-      if (entry) {
-        var tabIcon = button.firstChild;
-        var iconWell = el('span', null, 'hts-tool-icon');
-        button.prepend(iconWell);
-        iconWell.appendChild(tabIcon);
-      }
+      var button = destinationButton(entry);
       button.classList.add('hts-geo-vertex');
       button.style.left = x + 'px'; button.style.top = y + 'px';
-      if (entry) bindDestination(button, route);
+      bindDestination(button, route);
       if (route === U.current) button.setAttribute('aria-current', 'page');
       else button.removeAttribute('aria-current');
       dial.appendChild(button);
@@ -316,7 +303,7 @@
     var info = el('div', null, 'hts-legend');
     info.append(el('div', 'Home shortcuts', 'hts-legend-title'), el('div', keyboard ? 'Tab to choose, Enter to open' : mouse ? 'Hover or click to open' : 'Slide, then release to open', 'hts-hint'));
     dial.appendChild(info);
-    var pages = Math.ceil(allTabs.length / restingPages);
+    var pages = Math.ceil(allTabs.filter(function (d) { return d.tab; }).length / tabsPerPage);
     if (pages > 1) {
       info.appendChild(el('div', (page+1) + ' / ' + pages + (mouse ? ' · Hover at an arrow for more' : ' · Hold at an arrow for more'), 'hts-page'));
       if (page > 0) prev = pageArrow(-1);
@@ -334,7 +321,6 @@
     button.addEventListener('pointerleave', function () { clearTimeout(destinationTimer); });
     button.addEventListener('click', function () { openFromDial(route, button); });
   }
-  shortcuts.forEach(function (s) { bindDestination(s.button, s.route); });
   function pageArrow(direction) {
     var edge = el('button', direction < 0 ? '‹' : '›', 'hts-edge ' + (direction < 0 ? 'prev' : 'next'));
     edge.type = 'button';
@@ -472,7 +458,7 @@
   trigger.addEventListener('pointerenter', async function (ev) {
     if (ev.pointerType !== 'mouse' || ev.buttons || waitForMouseExit || !dial.hidden || !U.session.signedIn()) return;
     var started = generation, hover = ++hoverSequence, options;
-    try { options = await destinations(); } catch (_) { return; }
+    try { options = await U.home.shortcuts(); } catch (_) { return; }
     if (started === generation && hover === hoverSequence && trigger.matches(':hover')) showDial(options, true);
   });
   trigger.addEventListener('keydown', async function (ev) {
@@ -480,7 +466,7 @@
     ev.preventDefault();
     if (!dial.hidden) clearDial();
     var started = generation, options;
-    try { options = await destinations(); } catch (_) { return; }
+    try { options = await U.home.shortcuts(); } catch (_) { return; }
     if (started === generation && document.activeElement === trigger) showDial(options, true, true);
   });
   dial.addEventListener('keydown', function (ev) {
@@ -532,7 +518,7 @@
       held = true;
       buzz(6);
       var options;
-      try { options = await destinations(); } catch (_) { return; }
+      try { options = await U.home.shortcuts(); } catch (_) { return; }
       if (pointer !== id || started !== generation) return;
       showDial(options, false);
       update(touchX, touchY);

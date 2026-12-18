@@ -201,79 +201,6 @@
     updateOneDrive();
   }
 
-  /* ============ Bottom icons (Settings > View) ============ */
-  var nav = document.getElementById('bbar');
-  var navDefault = Array.from(nav.children);
-  var navKey = 'ultima.nav.order', navOrder = navDefault.slice();
-  function loadNavOrder() {
-    var stored;
-    try { stored = JSON.parse(localStorage.getItem(navKey)); } catch (e) { /* keep the default */ }
-    var unique = new Set();
-    if (Array.isArray(stored)) stored.forEach(function (id) {
-      var b = navDefault.find(function (item) { return item.id === id; });
-      if (b) unique.add(b);
-    });
-    navDefault.forEach(function (b) { unique.add(b); });
-    return Array.from(unique);
-  }
-  function applyNavOrder(order) {
-    navOrder = order;
-    order.forEach(function (b) { nav.appendChild(b); });
-  }
-  applyNavOrder(loadNavOrder());
-  function navOrderSection(box) {
-    var sec = el('div', null, 'navorder stsec');
-    sec.appendChild(el('div', 'Bottom icon order', 'stsechead'));
-    var list = el('div', null, 'navorder-list');
-    var note = el('div', 'Top to bottom here means left to right in the bar. Saved on this device.', 'note');
-    note.setAttribute('role', 'status');
-    var reset = el('button', 'Reset order', 'navorder-reset');
-    reset.type = 'button';
-    function save(order, focusId, dir) {
-      try { localStorage.setItem(navKey, JSON.stringify(order.map(function (b) { return b.id; }))); }
-      catch (e) { note.textContent = 'Could not save the order on this device.'; return; }
-      applyNavOrder(order);
-      note.textContent = 'Top to bottom here means left to right in the bar. Saved on this device.';
-      draw(focusId, dir);
-    }
-    function draw(focusId, dir) {
-      list.textContent = '';
-      var focus;
-      navOrder.forEach(function (item, i) {
-        var row = el('div', null, 'sttabrow');
-        var label = item.title;
-        var emblem = el('span', null, 'stico navorder-icon');
-        emblem.appendChild(item.querySelector('svg').cloneNode(true));
-        row.appendChild(emblem);
-        row.appendChild(el('span', label, 'navorder-label'));
-        [-1, 1].forEach(function (step) {
-          var text = 'Move ' + label + (step < 0 ? ' up' : ' down');
-          var b = el('button', null, 'stmv');
-          b.type = 'button'; b.title = text; b.setAttribute('aria-label', text);
-          b.appendChild(U.fields.svg(step < 0 ? 'chevu' : 'chevd'));
-          var dest = i + step;
-          b.disabled = dest < 0 || dest >= navOrder.length;
-          b.onclick = function () {
-            var next = navOrder.slice();
-            next[i] = next[dest]; next[dest] = item;
-            save(next, item.id, step);
-          };
-          if (item.id === focusId && !b.disabled && (!focus || step === dir)) focus = b;
-          row.appendChild(b);
-        });
-        list.appendChild(row);
-      });
-      reset.disabled = navOrder.every(function (b, i) { return b === navDefault[i]; });
-      if (focus) focus.focus({ preventScroll: true });
-    }
-    reset.onclick = function () { save(navDefault.slice(), navDefault[0].id, 1); };
-    sec.appendChild(note);
-    sec.appendChild(list);
-    sec.appendChild(reset);
-    box.appendChild(sec);
-    draw();
-  }
-
   /* ============ Zoom (View tab) ============ */
   function getZoom() { var z = parseInt(localStorage.getItem('ultima.zoom'), 10); return z >= 50 && z <= 150 ? z : 100; }
   function setZoom(z) {
@@ -569,14 +496,13 @@
       row.appendChild(ctl.node);
       box.appendChild(row);
       box.appendChild(el('div', 'Saved on this device only, with the theme. Tap + or - to see the page behind; tap an empty spot to go back.', 'note'));
-      /* Home tabs: icon, name, order, delete, add. Kept in /home-tabs.json so every device sees the same tabs. */
-      function drawIconOrder() { if (box.firstChild === row) navOrderSection(box); }
-      if (U.home && U.home.settingsBuild) U.home.load().then(function () {
+      /* Home tabs and the shortcut dial share the cloud-backed Home settings. */
+      if (U.home) U.home.load().then(function () {
         if (box.firstChild !== row) return;
-        U.home.settingsBuild(box, function () { openSettings('view'); });
-        drawIconOrder();
-      }, drawIconOrder);
-      else drawIconOrder();
+        function redraw() { openSettings('view'); }
+        U.home.settingsBuild(box, redraw);
+        U.home.shortcutSettings(box, redraw);
+      }, function () {});
     }
   }, {
     id: 'backup', title: 'Backup', build: function (box) { U.backup.settingsBuild(box, function () { openSettings('backup'); }); }

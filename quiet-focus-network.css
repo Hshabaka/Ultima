@@ -99,7 +99,6 @@ body:has(#view>.gwrap) #bbar {bottom:calc(14px + env(safe-area-inset-bottom));}
 #sets .stab svg {flex:none;width:15px;height:15px;}
 #sets .stab span {min-width:0;}
 #sets .download-link,#sets .download-row button {border-radius:8px;min-height:40px;color:var(--qf-active-ink);font-weight:650;}
-.tagshome .hometitle {font-size:clamp(27px,4vw,40px);letter-spacing:-.05em;}
 .tag-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:9px;}
 .tag-grid .hrow {margin:0;min-height:54px;background:var(--paper);}
 .tag-grid .hrow:hover {background:var(--hov);}
@@ -235,9 +234,7 @@ body:has(#signin.on) #bbar {
 }
 body:not(.kbopen) .home-composer .addbar {top:50%;bottom:auto!important;transform:translateY(-50%);}
 body:has(#signin.on) #bbar > .rbtn:not(#homebtn),
-.home-overview > :not(.home-composer),
-.home-composer .abtarget,
-#sets .navorder {display:none;}
+.home-overview > :not(.home-composer) {display:none;}
 /* On compact Home, expose only slash blocks made here, never the whole tab. */
 .home-overview > .home-pane:has(.outline > .home-block-line) {display:block;max-height:32dvh;overflow:auto;overscroll-behavior:contain;}
 .home-pane > h2,.home-pane .outline > .oitem:not(.home-block-line),.home-pane .outline > .conn {display:none;}
