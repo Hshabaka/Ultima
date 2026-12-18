@@ -119,7 +119,7 @@
   function updateOneDrive() {
     clearTimeout(odClock);
     var signedIn = U.odAuth.signedIn(), guess = signedIn ? U.odAuth.renewalEstimate() : null;
-    var denied = signedIn && U.sync.status.kind === 'auth' && U.sync.status.store === 'OneDrive';
+    var denied = signedIn && U.sync.providerHasError('OneDrive', 'auth');
     var left = guess ? guess.end - Date.now() : Infinity;
     /* If the local clock jumped backwards, don't show a countdown from a future sign-in. */
     if (guess && left > guess.end - guess.start) { guess = null; left = Infinity; }
@@ -326,7 +326,7 @@
     id: 'login', title: 'Login', build: function (box) {
       U.remotes.forEach(function (r) {
         var on = r.auth.signedIn(), a = on ? r.auth.account() : null;
-        var expired = on && U.sync.status.kind === 'auth' && U.sync.status.store === r.name;
+        var expired = on && U.sync.providerHasError(r.name, 'auth');
         var guard = U.sync.status.guards.filter(function (g) { return g.id === r.id; })[0];
         var row = el('div', null, 'row provider-row');
         var mark = el('span', null, 'provider-mark');
