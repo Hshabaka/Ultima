@@ -6,7 +6,6 @@
 
   async function render(box) {
     var wrap = el('div', null, 'home tagshome');
-    wrap.appendChild(el('h1', 'Tags', 'hometitle'));
     var tags = await U.tags.list();
     /* One pass over the tagdata counts every tag (used() per tag would scan all of it once per tag). */
     var counts = {};

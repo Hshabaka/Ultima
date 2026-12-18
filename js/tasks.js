@@ -189,7 +189,7 @@
     row.appendChild(bar);
     counts.appendChild(presetSlot); counts.appendChild(miniSlot);
     var hbarEl = document.getElementById('hbar'), hr = document.getElementById('hright');
-    var desktop = window.matchMedia && window.matchMedia('(min-width: 900px) and (pointer: fine)');
+    var inlineFilters = matchMedia('(min-width: 600px) and (min-height: 500px), (min-width: 900px) and (pointer: fine)');
     if (hbarEl) {
       var previous = hbarEl.querySelector('.tkcounts');
       if (previous) previous.remove();
@@ -208,8 +208,8 @@
       wrap.style.paddingTop = head.offsetHeight + 'px';
     }
     function placeBar() {
-      // On desktop, the page filters share the slot just before the bell, like Search and Graph.
-      var wide = !!(desktop && desktop.matches && hbarEl && hr);
+      // Desktop and tablet share the slot before the bell. A short phone in landscape keeps its own row.
+      var wide = !!(inlineFilters.matches && hbarEl && hr);
       if (wide && bar.parentNode !== hbarEl) hbarEl.insertBefore(bar, hr);
       if (!wide && bar.parentNode !== row) row.appendChild(bar);
     }
@@ -530,7 +530,7 @@
       if (openMenu) { openMenu = null; draw(); }
     }, sig);
     window.addEventListener('resize', syncHeadSpace, sig);
-    if (desktop) desktop.addEventListener('change', function () {
+    inlineFilters.addEventListener('change', function () {
       if (!wrap.isConnected) return;
       placeBar(); draw();
     }, sig);
