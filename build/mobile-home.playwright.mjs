@@ -5,8 +5,8 @@ const base = new URL(process.env.BASE || 'http://localhost:8901/');
 const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || '/usr/bin/google-chrome', args: ['--ignore-certificate-errors'] });
 const captures = process.env.MOBILE_SHOTS;
 const shots = async (page, name) => { if (captures) await page.screenshot({ path: `${captures}/Ultima-${name}.png` }); };
-async function boot(width, zoom = 100, touch = true, height = 820) {
-  const ctx = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, serviceWorkers: 'block', reducedMotion: 'reduce' });
+async function boot(width, zoom = 100, touch = true, height = 820, reducedMotion = 'reduce') {
+  const ctx = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch, serviceWorkers: 'block', reducedMotion });
   await ctx.route('**/*', r => new URL(r.request().url()).origin === base.origin && r.request().method() === 'GET' ? r.continue() : r.abort());
   await ctx.addInitScript(zoom => {
     localStorage.setItem('ultima.sync', '0');
@@ -227,15 +227,68 @@ try {
   await mobile(390, 100, 820);
   await mobile(320, 150, 640);
   await mobile(390, 50, 720);
-  const { ctx, page:p, errors } = await boot(1280, 100, false);
-  assert.equal(await p.locator('#bbar .rbtn:visible').count(), 4);
-  assert(await p.locator('.home-pane').isVisible());
-  await p.locator('#homebtn').hover();
-  await dial(p).waitFor();
-  assert.equal(await p.locator('.hts-geo-vertex').count(), 0);
-  await p.locator('.hts-choice').first().click();
-  await p.waitForURL('**/#/h/nd');
-  assert.deepEqual(errors, []);
-  console.log('PASS desktop original dock and mouse tab switching');
-  await ctx.close();
+  const desktopMotion = await boot(1280, 100, false, 820, 'no-preference');
+  const mp = desktopMotion.page, glyph = mp.locator('#homebtn .geo-network');
+  const sample = () => glyph.evaluate(svg => ({
+    beat: Number(svg.dataset.networkBeat),
+    nodes: Object.fromEntries(Array.from(svg.querySelectorAll('[data-route]'), x => [x.dataset.route,
+      ['cx','cy'].map(attr=>Number(x.firstElementChild.getAttribute(attr)))])),
+    links: Array.from(svg.querySelectorAll('[data-edge]'), e=>e.dataset.edge).sort()
+  }));
+  const later = beat => mp.waitForFunction(beat => Number(document.querySelector('#homebtn .geo-network')?.dataset.networkBeat) > beat, beat);
+  await later(1);
+  const frame1 = await sample();
+  await later(frame1.beat + 1);
+  const frame2 = await sample();
+  const dist = (frame, k) => Math.hypot(frame.nodes[k][0] - frame.nodes.home[0], frame.nodes[k][1] - frame.nodes.home[1]);
+  assert(Object.keys(frame1.nodes).filter(k=>Math.abs(dist(frame1,k)-dist(frame2,k)) > .25).length >= 2,
+    'desktop nodes move independently rather than rotating one fixed shape');
+  assert.notDeepEqual(frame1.links,frame2.links,'desktop links change');
+  await mp.locator('#homebtn').hover(); await dial(mp).waitFor();
+  const whileOpen = await sample();
+  await mp.keyboard.press('Escape'); await dial(mp).waitFor({state:'hidden'});
+  await later(whileOpen.beat);
+  assert.deepEqual(desktopMotion.errors, []);
+  await desktopMotion.ctx.close();
+  for (const [width, zoom] of [[1280, 100], [900, 150], [620, 100]]) {
+    const { ctx, page:p, errors } = await boot(width, zoom, false);
+    const home = p.locator('#homebtn');
+    assert.equal(await p.locator('#bbar .rbtn:visible').count(), 4);
+    assert(await p.locator('.home-pane').isVisible());
+    await p.evaluate(() => Ultima.data.save('/home-tabs.json', JSON.stringify({v:1, tabs:[
+      {id:'nd', name:'Not defined', icon:'hash', order:0},
+      {id:'work', name:'Work', icon:'briefcase', tint:'blue', order:1},
+    ]})));
+    await p.evaluate(() => Ultima.home.load());
+    await home.locator('.geo-network[data-corners="6"]').waitFor();
+    assert.equal(await home.locator('.geo-network').getAttribute('data-network-beat'),'1','desktop honors reduced motion');
+    const show = async () => { await p.mouse.move(4,74); await home.hover(); await dial(p).waitFor(); };
+    await show();
+    const destinations = await dial(p).locator('.hts-geo-vertex').allTextContents();
+    assert.deepEqual(destinations, ['Not defined', 'Work', 'Tasks', 'Search', 'Graph', 'Tags']);
+    assert.equal(await dial(p).locator('.hts-geo-perimeter').evaluate(el => el.points.length), 6);
+    if (width === 1280) await shots(p, 'Desktop-Home-shortcuts');
+    await dial(p).getByRole('button',{name:'Work',exact:true}).hover();
+    await p.waitForURL('**/#/h/work'); await dial(p).waitFor({state:'hidden'});
+    await show(); await dial(p).getByRole('button',{name:'Home',exact:true}).click();
+    await p.waitForURL(u=>!u.hash); await dial(p).waitFor({state:'hidden'});
+    await show(); await dial(p).getByRole('button',{name:'Search',exact:true}).click();
+    await p.waitForURL('**/#/search'); await dial(p).waitFor({state:'hidden'});
+    await show(); await p.keyboard.press('Escape'); await dial(p).waitFor({state:'hidden'});
+    assert.equal(new URL(p.url()).hash,'#/search');
+    await show(); await home.click(); await p.waitForURL(u=>!u.hash); await dial(p).waitFor({state:'hidden'});
+    if (width === 1280) {
+      await p.evaluate(() => Ultima.data.save('/home-tabs.json', JSON.stringify({v:1,tabs:
+        [{id:'nd',name:'Not defined',icon:'hash',order:0}].concat(
+          Array.from({length:6}, (_, i) => ({id:'tab'+i, name:'Review tab '+i, icon:'hash', order:i+1})))
+      })));
+      await show(); await dial(p).getByRole('button',{name:'More tabs',exact:true}).hover();
+      await dial(p).getByText('2 / 2', {exact:false}).waitFor();
+      await dial(p).getByRole('button',{name:'Review tab 4',exact:true}).click();
+      await p.waitForURL('**/#/h/tab4'); await dial(p).waitFor({state:'hidden'});
+    }
+    assert.deepEqual(errors, []);
+    console.log('PASS desktop shared geometry and mouse routes', width, zoom);
+    await ctx.close();
+  }
 } finally { await browser.close(); }
