@@ -112,6 +112,28 @@
     });
   }
 
+  /* Create a note and its tag data together, based on this transaction's
+     current tag and sibling order. add() refuses collisions, including tombstones. */
+  async function createTaggedPair(tagPath, build) {
+    var db = await open();
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
+      var def = files.get(keyOf(tagPath));
+      var siblings = files.getAll(IDBKeyRange.bound('/nodes/', '/nodes/\uffff'));
+      var left = 2, error;
+      function ready() {
+        if (--left) return;
+        try {
+          var pair = build(norm(def.result), siblings.result.map(norm));
+          pair.forEach(function (record) { record.key = keyOf(record.path); files.add(record); });
+        } catch (e) { error = e; tx.abort(); }
+      }
+      def.onsuccess = siblings.onsuccess = ready;
+      tx.oncomplete = function () { resolve(); };
+      tx.onabort = function () { reject(error || tx.error || new Error('Neither file was saved.')); };
+    });
+  }
+
   /* Count and, if asked, clear in the same transaction. Recheck the exact set reviewed
      before discarding; a new edit (including in another tab) must be reviewed again. */
   async function logoutState(reviewed) {
@@ -160,6 +182,7 @@
       return all.then(function (a) { return a.map(norm); });
     },
     mutateFile: mutateFile,
+    createTaggedPair: createTaggedPair,
     logoutState: logoutState,
     dirty: pendingFiles,
     counts: function () {
