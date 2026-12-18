@@ -112,6 +112,27 @@
     });
   }
 
+  /* Split one stored line into two records in the same transaction. A refused
+     new row (quota, collision or rollback) cannot shorten the first line. */
+  async function splitLine(first, second, update) {
+    var db = await open(), key = keyOf(first);
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
+      var request = files.get(key), failure;
+      request.onsuccess = function () {
+        try {
+          var pair = update(norm(request.result));
+          pair[0].key = key;
+          pair[1].key = keyOf(second);
+          files.add(pair[1]);
+          files.put(pair[0]);
+        } catch (e) { failure = e; tx.abort(); }
+      };
+      tx.oncomplete = function () { resolve(); };
+      tx.onabort = function () { reject(failure || tx.error || new Error('Split not saved')); };
+    });
+  }
+
   /* Create a note and its tag data together, based on this transaction's
      current tag and sibling order. add() refuses collisions, including tombstones. */
   async function createTaggedPair(tagPath, build) {
@@ -182,6 +203,7 @@
       return all.then(function (a) { return a.map(norm); });
     },
     mutateFile: mutateFile,
+    splitLine: splitLine,
     createTaggedPair: createTaggedPair,
     logoutState: logoutState,
     dirty: pendingFiles,

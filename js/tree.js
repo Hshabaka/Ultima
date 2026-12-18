@@ -274,6 +274,17 @@
     load: load,
     parse: parse,          // one stored record -> { node } or { problem }; encode is its inverse
     encode: encodeNode,
+    splitLine: function (n, expectedTitle, before, child, stillHere) {
+      var path = nodePath(n.id);
+      return U.data.splitLine(path, nodePath(child.id), function (text) {
+        var parsed = parse({path: path, content: text}), current = parsed && parsed.node;
+        if (!current || current.title !== expectedTitle || current.parent !== n.parent || current.order !== n.order || current.t !== n.t || current.cb !== n.cb || current.tab !== n.tab) {
+          throw new Error('This line changed. Open it again before splitting.');
+        }
+        current.title = before;
+        return [encodeNode(current), encodeNode(child)];
+      }, stillHere);
+    },
 
     /* New node under parent (null = top level), placed after its siblings. Returns the node. */
     create: async function (opts) {

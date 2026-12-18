@@ -323,6 +323,7 @@
     var parts = await Promise.all([U.tree.load(), U.data.list(U.tags.TDIR), U.tags.list()]);
     this.tree = parts[0];
     this.nodes = parts[0].nodes;
+    for (var key in this.nodes) this.nodes[key]._storedTitle = this.nodes[key].title;
     var td = {}, defs = {};
     parts[1].forEach(function (r) { var d = U.tags.parseData(r); td[d.id] = d; });
     this.tdata = td;
@@ -333,7 +334,7 @@
 
   /* Failed saves are kept per lane. Unrelated saves can go on; later changes to the
      same record wait, so retrying an older edit cannot overwrite a newer one. */
-  var queue = Promise.resolve(), failures = new Map();
+  var queue = Promise.resolve(), failures = new Map(), unsavedSplitText = new Map();
   function saveMsg() {
     var m = document.getElementById('savemsg');
     if (!failures.size) { if (m) m.remove(); return; }
@@ -410,7 +411,7 @@
     flushCurrent();
     var last;
     do { last = queue; await last; } while (last !== queue);
-    return failures.size === 0;
+    return failures.size === 0 && unsavedSplitText.size === 0;
   }
   P.bg = function (fn, key) {
     return saveTask(key === undefined ? this : key, fn);
@@ -423,7 +424,13 @@
     var patch = {};
     if (n._new) { fields = ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'a', 'cloud', 'plain', 'tab']; delete n._new; }
     fields.forEach(function (k) { if (n[k] !== undefined) patch[k] = structuredClone(n[k]); });
-    return this.bg(function () { return U.tree.patch(id, patch); }, id);
+    return this.bg(async function () {
+      var saved = await U.tree.patch(id, patch);
+      if (saved && patch.title !== undefined) {
+        n._storedTitle = saved.title;
+        if (n.title === saved.title) unsavedSplitText.delete(n);
+      }
+    }, id);
   };
 
   P.flush = function (id) {
@@ -1438,11 +1445,55 @@
   };
 
   /* ---------- keyboard ---------- */
+  P.splitStoredLine = function (n, ta, before, after) {
+    var me = this, id = n.id, tokens;
+    var source = { id: id, parent: n.parent, order: n.order, t: n.t, cb: n.cb, tab: n.tab };
+    function showing() { return me.host.isConnected && U.outline.current === me; }
+    function credentialSnapshot() { return JSON.stringify([localStorage.getItem('ultima.dbx.token'), localStorage.getItem('ultima.od.token')]); }
+    function say(message) {
+      if (!showing()) return;
+      var old = me.host.querySelector('.split-status');
+      if (old) old.remove();
+      if (message) {
+        var status = U.el('p', message, 'split-status');
+        status.setAttribute('role', 'alert');
+        me.host.insertBefore(status, me.host.firstChild);
+      }
+    }
+    try { tokens = credentialSnapshot(); } catch (e) { say('The line was not split. Check that you are signed in.'); return; }
+    clearTimeout(this.timers[id]); delete this.timers[id];
+    n._splitting = true; ta.readOnly = true; say('');
+    append(async function () {
+      try {
+        if (failures.has(id) || n._storedTitle === undefined || credentialSnapshot() !== tokens) throw new Error('Previous edit not saved');
+        if (Object.keys(source).some(function (key) { return n[key] !== source[key]; })) throw new Error('Line moved');
+        var siblings = me.kids(n.parent), index = siblings.findIndex(function (s) { return s.id === id; });
+        var next = siblings[index + 1], order = next ? (n.order + next.order) / 2 : n.order + 1;
+        if (index < 0 || order <= n.order || (next && order >= next.order)) throw new Error('Line order changed');
+        var child = { id: U.tree.rid(), parent: n.parent, order: order, title: after,
+          _storedTitle: after, cb: n.cb > 0 && !me.isTask(id) ? 1 : 0,
+          t: n.t === 'ul' || n.t === 'ol' ? n.t : '', tab: !n.parent ? n.tab : undefined };
+        if (n._homeBlock) child._homeBlock = true;
+        await U.tree.splitLine(source, n._storedTitle, before, child,
+          function () { return credentialSnapshot() === tokens; });
+        n.title = n._storedTitle = before;
+        unsavedSplitText.delete(n);
+        me.nodes[child.id] = child;
+        if (showing()) me.draw(document.activeElement === ta ? { id: child.id, pos: 0 } : null);
+      } catch (err) {
+        if (showing() && n.title !== n._storedTitle) unsavedSplitText.set(n, me);
+        say(err && err.name === 'QuotaExceededError' ? 'Not enough storage to split this line. The saved line was not shortened. Free space, then press Enter to try again.' :
+          'The line was not split. The saved line was not shortened. Check for a newer edit or try again.');
+      } finally { delete n._splitting; ta.readOnly = false; }
+    });
+  };
+
   P.onKey = function (e, ta, id) {
     if (e.isComposing) return;
     if (this.menu && this.menu.id === id && this.menuKey(e)) return;
     var n = this.nodes[id];
     if (!n) return;
+    if (n._splitting) { e.preventDefault(); return; }
     var pos = ta.selectionStart, end = ta.selectionEnd;
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
@@ -1455,6 +1506,7 @@
         return;
       }
       var before = ta.value.slice(0, pos), after = ta.value.slice(end);
+      if (after && !n._new) { this.splitStoredLine(n, ta, before, after); return; }
       n.title = before;
       this.flush(id);
       this.save(id, ['title']);
@@ -1702,6 +1754,10 @@
 
   function retireOutline(o) {
     if (!o) return;
+    /* Failures after a split do not carry text into another page or sign-in.
+       The committed original was never shortened; the broader draft journal
+       is separate work. While editing this line, renewal must still wait. */
+    unsavedSplitText.forEach(function (owner, n) { if (owner === o) unsavedSplitText.delete(n); });
     o.flushAll();
     o.closeMenu();
     if (o.ro) o.ro.disconnect();

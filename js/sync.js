@@ -204,6 +204,20 @@
     return result;
   }
 
+  async function splitLine(first, second, build, stillHere) {
+    if (first === second || !/^\/nodes\/[\w-]+\.json$/i.test(first) || !/^\/nodes\/[\w-]+\.json$/i.test(second)) throw new Error('Invalid line');
+    await store.splitLine(first, second, function (r) {
+      if (U.session.changing || !U.session.signedIn() || !stillHere()) throw new Error('Open the line again after signing in.');
+      if (!r || r.deleted) throw new Error('Open the changed line again before splitting.');
+      var next = build(r.content);
+      U.format.assertWritable(first, r.content, next[0]);
+      U.format.assertWritable(second, null, next[1]);
+      r.content = next[0]; r.v = (r.v || 0) + 1;
+      return [finishRecord(r), finishRecord({ path: second, content: next[1], revs: {}, sv: {}, pulled: null, v: 1, deleted: false })];
+    });
+    S.soon(); scheduleCounts();
+  }
+
   async function createTaggedPair(tagPath, build) {
     if (!/^\/tags\/[\w-]+\.json$/i.test(tagPath)) throw new Error('Choose an existing tag.');
     await store.createTaggedPair(tagPath, function (def, siblings) {
@@ -230,6 +244,7 @@
     list: function (prefix) { return store.list(prefix).then(function (a) { return a.filter(function (r) { return !r.deleted; }); }); },
     change: changeFile,
     createTaggedPair: createTaggedPair,
+    splitLine: splitLine,
     save: function (path, text) { return changeFile(path, function () { return text; }); },
     remove: async function (path) { await changeFile(path, function () { return null; }); },
     /* Everything on this device, as stored: every file record (pending deletions flagged
