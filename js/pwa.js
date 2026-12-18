@@ -11,8 +11,19 @@
   var U = window.Ultima, el = U.el;
   var shown = false;
 
-  /* Ask the worker to look for a newer version. */
+  /* Ask the worker to look for a newer version, at most once per interval:
+     switching apps back and forth (or flapping online) must not fetch
+     files.json every time. The first ask is never delayed, suppressed
+     asks do not push the window out, and the first event after the
+     interval asks again. While offline nothing is asked and the window
+     is not consumed, so the 'online' event checks right away. */
+  var CHECK_EVERY_MS = 15 * 60 * 1000;
+  var lastAsk = null;
   function ask() {
+    var now = Date.now();
+    if (lastAsk !== null && now >= lastAsk && now - lastAsk < CHECK_EVERY_MS) return;
+    if (navigator.onLine === false) return;
+    lastAsk = now;
     navigator.serviceWorker.ready.then(function (r) {
       if (r.active) r.active.postMessage('check');
     }).catch(function () { /* no worker yet */ });
