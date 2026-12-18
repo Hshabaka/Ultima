@@ -51,6 +51,10 @@
     if (!same(back.text, data)) throw new Error('Upload check failed');
   }
 
+  function recountWaiting() {
+    return U.sync && U.sync.recountAudio ? U.sync.recountAudio().catch(function () {}) : Promise.resolve();
+  }
+
   function waiting() { return store.queueAll().then(function (a) { return a.filter(function (x) { return x.nid; }); }); }
 
   async function moveOld() {
@@ -82,7 +86,7 @@
 
   /* One round: move old audio into the waiting list, upload everything that waits.  */
   async function round() {
-    await moveOld();
+    if (await moveOld()) await recountWaiting();
     var items = await waiting(), rs = liveStores();
     items.forEach(function (x) { pend[x.nid] = 1; });
     for (var i = 0; i < items.length; i++) {
@@ -101,6 +105,7 @@
     save: async function (id, data) {
       await store.addQueue({ nid: id, data: data });
       pend[id] = 1;
+      await recountWaiting();
       A.flush();
     },
 
@@ -132,6 +137,7 @@
         do {
           again = false;
           try { await round(); } catch (e) { /* the audio stays where it is; the next flush tries again */ }
+          await recountWaiting();
           paint();
         } while (again && !U.session.changing);
         busy = null;
@@ -170,6 +176,7 @@
         for (var k = 0; k < q.length; k++) await store.addQueue({ nid: id, data: q[k].data });
         if (q.length) pend[id] = 1;
       } else { delete errs[id]; delete pend[id]; }
+      await recountWaiting();
       return ok;
     }
   };

@@ -219,6 +219,7 @@
     setMeta: function (k, v) { return run('meta', 'readwrite', function (s) { return s.put({ k: k, v: v }); }); },
     addQueue: function (item) { return run('queue', 'readwrite', function (s) { return s.add(item); }); },
     queueAll: function () { return run('queue', 'readonly', function (s) { return s.getAll(); }); },
+    queueCount: function () { return run('queue', 'readonly', function (s) { return s.count(); }); },
     queueRemove: function (id) { return run('queue', 'readwrite', function (s) { return s.delete(id); }); },
     /* Forget everything on this device (used by log out). */
     clear: function () {
