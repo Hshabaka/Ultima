@@ -437,13 +437,20 @@ const PDFLEN = PDF.length, PNGLEN = files['od-file-2'].size;
     page.click('.oitem[data-id="' + ids.dbx + '"] .cl-open')
   ]);
   await offPage.waitForURL('**/viewer.html?*', { waitUntil: 'domcontentloaded' });
-  await offPage.waitForSelector('.pdfwrap canvas', { timeout: 20000 });
-  const offD = await offPage.evaluate(() => {
+  /* The canvas is attached before pdf.js finishes painting. Wait for the same
+     nonblank pixel threshold that the assertion requires, not for attachment. */
+  const painted = await offPage.waitForFunction(() => {
     var c = document.querySelector('.pdfwrap canvas');
+    if (!c || !c.width || !c.height) return false;
     var x = c.getContext('2d'); var d = x.getImageData(0, 0, c.width, c.height).data;
-    var dark = 0; for (var i = 0; i < d.length; i += 4) { if (d[i] < 240 || d[i+1] < 240 || d[i+2] < 240) dark++; }
-    return { online: navigator.onLine, darkPct: +(100 * dark / (c.width * c.height)).toFixed(2) };
-  });
+    var dark = 0; for (var i = 0; i < d.length; i += 4) {
+      if (d[i+3] && (d[i] < 240 || d[i+1] < 240 || d[i+2] < 240)) dark++;
+    }
+    var darkPct = +(100 * dark / (c.width * c.height)).toFixed(2);
+    return darkPct > 1 ? { online: navigator.onLine, darkPct: darkPct } : false;
+  }, null, { timeout: 20000, polling: 100 });
+  const offD = await painted.jsonValue();
+  await painted.dispose();
   assert.equal(offD.online, false);
   assert.ok(offD.darkPct > 1, 'Dropbox PDF renders offline, pixels: ' + JSON.stringify(offD));
   await offPage.screenshot({ path: shotPath('13-dbx-offline-pdf-phone') });

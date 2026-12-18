@@ -76,7 +76,7 @@
   }
 
   /* A field value or type picker, using the same card and rows as Move. */
-  function fieldPicker(cls, title, choices, value, onPick) {
+  function fieldPicker(cls, title, choices, value, onPick, opts) {
     var trigger = el('button', null, cls + ' fieldpickbtn');
     trigger.type = 'button';
     trigger.setAttribute('aria-haspopup', 'dialog');
@@ -87,7 +87,7 @@
     trigger.appendChild(el('span', text, 'pkt'));
     trigger.appendChild(U.fields.svg('chevd', 'fpkicon'));
     trigger.addEventListener('click', function () {
-      var list = el('div', null, 'picklist fpklist'), active;
+      var list = el('div', null, 'picklist fpklist' + (opts && opts.columns ? ' fpkcolumns' : '')), active;
       choices.forEach(function (o) {
         var row = el('button', null, 'pkrow fpkrow');
         row.type = 'button';
