@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jarvis Orb Icon — animated proposal</title>
+<style>
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:#070b12;color:#dbeafe;font-family:system-ui,sans-serif}
+  .wrap{text-align:center;padding:24px}
+  /* ---- Reusable icon: copy .jarvis-orb + its keyframes into Ultima ---- */
+  .jarvis-orb{--size:160px;--energy:1;position:relative;width:var(--size);height:var(--size);border-radius:50%;
+    background:radial-gradient(circle at 50% 50%,#fff7d6 0 6%,#ffb347 13%,#ff7a18 24%,rgba(255,122,24,.18) 42%,transparent 62%),
+               radial-gradient(circle at 50% 50%,rgba(56,189,248,.35),transparent 68%);
+    filter:drop-shadow(0 0 calc(18px*var(--energy)) rgba(255,150,40,.75)) drop-shadow(0 0 26px rgba(56,189,248,.45));
+    animation:orb-pulse calc(2.6s/var(--energy)) ease-in-out infinite}
+  .jarvis-orb i{position:absolute;inset:6%;border-radius:50%;border:2px solid transparent;
+    border-top-color:#38bdf8;border-right-color:rgba(56,189,248,.25);animation:orb-spin calc(7s/var(--energy)) linear infinite}
+  .jarvis-orb i:nth-child(2){inset:16%;border-top-color:#fb923c;border-left-color:rgba(251,146,60,.3);animation-direction:reverse;animation-duration:calc(5s/var(--energy))}
+  .jarvis-orb i:nth-child(3){inset:27%;border-style:dashed;border-top-color:#fde68a;border-bottom-color:rgba(125,211,252,.5);animation-duration:calc(11s/var(--energy))}
+  .jarvis-orb::after{content:"";position:absolute;inset:38%;border-radius:50%;
+    background:radial-gradient(circle,#fff 0 18%,#ffd27a 42%,#ff8a1e 72%,transparent 100%)}
+  .jarvis-orb[data-state="press"]{--energy:1.9}
+  .jarvis-orb[data-state="rotate"]{--energy:2.6}
+  .jarvis-orb[data-state="select"]{--energy:3.4;animation:orb-flash .55s ease-out 1,orb-pulse 1.2s ease-in-out infinite}
+  @keyframes orb-spin{to{transform:rotate(360deg)}}
+  @keyframes orb-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.045)}}
+  @keyframes orb-flash{0%{filter:brightness(2.4)}100%{filter:brightness(1)}}
+  @media (prefers-reduced-motion:reduce){.jarvis-orb,.jarvis-orb i{animation:none}}
+  button{margin:18px 4px 0;padding:9px 14px;border-radius:999px;border:1px solid #334155;background:#0f172a;color:#e2e8f0;cursor:pointer}
+</style></head><body><div class="wrap">
+  <div class="jarvis-orb" id="orb" data-state="idle" role="img" aria-label="Animated Jarvis orb icon"><i></i><i></i><i></i></div>
+  <div>
+    <button onclick="setState('idle')">Idle</button>
+    <button onclick="setState('press')">Long-press</button>
+    <button onclick="setState('rotate')">Rotating</button>
+    <button onclick="setState('select')">Select</button>
+  </div>
+  <p>States: idle pulse · press intensifies · rotate speeds rings · select flashes, then settles.</p>
+</div>
+<script>
+  const orb=document.getElementById('orb');
+  function setState(s){orb.dataset.state=s;if(s==='select')setTimeout(()=>orb.dataset.state='idle',700);}
+  // In Ultima: set data-state from the gesture handlers; size via --size (works 24px–192px).
+</script></body></html>
