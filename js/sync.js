@@ -184,9 +184,10 @@
     return (isSynced(path) && !/^\/cloud files(?:\/|$)/i.test(path)) || /^\/records\/[\w-]+\.webm$/i.test(path);
   }
 
-  async function changeFile(path, edit, raw) {
+  async function changeFile(path, edit, raw, allow) {
     if (raw ? !isRestorable(path) : !isSynced(path)) throw new Error('only .json files are synced');
     var result = await store.mutateFile(path, function (r) {
+      if (allow && !allow(r)) return;
       if (!U.session.signedIn()) throw new Error('Sign in before editing');
       var next = edit(r && !r.deleted ? r.content : null);
       if (next === undefined || (next === null && (!r || r.deleted))) return;
@@ -243,6 +244,15 @@
     read: function (path) { return store.get(path).then(function (r) { return r && !r.deleted ? r.content : null; }); },
     list: function (prefix) { return store.list(prefix).then(function (a) { return a.filter(function (r) { return !r.deleted; }); }); },
     change: changeFile,
+    maintainNode: async function (path, update, stillHere) {
+      if (!/^\/nodes\/[\w-]+\.json$/i.test(path)) throw new Error('Invalid maintenance path');
+      var postponed = false;
+      await changeFile(path, update, false, function (record) {
+        postponed = U.session.changing || !U.session.signedIn() || !stillHere() || !!(record && record.conflict);
+        return !postponed;
+      });
+      return !postponed;
+    },
     createTaggedPair: createTaggedPair,
     splitLine: splitLine,
     save: function (path, text) { return changeFile(path, function () { return text; }); },
@@ -322,6 +332,7 @@
             if (e.kind !== 'guard') err = err || { e: e, store: rs[i].name };   /* a guard pause is a decision waiting, not a sync failure */
           }
         }
+        if (U.tree && U.tree.cleanLegacyAudio && rs.some(function (r) { return !failed[r.id]; })) await U.tree.cleanLegacyAudio();
         err = (await push(rs, failed)) || err;
       } catch (e) {
         err = err || { e: e, store: null };
