@@ -19,14 +19,48 @@
      is not consumed, so the 'online' event checks right away. */
   var CHECK_EVERY_MS = 15 * 60 * 1000;
   var lastAsk = null;
+  function post(message) {
+    navigator.serviceWorker.ready.then(function (r) {
+      if (r.active) r.active.postMessage(message);
+    }).catch(function () { /* no worker yet */ });
+  }
   function ask() {
     var now = Date.now();
-    if (lastAsk !== null && now >= lastAsk && now - lastAsk < CHECK_EVERY_MS) return;
-    if (navigator.onLine === false) return;
+    if (lastAsk !== null && now >= lastAsk && now - lastAsk < CHECK_EVERY_MS) return false;
+    if (navigator.onLine === false) return false;
     lastAsk = now;
-    navigator.serviceWorker.ready.then(function (r) {
-      if (r.active) r.active.postMessage('check');
-    }).catch(function () { /* no worker yet */ });
+    post('check');
+    return true;
+  }
+
+  /* Reconnecting inside the full-check window still heals the offline
+     copy: a bounded same-version repair ask (the worker restores only
+     missing/damaged entries of the version already confirmed, never
+     installs a newer version and never shows the update notice).
+     Flapping must not turn that into a request burst, so reconnects
+     are debounced until the connection stays up briefly, an 'offline'
+     event cancels a pending ask, and repair asks are at most one per
+     REPAIR_EVERY_MS per page (the worker coalesces across pages too).
+     A full check does not consume the repair allowance: the first
+     reconnect after it may still need to restore an entry. */
+  var REPAIR_EVERY_MS = 30 * 1000;
+  var REPAIR_DELAY_MS = 1000;
+  var lastRepairAsk = null, repairTimer = null;
+  function cancelRepair() {
+    if (repairTimer !== null) { clearTimeout(repairTimer); repairTimer = null; }
+  }
+  function onOnline() {
+    if (ask()) { cancelRepair(); return; }  /* full check covers repair too */
+    if (navigator.onLine === false || repairTimer !== null) return;
+    var now = Date.now();
+    if (lastRepairAsk !== null && now >= lastRepairAsk && now - lastRepairAsk < REPAIR_EVERY_MS) return;
+    repairTimer = setTimeout(function () {
+      repairTimer = null;
+      if (navigator.onLine === false) return;
+      if (ask()) return;  /* the full-check window opened meanwhile */
+      lastRepairAsk = Date.now();
+      post('repair');
+    }, REPAIR_DELAY_MS);
   }
 
   function notice() {
@@ -69,6 +103,7 @@
   addEventListener('load', function () {
     navigator.serviceWorker.register('sw.js').then(ask).catch(function () { /* offline first run */ });
   });
-  addEventListener('online', ask);
+  addEventListener('online', onOnline);
+  addEventListener('offline', cancelRepair);
   document.addEventListener('visibilitychange', function () { if (!document.hidden) ask(); });
 })();
