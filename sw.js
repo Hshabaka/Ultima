@@ -36,7 +36,7 @@ var PREFIX = 'ult-release-v2-', META = 'ult-release-pointer-v2';
 var CLAIM = 'ult-installing-', CLAIM_TTL = 5 * 60 * 1000;
 var UNCLASSIFIED_GRACE = 24 * 60 * 60 * 1000;
 var LEGACY = /^ultima-[a-f0-9]{10}$/;
-var refreshing = null, repairing = null, lastRepairDone = null, currentName = null;
+var refreshing = null, repairing = null, lastRepairAttempt = null, currentName = null;
 var REPAIR_EVERY_MS = 30 * 1000;
 
 function url(p) { return new URL(p, self.registration.scope).href; }
@@ -276,20 +276,23 @@ async function repairSameVersion(list, pointer, key, name) {
    newer manifest is left for the next full check (its throttle is
    unchanged), nothing is installed here and no notice is posted.
    Concurrent asks coalesce, a full check already running covers it,
-   and a completed bounded check suppresses repeats for
-   REPAIR_EVERY_MS across pages; a failed one does not, so the next
-   genuine reconnect can retry. A full check does not consume this
-   allowance either: reconnecting right after one may still need to
-   restore an entry deleted since. */
+   and every bounded attempt that actually starts — successful or
+   failed — suppresses repeats for REPAIR_EVERY_MS across pages, so a
+   tab whose reconnect arrives just after a failed attempt cannot
+   start a second manifest/entry round; the next genuine reconnect
+   after the interval retries. Coalesced or suppressed asks start no
+   attempt and do not extend the window. A full check does not
+   consume this allowance either: reconnecting right after one may
+   still need to restore an entry deleted since. */
 function repairCheck() {
   if (refreshing) return refreshing;
   if (repairing) return repairing;
   var now = Date.now();
-  if (lastRepairDone !== null && now >= lastRepairDone && now - lastRepairDone < REPAIR_EVERY_MS) {
+  if (lastRepairAttempt !== null && now >= lastRepairAttempt && now - lastRepairAttempt < REPAIR_EVERY_MS) {
     return Promise.resolve();
   }
-  repairing = repairOnce().then(function () { lastRepairDone = Date.now(); })
-    .finally(function () { repairing = null; });
+  lastRepairAttempt = now;
+  repairing = repairOnce().finally(function () { repairing = null; });
   return repairing;
 }
 

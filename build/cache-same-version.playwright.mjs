@@ -8,10 +8,15 @@
    Then the entry is deleted again and restored through the REAL app
    path — the real js/pwa.js in a page, an actual offline/online
    reconnect seconds after the first check (deep inside the 15-minute
-   full-check throttle) — with exactly one manifest fetch, no update
-   notice and the same pointer; rapid flapping after that fetches
-   nothing more. The real sw.js and js/pwa.js are fetched from BASE;
-   all cached contents are synthetic. */
+   full-check throttle). That reconnect first fails with a 503 on the
+   entry: exactly one manifest + one entry fetch, and a delayed
+   second tab asking 1.8s later starts no second round (the failed
+   attempt recorded the shared worker throttle), pointer and cache
+   intact, no update notice. After the 30s throttle expires, a
+   healthy reconnect restores it with exactly one manifest fetch and
+   the same pointer; rapid flapping after that fetches nothing more.
+   The real sw.js and js/pwa.js are fetched from BASE; all cached
+   contents are synthetic. */
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { createHash } from 'node:crypto';
@@ -74,7 +79,7 @@ try {
     if (!files.includes(path)) return route.fulfill({ status: 404, body: 'nope' });
     if (path === 'css/app.css') {
       cssRequests.push(Date.now());
-      if (failCss) return route.fulfill({ status: 500, body: 'boom' });
+      if (failCss) return route.fulfill({ status: 503, body: 'boom' });
     }
     return route.fulfill({ contentType: 'text/plain', body: contents[path] });
   });
@@ -180,17 +185,66 @@ try {
   /* Real reconnect inside the throttle window: delete the entry
      again, go actually offline/online in the browser seconds after
      the first check, and let js/pwa.js itself ask for the bounded
-     repair. No direct worker message in this part. */
+     repair. The entry fetch 503s, so this attempt fails; a delayed
+     second tab asking 1.8s after it must not start a second round.
+     Only after the shared 30s throttle expires does a healthy
+     reconnect restore the entry. */
+  const delayedTab = await ctx.newPage();
+  await delayedTab.goto(new URL('w1/harness.html', base).href);
+  await new Promise(r => setTimeout(r, 500));
   await page.evaluate(async name => {
     const cache = await caches.open(name);
     const key = (await cache.keys()).find(r => r.url.endsWith('/w1/css/app.css'));
     await cache.delete(key);
   }, pointer);
   assert.deepEqual((await state()).entries, ['./', 'js/app.js']);
-  const manifestBefore = manifestRequests, cssBeforeReconnect = cssRequests.length;
+  failCss = true;
+  const manifestBeforeFail = manifestRequests, cssBeforeFail = cssRequests.length;
   await ctx.setOffline(true);
   await new Promise(r => setTimeout(r, 300));
   assert.deepEqual((await state()).entries, ['./', 'js/app.js'], 'still missing while offline');
+  await ctx.setOffline(false);
+  for (let i = 0; i < 100 && cssRequests.length === cssBeforeFail; i++) {
+    await new Promise(r => setTimeout(r, 100));
+  }
+  assert.equal(cssRequests.length - cssBeforeFail, 1, 'failed reconnect attempted the entry fetch once');
+  const failedAttemptAt = cssRequests[cssRequests.length - 1];
+  await new Promise(r => setTimeout(r, 500));
+  assert.equal(manifestRequests - manifestBeforeFail, 1,
+    'failed reconnect fetched files.json exactly once');
+  assert.deepEqual((await state()).entries, ['./', 'js/app.js'],
+    'failed reconnect repair stored nothing');
+  assert.equal((await state()).pointer, pointer, 'pointer unchanged after failed reconnect repair');
+  assert.equal(await page.evaluate(() => document.querySelector('.upd')), null,
+    'no update notice shown for a failed reconnect repair');
+
+  /* Delayed second tab: its repair ask reaches the worker 1.8s after
+     the failed attempt, with the network healthy again. The failed
+     attempt recorded the shared throttle, so no second manifest or
+     entry fetch may start. */
+  failCss = false;
+  const manifestBeforeDelayed = manifestRequests, cssBeforeDelayed = cssRequests.length;
+  const delayMs = Math.max(0, failedAttemptAt + 1800 - Date.now());
+  await new Promise(r => setTimeout(r, delayMs));
+  await delayedTab.evaluate(async () => {
+    const reg = await navigator.serviceWorker.getRegistration('w1/');
+    (reg.active || reg.waiting || reg.installing).postMessage('repair');
+  });
+  await new Promise(r => setTimeout(r, 1500));
+  assert.equal(manifestRequests, manifestBeforeDelayed,
+    'delayed tab inside the throttle fetched no second files.json');
+  assert.equal(cssRequests.length, cssBeforeDelayed,
+    'delayed tab inside the throttle fetched no second entry');
+  assert.deepEqual((await state()).entries, ['./', 'js/app.js'],
+    'delayed suppressed ask stored nothing');
+  assert.equal((await state()).pointer, pointer, 'pointer unchanged after delayed ask');
+
+  /* Healthy reconnect after the throttle expires restores it. */
+  const manifestBefore = manifestRequests, cssBeforeReconnect = cssRequests.length;
+  const waitMs = Math.max(0, failedAttemptAt + 31 * 1000 - Date.now());
+  await new Promise(r => setTimeout(r, waitMs));
+  await ctx.setOffline(true);
+  await new Promise(r => setTimeout(r, 300));
   await ctx.setOffline(false);
   const reconnected = await waitFor('reconnect repair restores entry', s2 => s2.entries.length === files.length);
   assert.equal(reconnected.pointer, pointer, 'reconnect repair did not switch caches');
@@ -226,6 +280,8 @@ try {
 
   console.log('PASS C10 real Chromium: missing same-version entry broken offline, ' +
     'failed restore changed nothing, hash-verified restore serves offline, pointer never moved; ' +
-    'actual offline/online reconnect inside the 15m window restored it via js/pwa.js ' +
-    '(1 manifest + 1 entry fetch, no notice), and flapping fetched nothing more.');
+    'actual offline/online reconnect inside the 15m window failed with a 503 in exactly ' +
+    '1 manifest + 1 entry fetch, a delayed second tab 1.8s later fetched nothing more, ' +
+    'and a healthy reconnect after the 30s throttle expiry restored it via js/pwa.js ' +
+    '(1 manifest + 1 entry fetch, no notice); flapping fetched nothing more.');
 } finally { await browser.close(); }
