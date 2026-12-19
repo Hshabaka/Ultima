@@ -94,14 +94,15 @@
     });
   }
 
-  /* Keep the read, merge and write in one transaction, including across tabs. */
-  async function mutateFile(path, update, referenceTagsPath) {
+  /* Keep the read, merge and write in one transaction, including across tabs.
+     An attachment converting an existing blank row commits its bytes with the row. */
+  async function mutateFile(path, update, blockTagsPath, addedMedia) {
     var db = await open(), key = keyOf(path);
     return new Promise(function (resolve, reject) {
       var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
       var req = files.get(key), next, fail;
-      var related = referenceTagsPath && {
-        tags: files.get(keyOf(referenceTagsPath)),
+      var related = blockTagsPath && {
+        tags: files.get(keyOf(blockTagsPath)),
         nodes: files.getAll(IDBKeyRange.bound('/nodes/', '/nodes/\uffff'))
       };
       var left = related ? 3 : 1;
@@ -110,7 +111,10 @@
         try {
           next = update(norm(req.result), related && { tags: norm(related.tags.result), nodes: related.nodes.result.map(norm) });
           if (next === null) files.delete(key);
-          else if (next !== undefined) { next.key = key; files.put(next); }
+          else if (next !== undefined) {
+            next.key = key; files.put(next);
+            if (addedMedia) { addedMedia.key = keyOf(addedMedia.path); files.add(addedMedia); }
+          }
         } catch (e) { fail = e; tx.abort(); }
       }
       req.onsuccess = ready;

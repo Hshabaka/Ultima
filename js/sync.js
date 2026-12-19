@@ -270,7 +270,7 @@
     return (isSynced(path) && !/^\/cloud files(?:\/|$)/i.test(path)) || /^\/records\/[\w-]+\.webm$/i.test(path);
   }
 
-  async function changeFile(path, edit, raw, allow, referenceTagsPath) {
+  async function changeFile(path, edit, raw, allow, blockTagsPath, addedMedia) {
     if (raw ? !isRestorable(path) : !isSynced(path)) throw new Error('only .json files are synced');
     var result = await store.mutateFile(path, function (r, related) {
       if (allow && !allow(r)) return;
@@ -286,7 +286,7 @@
       if (next !== null) r.content = next;
       r.v = (r.v || 0) + 1;
       return finishRecord(r);
-    }, referenceTagsPath);
+    }, blockTagsPath, addedMedia);
     if (result !== undefined) { S.soon(); scheduleCounts(); }
     return result;
   }
@@ -429,9 +429,13 @@
     read: function (path) { return store.get(path).then(function (r) { return r && !r.deleted ? r.content : null; }); },
     list: function (prefix) { return store.list(prefix).then(function (a) { return a.filter(function (r) { return !r.deleted; }); }); },
     change: changeFile,
-    changeEmptyReference: function (id, editor) {
-      if (!/^[\w-]+$/.test(id)) throw new Error('Invalid line');
-      return changeFile(U.tree.path(id), editor, false, null, U.tags.tpath(id));
+    changeEmptyBlock: function (id, editor, media) {
+      if (!/^[\w-]+$/.test(id) || media && !/^\/media\/[\w-]+\.json$/.test(media.path)) throw new Error('Invalid block');
+      if (media) {
+        U.format.assertWritable(media.path, null, media.content);
+        media = finishRecord({ path: media.path, content: media.content, revs: {}, sv: {}, pulled: null, v: 1, deleted: false });
+      }
+      return changeFile(U.tree.path(id), editor, false, null, U.tags.tpath(id), media);
     },
     maintainNode: async function (path, update, stillHere) {
       if (!/^\/nodes\/[\w-]+\.json$/i.test(path)) throw new Error('Invalid maintenance path');
