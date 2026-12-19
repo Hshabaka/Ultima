@@ -24,6 +24,7 @@ function makeApp(opts = {}) {
     oldFiles: opts.oldFiles || [],   /* legacy /records/ files in the device file store */
     removedPaths: [],
     cloud: new Map(Object.entries(opts.cloud || {})),   /* path -> data URL the fake store holds */
+    cloud2: new Map(Object.entries(opts.cloud2 || {})), /* optional second store */
     uploads: [],          /* every upload path, in order */
     downloads: [],        /* every download path, in order */
     removes: [],          /* every remove path, in order */
@@ -32,29 +33,31 @@ function makeApp(opts = {}) {
     tracks: [],
   };
 
-  const api = {
+  const makeApi = cloud => ({
     upload: async (path, data) => {
       state.uploads.push(path);
-      if (state.cloud.has(path)) { const e = new Error('conflict'); e.kind = 'conflict'; throw e; }
-      state.cloud.set(path, data);
+      if (cloud.has(path)) { const e = new Error('conflict'); e.kind = 'conflict'; throw e; }
+      cloud.set(path, data);
       return { rev: 'r1' };            /* no hash: audio.js reads back to check */
     },
     meta: async path => {
       state.metas.push(path);
       if (opts.metaError) { const e = new Error('no connection'); e.kind = opts.metaError; throw e; }
-      return state.cloud.has(path) ? { rev: 'r1' } : null;
+      return cloud.has(path) ? { rev: 'r1' } : null;
     },
     download: async path => {
       state.downloads.push(path);
-      if (!state.cloud.has(path)) { const e = new Error('not found'); e.kind = 'notfound'; throw e; }
-      return { text: state.cloud.get(path), rev: 'r1' };
+      if (!cloud.has(path)) { const e = new Error('not found'); e.kind = 'notfound'; throw e; }
+      return { text: cloud.get(path), rev: 'r1' };
     },
     remove: async path => {
       state.removes.push(path);
-      if (!state.cloud.has(path)) { const e = new Error('not found'); e.kind = 'notfound'; throw e; }
-      state.cloud.delete(path);
+      if (opts.removeError) { const e = new Error('no connection'); e.kind = opts.removeError; throw e; }
+      if (!cloud.has(path)) { const e = new Error('not found'); e.kind = 'notfound'; throw e; }
+      cloud.delete(path);
     },
-  };
+  });
+  const api = makeApi(state.cloud);
 
   const Ultima = {};
   const sandbox = {
@@ -125,9 +128,14 @@ function makeApp(opts = {}) {
   Ultima.session = {
     changing: false,
     signedIn: () => true,
-    active: () => [{ id: 'fake', api }],
+    active: () => opts.cloud2
+      ? [{ id: 'fake', api }, { id: 'fake2', api: makeApi(state.cloud2) }]
+      : [{ id: 'fake', api }],
   };
-  runInNewContext(audioSource, sandbox);
+  /* opts.typedPaths simulates the later release with the writer gate flipped. */
+  runInNewContext(opts.typedPaths
+    ? audioSource.replace('var WRITE_TYPED_PATHS = false;', 'var WRITE_TYPED_PATHS = true;')
+    : audioSource, sandbox);
   runInNewContext(recordSource, sandbox);
   Ultima.el = () => { throw new Error('no DOM in this test'); };
   runInNewContext(zipSource, sandbox);
@@ -229,16 +237,15 @@ test('B17 reader-first: Safari audio/mp4 recording keeps its type, writes the le
   assert.ok(url, 'recording reopens from the cloud');
   assert.equal(state.playedBlobs.at(-1).type, 'audio/mp4', 'playback blob is typed audio/mp4, not audio/webm');
 
-  /* Deleting removes the cloud file (typed and legacy names alike), with a
-     DELETE only for the file that actually exists — never a blind try of
-     every supported extension. */
+  /* Deleting a recording whose type is known costs exactly one request:
+     a direct DELETE of the writer's name, no discovery round. */
   state.metas.length = 0;
+  state.removes.length = 0;
   assert.equal(await U.audio.remove('line1', doneArg.mime), true);
   assert.equal(state.cloud.size, 0, 'cloud copy deleted');
   assert.deepEqual(state.removes, ['/records/line1.webm'],
     'exactly one DELETE, for the existing legacy-named file');
-  assert.deepEqual(state.metas, ['/records/line1.m4a', '/records/line1.webm'],
-    'discovery checks only the known typed + legacy names when one exists');
+  assert.deepEqual(state.metas, [], 'no metadata discovery when the type is known');
 });
 
 test('B17: type/extension mapping covers the recorder formats and defaults legacy to webm', () => {
@@ -379,68 +386,180 @@ test('B17: sniffing and supported-type mapping', () => {
   assert.equal(U.blob.firstSupportedMime(['', 'audio/x-unknown', 'audio/ogg;codecs=opus', 'audio/mp4']), 'audio/ogg');
 });
 
-/* B17 rework #2: deletion is separated from discovery. A DELETE is issued
-   only for a file metadata says exists — never one blind DELETE per
-   supported extension (that was 11 DELETEs to delete one recording). */
-test('B17 delete: typed .m4a file — exactly 1 DELETE, discovery reads counted', async () => {
-  const { U, state } = makeApp({ cloud: { '/records/line1.m4a': dataUrl('audio/mp4', MP4) } });
+/* B17 rework #3: a stale copy must not shadow the new write, and deleting a
+   recording of known type costs one request. Request counts below are
+   DELETE attempts (state.removes) + metadata checks (state.metas).
+   Before: typed delete 2 meta + 1 DELETE, legacy 1 meta + 1 DELETE,
+   absent (typed or legacy) 11 meta, and a stale typed copy was read over a
+   new legacy-named write. */
+const NEW_MP4 = Buffer.concat([MP4, Buffer.from('new-recording')]);
+
+test('B17 stale: old typed .m4a copy does not shadow the new write; new wins and stale is cleaned', async () => {
+  const stale = dataUrl('audio/mp4', MP4);
+  const fresh = dataUrl('audio/mp4', NEW_MP4);
+  const { U, state } = makeApp({ cloud: { '/records/line1.m4a': stale } });
+  await U.audio.save('line1', fresh);
+  await U.audio.idle();
+  assert.equal(state.cloud.get('/records/line1.webm'), fresh,
+    'new write lands on the legacy name the live version reads (gate still off)');
+  assert.equal(state.cloud.has('/records/line1.m4a'), false,
+    'stale typed copy deleted after the verified write, so it cannot be read over the new one');
+  assert.deepEqual(state.removes, ['/records/line1.m4a'], 'one cleanup DELETE for the stale copy');
+  const url = await U.audio.url('line1', 'audio/mp4');
+  assert.ok(url, 'recording reopens');
+  assert.equal(Buffer.from(await state.playedBlobs.at(-1).arrayBuffer()).toString('latin1'),
+    NEW_MP4.toString('latin1'), 'playback is the new recording, not the stale copy');
+  assert.equal(await U.audio.fetchData('line1', 'audio/mp4'), fresh, 'export fetch also returns the new recording');
+});
+
+test('B17 stale: with the writer gate flipped, new typed .m4a wins over stale legacy .webm and cleans it', async () => {
+  const fresh = dataUrl('audio/mp4', NEW_MP4);
+  const { U, state } = makeApp({
+    typedPaths: true,
+    cloud: { '/records/line1.webm': dataUrl('audio/mp4', MP4) },
+  });
+  await U.audio.save('line1', fresh);
+  await U.audio.idle();
+  assert.deepEqual([...state.cloud.keys()], ['/records/line1.m4a'],
+    'only the new typed copy remains; the stale legacy copy is cleaned');
+  assert.equal(state.cloud.get('/records/line1.m4a'), fresh);
+  assert.ok(await U.audio.url('line1', 'audio/mp4'));
+  assert.equal(Buffer.from(await state.playedBlobs.at(-1).arrayBuffer()).toString('latin1'),
+    NEW_MP4.toString('latin1'), 'playback is the new typed recording');
+  /* And deleting it is one request. */
+  state.removes.length = 0; state.metas.length = 0;
   assert.equal(await U.audio.remove('line1', 'audio/mp4'), true);
-  assert.deepEqual(state.removes, ['/records/line1.m4a'], 'exactly one DELETE, for the existing typed file');
-  assert.deepEqual(state.metas, ['/records/line1.m4a', '/records/line1.webm'],
-    'only the known typed + legacy names are checked');
+  assert.deepEqual(state.removes, ['/records/line1.m4a'], 'typed delete: exactly 1 request');
+  assert.deepEqual(state.metas, [], 'no discovery checks');
   assert.equal(state.cloud.size, 0);
 });
 
-test('B17 delete: legacy .webm file — exactly 1 DELETE, 1 discovery read', async () => {
+test('B17 stale: typed copy in a second store wins over stale legacy copy in the first', async () => {
+  const fresh = dataUrl('audio/mp4', NEW_MP4);
+  const { U, state } = makeApp({
+    cloud: { '/records/line1.webm': dataUrl('audio/mp4', MP4) },
+    cloud2: { '/records/line1.m4a': fresh },
+  });
+  assert.ok(await U.audio.url('line1', 'audio/mp4'));
+  assert.equal(Buffer.from(await state.playedBlobs.at(-1).arrayBuffer()).toString('latin1'),
+    NEW_MP4.toString('latin1'), 'name precedence beats store order');
+  assert.equal(await U.audio.fetchData('line1', 'audio/mp4'), fresh);
+});
+
+test('B17 stale: newest waiting copy wins; older duplicates never upload over it', async () => {
+  const fresh = dataUrl('audio/mp4', NEW_MP4);
+  const { U, state } = makeApp();
+  state.queue.push(
+    { id: 1, nid: 'line1', data: dataUrl('audio/mp4', MP4) },
+    { id: 2, nid: 'line1', data: fresh },
+  );
+  state.nextQueueId = 3;
+  assert.ok(await U.audio.url('line1', 'audio/mp4'));
+  assert.equal(Buffer.from(await state.playedBlobs.at(-1).arrayBuffer()).toString('latin1'),
+    NEW_MP4.toString('latin1'), 'playback uses the newest waiting copy');
+  await U.audio.flush();
+  await U.audio.idle();
+  assert.deepEqual(state.uploads, ['/records/line1.webm'], 'only the newest copy uploads, once');
+  assert.equal(state.cloud.get('/records/line1.webm'), fresh, 'cloud holds the new recording');
+  assert.equal(state.queue.length, 0, 'older duplicate dropped after the verified upload');
+});
+
+test('B17 stale: legacy device-store leftover does not overwrite a newer waiting copy', async () => {
+  const fresh = dataUrl('audio/mp4', NEW_MP4);
+  const { U, state } = makeApp({
+    oldFiles: [{ path: '/records/line1.webm', content: dataUrl('audio/mp4', MP4) }],
+  });
+  state.queue.push({ id: 1, nid: 'line1', data: fresh });
+  state.nextQueueId = 2;
+  await U.audio.flush();
+  await U.audio.idle();
+  assert.equal(state.cloud.get('/records/line1.webm'), fresh,
+    'the waiting new recording wins; the migrated leftover never uploads over it');
+  assert.deepEqual(state.uploads, ['/records/line1.webm'], 'one upload');
+  assert.deepEqual(state.removedPaths, ['/records/line1.webm'], 'leftover dropped, not migrated');
+  assert.equal(state.queue.length, 0);
+});
+
+test('B17 delete: known type, normal case — exactly 1 request, 0 checks', async () => {
+  /* Written by the current writer: MP4 bytes on the legacy name. */
+  const { U, state } = makeApp({ cloud: { '/records/line1.webm': dataUrl('audio/mp4', MP4) } });
+  assert.equal(await U.audio.remove('line1', 'audio/mp4'), true);
+  assert.deepEqual(state.removes, ['/records/line1.webm'], 'one direct DELETE');
+  assert.deepEqual(state.metas, [], 'zero metadata checks');
+  assert.equal(state.cloud.size, 0);
+
+  const webm = makeApp({ cloud: { '/records/line1.webm': dataUrl('audio/webm', WEBM) } });
+  assert.equal(await webm.U.audio.remove('line1', 'audio/webm'), true);
+  assert.deepEqual(webm.state.removes, ['/records/line1.webm'], 'known WebM: one direct DELETE');
+  assert.deepEqual(webm.state.metas, []);
+});
+
+test('B17 delete: legacy line (no type) — exactly 1 request', async () => {
   const { U, state } = makeApp({ cloud: { '/records/line1.webm': dataUrl('audio/webm', WEBM) } });
   assert.equal(await U.audio.remove('line1', undefined), true);
-  assert.deepEqual(state.removes, ['/records/line1.webm'], 'exactly one DELETE');
-  assert.deepEqual(state.metas, ['/records/line1.webm'], 'legacy name is the only known name');
+  assert.deepEqual(state.removes, ['/records/line1.webm'], 'one direct DELETE');
+  assert.deepEqual(state.metas, [], 'zero metadata checks');
   assert.equal(state.cloud.size, 0);
 });
 
-test('B17 delete: nonexistent recording — 0 DELETEs, discovery reads counted', async () => {
+test('B17 delete: absent recording with known type — at most 2 requests, no scan', async () => {
   const typed = makeApp();
   assert.equal(await typed.U.audio.remove('line1', 'audio/mp4'), true, 'already gone is success');
-  assert.deepEqual(typed.state.removes, [], 'zero DELETEs for a recording that does not exist');
-  assert.equal(typed.state.metas.length, 11,
-    'known names miss, so the remaining supported extensions are checked by metadata only');
-  assert.equal(new Set(typed.state.metas).size, 11, 'each supported extension checked once');
+  assert.deepEqual(typed.state.removes, ['/records/line1.webm', '/records/line1.m4a'],
+    'writer name, then the other known name only on notfound');
+  assert.deepEqual(typed.state.metas, [], 'zero metadata checks (was 11)');
 
-  const legacy = makeApp();
-  assert.equal(await legacy.U.audio.remove('line1', undefined), true);
-  assert.deepEqual(legacy.state.removes, [], 'zero DELETEs');
-  assert.equal(legacy.state.metas.length, 11, 'full metadata discovery, still no DELETE');
+  const webm = makeApp();
+  assert.equal(await webm.U.audio.remove('line1', 'audio/webm'), true);
+  assert.deepEqual(webm.state.removes, ['/records/line1.webm'], 'known WebM absent: 1 request');
+  assert.deepEqual(webm.state.metas, []);
 });
 
-test('B17 delete: typed file whose line lost its type is still found and deleted once', async () => {
+test('B17 delete: copy under the other known name (across the gate flip) is still removed', async () => {
+  const { U, state } = makeApp({ cloud: { '/records/line1.m4a': dataUrl('audio/mp4', MP4) } });
+  assert.equal(await U.audio.remove('line1', 'audio/mp4'), true);
+  assert.deepEqual(state.removes, ['/records/line1.webm', '/records/line1.m4a'],
+    'notfound on the writer name falls through to the typed name');
+  assert.deepEqual(state.metas, [], 'still no discovery checks');
+  assert.equal(state.cloud.size, 0);
+});
+
+test('B17 delete: typed file whose line lost its type is still found (discovery only then)', async () => {
   const { U, state } = makeApp({ cloud: { '/records/line1.m4a': dataUrl('audio/mp4', MP4) } });
   assert.equal(await U.audio.remove('line1', undefined), true);
-  assert.deepEqual(state.removes, ['/records/line1.m4a'],
-    'discovery finds the orphan typed file; exactly one DELETE');
-  assert.equal(state.metas.length, 11, 'known legacy name missed, so all extensions were checked by metadata');
+  assert.deepEqual(state.removes, ['/records/line1.webm', '/records/line1.m4a'],
+    'legacy DELETE misses, discovery finds the orphan, one DELETE removes it');
+  assert.equal(state.metas.length, 10, 'metadata checks only in the lost-type case');
   assert.equal(state.cloud.size, 0);
 });
 
-test('B17 delete: typed and legacy copies both present — DELETE only those two', async () => {
-  const { U, state } = makeApp({ cloud: {
-    '/records/line1.m4a': dataUrl('audio/mp4', MP4),
-    '/records/line1.webm': dataUrl('audio/mp4', MP4),
-  } });
-  assert.equal(await U.audio.remove('line1', 'audio/mp4'), true);
-  assert.deepEqual(state.removes, ['/records/line1.m4a', '/records/line1.webm'],
-    'one DELETE per existing copy, none for absent extensions');
-  assert.equal(state.metas.length, 2, 'no wider discovery once known copies exist');
-  assert.equal(state.cloud.size, 0);
+test('B17 delete: absent recording with lost type — bounded discovery, no blind DELETEs', async () => {
+  const { U, state } = makeApp();
+  assert.equal(await U.audio.remove('line1', undefined), true, 'already gone is success');
+  assert.deepEqual(state.removes, ['/records/line1.webm'], 'only the legacy DELETE is attempted');
+  assert.equal(state.metas.length, 10,
+    'the other supported extensions are checked by metadata only (no listing API exists)');
 });
 
-test('B17 delete: discovery failure issues no DELETE and reports failure', async () => {
+test('B17 delete: DELETE failure reports failure and keeps the recording', async () => {
+  const { U, state } = makeApp({
+    cloud: { '/records/line1.webm': dataUrl('audio/mp4', MP4) },
+    removeError: 'network',
+  });
+  assert.equal(await U.audio.remove('line1', 'audio/mp4'), false,
+    'a failed DELETE does not claim success');
+  assert.deepEqual(state.removes, ['/records/line1.webm'], 'one attempt, no discovery fallback');
+  assert.deepEqual(state.metas, []);
+  assert.equal(state.cloud.size, 1, 'the recording is left in place');
+});
+
+test('B17 delete: discovery failure (lost type) reports failure, orphan kept', async () => {
   const { U, state } = makeApp({
     cloud: { '/records/line1.m4a': dataUrl('audio/mp4', MP4) },
     metaError: 'network',
   });
-  assert.equal(await U.audio.remove('line1', 'audio/mp4'), false,
+  assert.equal(await U.audio.remove('line1', undefined), false,
     'cannot prove what exists, so deletion does not claim success');
-  assert.deepEqual(state.removes, [], 'zero DELETEs when discovery fails');
-  assert.equal(state.cloud.size, 1, 'the recording is left in place');
+  assert.deepEqual(state.removes, ['/records/line1.webm'], 'no DELETE for unproven names');
+  assert.equal(state.cloud.size, 1, 'the orphan is left in place');
 });

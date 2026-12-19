@@ -67,9 +67,17 @@
     return h === String(m.hash).toLowerCase();
   }
 
-  /* Write to one store and check the copy: by hash when the upload answer carries one (no download), else by reading it back. */
+  /* Write to one store and check the copy: by hash when the upload answer carries one (no download), else by reading it back.
+     Once the new copy is verified, any stale copy under the other known name
+     (typed vs legacy .webm) is deleted in the same store: readers prefer the
+     typed name, so a leftover typed copy would shadow a new legacy-named
+     write (and a leftover legacy copy would outlive a typed write). This
+     keeps the invariant remove() relies on — at most one known-name copy
+     per store — so deletion needs no discovery round. A cleanup failure
+     throws, keeping the waiting copy for a retry instead of silently
+     leaving the stale copy in charge. */
   async function put(R, id, data) {
-    var p = writePath(id, U.blob.mimeOf(data)), m;   /* gated: legacy name until the reader is live */
+    var mime = U.blob.mimeOf(data), p = writePath(id, mime), m;   /* gated: legacy name until the reader is live */
     try { m = await R.api.upload(p, data, null); }
     catch (e) {
       if (e.kind !== 'conflict') throw e;                    /* already there: replace it */
@@ -77,19 +85,42 @@
       m = await R.api.upload(p, data, mm && mm.rev);
     }
     var hm = await hashMatch(R, m, data);
-    if (hm === true) return;
     if (hm === false) throw new Error('Upload check failed');
-    var back = await R.api.download(p);
-    if (!same(back.text, data)) throw new Error('Upload check failed');
+    if (hm !== true) {
+      var back = await R.api.download(p);
+      if (!same(back.text, data)) throw new Error('Upload check failed');
+    }
+    var known = knownPaths(id, mime);
+    for (var i = 0; i < known.length; i++) {
+      if (known[i] === p) continue;
+      try { await R.api.remove(known[i], null); }
+      catch (e) { if (e.kind !== 'notfound') throw e; }       /* notfound: no stale copy, the normal case */
+    }
   }
 
   function waiting() { return store.queueAll().then(function (a) { return a.filter(function (x) { return x.nid; }); }); }
+  /* The newest waiting copy of a recording (queue order is arrival order):
+     an older duplicate must never be played or exported over a re-record. */
+  function newestWaiting(id) {
+    return waiting().then(function (a) {
+      var hit = null;
+      a.forEach(function (x) { if (x.nid === id) hit = x; });
+      return hit;
+    });
+  }
 
   async function moveOld() {
     /* Only supported audio extensions migrate; anything else is left alone. */
     var old = (await store.list('/records/')).filter(function (r) { return U.blob.mimeForPath(r.path) && !r.deleted && r.content; });
+    var queued = {};
+    (await waiting()).forEach(function (x) { queued[x.nid] = 1; });
     for (var i = 0; i < old.length; i++) {
       var id = old[i].path.replace(/^.*\//, '').replace(/\.[a-z0-9]+$/i, '');
+      /* A copy already waiting is newer than this leftover from an older
+         version: migrating the leftover behind it would upload it last and
+         overwrite the new recording. Drop the leftover instead. */
+      if (queued[id]) { await store.remove(old[i].path); continue; }
+      queued[id] = 1;
       /* A valid data URL is preserved exactly as stored — the legacy .webm
          name must not relabel MP4 bytes. Only a copy with no usable type is
          typed, from its bytes first, then its extension. */
@@ -122,7 +153,16 @@
   /* One round: move old audio into the waiting list, upload everything that waits.  */
   async function round() {
     await moveOld();
-    var items = await waiting(), rs = liveStores();
+    /* One waiting copy per recording: when duplicates exist (a re-record, an
+       import over a waiting copy), only the newest uploads — uploading an
+       older duplicate after it would overwrite the new recording. Older
+       duplicates are dropped once the newest is verified in the cloud. */
+    var all = await waiting(), items = [], stale = {}, seen = {};
+    for (var k = all.length - 1; k >= 0; k--) {
+      if (seen[all[k].nid]) (stale[all[k].nid] = stale[all[k].nid] || []).push(all[k]);
+      else { seen[all[k].nid] = 1; items.unshift(all[k]); }
+    }
+    var rs = liveStores();
     items.forEach(function (x) { pend[x.nid] = 1; });
     for (var i = 0; i < items.length; i++) {
       var it = items[i], ok = rs.length > 0 && !anyPaused();
@@ -131,14 +171,24 @@
         try { await put(rs[j], it.nid, it.data); }
         catch (e) { ok = false; errs[it.nid] = 'Not uploaded yet: ' + (e.kind === 'network' ? 'no connection' : e.message) + '. Kept on this phone.'; }
       }
-      if (ok) { await store.queueRemove(it.id); delete errs[it.nid]; delete pend[it.nid]; }
+      if (ok) {
+        await store.queueRemove(it.id);
+        var dup = stale[it.nid] || [];
+        for (var d = 0; d < dup.length; d++) await store.queueRemove(dup[d].id);
+        delete errs[it.nid]; delete pend[it.nid];
+      }
     }
   }
 
   var A = U.audio = {
     /* Keep the audio on the device and return at once; the upload and check run in the background. */
     save: async function (id, data) {
+      /* A re-record supersedes any copy still waiting for the same line:
+         add the new copy first, then drop the older waiting ones so they
+         can never upload over it. */
+      var old = (await waiting()).filter(function (x) { return x.nid === id; });
       await store.addQueue({ nid: id, data: data });
+      for (var i = 0; i < old.length; i++) await store.queueRemove(old[i].id);
       pend[id] = 1;
       A.flush();
     },
@@ -148,13 +198,15 @@
     /* The recording as a data URL (waiting copy first, else the cloud), or null.
        Used by Backup's include-recordings export; never deletes anything. */
     fetchData: async function (id, mime) {
-      var w = (await waiting()).filter(function (x) { return x.nid === id; })[0];
+      var w = await newestWaiting(id);
       var data = w && w.data;
       if (!data) {
+        /* Name precedence beats store order: a typed copy in any store wins
+           over a stale legacy copy in an earlier store. */
         var rs = liveStores(), ps = paths(id, mime);
-        for (var i = 0; i < rs.length && !data; i++) {
-          for (var j = 0; j < ps.length && !data; j++) {
-            try { data = (await rs[i].api.download(ps[j])).text; } catch (e) { /* try the next name/store */ }
+        for (var j = 0; j < ps.length && !data; j++) {
+          for (var i = 0; i < rs.length && !data; i++) {
+            try { data = (await rs[i].api.download(ps[j])).text; } catch (e) { /* try the next store/name */ }
           }
         }
       }
@@ -189,17 +241,21 @@
 
     /* A blob URL of the audio, or null with a reason in note(id). */
     url: async function (id, mime) {
-      var w = (await waiting()).filter(function (x) { return x.nid === id; })[0];
+      var w = await newestWaiting(id);
       var data = w && w.data;
       if (!data) {
-        var rs = liveStores(), ps = paths(id, mime), why = rs.length ? 'Could not load the audio.' : 'Connect Dropbox or OneDrive to play it.';
-        for (var i = 0; i < rs.length && !data; i++) {
-          for (var j = 0; j < ps.length && !data; j++) {
+        /* Name precedence beats store order, as in fetchData. */
+        var rs = liveStores(), ps = paths(id, mime), why = rs.length ? 'Could not load the audio.' : 'Connect Dropbox or OneDrive to play it.', offline = false;
+        for (var j = 0; j < ps.length && !data; j++) {
+          for (var i = 0; i < rs.length && !data; i++) {
             try { data = (await rs[i].api.download(ps[j])).text; }
-            catch (e) { why = e.kind === 'network' ? 'No connection. The audio is in your cloud.' : e.kind === 'notfound' ? 'The audio is not in your cloud.' : 'Could not load the audio.'; }
+            catch (e) {
+              if (e.kind === 'network') offline = true;
+              why = e.kind === 'notfound' ? 'The audio is not in your cloud.' : 'Could not load the audio.';
+            }
           }
         }
-        if (!data) { errs[id] = why; return null; }
+        if (!data) { errs[id] = offline ? 'No connection. The audio is in your cloud.' : why; return null; }
       }
       delete errs[id];
       /* Play as what it was recorded as: the line's supported type wins, then
@@ -217,29 +273,50 @@
       for (var i = 0; i < q.length; i++) await store.queueRemove(q[i].id);
       var rs = liveStores(), ok = !anyPaused();
       for (var j = 0; j < rs.length; j++) {
-        /* Discovery is separated from deletion: metadata first, and a DELETE
-           is issued only for a file that is actually there — never one blind
-           DELETE per supported extension. The known names (typed + legacy
-           .webm) are checked first; only when neither exists are the
-           remaining supported extensions checked, so a typed file whose
-           line lost its type is still found and removed. A discovery
-           failure means existence is unproven: no DELETE for that name and
-           the removal reports failure, so nothing is silently left behind
-           or claimed deleted. */
-        var found = [], checked = {}, api = rs[j].api;
-        var check = async function (list) {
-          for (var k = 0; k < list.length; k++) {
-            if (checked[list[k]]) continue;
-            checked[list[k]] = 1;
-            try { if (await api.meta(list[k])) found.push(list[k]); }
-            catch (e) { if (e.kind !== 'notfound') ok = false; }
+        var api = rs[j].api;
+        if (U.blob.supportedMime(mime)) {
+          /* Type known from the line: no discovery round. put() keeps at
+             most one known-name copy per store, and the current writer's
+             name is where the normal case lives, so one direct DELETE is
+             the whole cost; notfound there means the copy sits under the
+             other known name (written across the gate flip) or is absent,
+             and only then is that second name tried — absent is proven in
+             at most 2 requests, never a scan of every extension. A real
+             failure (network, server) reports failure with the waiting
+             copy restored below, exactly as a discovery failure did. */
+          var names = [writePath(id, mime)].concat(knownPaths(id, mime).filter(function (p) { return p !== writePath(id, mime); }));
+          for (var k = 0; k < names.length; k++) {
+            try { await api.remove(names[k], null); break; }   /* deleted: done in one request */
+            catch (e) {
+              if (e.kind === 'notfound') continue;             /* try the other known name, else already gone */
+              ok = false; break;
+            }
           }
-        };
-        await check(knownPaths(id, mime));
-        if (!found.length) await check(paths(id, mime));
-        for (var k = 0; k < found.length; k++) {
-          try { await api.remove(found[k], null); }
-          catch (e) { if (e.kind !== 'notfound') ok = false; }   /* notfound: already gone between check and delete */
+        } else {
+          /* Type lost from the line: the legacy name is deleted directly
+             (one request, the legacy normal case). Only when it is absent
+             could a typed orphan remain, and finding it among the other
+             supported extensions is the one case that still needs metadata
+             discovery — bounded to those extensions, DELETE only for a
+             file metadata proves exists, and a discovery failure reports
+             failure instead of claiming the recording is gone. */
+          var legacyGone = false;
+          try { await api.remove('/records/' + id + '.webm', null); }
+          catch (e) {
+            if (e.kind === 'notfound') legacyGone = true;
+            else ok = false;
+          }
+          if (legacyGone) {
+            var rest = paths(id, mime).filter(function (p) { return p !== '/records/' + id + '.webm'; });
+            for (var m = 0; m < rest.length; m++) {
+              var exists = false;
+              try { exists = !!(await api.meta(rest[m])); }
+              catch (e) { if (e.kind !== 'notfound') ok = false; }
+              if (!exists) continue;
+              try { await api.remove(rest[m], null); }
+              catch (e) { if (e.kind !== 'notfound') ok = false; }
+            }
+          }
         }
       }
       if (!ok) {
