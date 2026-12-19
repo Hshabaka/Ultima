@@ -280,10 +280,12 @@
      still downscales through the fallback, while a 500 MiB file whose
      header claims a small image is refused after the header slice,
      with no full read. The decoded bitmap is bounded too: at most
-     8192x8192 pixels (256 MiB of RGBA) in the fallback, whatever the
-     file size, so a tiny file claiming huge dimensions is refused
-     before decode. The createImageBitmap path is unchanged and has
-     neither bound. */
+     8192x8192 pixels (256 MiB of RGBA) in the fallback. Both bounds
+     apply only when a downscale is actually needed, i.e. the file is
+     over the stored limit: a file that already fits is kept
+     byte-for-byte with no decode and no dimension refusal, however
+     wide it is (a valid 70000x23 PNG can compress to a few KB). The
+     createImageBitmap path is unchanged and has neither bound. */
   var HEADER_SLICE = 65536;
   var MAX_DECODE_PIXELS = 8192 * 8192;
   var MAX_DECODE_DIM = 65535;
@@ -404,25 +406,26 @@
   }
 
   /* Legacy shrink path, for when createImageBitmap is absent or rejects
-     an image the HTML image decoder can still handle (e.g. BMP): gate on
-     the header slice, then read the file as a data URL and shrink
-     through an <img>. An image that turns out undecodable here is kept
-     as picked only if it already fits; one whose header cannot be
-     parsed is kept only if it fits, and refused unread over the limit. */
+     an image the HTML image decoder can still handle (e.g. BMP). A file
+     that already fits the stored limit needs no downscale, so it is
+     kept byte-for-byte as picked: no header gate, no decode, and no
+     refusal for its dimensions. Only an over-limit file is gated on
+     the header slice, then read as a data URL and shrunk through an
+     <img>; one whose header cannot be parsed, or that turns out
+     undecodable here, is refused over the limit. */
   async function readPickedLegacy(file) {
+    if (dataUrlLength(file) <= MEDIA_LIMIT) {
+      return { name: file.name, mime: file.type, data: await readAsDataUrl(file) };
+    }
     var info = null;
     try { info = await imageHeader(file); } catch (e) { info = null; }
-    if (info) {
-      if (info.w > MAX_DECODE_DIM || info.h > MAX_DECODE_DIM || info.w * info.h > MAX_DECODE_PIXELS) throw mediaTooBig();
-      if (file.size > info.maxBytes && dataUrlLength(file) > MEDIA_LIMIT) throw mediaTooBig();
-    } else if (dataUrlLength(file) > MEDIA_LIMIT) throw mediaTooBig();
+    if (!info) throw mediaTooBig();
+    if (info.w > MAX_DECODE_DIM || info.h > MAX_DECODE_DIM || info.w * info.h > MAX_DECODE_PIXELS) throw mediaTooBig();
+    if (file.size > info.maxBytes) throw mediaTooBig();
     var url = await readAsDataUrl(file);
     return new Promise(function (resolve, reject) {
       var im = new Image();
-      im.onerror = function () {
-        if (url.length > MEDIA_LIMIT) { reject(mediaTooBig()); return; }
-        resolve({ name: file.name, mime: file.type, data: url });
-      };
+      im.onerror = function () { reject(mediaTooBig()); };
       im.onload = function () {
         try {
           var w = im.naturalWidth, h = im.naturalHeight, k = Math.min(1, SHRINK_MAX / Math.max(w, h));
