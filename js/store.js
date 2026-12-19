@@ -199,17 +199,21 @@
 
   /* A selected Outline move checks the current node set and writes every moved
      root in one transaction. A failed write must leave all parents as they were. */
-  async function moveOutlineNodes(update) {
+  async function moveOutlineNodes(update, tabsPath) {
     var db = await open();
     return new Promise(function (resolve, reject) {
       var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
-      var request = files.getAll(IDBKeyRange.bound('/nodes/', '/nodes/\uffff')), result, failure;
-      request.onsuccess = function () {
+      var request = files.getAll(IDBKeyRange.bound('/nodes/', '/nodes/\uffff'));
+      var tabs = tabsPath && files.get(keyOf(tabsPath)), left = tabs ? 2 : 1, result, failure;
+      function ready() {
+        if (--left) return;
         try {
-          result = update(request.result.map(norm));
+          result = update(request.result.map(norm), tabs && tabs.result ? norm(tabs.result) : null);
           result.records.forEach(function (r) { files.put(r); });
         } catch (e) { failure = e; tx.abort(); }
-      };
+      }
+      request.onsuccess = ready;
+      if (tabs) tabs.onsuccess = ready;
       tx.oncomplete = function () { resolve(result.moves); };
       tx.onabort = function () {
         if (failure && failure.kind === 'move-stale') return reject(failure);
