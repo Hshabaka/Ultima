@@ -402,6 +402,7 @@ test('B14 rework#2: Downloaded on this device shows version and opens the preser
   h.U.tree = { load: async () => ({ bin: () => [] }) };
   h.U.format = { newerIn: () => [] };
   h.U.data = { snapshot: async () => ({ files: [] }) };
+  h.U.store.listMeta = async () => []; // this Downloads fixture has no pending purge journals
   h.U.tags = { tpath: id => '/tags/' + id };
   runInNewContext(readFileSync(new URL('../js/bin.js', import.meta.url), 'utf8'), h.context);
   const box = new h.El('div');
