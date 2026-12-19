@@ -7,8 +7,8 @@ this branch, per the C19 assignment scope.
 ## What this slice adds
 
 - `build/build-checks.mjs` — standalone, dependency-free, no network.
-  It reads the shipped set from `files.json` (the same list the service
-  worker precaches) and checks:
+  It reads the HTML/CSS/manifest set from `files.json` (the same list the
+  service worker precaches) and checks:
   - `[html]` structure of the shipped HTML (`index.html` via `./`, plus
     `viewer.html`): doctype, single html/head/body, lang, charset within
     the first 1024 bytes, viewport, title, tag balance, duplicate ids,
@@ -20,15 +20,21 @@ this branch, per the C19 assignment scope.
     resources.
   - `[manifest]` structure of `manifest.webmanifest`: valid JSON, name,
     start_url inside scope, valid display/orientation/colors, icons with
-    valid sizes/type/purpose, data-URI icons really decode to PNGs of the
-    declared dimensions, at least one 512px icon.
-  - `[size]` a size snapshot of all 57 shipped/publish files (raw + gzip
-    bytes) for tracking. It fails only on a missing or empty shipped
-    file; there is deliberately no size budget yet.
-- `build/build-checks.test.mjs` — 9 tests: the current shipped build
-  passes, the snapshot is complete, and a deliberately broken synthetic
-  sample per category (html/css/manifest/size) fails with a clear
-  `[category]` message. Broken samples live in temp directories only.
+    valid sizes/type/purpose and a string `src`, data-URI icons really
+    decode to complete PNGs (truncated icons are rejected, not just
+    header-checked) of the declared dimensions, at least one 512px icon.
+  - `[size]` a size snapshot of the actual Pages artifact (raw + gzip
+    bytes) for tracking: the `cache` paths plus every `serve` destination
+    in `build/published-files.json` (C18) — 59 files, including the two
+    historical evidence paths `js/vendor/VENDOR.md` and `build/files.py`
+    that the precache list alone drops. It fails only on a missing or
+    empty artifact file; there is deliberately no size budget yet.
+- `build/build-checks.test.mjs` — 13 tests: the current shipped build
+  passes, the snapshot is exactly the artifact list, and deliberately
+  broken synthetic samples per category (html/css/manifest/size —
+  including a non-string icon `src`, truncated PNG icons, and a missing
+  artifact evidence file) fail with a clear `[category]` message.
+  Broken samples live in temp directories only.
   Because CI already runs `node --test build/*.test.mjs`, these tests
   would run in CI as soon as this branch is merged, with no workflow
   change at all.
@@ -54,8 +60,11 @@ It adds one explicit step to the `check` job in
 Value over the tests alone: the per-file size snapshot lands in every CI
 log, so size drift is visible run over run, and a structural break fails
 with its `[category]` message even if the test file is ever excluded.
-Verified with `git apply --check` against the workflow on the base
-commit; apply with `git apply build/c19-ci-proposal.patch` when approved.
+Updated to the C18 base (the workflow step after the unit tests is now
+`python3 build/release_manifest.py --check`) and verified with
+`git apply --check` against `.github/workflows/check.yml` on main
+`1f6a396` (C18 in `9a0fe34`); still **not applied**. Apply with
+`git apply build/c19-ci-proposal.patch` when approved.
 
 ## Still open in C19 (not this slice)
 

@@ -5,13 +5,22 @@
 //              entry in files.json, plus every shipped *.html)
 //   [css]      structure of the shipped CSS files
 //   [manifest] structure of the shipped web app manifest, including that
-//              data-URI PNG icons really are PNGs of the declared size
-//   [size]     a size snapshot of every shipped file (raw + gzip bytes) for
-//              tracking; it fails only when a shipped file is missing or
-//              empty, never on growth (there is no size budget yet)
+//              data-URI PNG icons really are complete PNGs (not truncated)
+//              of the declared size
+//   [size]     a size snapshot of every file in the actual Pages artifact
+//              (raw + gzip bytes) for tracking; it fails only when an
+//              artifact file is missing or empty, never on growth (there
+//              is no size budget yet)
 //
-// The shipped set is read from files.json, the same list the service worker
-// precaches, so the checks cover exactly what is published. Nothing here
+// The HTML/CSS/manifest set is read from files.json, the same list the
+// service worker precaches. The size snapshot instead uses the actual
+// artifact file list from build/published-files.json (C18): its "cache"
+// paths plus every "serve" destination, which includes the two historical
+// evidence paths (js/vendor/VENDOR.md and build/files.py) that the
+// precache list alone drops — 59 files on the C18 base, not 57. Only a
+// tree without build/published-files.json (pre-C18, or a synthetic
+// fixture) falls back to the precache list plus sw.js and files.json.
+// Nothing here
 // changes app behaviour or any publish file, and build/ is excluded from
 // files.json, so adding these scripts does not alter the release.
 //
@@ -284,12 +293,51 @@ const ORIENTATIONS = new Set(['any', 'natural', 'landscape', 'landscape-primary'
   'landscape-secondary', 'portrait', 'portrait-primary', 'portrait-secondary']);
 const ICON_PURPOSES = new Set(['any', 'maskable', 'monochrome']);
 
-// Width/height from a PNG IHDR, or null when the bytes are not a PNG.
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+const crc32 = bytes => {
+  let crc = 0xffffffff;
+  for (const b of bytes) crc = CRC_TABLE[(crc ^ b) & 0xff] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+};
+
+// Width/height of a complete PNG, or null when the bytes are not one.
+// The whole chunk stream is walked — IHDR first, at least one IDAT, IEND
+// last with nothing after it, every chunk fully inside the buffer with a
+// matching CRC — so a truncated icon (header-only, cut mid-IDAT, missing
+// IEND) is rejected instead of passing on its header alone.
 function pngSize(bytes) {
   const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-  if (bytes.length < 24 || sig.some((b, i) => bytes[i] !== b)) return null;
-  if (bytes.toString('ascii', 12, 16) !== 'IHDR') return null;
-  return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
+  if (bytes.length < 8 || sig.some((b, i) => bytes[i] !== b)) return null;
+  let offset = 8, size = null, seenIdat = false, seenIend = false;
+  while (offset < bytes.length) {
+    if (bytes.length - offset < 8) return null; // no room for length + type
+    const length = bytes.readUInt32BE(offset);
+    const type = bytes.toString('ascii', offset + 4, offset + 8);
+    if (!/^[A-Za-z]{4}$/.test(type)) return null;
+    // Chunk data plus its 4 CRC bytes must lie inside the buffer.
+    if (length > bytes.length - offset - 12) return null;
+    const dataStart = offset + 8, dataEnd = dataStart + length;
+    if (crc32(bytes.subarray(offset + 4, dataEnd)) !== bytes.readUInt32BE(dataEnd))
+      return null;
+    if (size === null) {
+      if (type !== 'IHDR' || length !== 13) return null;
+      size = { width: bytes.readUInt32BE(dataStart), height: bytes.readUInt32BE(dataStart + 4) };
+      if (!size.width || !size.height) return null;
+    } else if (type === 'IHDR') return null;
+    if (type === 'IDAT') seenIdat = true;
+    offset = dataEnd + 4;
+    if (type === 'IEND') {
+      if (length !== 0) return null;
+      seenIend = true;
+      break;
+    }
+  }
+  if (!size || !seenIdat || !seenIend || offset !== bytes.length) return null;
+  return size;
 }
 
 // exists(relPath) is optional; when given, local icon files must exist.
@@ -325,7 +373,6 @@ export function checkManifest(file, text, exists = null) {
   m.icons.forEach((icon, n) => {
     const label = `icons[${n}]`;
     if (!icon || typeof icon !== 'object') { fail(`${label} must be an object`); return; }
-    if (!icon.src) { fail(`${label} has no "src"`); return; }
     if (icon.type !== undefined && !/^image\//.test(icon.type))
       fail(`${label} "type" is "${icon.type}", expected an image type`);
     for (const purpose of String(icon.purpose || 'any').split(/\s+/))
@@ -340,11 +387,15 @@ export function checkManifest(file, text, exists = null) {
       }
     }
     for (const d of declared) largest = Math.max(largest, d.width, d.height);
+    if (typeof icon.src !== 'string' || !icon.src) {
+      fail(`${label} "src" must be a non-empty string, got ${Array.isArray(icon.src) ? 'array' : typeof icon.src}`);
+      return;
+    }
     const dataPng = /^data:image\/png;base64,([A-Za-z0-9+/=\s]+)$/.exec(icon.src);
     if (icon.src.startsWith('data:')) {
       if (!dataPng) { fail(`${label} "src" is a data URI but not data:image/png;base64`); return; }
       const actual = pngSize(Buffer.from(dataPng[1], 'base64'));
-      if (!actual) { fail(`${label} data URI does not decode to a PNG`); return; }
+      if (!actual) { fail(`${label} data URI does not decode to a complete PNG (truncated or malformed)`); return; }
       if (declared.length && !declared.some(d => d.width === actual.width && d.height === actual.height))
         fail(`${label} declares sizes "${icon.sizes}" but the PNG is actually ${actual.width}x${actual.height}`);
     } else if (/^https?:/i.test(icon.src)) {
@@ -377,6 +428,50 @@ export function shippedFiles(root) {
   return found.sort();
 }
 
+// The actual Pages artifact file list (C18): build/published-files.json
+// "cache" paths (destination = source) plus its "serve" mapping
+// (destination -> source), evidence paths included. Returns entries of
+// { file, source, required }; problems are reported as [size] errors.
+// A tree without that config (pre-C18 or a synthetic fixture) falls back
+// to the precache list plus sw.js and files.json, as before.
+export function artifactEntries(root, shipped, errors = []) {
+  const configPath = join(root, 'build', 'published-files.json');
+  if (!existsSync(configPath))
+    return [...new Set([...shipped, 'sw.js', 'files.json'])]
+      .map(file => ({ file, source: file, required: shipped.includes(file) }));
+  let config;
+  try { config = JSON.parse(readFileSync(configPath, 'utf8')); }
+  catch (e) {
+    errors.push(`[size] build/published-files.json: invalid JSON (${e.message})`);
+    return [];
+  }
+  const cache = config && config.cache, serve = config && config.serve;
+  if (!Array.isArray(cache) || !cache.every(f => typeof f === 'string')
+      || !serve || typeof serve !== 'object' || Array.isArray(serve)
+      || !Object.values(serve).every(f => typeof f === 'string')) {
+    errors.push('[size] build/published-files.json: expected "cache" (array of paths) and "serve" (object mapping destination to source path)');
+    return [];
+  }
+  const entries = [
+    ...cache.map(file => ({ file, source: file, required: true })),
+    ...Object.entries(serve).map(([file, source]) => ({ file, source, required: true })),
+  ];
+  const seen = new Set();
+  return entries.filter(({ file, source }) => {
+    for (const path of [file, source])
+      if (!path || path.startsWith('/') || path.split('/').includes('..')) {
+        errors.push(`[size] build/published-files.json: artifact path "${path}" is not a relative path inside the tree`);
+        return false;
+      }
+    if (seen.has(file)) {
+      errors.push(`[size] build/published-files.json: artifact path "${file}" is listed more than once`);
+      return false;
+    }
+    seen.add(file);
+    return true;
+  });
+}
+
 export function runChecks(root) {
   const errors = [];
   const shipped = shippedFiles(root);
@@ -405,20 +500,17 @@ export function runChecks(root) {
   if (!css.length) errors.push('[css] no shipped CSS file found in files.json');
   if (!manifests.length) errors.push('[manifest] no shipped web manifest found in files.json');
 
-  // Size snapshot for tracking: every shipped file, plus the two publish
-  // files files.json does not list (the worker and the list itself).
+  // Size snapshot for tracking: every file in the actual Pages artifact
+  // (see artifactEntries), evidence paths included.
   const snapshot = [];
-  const seen = new Set();
-  for (const file of [...shipped, 'sw.js', 'files.json']) {
-    if (seen.has(file)) continue;
-    seen.add(file);
-    const path = join(root, file);
+  for (const { file, source, required } of artifactEntries(root, shipped, errors)) {
+    const path = join(root, source);
     if (!existsSync(path)) {
-      if (shipped.includes(file)) errors.push(`[size] ${file}: shipped file is missing`);
+      if (required) errors.push(`[size] ${file}: artifact file is missing`);
       continue;
     }
     const bytes = readFileSync(path);
-    if (bytes.length === 0) errors.push(`[size] ${file}: shipped file is empty (0 bytes)`);
+    if (bytes.length === 0) errors.push(`[size] ${file}: artifact file is empty (0 bytes)`);
     snapshot.push({ file, bytes: bytes.length, gzip: gzipSync(bytes).length });
   }
   snapshot.sort((a, b) => b.bytes - a.bytes);

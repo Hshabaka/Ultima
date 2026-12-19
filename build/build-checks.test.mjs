@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +17,7 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 // A real (tiny, solid) PNG of the requested size, generated in-test so the
 // manifest fixture carries no copied assets.
-function pngDataUri(width, height) {
+function pngBytes(width, height) {
   const crcTable = Array.from({ length: 256 }, (_, n) => {
     let c = n;
     for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
@@ -27,22 +27,23 @@ function pngDataUri(width, height) {
     const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
     let crc = 0xffffffff;
     for (const b of body) crc = crcTable[(crc ^ b) & 0xff] ^ (crc >>> 8);
-    const out = Buffer.alloc(8 + body.length + 4);
+    const out = Buffer.alloc(4 + body.length + 4);
     out.writeUInt32BE(data.length, 0);
     body.copy(out, 4);
-    out.writeUInt32BE((crc ^ 0xffffffff) >>> 0, 8 + body.length);
+    out.writeUInt32BE((crc ^ 0xffffffff) >>> 0, 4 + body.length);
     return out;
   };
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4);
   ihdr[8] = 8; ihdr[9] = 6; // 8-bit RGBA
   const raw = Buffer.alloc(height * (1 + width * 4));
-  const png = Buffer.concat([
+  return Buffer.concat([
     Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0)),
   ]);
-  return 'data:image/png;base64,' + png.toString('base64');
 }
+const pngDataUri = (width, height) =>
+  'data:image/png;base64,' + pngBytes(width, height).toString('base64');
 
 const healthy = () => ({
   'index.html': `<!doctype html>
@@ -73,6 +74,18 @@ const healthy = () => ({
   'files.json': JSON.stringify({
     v: 'sample', files: ['./', 'manifest.webmanifest', 'css/app.css', 'js/app.js'], sha256: {},
   }),
+  'sw.js': 'self.addEventListener("fetch", () => {});\n',
+  // Historical evidence paths: in the artifact, not in the precache list.
+  'js/vendor/VENDOR.md': 'Vendored sample.\n',
+  'build/files.py': '# historical evidence sample\n',
+  // The actual artifact list (C18 shape): cache + serve, evidence included.
+  'build/published-files.json': JSON.stringify({
+    cache: ['manifest.webmanifest', 'css/app.css', 'js/app.js'],
+    serve: {
+      'index.html': 'index.html', 'sw.js': 'sw.js', 'files.json': 'files.json',
+      'js/vendor/VENDOR.md': 'js/vendor/VENDOR.md', 'build/files.py': 'build/files.py',
+    },
+  }),
 });
 
 // Build a temp tree from the healthy sample, apply one break, run checks.
@@ -99,7 +112,7 @@ test('C19: the current shipped build passes html, css, manifest and size checks'
   assert.deepEqual(result.checked.manifest, ['manifest.webmanifest']);
 });
 
-test('C19: the size snapshot covers every shipped file with raw and gzip bytes', () => {
+test('C19: the size snapshot covers every artifact file with raw and gzip bytes', () => {
   const result = runChecks(repoRoot);
   const byFile = new Map(result.sizes.map(s => [s.file, s]));
   for (const file of ['index.html', 'viewer.html', 'css/app.css', 'manifest.webmanifest', 'sw.js', 'files.json']) {
@@ -109,6 +122,31 @@ test('C19: the size snapshot covers every shipped file with raw and gzip bytes',
   assert.equal(result.totals.files, result.sizes.length);
   assert.equal(result.totals.bytes, result.sizes.reduce((n, s) => n + s.bytes, 0));
   assert.ok(result.totals.gzip < result.totals.bytes);
+  // On a C18 tree the snapshot is exactly the artifact list (cache + serve
+  // from build/published-files.json), evidence paths included — not the
+  // precache list, which drops js/vendor/VENDOR.md and build/files.py.
+  const configPath = join(repoRoot, 'build', 'published-files.json');
+  if (existsSync(configPath)) {
+    const config = JSON.parse(readFileSync(configPath, 'utf8'));
+    const artifact = [...config.cache, ...Object.keys(config.serve)];
+    assert.deepEqual([...byFile.keys()].sort(), [...artifact].sort());
+    assert.ok(byFile.has('js/vendor/VENDOR.md') && byFile.has('build/files.py'),
+      'snapshot dropped an evidence path');
+  }
+});
+
+test('C19: the synthetic snapshot uses the artifact list, evidence paths included', () => {
+  const result = brokenSample(() => {});
+  assert.deepEqual(result.errors, []);
+  // cache (3) + serve (5) = 8; the precache list alone would give 6.
+  assert.equal(result.totals.files, 8);
+  const files = result.sizes.map(s => s.file);
+  assert.ok(files.includes('js/vendor/VENDOR.md') && files.includes('build/files.py'));
+});
+
+test('C19: a missing artifact evidence file fails with a [size] message', () => {
+  const { errors } = brokenSample(files => { delete files['build/files.py']; });
+  assert.deepEqual(errors, ['[size] build/files.py: artifact file is missing']);
 });
 
 test('C19: a healthy synthetic sample passes every category', () => {
@@ -146,7 +184,47 @@ test('C19: broken manifest sample fails with a [manifest] message', () => {
 
 test('C19: broken size sample (empty shipped file) fails with a [size] message', () => {
   const { errors } = brokenSample(files => { files['js/app.js'] = ''; });
-  assert.deepEqual(errors, ['[size] js/app.js: shipped file is empty (0 bytes)']);
+  assert.deepEqual(errors, ['[size] js/app.js: artifact file is empty (0 bytes)']);
+});
+
+test('C19: a non-string icon src fails with a [manifest] message, not an exception', () => {
+  for (const src of [123, true, {}, [], null]) {
+    const manifest = JSON.stringify({
+      name: 'S', start_url: './', scope: './', display: 'standalone',
+      icons: [
+        { src, sizes: '512x512', type: 'image/png' },
+        { src: pngDataUri(512, 512), sizes: '512x512', type: 'image/png' },
+      ],
+    });
+    const errors = checkManifest('x.webmanifest', manifest);
+    assert.ok(errors.some(e => e.startsWith('[manifest] x.webmanifest: icons[0] "src" must be a non-empty string')),
+      `src=${JSON.stringify(src)}: expected a [manifest] src error, got: ${errors.join(' | ')}`);
+  }
+});
+
+test('C19: a truncated PNG icon fails with a [manifest] message', () => {
+  const full = pngBytes(512, 512);
+  const variants = {
+    'header only': full.subarray(0, 24),
+    'IHDR only, no IDAT/IEND': full.subarray(0, 33),
+    'cut mid-IDAT': full.subarray(0, full.length - 20),
+    'missing IEND': full.subarray(0, full.length - 12),
+  };
+  for (const [name, bytes] of Object.entries(variants)) {
+    const manifest = JSON.stringify({
+      name: 'S', start_url: './', scope: './', display: 'standalone',
+      icons: [{ src: 'data:image/png;base64,' + bytes.toString('base64'),
+        sizes: '512x512', type: 'image/png' }],
+    });
+    const errors = checkManifest('x.webmanifest', manifest);
+    assert.ok(errors.some(e => e.startsWith('[manifest]') && /does not decode to a complete PNG/.test(e)),
+      `${name}: expected a [manifest] truncated-PNG error, got: ${errors.join(' | ')}`);
+  }
+  // The complete PNG of the same size still passes.
+  assert.deepEqual(checkManifest('x.webmanifest', JSON.stringify({
+    name: 'S', start_url: './', scope: './', display: 'standalone',
+    icons: [{ src: pngDataUri(512, 512), sizes: '512x512', type: 'image/png' }],
+  })), []);
 });
 
 test('C19: checkers name the category for other structural breaks', () => {

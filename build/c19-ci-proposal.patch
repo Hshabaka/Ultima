@@ -7,5 +7,5 @@
 +      - name: shipped HTML/CSS/manifest structure and size snapshot (C19)
 +        run: node build/build-checks.mjs --sizes
        - name: files.json is current
-         run: python3 build/files.py --check
+         run: python3 build/release_manifest.py --check
        - name: every served file exists, is not empty and JS parses
