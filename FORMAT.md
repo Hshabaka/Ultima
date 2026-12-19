@@ -303,15 +303,13 @@ manifest `mime`, or the bytes themselves (old archives and legacy `.webm`
 files can hold AAC/MP4 with no type stored). Writers keep the legacy
 `.webm` cloud path and `.webm` archive entry names, carrying the actual
 type in `a.mime` / the manifest `mime` field, which older versions ignore;
-existing bytes are never renamed or relabeled in bulk. A verified write
-deletes any stale copy of the same recording under the other known name
-(typed vs legacy) in that store, and readers prefer the typed name across
-stores, so an old copy never shadows a new write; at most one known-name
-copy per store is the invariant that lets deletion with a known `a.mime`
-cost one direct DELETE (the other known name is tried only on notfound,
-proving absence in at most two requests). Only a line that lost its type
-falls back to metadata discovery over the remaining supported extensions.
-Step 2, only in a
+existing bytes are never renamed or relabeled in bulk. If both the typed
+and the legacy name of one recording exist in the cloud (one store or
+across stores), playback and export choose the copy with the newest store
+`modified` time as authoritative; when the copies cannot be ordered
+(equal or missing modified times) and their bytes differ, neither is
+played or exported and the conflict is surfaced instead. Reading never
+deletes the other copy — it stays until the user resolves it. Step 2, only in a
 later release once the step-1 reader is live everywhere the data may be
 opened: flip the writer gate (`WRITE_TYPED_PATHS` in `js/audio.js`, and the
 archive entry naming in `js/backup.js`) so new recordings get their typed
