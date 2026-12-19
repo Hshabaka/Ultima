@@ -19,8 +19,16 @@
 // the pointer unconditionally, so a staging cache this worker cannot classify
 // (never a known committed release, no claim) may be it still loading and is
 // preserved for a 24h first-sight grace before it counts as orphaned.
+// The confirmed current release also heals itself: if one of its entries
+// is missing or no longer matches the manifest digest, the next online
+// check downloads exactly the needed entries from that same version,
+// verifies each SHA-256 before storing any of them, and stores them
+// under the commit lock after re-checking the pointer. The pointer
+// never moves for a repair, so a failed or wrong-bytes download changes
+// nothing at all — surviving entries, the complete rollback and any
+// still-loading install cache all stay exactly as they were.
 // When a download replaced an older version, every open page hears { type: 'update-ready', v }
-// and shows a notice. Nothing is posted on the first install.
+// and shows a notice. Nothing is posted on the first install or a repair.
 'use strict';
 var PREFIX = 'ult-release-v2-', META = 'ult-release-pointer-v2';
 var CLAIM = 'ult-installing-', CLAIM_TTL = 5 * 60 * 1000;
@@ -207,6 +215,58 @@ async function cleanup(name, previousName, started) {
   } catch (e) { /* preservation above already happened this round */ }
 }
 
+/* Same-version self-heal for the confirmed current cache. Completeness
+   is presence plus the manifest digest, so a missing or damaged entry
+   is restored from the same version and nothing is considered valid
+   until its SHA-256 matches. All needed entries are downloaded and
+   verified before any is stored (all-or-nothing: a fetch failure or
+   hash mismatch stores nothing), and the store itself runs under the
+   same cross-worker commit lock as an install commit, after
+   re-checking that the pointer still names this cache — if another
+   worker confirmed a newer release meanwhile, the repair stands down
+   and stores nothing. The pointer is never written here, no staging
+   cache is created and cleanup does not run, so the rollback and any
+   still-loading install (cache + claim) are untouched either way.
+   Without Web Locks the pointer/cache re-check still runs immediately
+   before storing; only verified bytes are ever put. */
+async function repairSameVersion(list, pointer, key, name) {
+  var cache = await caches.open(name), needed = [];
+  for (var i = 0; i < list.files.length; i += 8) {
+    var checked = await Promise.all(list.files.slice(i, i + 8).map(async function (f) {
+      try {
+        var hit = await cache.match(url(f));
+        return hit && await digestHex(hit) === list.sha256[f] ? null : f;
+      } catch (e) { return f; }
+    }));
+    needed = needed.concat(checked.filter(Boolean));
+  }
+  if (!needed.length) return name;
+  var fetched = [];
+  for (var j = 0; j < needed.length; j += 8) {
+    var batch = await Promise.allSettled(needed.slice(j, j + 8).map(async function (f) {
+      var response = await fetch(url(f), { cache: 'reload', redirect: 'error' });
+      if (!response.ok) throw new Error(f + ' ' + response.status);
+      if (await digestHex(response.clone()) !== list.sha256[f]) {
+        throw new Error('Release file changed: ' + f);
+      }
+      return [f, response];
+    }));
+    var failed = batch.find(function (r) { return r.status === 'rejected'; });
+    if (failed) throw failed.reason;  /* nothing stored yet */
+    fetched = fetched.concat(batch.map(function (r) { return r.value; }));
+  }
+  async function store() {
+    var confirmed = await pointer.match(key);
+    var confirmedName = confirmed ? await confirmed.text() : null;
+    if (confirmedName !== name) return confirmedName;  /* superseded: stand down */
+    if (!await caches.has(name)) return confirmedName;  /* never recreate a removed cache */
+    for (var k = 0; k < fetched.length; k++) await cache.put(url(fetched[k][0]), fetched[k][1]);
+    return name;
+  }
+  var locks = commitLocks();
+  return locks ? locks.request(META + '-commit', store) : store();
+}
+
 function refresh() {
   if (!refreshing) refreshing = refreshOnce().finally(function () { refreshing = null; });
   return refreshing;
@@ -216,7 +276,12 @@ async function refreshOnce() {
   var list = await listing(), release = PREFIX + list.v + '-', pointer = await caches.open(META), key = url('__current-release__');
   var previous = await pointer.match(key), previousName = previous && await previous.text();
   if (previousName && previousName.startsWith(release) && await caches.has(previousName)) {
-    currentName = previousName;
+    /* Same version already confirmed: verify it is still complete and
+       heal any missing/damaged entry in place instead of assuming the
+       cache's existence means every file survived. A repair is not an
+       update, so replaced stays false and no notice is posted. */
+    var serving = await repairSameVersion(list, pointer, key, previousName);
+    if (serving && serving.startsWith(PREFIX) && await caches.has(serving)) currentName = serving;
     return { v: list.v, replaced: false };
   }
   var old = await caches.keys();
