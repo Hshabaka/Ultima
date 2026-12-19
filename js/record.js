@@ -57,7 +57,7 @@
       } catch (e) {
         try { mr = new MediaRecorder(stream); } catch (e2) { stream.getTracks().forEach(function (t) { t.stop(); }); return hooks.fail(); }
       }
-      var r = { id: node.id, mr: mr, stream: stream, chunks: [], t0: Date.now(), hooks: hooks, timer: null, settled: false };
+      var r = { id: node.id, fresh: !!node._new, mr: mr, stream: stream, chunks: [], t0: Date.now(), hooks: hooks, timer: null, settled: false };
       rec = r;
       mr.ondataavailable = function (e) { if (rec === r && !r.settled && e.data && e.data.size) r.chunks.push(e.data); };
       mr.onstop = function () { finish(r); };
@@ -78,7 +78,7 @@
     if (!blob.size || dur < 1) return hooks.fail();
     writing = true;
     U.blob.fromBlob(blob).then(function (dataUrl) {
-      return U.audio.save(id, dataUrl);
+      return U.audio.save(id, dataUrl, r.fresh);
     }).then(function () { return hooks.done({ dur: dur }); })
       .catch(function () { hooks.fail(); }).finally(function () { writing = false; });
   }
