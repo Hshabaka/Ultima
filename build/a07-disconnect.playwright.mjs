@@ -25,8 +25,8 @@ try {
     localStorage.setItem('ultima.dbx.token', JSON.stringify({ access: 'synthetic', exp: Date.now() + 3600000 }));
     localStorage.setItem('ultima.dbx.account', JSON.stringify(owner));
     await U.store.setMeta('account.dbx', owner);
-    await U.tree.patch('a07-edit', { title: 'Pending edit' });
-    await U.tree.patch('a07-delete', { title: 'Pending delete' });
+    await U.tree.createFromDraft('a07-edit', { title: 'Pending edit' });
+    await U.tree.createFromDraft('a07-delete', { title: 'Pending delete' });
     await U.store.mutateFile('/nodes/a07-delete.json', r => { r.revs.dbx = 'old'; r.sv.dbx = r.v; return r; });
     await U.data.remove('/nodes/a07-delete.json');
     await U.store.mutateFile('/nodes/a07-delete.json', r => { r.sv.od = r.v; return r; });

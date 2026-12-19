@@ -13,7 +13,7 @@ async function exercise([item,type],scenario){
   for(const p of [add,edit]){p.setDefaultTimeout(8500);p.on('pageerror',e=>errors.push(e.message));}
   const explicit=scenario!=='keep-current', contested=scenario.startsWith('review'), tag=item==='Create tag', verb=tag?'create tag':'apply '+item;
   await edit.goto(base.href);await edit.locator('#signin.on').waitFor();
-  await edit.evaluate(async()=>{await Ultima.tree.patch('style-fixture',{title:'Earlier demo title',order:1});await Ultima.tags.create({name:'Work fixture'});await Ultima.tags.tag('style-fixture',(await Ultima.tags.create({name:'Retained fixture'})).id);});
+  await edit.evaluate(async()=>{await Ultima.tree.createFromDraft('style-fixture',{title:'Earlier demo title',order:1});await Ultima.tags.create({name:'Work fixture'});await Ultima.tags.tag('style-fixture',(await Ultima.tags.create({name:'Retained fixture'})).id);});
   await add.goto(new URL('#/h/nd',base).href);await edit.goto(new URL('#/p/style-fixture',base).href);
   const title=add.locator('.oitem[data-id="style-fixture"] textarea.ltxt'),pageTitle=edit.getByRole('textbox',{name:'Page title'});
   const read=()=>edit.evaluate(async()=>{const U=Ultima,n=(await U.tree.load()).get('style-fixture'),d=await U.tags.dataOf('style-fixture');return {title:n.title,t:n.t,cb:n.cb,tags:d.tags.length,definitions:(await U.tags.list()).map(x=>x.name).sort(),v:(await U.store.get('/nodes/style-fixture.json')).v};});
@@ -56,7 +56,7 @@ async function atomicCreate(){
   await c.route('**/*',r=>new URL(r.request().url()).origin===base.origin&&r.request().method()==='GET'?r.continue():r.abort());
   await c.addInitScript(()=>{localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.od.token',JSON.stringify({access:'synthetic',exp:Date.now()+3600000}));});
   const p=await c.newPage();p.setDefaultTimeout(9000);await p.goto(base.href);await p.locator('#signin.on').waitFor();
-  await p.evaluate(async()=>{await Ultima.tree.patch('atomic-create',{title:'Earlier title',order:1});await Ultima.tags.tag('atomic-create',(await Ultima.tags.create({name:'Retained fixture'})).id);});
+  await p.evaluate(async()=>{await Ultima.tree.createFromDraft('atomic-create',{title:'Earlier title',order:1});await Ultima.tags.tag('atomic-create',(await Ultima.tags.create({name:'Retained fixture'})).id);});
   await p.goto(new URL('#/h/nd',base).href);
   const t=p.locator('.oitem[data-id=atomic-create] textarea.ltxt');await t.waitFor();
   const read=()=>p.evaluate(async()=>{const U=Ultima,n=(await U.tree.load()).get('atomic-create'),d=await U.tags.dataOf(n.id);return {title:n.title,tags:d.tags,defs:(await U.tags.list()).map(x=>[x.id,x.name])};});

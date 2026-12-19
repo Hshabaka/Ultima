@@ -32,7 +32,7 @@ try {
   if(process.env.SHOT)await p.screenshot({path:process.env.SHOT});
   await p.evaluate(()=>{window.breakPull.dbx=false;});const onlyOD=await run();assert.match(onlyOD.label,/OneDrive sign-in expired/);assert.doesNotMatch(onlyOD.label,/Dropbox/);
   await p.evaluate(()=>{window.breakPull.od=false;});const ok=await run();assert.match(ok.label,/^Synced/);assert.deepEqual(ok.errors,[]);
-  await p.evaluate(async()=>{await Ultima.tree.patch('a21-queued-note',{title:'Local synthetic note'});window.breakPush={dbx:true,od:true};});
+  await p.evaluate(async()=>{await Ultima.tree.createFromDraft('a21-queued-note',{title:'Local synthetic note'});window.breakPush={dbx:true,od:true};});
   const pushed=await run();console.log('double push:',pushed);assert.match(pushed.label,/Dropbox: no connection/);assert.match(pushed.label,/OneDrive: sign-in expired/);
   await p.evaluate(()=>{window.breakPush.od=false;});const onlyDBX=await run();assert.match(onlyDBX.label,/No connection to Dropbox/);assert.doesNotMatch(onlyDBX.label,/OneDrive/);
  } else { assert.doesNotMatch(both.label,/OneDrive/); }

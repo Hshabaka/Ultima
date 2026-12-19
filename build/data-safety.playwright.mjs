@@ -29,7 +29,7 @@ try {
   assert.equal(await b.evaluate(async () => JSON.parse(await window.Ultima.data.read('/nodes/a06-child.json')).parent), 'a06-parent');
   await b.evaluate(async () => {
     const U = window.Ultima;
-    await U.tree.patch('a06-parent', { title: 'Later parent' });
+    await U.tree.createFromDraft('a06-parent', { title: 'Later parent' });
     await U.data.change('/nodes/a06-child.json', text => JSON.stringify({ ...JSON.parse(text), title: 'Other tab edit' }));
   });
   const gated = await a.evaluate(async () => {
@@ -61,7 +61,7 @@ try {
   await a.evaluate(async () => {
     const U = window.Ultima;
     await U.store.clear();
-    await U.tree.patch('demo', { title: 'Base' });
+    await U.tree.createFromDraft('demo', { title: 'Base' });
   });
   await Promise.all([
     a.evaluate(() => window.Ultima.tree.patch('demo', { title: 'New title' })),
@@ -109,7 +109,7 @@ try {
     await U.store.clear();
     for (const id of ['work','other']) await U.data.save('/tags/' + id + '.json', JSON.stringify({v:1,id,name:id==='work'?'Demo cleanup':'Other',fields:[],views:[],deleted:false}));
     for (const id of ['after','before']) {
-      await U.tree.patch(id, {title:'Page ' + id});
+      await U.tree.createFromDraft(id, {title:'Page ' + id});
       await U.tags.saveData({id,tags:['work','other'],values:{work:{f:id},other:{keep:id}},_x:{future:'kept'}});
     }
     window.a13Review = await U.tags.reviewRemoval('work');

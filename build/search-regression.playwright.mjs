@@ -52,7 +52,7 @@ try {
         childdeleted: { parent: 'deleted', title: 'Hidden result child' },
         orphan: { parent: 'none', title: 'Hidden result orphan' }
       };
-      for (const [id, data] of Object.entries(rows)) await U.tree.patch(id, data);
+      for (const [id, data] of Object.entries(rows)) await U.tree.createFromDraft(id, data);
       for (const [id, name] of [['pic','Snowfield.png'],['paper','Voucher.pdf']]) {
         await U.data.save('/media/'+id+'.json', JSON.stringify({v:1, id, name, mime:'text/plain', data:'data:text/plain;base64,dGVzdA=='}));
       }
@@ -61,7 +61,7 @@ try {
         cloud:{ provider:'od', id:'cloud-proof', name:'Reservation itinerary.docx'}, proof:'paper', contact:'arabic'})) {
         await U.tags.setValue('triptask', d.id, id, value);
       }
-      await Promise.all(Array.from({ length: 105 }, (_, i) => U.tree.patch('long'+i, {title:'Overflow record '+i})));
+      await Promise.all(Array.from({ length: 105 }, (_, i) => U.tree.createFromDraft('long'+i, {title:'Overflow record '+i})));
       return d.id;
     });
     const search = p.getByRole('textbox', { name: title, exact: true }), results = p.locator('.srow');

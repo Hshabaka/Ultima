@@ -14,7 +14,7 @@ try{
   const explicit=mode.endsWith('own-title')||mode==='append-review'||mode==='append-abandon'||mode==='cancel-review';
   const shouldRefuseBlank=blank&&mode!=='blank-normal';const initial=blank?'':'Original demo title';
   await edit.goto(base.href);await edit.locator('#signin.on').waitFor();
-  await edit.evaluate(async initial=>{const U=Ultima;await U.tree.patch('src-ref',{title:initial,order:1});await U.tree.patch('reference-dest',{title:'Destination group',order:2});await U.tree.patch('reference-child',{title:'Selected reference',parent:'reference-dest',order:1});},initial);
+  await edit.evaluate(async initial=>{const U=Ultima;await U.tree.createFromDraft('src-ref',{title:initial,order:1});await U.tree.createFromDraft('reference-dest',{title:'Destination group',order:2});await U.tree.createFromDraft('reference-child',{title:'Selected reference',parent:'reference-dest',order:1});},initial);
   await add.goto(new URL('#/h/nd',base).href);await edit.goto(new URL('#/p/src-ref',base).href);
   const title=add.locator('.oitem[data-id="src-ref"] textarea.ltxt'), pageTitle=edit.getByRole('textbox',{name:'Page title'});
   assert.equal(await title.inputValue(),initial);
@@ -25,7 +25,7 @@ try{
   const replace=async value=>{await pageTitle.fill(value);await pageTitle.press('Enter');assert.equal(await edit.evaluate(()=>Ultima.outline.flushAndCheck()),true);assert.equal((await read()).title,value);};
   if(['append-keep','cancel-keep','append-review','append-abandon','cancel-review','blank-title'].includes(mode))await replace('Newer demo title');
   if(mode==='blank-tag')await edit.evaluate(async()=>{const U=Ultima,d=await U.tags.create({name:'New fixture tag'});await U.tags.tag('src-ref',d.id);});
-  if(mode==='blank-child')await edit.evaluate(()=>Ultima.tree.patch('new-child',{title:'New demo child',parent:'src-ref'}));
+  if(mode==='blank-child')await edit.evaluate(()=>Ultima.tree.createFromDraft('new-child',{title:'New demo child',parent:'src-ref'}));
   const initialVersion=(await read()).version;
   if(cancel)await add.keyboard.press('Escape');else {
    await picker.getByRole('textbox',{name:'Search pages'}).fill('Selected reference');

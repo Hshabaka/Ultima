@@ -10,7 +10,7 @@ async function exercise([first,second,mode]){
   await c.route('**/*',r=>new URL(r.request().url()).origin===base.origin&&r.request().method()==='GET'?r.continue():r.abort());
   await c.addInitScript(()=>{localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.od.token',JSON.stringify({access:'synthetic',exp:Date.now()+3600000}));});
   const a=await c.newPage(),b=await c.newPage(),errors=[];for(const p of [a,b]){p.setDefaultTimeout(9000);p.on('pageerror',e=>errors.push(e.message));}
-  await a.goto(base.href);await a.locator('#signin.on').waitFor();await a.evaluate(()=>Ultima.tree.patch('title-fixture',{title:'Initial demo title',order:1,fl:[{id:'keep',type:'text',name:'Fixture field',value:'Earlier field'}]}));
+  await a.goto(base.href);await a.locator('#signin.on').waitFor();await a.evaluate(()=>Ultima.tree.createFromDraft('title-fixture',{title:'Initial demo title',order:1,fl:[{id:'keep',type:'text',name:'Fixture field',value:'Earlier field'}]}));
   const route=k=>k==='item'?'#/p/title-fixture':'#/h/nd';await a.goto(url(route(first)));await b.goto(url(route(second)));
   const field=(p,k)=>k==='item'?p.getByRole('textbox',{name:'Page title'}):p.locator('.oitem[data-id="title-fixture"] textarea.ltxt');
   const A=field(a,first),B=field(b,second);assert.equal(await A.inputValue(),'Initial demo title');assert.equal(await B.inputValue(),'Initial demo title');
@@ -61,7 +61,7 @@ async function rapid(kind){
   await c.route('**/*',r=>new URL(r.request().url()).origin===base.origin&&r.request().method()==='GET'?r.continue():r.abort());
   await c.addInitScript(()=>{localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.od.token',JSON.stringify({access:'synthetic',exp:Date.now()+3600000}));});
   const p=await c.newPage();p.setDefaultTimeout(8500);await p.goto(base.href);await p.locator('#signin.on').waitFor();
-  await p.evaluate(()=>Ultima.tree.patch('rapid-title',{title:'Initial demo title',order:1}));
+  await p.evaluate(()=>Ultima.tree.createFromDraft('rapid-title',{title:'Initial demo title',order:1}));
   await p.goto(url(kind==='item'?'#/p/rapid-title':'#/h/nd'));
   const t=kind==='item'?p.getByRole('textbox',{name:'Page title'}):p.locator('.oitem[data-id=rapid-title] textarea.ltxt');
   await t.waitFor();
@@ -89,7 +89,7 @@ async function splitWaitsForReview(){
  await c.addInitScript(()=>{localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.od.token',JSON.stringify({access:'synthetic',exp:Date.now()+3600000}));});
  try {
  const a=await c.newPage(),b=await c.newPage();for(const p of [a,b])p.setDefaultTimeout(8000);
- await a.goto(base.href);await a.locator('#signin.on').waitFor();await a.evaluate(()=>Ultima.tree.patch('split-fixture',{title:'Initial demo title',order:1}));
+ await a.goto(base.href);await a.locator('#signin.on').waitFor();await a.evaluate(()=>Ultima.tree.createFromDraft('split-fixture',{title:'Initial demo title',order:1}));
  await a.goto(new URL('#/p/split-fixture',base).href);await b.goto(new URL('#/h/nd',base).href);
  const A=a.getByRole('textbox',{name:'Page title'}),B=b.locator('.oitem[data-id=split-fixture] textarea.ltxt');
  assert.equal(await A.inputValue(),'Initial demo title');assert.equal(await B.inputValue(),'Initial demo title');
@@ -124,10 +124,10 @@ async function softDeleted(){
  for(const p of [editor,bin,other]){p.setDefaultTimeout(8000);p.on('pageerror',e=>errors.push(e.message));}
  await editor.goto(base.href);await editor.locator('#signin.on').waitFor();
  await editor.evaluate(async()=>{
-  const U=Ultima;await U.tree.patch('folder',{title:'فريق A',order:1});
-  await U.tree.patch('restore-root',{parent:'folder',title:'مسودة April',order:2});
-  await U.tree.patch('restore-child',{parent:'restore-root',title:'تفاصيل April',order:3});
-  await U.tree.patch('leave-alone',{parent:'folder',title:'ملاحظة مستقلة',order:4});
+  const U=Ultima;await U.tree.createFromDraft('folder',{title:'فريق A',order:1});
+  await U.tree.createFromDraft('restore-root',{parent:'folder',title:'مسودة April',order:2});
+  await U.tree.createFromDraft('restore-child',{parent:'restore-root',title:'تفاصيل April',order:3});
+  await U.tree.createFromDraft('leave-alone',{parent:'folder',title:'ملاحظة مستقلة',order:4});
   await U.data.save('/tagdata/restore-child.json',JSON.stringify({v:1,id:'restore-child',tags:['synthetic'],values:{synthetic:{memo:'بيانات محفوظة'}}}));
  });
  const state=()=>bin.evaluate(async()=>{const U=Ultima;const nodes=await Promise.all(['restore-root','restore-child','leave-alone'].map(async id=>JSON.parse(await U.data.read('/nodes/'+id+'.json'))));
@@ -157,7 +157,7 @@ async function purged(){
   await c.route('**/*',r=>new URL(r.request().url()).origin===base.origin&&r.request().method()==='GET'?r.continue():r.abort());
   await c.addInitScript(()=>{localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.od.token',JSON.stringify({access:'synthetic',exp:Date.now()+3600000}));});
   const open=await c.newPage(),remove=await c.newPage();for(const p of [open,remove])p.setDefaultTimeout(8500);
-  await remove.goto(base.href);await remove.locator('#signin.on').waitFor();await remove.evaluate(()=>Ultima.tree.patch('purged-title',{title:'No longer present',order:1}));
+  await remove.goto(base.href);await remove.locator('#signin.on').waitFor();await remove.evaluate(()=>Ultima.tree.createFromDraft('purged-title',{title:'No longer present',order:1}));
   await open.goto(url('#/p/purged-title'));const title=open.getByRole('textbox',{name:'Page title'});assert.equal(await title.inputValue(),'No longer present');
   await remove.evaluate(async()=>{await Ultima.tree.remove('purged-title');await Ultima.data.remove('/nodes/purged-title.json');});
   const state=()=>remove.evaluate(async()=>!!(await Ultima.store.get('/nodes/purged-title.json')));

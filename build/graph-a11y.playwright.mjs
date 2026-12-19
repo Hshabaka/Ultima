@@ -55,7 +55,7 @@ async function boot(reducedMotion) {
       ['gamma-demo', 'Gamma page', 'alpha-demo'], ['delta-demo', 'Delta page', null],
       ['epsilon-demo', 'Epsilon page', 'delta-demo'], ['zeta-demo', 'Zeta page', 'delta-demo'],
     ];
-    for (const [id, title, parent] of seed) await Ultima.tree.patch(id, parent ? { title, parent } : { title });
+    for (const [id, title, parent] of seed) await Ultima.tree.createFromDraft(id, parent ? { title, parent } : { title });
   });
   await page.goto(new URL('#/graph', base).href);
   await page.locator('canvas.gcv').waitFor();

@@ -16,7 +16,7 @@ async function run([kind,mode]){
   const picked=kind==='file'||kind==='cloud', label=kind==='file'?'file':'cloud link', name=kind==='file'?'disposable.gif':'mock.txt';
   const inputType=kind==='file'||kind==='file-cancel', cloud=kind==='cloud'||kind==='cloud-cancel';
   await edit.goto(base.href);await edit.locator('#signin.on').waitFor();
-  await edit.evaluate(async initial=>{const U=Ultima;await U.tree.patch('fixture',{title:initial,order:1});await U.tree.patch('after-fixture',{title:'Sibling fixture',order:2});},initial);
+  await edit.evaluate(async initial=>{const U=Ultima;await U.tree.createFromDraft('fixture',{title:initial,order:1});await U.tree.createFromDraft('after-fixture',{title:'Sibling fixture',order:2});},initial);
   await add.goto(new URL('#/h/nd',base).href);await edit.goto(new URL('#/p/fixture',base).href);
   const title=add.locator('.oitem[data-id="fixture"] textarea.ltxt'), pageTitle=edit.getByRole('textbox',{name:'Page title'});
   const read=()=>edit.evaluate(async()=>{const U=Ultima,t=await U.tree.load(),n=t.get('fixture');return {title:n.title,kind:n.t,v:(await U.store.get('/nodes/fixture.json')).v,recording:n.a?.dur||null,recordBytes:(await U.store.queueAll()).find(x=>x.nid==='fixture')?.data,media:(await U.data.list('/media/')).map(x=>JSON.parse(x.content)),special:t.children(null).filter(o=>o.t==='cloud'||o.t==='img').map(o=>({id:o.id,order:o.order,img:o.img,cloud:o.cloud?.name,title:o.title})),kids:t.children('fixture').map(o=>o.id),tags:(await U.tags.dataOf('fixture')).tags};});
@@ -28,7 +28,7 @@ async function run([kind,mode]){
   if(kind==='record')await add.getByRole('option',{name:'Add record',exact:true}).click();
   if(cloud)await add.evaluate(()=>{const editor=Ultima.outline.current;editor.stripTrigger()._hadTrigger=true;editor.closeMenu();void editor.doCloud('fixture','od');});
   if(stale)await replace('Newer demo title');
-  if(mode==='blank-child')await edit.evaluate(()=>Ultima.tree.patch('new-child',{title:'Edited child',parent:'fixture'}));
+  if(mode==='blank-child')await edit.evaluate(()=>Ultima.tree.createFromDraft('new-child',{title:'Edited child',parent:'fixture'}));
   if(mode==='blank-tag')await edit.evaluate(async()=>{const U=Ultima,d=await U.tags.create({name:'Added fixture tag'});await U.tags.tag('fixture',d.id);});
   const previous=(await read()).v;
   const settle=()=>add.evaluate(()=>Ultima.outline.flushAndCheck());

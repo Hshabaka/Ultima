@@ -25,15 +25,15 @@ async function fixture(root, candidate) {
     await page.goto(root.href);
     await page.locator('#signin.on').waitFor();
     await page.evaluate(async ({ group, size }) => {
-      await Ultima.tree.patch(group, { title: 'C05 synthetic list', order: 0 });
+      await Ultima.tree.createFromDraft(group, { title: 'C05 synthetic list', order: 0 });
       for (let i = 0; i < size; i += 25) {
         await Promise.all(Array.from({length: Math.min(25, size - i)}, (_, j) => {
           const idx = i + j;
-          return Ultima.tree.patch('c05-list-' + String(idx).padStart(4, '0'),
+          return Ultima.tree.createFromDraft('c05-list-' + String(idx).padStart(4, '0'),
             { parent: group, order: idx, title: idx === 3 ? 'Separator' : `Item ${idx + 1}`, t: idx === 3 ? '' : 'ol', plain: idx !== 3 });
         }));
       }
-      await Ultima.tree.patch('c05-child', { parent: 'c05-list-0000', order: 0, title: 'Child list', t: 'ol', plain: true });
+      await Ultima.tree.createFromDraft('c05-child', { parent: 'c05-list-0000', order: 0, title: 'Child list', t: 'ol', plain: true });
     }, { group, size });
     const url = new URL('#/p/' + group, root).href;
     await page.goto(url);

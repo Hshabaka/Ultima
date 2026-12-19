@@ -137,7 +137,7 @@ async function reviewChanges() {
     [600,960,true,true,'compact-tablet'], [390,820,true,false,'phone'], [844,390,true,false,'phone-landscape']
   ]) {
     const test = await boot(width, 100, isTouch, height), page = test.page;
-    await page.evaluate(() => Ultima.tree.patch('task-review', {title:'Review agenda', cb:1}));
+    await page.evaluate(() => Ultima.tree.createFromDraft('task-review', {title:'Review agenda', cb:1}));
     await page.goto(new URL('#/tasks', base).href);
     const bar = page.locator(inline ? '#hbar>.tkbar' : '.tkrow>.tkbar');
     await bar.waitFor();
@@ -288,10 +288,10 @@ async function mobile(width, zoom, height) {
     assert.equal(new URL(p.url()).hash, '');
     await shots(p, 'Home-Block-saved');
     await p.evaluate(async () => {
-      await Ultima.tree.patch('project-demo', { title:'Project notes' });
-      await Ultima.tree.patch('agenda-demo', { title:'Agenda', parent:'project-demo' });
-      await Ultima.tree.patch('meeting-demo', { title:'Notes from the meeting', parent:'project-demo' });
-      await Ultima.tree.patch('next-demo', { title:'Next steps', parent:'project-demo' });
+      await Ultima.tree.createFromDraft('project-demo', { title:'Project notes' });
+      await Ultima.tree.createFromDraft('agenda-demo', { title:'Agenda', parent:'project-demo' });
+      await Ultima.tree.createFromDraft('meeting-demo', { title:'Notes from the meeting', parent:'project-demo' });
+      await Ultima.tree.createFromDraft('next-demo', { title:'Next steps', parent:'project-demo' });
     });
     await p.goto(new URL('#/p/project-demo', base).href);
     await p.locator('.ptitle').waitFor();
@@ -608,11 +608,11 @@ for (const touch of [true, false]) {
       {id:'work',name:'Work',icon:'list',order:1},
       {id:'ideas',name:'Ideas',icon:'star',order:2}
     ]}));
-    await U.tree.patch('move-line', {title:'Sample line to move',order:0});
-    await U.tree.patch('move-child', {title:'Selected line child',parent:'move-line',order:0});
-    await U.tree.patch('nd-target', {title:'Inbox notes',order:1});
-    await U.tree.patch('work-target', {title:'Project notes',tab:'work',order:0});
-    await U.tree.patch('work-child', {title:'Project details',parent:'work-target',order:0});
+    await U.tree.createFromDraft('move-line', {title:'Sample line to move',order:0});
+    await U.tree.createFromDraft('move-child', {title:'Selected line child',parent:'move-line',order:0});
+    await U.tree.createFromDraft('nd-target', {title:'Inbox notes',order:1});
+    await U.tree.createFromDraft('work-target', {title:'Project notes',tab:'work',order:0});
+    await U.tree.createFromDraft('work-child', {title:'Project details',parent:'work-target',order:0});
     const def = await U.tags.create({name:'Sample project'});
     await U.tags.update(def.id, {fields:[{id:'review-type',name:'Status',type:'text'}]});
     return def.id;
@@ -708,7 +708,7 @@ for (const touch of [true, false]) {
     await Ultima.data.save('/home-tabs.json',JSON.stringify({v:1,tabs:[
       {id:'nd',name:'Not defined',icon:'hash',order:0}, {id:'work',name:'Work',icon:'list',order:1}
     ]}));
-    await Ultima.tree.patch('work-reference',{title:'Project notes',tab:'work',order:0});
+    await Ultima.tree.createFromDraft('work-reference',{title:'Project notes',tab:'work',order:0});
   });
   await p.reload();
   const homeInput=p.locator('.home-composer .abin'), blocks=p.locator('.home-pane .home-block-line');

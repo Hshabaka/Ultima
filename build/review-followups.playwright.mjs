@@ -38,7 +38,7 @@ try {
       const U=window.Ultima;
       const a=await U.tags.create({name:'Demo tag'}), b=await U.tags.create({name:'Other demo tag'});
       for(const [d,name] of [[a,'Tag memo'],[b,'Second tag memo']]) await U.tags.update(d.id,{fields:[{id:'same',name,type:'text'},{id:'empty',name:'Unused tag value',type:'text'}]});
-      await U.tree.patch('b01-note',{title:'Mixed test note',fl:[{id:'same',name:'Name inline',type:'text',value:''},{id:'full',name:'Quantity inline',type:'number',value:3}]});
+      await U.tree.createFromDraft('b01-note',{title:'Mixed test note',fl:[{id:'same',name:'Name inline',type:'text',value:''},{id:'full',name:'Quantity inline',type:'number',value:3}]});
       await U.tags.tag('b01-note',a.id); await U.tags.tag('b01-note',b.id);
       await U.tags.setValue('b01-note',a.id,'same','Tag note'); await U.tags.setValue('b01-note',b.id,'same','Separate value');
       return a.id;
@@ -80,7 +80,7 @@ try {
         { id: 'a', name: 'First', icon: 'list', tint: 'gray', order: 0, other: 'preserve' },
         { id: 'b', name: 'Second', icon: 'list', tint: 'gray', order: 1 },
       ] }));
-      await U.tree.patch('old-tab-note', { tab: 'removed', title: 'Recover this line' });
+      await U.tree.createFromDraft('old-tab-note', { tab: 'removed', title: 'Recover this line' });
     });
     await Promise.all([openSettings(first, 'View'), openSettings(second, 'View')]);
     const name1 = first.getByRole('textbox', { name: 'Tab name' }).first();
@@ -103,8 +103,8 @@ try {
     const ctx = await makeContext(), writer = await boot(ctx);
     await writer.evaluate(async () => {
       const tree = window.Ultima.tree;
-      await tree.patch('a01-anchor', { title: 'Anchor', order: 0 });
-      await tree.patch('a01-note', { title: 'Original title', order: 1 });
+      await tree.createFromDraft('a01-anchor', { title: 'Anchor', order: 0 });
+      await tree.createFromDraft('a01-note', { title: 'Original title', order: 1 });
     });
     const mover = await boot(ctx, '#/h/nd');
     await writer.goto(new URL('#/h/nd', base).href);
@@ -157,7 +157,7 @@ try {
     const ctx = await makeContext(), preview = await boot(ctx), editor = await boot(ctx);
     const exported = await preview.evaluate(async () => {
       const U = window.Ultima;
-      await U.tree.patch('a02-note', { title: 'Title from export' });
+      await U.tree.createFromDraft('a02-note', { title: 'Title from export' });
       const archive = U.backup.build('raw', await U.data.snapshot());
       await U.tree.patch('a02-note', { title: 'Title when preview opened' });
       return Array.from(archive.bytes);
@@ -193,7 +193,7 @@ try {
     await preview.getByRole('button', { name: 'Replace', exact: true }).click({noWaitAfter:true});
     await editor.waitForFunction(async () => (await navigator.locks.query()).pending.some(x => x.name === 'ultima.sync'));
     await editor.evaluate(async () => {
-      await window.Ultima.tree.patch('a02-fresh', { title: 'Note added while sync was busy' });
+      await window.Ultima.tree.createFromDraft('a02-fresh', { title: 'Note added while sync was busy' });
       window.releaseSync();
     });
     await stale.waitFor();
@@ -244,7 +244,7 @@ try {
       const U = window.Ultima, old = 'data:audio/webm;base64,AQID', newer = 'data:audio/webm;base64,BAUG';
       localStorage.setItem('ultima.dbx.token', JSON.stringify({ access: 'synthetic', exp: Date.now() + 3600000 }));
       localStorage.setItem('ultima.dbx.account', JSON.stringify({ email: 'dropbox@example.test' }));
-      await U.tree.patch('a05-note', { title: 'Live note', a: { dur: 3 } });
+      await U.tree.createFromDraft('a05-note', { title: 'Live note', a: { dur: 3 } });
       await U.store.addQueue({ nid: 'a05-note', data: newer });
       await U.data.save('/nodes/a05-existing.json', '{"v":1,"id":"a05-existing","title":"Other live note","order":1}');
       window.audioStates = { od: 'data:audio/webm;base64,BgcI', dbx: 'data:audio/webm;base64,BgcI' };
@@ -338,8 +338,8 @@ try {
     await first.evaluate(async ([root, child, tag, media]) => {
       const U = window.Ultima;
       await U.store.setMeta('account.od', { email: 'owner@example.test' });
-      await U.tree.patch('a03-root', { title: 'Group to delete', deleted: true, dt: 18, img: 'a03-photo', a: { dur: 2 } });
-      await U.tree.patch('a03-child', { title: 'Child note', parent: 'a03-root', deleted: true, dt: 18 });
+      await U.tree.createFromDraft('a03-root', { title: 'Group to delete', deleted: true, dt: 18, img: 'a03-photo', a: { dur: 2 } });
+      await U.tree.createFromDraft('a03-child', { title: 'Child note', parent: 'a03-root', deleted: true, dt: 18 });
       await U.data.save(tag, '{"v":1,"fields":{"summary":"tag content"}}');
       await U.data.save(media, '{"v":1,"name":"synthetic picture"}');
       for (const path of [root, child, tag, media]) await U.store.mutateFile(path, r => {
@@ -427,9 +427,9 @@ try {
     await second.goto(base.href);await second.locator('#signin.on').waitFor();
     await first.evaluate(async () => {
       const {tree} = window.Ultima;
-      await tree.patch('a04-original', { title: 'Original trash group', deleted: true, dt: 40 });
-      await tree.patch('a04-child', { title: 'Original trash child', parent: 'a04-original', deleted: true, dt: 40 });
-      await tree.patch('a04-live', { title: 'Not in trash' });
+      await tree.createFromDraft('a04-original', { title: 'Original trash group', deleted: true, dt: 40 });
+      await tree.createFromDraft('a04-child', { title: 'Original trash child', parent: 'a04-original', deleted: true, dt: 40 });
+      await tree.createFromDraft('a04-live', { title: 'Not in trash' });
     });
     const begin = async () => {
       await openSettings(first, 'Delete');
@@ -439,7 +439,7 @@ try {
     const confirm = () => first.getByRole('dialog', { name: 'Delete all' }).getByRole('button', { name: 'Delete all', exact: true }).click();
     const oldPreview = first.getByRole('heading', { name: 'Review Deleted pages' });
     await begin();
-    await second.evaluate(() => window.Ultima.tree.patch('a04-added', { title: 'Trash after preview', deleted: true, dt: 41 }));
+    await second.evaluate(() => window.Ultima.tree.createFromDraft('a04-added', { title: 'Trash after preview', deleted: true, dt: 41 }));
     await confirm();
     await oldPreview.or(first.getByText('Nothing here.', { exact: true })).waitFor();
     assert.equal((await read(second, '/nodes/a04-added.json'))?.deleted, true, 'a new trash entry needs separate confirmation');
@@ -462,7 +462,7 @@ try {
     await confirm();
     await first.waitForFunction(async () => (await navigator.locks.query()).pending.some(x => x.name === 'ultima.sync'));
     await second.evaluate(async () => {
-      await Ultima.tree.patch('a04-late', { title: 'Trash arrived while confirm waited', deleted: true, dt: 43 });
+      await Ultima.tree.createFromDraft('a04-late', { title: 'Trash arrived while confirm waited', deleted: true, dt: 43 });
       window.a04Unlock();
     });
     await oldPreview.waitFor();
@@ -500,7 +500,7 @@ try {
     await one.evaluate(async () => {
       const U=Ultima;
       await U.store.setMeta('account.od',{email:'owner@example.test'});
-      await U.tree.patch('a04-audio',{title:'Audio awaiting review',a:{dur:1},deleted:true,dt:52});
+      await U.tree.createFromDraft('a04-audio',{title:'Audio awaiting review',a:{dur:1},deleted:true,dt:52});
       U.audio.reviewPurge=async id=>({id,queue:[]});
       window.a04CloudWrites=0;
       U.session.get('od').api.upload=async()=>{window.a04CloudWrites++;throw Error('unexpected marker request');};
@@ -526,7 +526,7 @@ try {
       const U = window.Ultima;
       const d = await U.tags.create({ name: 'Work' });
       await U.tags.update(d.id, { fields: [{ id: 'f1', name: 'First field', type: 'text' }, { id: 'f2', name: 'Other field', type: 'text' }] });
-      await U.tree.patch('tag-note', { title: 'Note' });
+      await U.tree.createFromDraft('tag-note', { title: 'Note' });
       await U.tags.tag('tag-note', d.id);
       await U.tags.setValue('tag-note', d.id, 'f1', 'Start');
       return d.id;
@@ -560,12 +560,12 @@ try {
     await page.locator('[aria-label="Add a line at the end of this page"]').waitFor();
     await page.evaluate(async () => {
       const U = window.Ultima, outline = U.outline.current;
-      const old = U.tree.patch;
+      const create = U.tree.createFromDraft;
       window.allowWrite = false;
-      U.tree.patch = (id, fields) => id === 'failed' && !window.allowWrite ? Promise.reject(new Error('Synthetic write failure')) : old(id, fields);
-      outline.bg(() => U.tree.patch('failed', { title: 'First attempt' }), 'failed');
+      U.tree.createFromDraft = (id, fields) => id === 'failed' && !window.allowWrite ? Promise.reject(new Error('Synthetic write failure')) : create(id, fields);
+      outline.bg(() => U.tree.createFromDraft('failed', { title: 'First attempt' }), 'failed');
       outline.bg(() => U.tree.patch('failed', { title: 'Newest title' }), 'failed');
-      outline.bg(() => U.tree.patch('okay', { title: 'Saved elsewhere' }), 'okay');
+      outline.bg(() => U.tree.createFromDraft('okay', { title: 'Saved elsewhere' }), 'okay');
       await U.outline.flushAndCheck();
     });
     assert.equal((await read(page, '/nodes/okay.json')).title, 'Saved elsewhere');
@@ -621,7 +621,7 @@ try {
     const read=await p.evaluate(async content=>{
       const U=window.Ultima;
       await U.data.save('/tags/b02-tag.json',content);
-      await U.tree.patch('b02-note',{title:'Orchard Demo Note',cb:1});
+      await U.tree.createFromDraft('b02-note',{title:'Orchard Demo Note',cb:1});
       await U.tags.saveData({id:'b02-note',tags:['b02-tag'],values:{'b02-tag':{state:'open'}}});
       const d=await U.tags.get('b02-tag');
       return {fields:d.fields.map(f=>[f.id,f.options.map(o=>o.id),f._x.later]),views:d.views.map(v=>v.id),future:d._x._future};

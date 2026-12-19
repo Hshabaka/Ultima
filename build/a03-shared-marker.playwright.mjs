@@ -61,8 +61,8 @@ async function open(env, providers=['od']){
 async function seed(device,providers=[],audio=false,onlyChild=false,dt=2026){
  await device.p.evaluate(async ({providers,audio,onlyChild,dt})=>{
    const U=Ultima;
-   if(!onlyChild)await U.tree.patch('group',{title:'Synthetic group',deleted:true,dt,a:audio?{dur:1}:null});
-   await U.tree.patch('child',{title:'Synthetic child',parent:'group',deleted:true,dt});
+   if(!onlyChild)await U.tree.createFromDraft('group',{title:'Synthetic group',deleted:true,dt,a:audio?{dur:1}:null});
+   await U.tree.createFromDraft('child',{title:'Synthetic child',parent:'group',deleted:true,dt});
    if(!onlyChild)await U.data.save('/tagdata/group.json','{"v":1,"id":"group","tags":[],"values":{}}');
    for(const path of ['/nodes/group.json','/nodes/child.json','/tagdata/group.json'])await U.store.mutateFile(path,r=>{
      if(!r)return; for(const provider of providers){r.revs[provider]='base';r.sv[provider]=r.v;}return r;
@@ -147,8 +147,8 @@ try{
  {
   const e=scenario(),first=await open(e),orphan=await open(e);
   const rows=await first.p.evaluate(async()=>{
-    const U=Ultima;await U.tree.patch('new-root',{title:'New group'});
-    for(let i=0;i<30;i++)await U.tree.patch('new-'+i,{title:'Child '+i,parent:'new-root'});
+    const U=Ultima;await U.tree.createFromDraft('new-root',{title:'New group'});
+    for(let i=0;i<30;i++)await U.tree.createFromDraft('new-'+i,{title:'Child '+i,parent:'new-root'});
     assertInCount(await U.tree.remove('new-root'));
     function assertInCount(count){if(count!==31)throw Error('unexpected group');}
     const all=(await U.store.list('/nodes/new-')).filter(r=>JSON.parse(r.content).deleted);

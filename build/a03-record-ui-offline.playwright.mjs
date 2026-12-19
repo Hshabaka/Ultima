@@ -52,7 +52,7 @@ try {
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(base.href);
   await page.locator('#signin.on').waitFor();
-  await page.evaluate(async()=>{const U=Ultima;await U.tree.patch('proof-page',{title:'Offline recorder test'});window.__recMock.mode='ok';});
+  await page.evaluate(async()=>{const U=Ultima;await U.tree.createFromDraft('proof-page',{title:'Offline recorder test'});window.__recMock.mode='ok';});
   await page.goto(new URL('#/p/proof-page',base).href);await page.locator('.abin').waitFor();
   await ctx.setOffline(true);
   const composer=page.locator('.abin');await composer.fill('/');

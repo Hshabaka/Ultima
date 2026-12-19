@@ -51,9 +51,9 @@ try {
     await second.goto(base.href);await second.locator('#signin.on').waitFor();
     await first.evaluate(async () => {
       const {tree} = window.Ultima;
-      await tree.patch('a04-original', { title: 'Original trash group', deleted: true, dt: 40 });
-      await tree.patch('a04-child', { title: 'Original trash child', parent: 'a04-original', deleted: true, dt: 40 });
-      await tree.patch('a04-live', { title: 'Not in trash' });
+      await tree.createFromDraft('a04-original', { title: 'Original trash group', deleted: true, dt: 40 });
+      await tree.createFromDraft('a04-child', { title: 'Original trash child', parent: 'a04-original', deleted: true, dt: 40 });
+      await tree.createFromDraft('a04-live', { title: 'Not in trash' });
     });
     const begin = async () => {
       await openSettings(first, 'Delete');
@@ -63,7 +63,7 @@ try {
     const confirm = () => first.getByRole('dialog', { name: 'Delete all' }).getByRole('button', { name: 'Delete all', exact: true }).click();
     const oldPreview = first.getByRole('heading', { name: 'Review Deleted pages' });
     await begin();
-    await second.evaluate(() => window.Ultima.tree.patch('a04-added', { title: 'Trash after preview', deleted: true, dt: 41 }));
+    await second.evaluate(() => window.Ultima.tree.createFromDraft('a04-added', { title: 'Trash after preview', deleted: true, dt: 41 }));
     await confirm();
     await oldPreview.or(first.getByText('Nothing here.', { exact: true })).waitFor();
     assert.equal((await read(second, '/nodes/a04-added.json'))?.deleted, true, 'a new trash entry needs separate confirmation');
@@ -86,7 +86,7 @@ try {
     await confirm();
     await first.waitForFunction(async () => (await navigator.locks.query()).pending.some(x => x.name === 'ultima.sync'));
     await second.evaluate(async () => {
-      await Ultima.tree.patch('a04-late', { title: 'Trash arrived while confirm waited', deleted: true, dt: 43 });
+      await Ultima.tree.createFromDraft('a04-late', { title: 'Trash arrived while confirm waited', deleted: true, dt: 43 });
       window.a04Unlock();
     });
     await oldPreview.waitFor();
@@ -124,7 +124,7 @@ try {
     await one.evaluate(async () => {
       const U=Ultima;
       await U.store.setMeta('account.od',{email:'owner@example.test'});
-      await U.tree.patch('a04-audio',{title:'Audio awaiting review',a:{dur:1},deleted:true,dt:52});
+      await U.tree.createFromDraft('a04-audio',{title:'Audio awaiting review',a:{dur:1},deleted:true,dt:52});
       U.audio.reviewPurge=async id=>({id,queue:[]});
       window.a04CloudWrites=0;
       U.session.get('od').api.upload=async()=>{window.a04CloudWrites++;throw Error('unexpected marker request');};
