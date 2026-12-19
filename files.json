@@ -1,5 +1,5 @@
 {
- "v": "c119562aad",
+ "v": "2942c534bd",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -91,9 +91,9 @@
   "js/registry.js": "ef645a6084d177334be449e78ec9c89ac07d7dbac03d6c991af4515dbbd204cb",
   "js/remotes.js": "fafa1c08f2a28600ab6450577e6f56c679b75062e947d93553a323ec34d7a08f",
   "js/search.js": "61f088722e165c41401a663c96bf604d2e556fe874de2f83af39e5321fb28c82",
-  "js/select.js": "8ad1be9f26013a33389469a4d99d53aa9af24b055f557eca8a9758f601cb62e4",
-  "js/store.js": "fc4c4d50ce1fea60b005e019cb9ebbf8b4e1a086478ccb973fcc0008bb866794",
-  "js/sync.js": "585379d809ab9a46585b08a2f174fbd05b43d31397f77d21bfc5f01bd06c39c4",
+  "js/select.js": "e2cfda5b0306ce84c441f61df9c503dd980145b714c8547c4a65c12ff9fe9d5b",
+  "js/store.js": "7473e4dfa89acaf957279dcddb3fa466449bbfde2cc86fd0069a27f2d60ac5ff",
+  "js/sync.js": "b8adbe61a54ed7e59729f937fbf48351b9bf01c3d53f2e01bb11e5b4121df5d0",
   "js/tagpage.js": "57be35bf12b4c4e096e5158e62b03d9ecf2b195a9d2484f4ea4a686a4ef8f89d",
   "js/tags.js": "56ddb3e2fff2e75edd8636519e3c6d2051e89d98e94874d19df1af2ce06ca8f0",
   "js/tagslist.js": "6c87ee9cce14f9b13503f4b69ff90d2f1f415025c0b82dcf523813d49a862a95",
