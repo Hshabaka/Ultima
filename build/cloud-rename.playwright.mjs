@@ -5,6 +5,20 @@
    copies and their versions are preserved and the dialog warns precisely.
    Synthetic data only; no provider account is touched: the real
    js/cloud-ui.js runs against a stubbed Ultima surface and a mock cloud.
+   SIMULATION BOUNDARY (explicit): the provider is FAKE -- rename/download
+   answers, version changes and refusals are simulated. Real here: Chromium,
+   Cache Storage, js/cloud-ui.js and its header/size/hash checks. Conditional
+   rename on a real provider (OneDrive If-Match, Dropbox move_v2 which has no
+   rev condition, auth, eTag rotation) is NOT proven by this test.
+   B14 rework#5: the optional compare step is read-only -- with any copy
+   already held it fetches cloud bytes only to report same / different /
+   version uncertain and overwrites, moves, replaces and deletes nothing;
+   storing is only a genuine first download (no copy held, main key
+   empty). B14 rework#6: read-only intent is pinned at click time -- a
+   held copy disappearing during the cloud fetch never turns compare
+   into a write into the original key. CI wiring: check.yml browser-smoke cp list + run line; if a
+   workflow push is blocked (403, as in earlier reworks), Nour needs to
+   add cloud-rename.playwright.mjs there.
    Run from the repo with Playwright installed: node build/cloud-rename.playwright.mjs */
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
@@ -28,7 +42,7 @@ function harness(treeFailures) {
   return `<!doctype html><html><head><meta charset="utf-8"><title>B14 harness</title></head><body>
 <div id="modal"></div><div id="row"></div>
 <script>
-  window.__state = { renameCalls: 0, downloadCalls: 0, treeFailures: ${treeFailures}, node: { cloud: ${JSON.stringify(OLD)}, title: 'Old.pdf' }, onClose: null };
+  window.__state = { renameCalls: 0, downloadCalls: 0, treeFailures: ${treeFailures}, node: { cloud: ${JSON.stringify(OLD)}, title: 'Old.pdf' }, onClose: null, asks: [] };
   window.Ultima = {
     el: function (tag, text, cls) {
       var n = document.createElement(tag);
@@ -48,7 +62,7 @@ function harness(treeFailures) {
         var f = window.__state.onClose; window.__state.onClose = null;
         if (f) f();
       },
-      ask: function () { return Promise.resolve(true); }
+      ask: function (title, message) { window.__state.asks.push({ title: title, message: message }); return Promise.resolve(true); }
     },
     session: { get: function () { return { auth: { signedIn: function () { return true; }, account: function () { return { email: '${EMAIL}' }; } } }; } },
     store: { persist: function () {} },
@@ -96,8 +110,9 @@ async function seed(page, copies) {
   await page.evaluate(async copies => {
     const cache = await caches.open('ult-device-cloudfiles-v1');
     for (const copy of copies) {
+      const item = copy.verified === false ? copy.item : { ...copy.item, verified: 1 };
       await cache.put(copy.key, new Response(copy.text, {
-        headers: { 'X-Ultima-File': encodeURIComponent(JSON.stringify(copy.item)), 'Content-Type': 'application/pdf' }
+        headers: { 'X-Ultima-File': copy.rawHeader || encodeURIComponent(JSON.stringify(item)), 'Content-Type': 'application/pdf' }
       }));
     }
   }, copies);
@@ -108,7 +123,8 @@ async function cacheEntries(page) {
     const entries = [];
     for (const key of await cache.keys()) {
       const r = await cache.match(key);
-      entries.push({ url: key.url, text: await r.text(), item: JSON.parse(decodeURIComponent(r.headers.get('X-Ultima-File'))) });
+      let item; try { item = JSON.parse(decodeURIComponent(r.headers.get('X-Ultima-File'))); } catch { item = { rawHeader: r.headers.get('X-Ultima-File') }; }
+      entries.push({ url: key.url, text: await r.text(), item });
     }
     return entries;
   });
@@ -194,20 +210,41 @@ try {
     await page.getByRole('button', { name: 'Close', exact: true }).click();
     await page.waitForFunction(() => document.getElementById('modal').children.length === 0);
     console.log('ok: retry completes relink, preserved copy stays listed, Close dismisses the warning');
-    /* Normal opener must not serve the kept old bytes as the new version. */
+    /* B14 rework#4: normal open downloads nothing, replaces nothing and
+       moves nothing; the older device copy opens as held with a
+       version-uncertain notice, never claimed as current. */
+    const beforeOpen = JSON.stringify(await cacheEntries(page));
     const [openPopup] = await Promise.all([
       page.waitForEvent('popup'),
       page.click('[aria-label="Open New.pdf"]')
     ]);
     await openPopup.waitForFunction(() => document.body.textContent.includes('|'));
-    assert.equal(await openPopup.evaluate(() => document.body.textContent), 'New.pdf|current-cloud-bytes', 'normal opener shows current bytes, not kept old bytes');
-    assert.equal(await page.evaluate(() => window.__state.downloadCalls), 1, 'stale local copy triggers a current download');
+    assert.equal(await openPopup.evaluate(() => document.body.textContent), 'New.pdf|pdf', 'normal open serves the device copy exactly as held');
+    assert.equal(await page.evaluate(() => window.__state.downloadCalls), 0, 'normal open makes zero provider downloads');
     await openPopup.close();
+    const notice = await page.evaluate(() => window.__state.asks.find(a => a.title === 'Version uncertain'));
+    assert.ok(notice && /version is uncertain/.test(notice.message) && /not claimed to be the current/.test(notice.message), 'older copy not presented as current');
+    assert.equal(JSON.stringify(await cacheEntries(page)), beforeOpen, 'main-key bytes unchanged, old copy untouched in place');
+    console.log('ok: normal open is local, untouched, and labelled version-uncertain');
+    /* The optional user step is a READ-ONLY comparison: differing cloud
+       bytes are fetched and reported, but the main key is not rewritten
+       and no old copy is moved or lost. Pressing it is not consent to
+       replace. */
+    const beforeCompare = JSON.stringify(await cacheEntries(page));
+    await page.click('[aria-label="Compare with cloud (read-only)"]');
+    await page.waitForFunction(() => window.__state.downloadCalls === 1);
+    await page.waitForFunction(() => window.__state.asks.some(a => a.title === 'Cloud comparison'));
+    assert.equal(JSON.stringify(await cacheEntries(page)), beforeCompare,
+      'compare left every local key, header and byte identical in real Cache Storage');
+    const cmp = await page.evaluate(() => window.__state.asks.find(a => a.title === 'Cloud comparison'));
+    assert.match(cmp.message, /read-only/);
+    assert.match(cmp.message, /different bytes from the cloud version/);
+    assert.match(cmp.message, /Nothing on this device was overwritten, moved, replaced or deleted/);
+    assert.match(cmp.message, /not a replacement/);
     entries = await cacheEntries(page);
-    assert.equal(entries.find(e => e.url === KEY).text, 'current-cloud-bytes', 'device copy refreshed to the bytes it now claims');
-    assert.equal(entries.find(e => e.url === KEY).item.rev, '"v2"', 'refreshed copy honestly carries the new version');
-    assert.equal(entries.find(e => e.url === STALE_KEY).text, 'newest-bytes', 'preserved copy untouched by the refresh');
-    console.log('ok: normal opener fetches current bytes instead of serving stale kept bytes as new');
+    assert.equal(entries.find(e => e.url === KEY).text, 'pdf', 'main key still holds the held bytes, not cloud bytes');
+    assert.equal(entries.find(e => e.url === STALE_KEY).text, 'newest-bytes', 'preserved copy untouched');
+    console.log('ok: optional compare is read-only in real Cache Storage, differing cloud bytes replace nothing');
     await ctx.close();
   }
 
@@ -225,6 +262,175 @@ try {
     assert.equal(entries[0].url, KEY);
     assert.equal(entries[0].item.name, 'New.pdf');
     console.log('ok: proven duplicate still cleaned to one copy, dialog closes silently');
+    await ctx.close();
+  }
+  /* B14 rework#4, legacy pre-marker copies: an edit marks only a copy
+     distinguishable as uncertain-version, not every unmarked copy. These
+     size-agreeing unmarked copies are not marked; normal open downloads
+     nothing and leaves both in place; only the explicit Compare button
+     fetches the (fake) cloud, read-only, replacing/moving nothing. A
+     size-mismatched copy in the same browser IS marked and, opened
+     offline, says its version is uncertain instead of claiming current. */
+  {
+    const { ctx, page } = await openPage(0);
+    await seed(page, [
+      { key: KEY, item: OLD, text: 'pdf', verified: false },
+      { key: STALE_KEY, item: NEWEST, text: 'newest-bytes', verified: false }
+    ]);
+    await renameToNew(page);
+    const msg = page.locator('.cl-error');
+    await page.waitForFunction(() => document.querySelector('.cl-error')?.textContent.includes('NOT deleted'));
+    assert.doesNotMatch(await msg.textContent(), /version unverified/, 'edit marks no merely-unmarked copy');
+    let entries = await cacheEntries(page);
+    assert.equal(entries.find(e => e.url === KEY).item.verified, undefined, 'rename does not upgrade a legacy copy to trusted');
+    const downloads = await page.evaluate(() => Ultima.cloudUI.downloads());
+    assert.ok(downloads.every(d => !d.unverified), 'Downloads marks no merely-unmarked copy');
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    const beforeOpen = JSON.stringify(await cacheEntries(page));
+    const [openPopup] = await Promise.all([
+      page.waitForEvent('popup'),
+      page.click('[aria-label="Open New.pdf"]')
+    ]);
+    await openPopup.waitForFunction(() => document.body.textContent.includes('|'));
+    assert.equal(await openPopup.evaluate(() => document.body.textContent), 'New.pdf|pdf', 'normal open serves held bytes');
+    assert.equal(await page.evaluate(() => window.__state.downloadCalls), 0, 'normal open: zero provider downloads in real Chromium');
+    await openPopup.close();
+    assert.equal(JSON.stringify(await cacheEntries(page)), beforeOpen, 'main key and old copy untouched in place');
+    /* explicit compare only now fetches the cloud, read-only: differing
+       held bytes stay exactly where they were, nothing is preserved by
+       moving because nothing is overwritten */
+    const beforeCompare = JSON.stringify(await cacheEntries(page));
+    await page.click('[aria-label="Compare with cloud (read-only)"]');
+    await page.waitForFunction(() => window.__state.downloadCalls === 1);
+    await page.waitForFunction(() => window.__state.asks.some(a => a.title === 'Cloud comparison'));
+    assert.equal(JSON.stringify(await cacheEntries(page)), beforeCompare,
+      'compare left all local keys/headers/bytes identical in real Cache Storage');
+    entries = await cacheEntries(page);
+    assert.equal(entries.find(e => e.url === KEY).item.verified, undefined, 'compare does not rewrite the legacy header');
+    assert.ok(!entries.some(e => e.url.includes('-preserved-')), 'compare created no preserved copy by moving bytes');
+    assert.equal(entries.find(e => e.url === STALE_KEY).text, 'newest-bytes', 'old copy still in place with same bytes');
+    const cmp = await page.evaluate(() => window.__state.asks.find(a => a.title === 'Cloud comparison'));
+    assert.match(cmp.message, /different bytes from the cloud version/);
+    assert.doesNotMatch(cmp.message, /uncertain/, 'merely unmarked copies not branded uncertain by compare');
+    console.log('ok: unmarked copies unmarked, normal open local, compare read-only in real Cache Storage');
+    await ctx.close();
+  }
+  /* Distinguishable uncertain copy, offline: marked, opened as held with a
+     version-uncertain notice, zero downloads, cache untouched. */
+  {
+    const { ctx, page } = await openPage(0);
+    await seed(page, [
+      { key: KEY, item: { provider: 'od', id: OLD.id, name: 'New.pdf', rev: '"v2"', size: 19 }, text: 'pdf', verified: false }
+    ]);
+    const downloads = await page.evaluate(() => Ultima.cloudUI.downloads());
+    assert.equal(downloads[0].unverified, true, 'size-mismatched copy is the marked one');
+    await ctx.setOffline(true);
+    const beforeOpen = JSON.stringify(await cacheEntries(page));
+    const [popup] = await Promise.all([
+      page.waitForEvent('popup'),
+      page.evaluate(() => {
+        const row = Ultima.cloudUI.line({ provider: 'od', id: 'od-file-1', name: 'New.pdf', rev: '"v2"', size: 19 }, 'Home', null);
+        document.getElementById('row').replaceChildren(row);
+        row.querySelector('[aria-label="Open New.pdf"]').click();
+      })
+    ]);
+    await popup.waitForFunction(() => document.body.textContent.includes('|'));
+    assert.equal(await popup.evaluate(() => document.body.textContent), 'New.pdf|pdf', 'offline held bytes opened as held');
+    assert.equal(await page.evaluate(() => window.__state.downloadCalls), 0, 'offline open attempts no download');
+    await popup.close();
+    const notice = await page.evaluate(() => window.__state.asks.find(a => a.title === 'Version uncertain'));
+    assert.ok(notice && /offline/i.test(notice.message) && /version is uncertain/.test(notice.message) && /not claimed to be the current/.test(notice.message), 'offline notice clarifies version uncertain');
+    assert.equal(JSON.stringify(await cacheEntries(page)), beforeOpen, 'offline open left the copy in place unchanged');
+    console.log('ok: offline uncertain copy marked, labelled uncertain, untouched in real Cache Storage');
+    await ctx.close();
+  }
+
+  /* B14 rework#5: genuine first download is the only storing path; once a
+     copy is held the button becomes read-only compare (same bytes here),
+     and an unreadable main-key entry is version-uncertain, never
+     overwritten. Real Cache Storage throughout. */
+  {
+    const { ctx, page } = await openPage(0);
+    await page.waitForSelector('[aria-label="Download for offline use"]');
+    await page.click('[aria-label="Download for offline use"]');
+    await page.waitForFunction(() => window.__state.downloadCalls === 1);
+    await page.waitForSelector('[aria-label="Compare with cloud (read-only)"]');
+    let entries = await cacheEntries(page);
+    assert.equal(entries.length, 1, 'first download stored exactly one copy');
+    assert.equal(entries[0].url, KEY);
+    assert.equal(entries[0].text, 'current-cloud-bytes');
+    assert.equal(entries[0].item.verified, 1, 'first download stored verified');
+    const beforeCompare = JSON.stringify(entries);
+    await page.evaluate(() => {
+      window.__cacheMutations = [];
+      for (const name of ['put', 'delete', 'add', 'addAll']) {
+        const original = Cache.prototype[name];
+        Cache.prototype[name] = function (...args) {
+          window.__cacheMutations.push(name);
+          return original.apply(this, args);
+        };
+      }
+    });
+    await page.click('[aria-label="Compare with cloud (read-only)"]');
+    await page.waitForFunction(() => window.__state.downloadCalls === 2);
+    await page.waitForFunction(() => window.__state.asks.some(a => a.title === 'Cloud comparison'));
+    assert.equal(JSON.stringify(await cacheEntries(page)), beforeCompare, 'compare after first download stored/moved/deleted nothing');
+    assert.deepEqual(await page.evaluate(() => window.__cacheMutations), [], 'explicit Compare invokes no Cache entry writes or deletes');
+    const cmp = await page.evaluate(() => window.__state.asks.find(a => a.title === 'Cloud comparison'));
+    assert.match(cmp.message, /identical bytes to the cloud version/, 'same outcome reported');
+    console.log('ok: first download stores once, then compare is read-only (same) in real Cache Storage');
+    await ctx.close();
+  }
+  {
+    const { ctx, page } = await openPage(0);
+    await seed(page, [{ key: KEY, item: OLD, text: 'mystery-bytes', rawHeader: 'not-a-header' }]);
+    const beforeCompare = JSON.stringify(await cacheEntries(page));
+    await page.evaluate(() => {
+      const row = Ultima.cloudUI.line({ provider: 'od', id: 'od-file-1', name: 'Old.pdf', rev: '"v1"', size: 3 }, 'Home', null);
+      document.getElementById('row').replaceChildren(row);
+    });
+    await page.waitForSelector('[aria-label="Compare with cloud (read-only)"]');
+    await page.click('[aria-label="Compare with cloud (read-only)"]');
+    await page.waitForFunction(() => window.__state.downloadCalls === 1);
+    await page.waitForFunction(() => window.__state.asks.some(a => a.title === 'Cloud comparison'));
+    assert.equal(JSON.stringify(await cacheEntries(page)), beforeCompare, 'unreadable main-key entry left byte-identical');
+    const cmp = await page.evaluate(() => window.__state.asks.find(a => a.title === 'Cloud comparison'));
+    assert.match(cmp.message, /cannot be identified/);
+    assert.match(cmp.message, /version is uncertain/, 'uncertain outcome reported');
+    console.log('ok: unreadable main-key entry compared read-only, version uncertain, untouched');
+    await ctx.close();
+  }
+  /* B14 rework#6: compare pressed while a copy is held, the copy
+     disappears during the cloud-fetch wait (simulated provider deletes
+     the real Cache Storage entry before answering): the pinned
+     read-only request must write nothing into the original key and
+     report honestly that the copy vanished and nothing was stored. */
+  {
+    const { ctx, page } = await openPage(0);
+    await seed(page, [{ key: KEY, item: OLD, text: 'pdf', verified: false }]);
+    await page.evaluate(() => {
+      const row = Ultima.cloudUI.line({ provider: 'od', id: 'od-file-1', name: 'Old.pdf', rev: '"v1"', size: 3 }, 'Home', null);
+      document.getElementById('row').replaceChildren(row);
+    });
+    await page.waitForSelector('[aria-label="Compare with cloud (read-only)"]');
+    await page.evaluate(key => {
+      Ultima.cloudFiles.download = async item => {
+        window.__state.downloadCalls++;
+        const cache = await caches.open('ult-device-cloudfiles-v1');
+        await cache.delete(key);   /* the held copy disappears mid-fetch */
+        const blob = new Blob(['current-cloud-bytes'], { type: 'application/pdf' });
+        return { item: { provider: 'od', id: item.id, name: 'New.pdf', rev: '"v2"', size: blob.size }, blob };
+      };
+    }, KEY);
+    await page.click('[aria-label="Compare with cloud (read-only)"]');
+    await page.waitForFunction(() => window.__state.downloadCalls === 1);
+    await page.waitForFunction(() => window.__state.asks.some(a => a.title === 'Cloud comparison'));
+    assert.equal((await cacheEntries(page)).length, 0, 'compare wrote nothing into the original key after the copy disappeared');
+    const cmp = await page.evaluate(() => window.__state.asks.find(a => a.title === 'Cloud comparison'));
+    assert.match(cmp.message, /no longer on this device/, 'honest disappearance message');
+    assert.match(cmp.message, /Nothing was stored/, 'honest nothing-stored message');
+    await page.waitForSelector('[aria-label="Download for offline use"]');
+    console.log('ok: copy disappearing mid-compare is never rewritten, honest message, real Cache Storage');
     await ctx.close();
   }
   console.log('B14 cloud-rename browser test: all ok');
