@@ -351,3 +351,44 @@ test('recording manifest binds size and checksum; legacy ZIP integrity still acc
   manifest.data = new TextEncoder().encode(J(pack.manifest));
   assert.equal(U.backup.parseImport(U.zip.write(entries)).queue.length, 1);
 });
+
+test('B17: archive export/import preserve the real recording format (m4a stays m4a)', () => {
+  const { U } = makeApp();
+  const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypM4A '), Buffer.from([1, 2, 3])]);
+  const webm = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 9, 9]);
+  /* cloud recordings + waiting queue (declared mp4, mislabelled webm, true webm) */
+  const built = U.backup.build('full',
+    { files: [{ path: '/nodes/n1.json', content: J({ v: 1, id: 'n1', parent: null, title: 'n1', a: { dur: 3 } }) }],
+      queue: [{ nid: 'waitm4a', data: dataUrl('audio/mp4', mp4) },
+              { nid: 'waitmis', data: dataUrl('audio/webm', mp4) },
+              { nid: 'waitwebm', data: dataUrl('audio/webm', webm) }] },
+    new Date(2026, 11, 19),
+    { recordings: [{ id: 'cloudm4a', bytes: new Uint8Array(mp4) }, { id: 'cloudwebm', bytes: new Uint8Array(webm) }] });
+  const names = U.zip.read(built.bytes).map(e => e.name);
+  for (const name of ['recordings/cloudm4a.m4a', 'recordings/cloudwebm.webm',
+      'raw/queue/waitm4a.m4a', 'raw/queue/waitmis.m4a', 'raw/queue/waitwebm.webm',
+      'markdown/records/waitm4a.m4a']) assert.ok(names.includes(name), name);
+  assert.deepEqual([...built.manifest.recordings.map(r => r.entry)],
+    ['recordings/cloudm4a.m4a', 'recordings/cloudwebm.webm']);
+  const imported = U.backup.parseImport(built.bytes);
+  const byId = Object.fromEntries(imported.queue.map(q => [q.nid, q.data]));
+  for (const id of ['cloudm4a', 'waitm4a', 'waitmis']) assert.ok(byId[id].startsWith('data:audio/mp4;'), id);
+  for (const id of ['cloudwebm', 'waitwebm']) assert.ok(byId[id].startsWith('data:audio/webm;'), id);
+  assert.deepEqual(Buffer.from(byId.cloudm4a.split(',')[1], 'base64'), mp4, 'bytes unchanged');
+
+  /* legacy archive: .webm entries holding MP4 bytes, plus a true WebM, still import typed by bytes */
+  const entries = U.zip.read(built.bytes).map(e => ({ name: e.name.replace(/\.m4a$/, '.webm'), data: e.data }));
+  const man = JSON.parse(new TextDecoder().decode(entries[0].data));
+  man.raw.queue.forEach(q => { q.entry = q.entry.replace(/\.m4a$/, '.webm'); });
+  man.recordings.forEach(r => { r.entry = r.entry.replace(/\.m4a$/, '.webm'); });
+  entries[0] = { name: entries[0].name, data: new TextEncoder().encode(J(man)) };
+  const legacy = Object.fromEntries(U.backup.parseImport(U.zip.write(entries)).queue.map(q => [q.nid, q.data]));
+  assert.ok(legacy.cloudm4a.startsWith('data:audio/mp4;'), 'legacy .webm MP4 bytes register as audio/mp4');
+  assert.ok(legacy.waitmis.startsWith('data:audio/mp4;'));
+  assert.ok(legacy.cloudwebm.startsWith('data:audio/webm;'), 'legacy true WebM stays audio/webm');
+
+  /* legacy /records/<id>.webm file content mislabelled the same way */
+  const old = U.backup.build('raw',
+    { files: [{ path: '/records/leg1.webm', content: dataUrl('audio/webm', mp4) }], queue: [] }, new Date(2026, 11, 19));
+  assert.ok(U.backup.parseImport(old.bytes).queue[0].data.startsWith('data:audio/mp4;'));
+});

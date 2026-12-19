@@ -41,6 +41,36 @@
     try { return { mime: m[1] || 'application/octet-stream', bytes: b64decode(m[3].replace(/\s/g, '')) }; }
     catch (e) { return null; }
   }
+  /* A recording's real format, from its bytes first: Safari records MP4/AAC, which older
+     exports wrote under a .webm name and import then registered as audio/webm. The archive
+     entry now carries the real extension (.m4a stays .m4a) and import registers the real
+     type, including for legacy .webm entries whose bytes are MP4. Unknown bytes keep the
+     declared type when it is a known audio type, else the historical .webm default. */
+  function sniffAudio(b) {
+    function tag(at, s) {
+      if (b.length < at + s.length) return false;
+      for (var i = 0; i < s.length; i++) if (b[at + i] !== s.charCodeAt(i)) return false;
+      return true;
+    }
+    if (tag(4, 'ftyp')) return 'audio/mp4';
+    if (b.length >= 4 && b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return 'audio/webm';
+    if (tag(0, 'OggS')) return 'audio/ogg';
+    if (tag(0, 'RIFF') && tag(8, 'WAVE')) return 'audio/wav';
+    if (b.length >= 2 && b[0] === 0xff && (b[1] & 0xf6) === 0xf0) return 'audio/aac';
+    if (tag(0, 'ID3') || (b.length >= 2 && b[0] === 0xff && (b[1] & 0xe6) === 0xe2)) return 'audio/mpeg';
+    return '';
+  }
+  var AUDIO_EXT = { 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/webm': 'webm', 'audio/ogg': 'ogg',
+    'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/mpeg': 'mp3', 'audio/aac': 'aac' };
+  var EXT_MIME = { m4a: 'audio/mp4', webm: 'audio/webm', ogg: 'audio/ogg', wav: 'audio/wav', mp3: 'audio/mpeg', aac: 'audio/aac' };
+  function audioFormat(bytes, declared) {
+    var mime = sniffAudio(bytes) || String(declared || '').toLowerCase().split(';')[0].trim();
+    if (!AUDIO_EXT[mime]) mime = 'audio/webm';
+    return { mime: mime, ext: AUDIO_EXT[mime] };
+  }
+  function audioData(bytes, declared) {
+    return 'data:' + audioFormat(bytes, declared).mime + ';base64,' + b64encode(bytes);
+  }
   function hex(n) { return ('0000000' + n.toString(16)).slice(-8); }
   function stamp(d) {
     function p(n) { return ('0' + n).slice(-2); }
@@ -84,8 +114,9 @@
     c.queue.forEach(function (q) {
       var d = dataUrl(q.data);
       if (!d) return;                       /* not audio bytes we can carry; counted below */
-      var base = 'queue/' + safeName(q.nid, 'recording'), name = base + '.webm', n = 2;
-      while (used[name]) name = base + '-' + n++ + '.webm';
+      var ext = audioFormat(d.bytes, d.mime).ext;
+      var base = 'queue/' + safeName(q.nid, 'recording'), name = base + '.' + ext, n = 2;
+      while (used[name]) name = base + '-' + n++ + '.' + ext;
       used[name] = 1;
       entries.push({ name: name, data: d.bytes });
       queue.push({ nid: q.nid, entry: name, size: d.bytes.length, crc32: hex(U.zip.crc32(d.bytes)) });
@@ -223,18 +254,19 @@
     });
     /* recordings that are on this device: waiting queue + legacy /records files */
     var recEntry = {}, recUsed = {};
-    function addRecording(nid, bytes) {
-      var base = 'records/' + safeName(nid, 'recording'), name = base + '.webm', k = 2;
-      while (recUsed[name]) name = base + '-' + k++ + '.webm';
+    function addRecording(nid, bytes, mime) {
+      var ext = audioFormat(bytes, mime).ext;
+      var base = 'records/' + safeName(nid, 'recording'), name = base + '.' + ext, k = 2;
+      while (recUsed[name]) name = base + '-' + k++ + '.' + ext;
       recUsed[name] = 1;
       entries.push({ name: name, data: bytes });
       if (!recEntry[nid]) recEntry[nid] = name;
       stats.recordings++;
     }
-    p.queue.forEach(function (q) { var d = dataUrl(q.data); if (d) addRecording(q.nid, d.bytes); });
+    p.queue.forEach(function (q) { var d = dataUrl(q.data); if (d) addRecording(q.nid, d.bytes, d.mime); });
     collect(snapshot).files.forEach(function (f) {
       var m = /^\/records\/([\w-]+)\.webm$/i.exec(f.path);
-      if (m) { var d = dataUrl(f.content); if (d) addRecording(m[1], d.bytes); }
+      if (m) { var d = dataUrl(f.content); if (d) addRecording(m[1], d.bytes, d.mime); }
     });
 
     function nodeLine(n) {
@@ -424,8 +456,8 @@
       'Voice audio already uploaded and cloud files live in Dropbox/OneDrive only and are not in this zip; recordings still waiting on the device are under queue/.'
     ];
     if (extra && extra.recordings && extra.recordings.length) {
-      manifest.recordings = extra.recordings.map(function (r) { return { id: r.id, entry: 'recordings/' + r.id + '.webm', bytes: r.bytes.length, size: r.bytes.length, crc32: hex(U.zip.crc32(r.bytes)) }; });
-      extra.recordings.forEach(function (r) { entries.push({ name: 'recordings/' + r.id + '.webm', data: r.bytes }); });
+      manifest.recordings = extra.recordings.map(function (r) { return { id: r.id, entry: 'recordings/' + r.id + '.' + audioFormat(r.bytes, r.mime).ext, bytes: r.bytes.length, size: r.bytes.length, crc32: hex(U.zip.crc32(r.bytes)) }; });
+      extra.recordings.forEach(function (r) { entries.push({ name: 'recordings/' + r.id + '.' + audioFormat(r.bytes, r.mime).ext, data: r.bytes }); });
       manifest.notes.push('recordings/ holds the uploaded voice audio fetched from your cloud for this export.');
     }
     entries.unshift({ name: MANIFEST, data: enc.encode(JSON.stringify(manifest, null, 1) + '\n') });
@@ -484,26 +516,28 @@
       if (/\.json$/i.test(f.path) && parseJson(content) === null && content.trim() !== 'null') unreadable++;
       var legacy = /^\/records\/([\w-]+)\.webm$/i.exec(f.path);
       if (legacy) {
-        if (!dataUrl(content)) throw new Error('A legacy recording is not readable. Nothing was imported.');
-        queue.push({ nid: legacy[1], data: content });
+        var ld = dataUrl(content);
+        if (!ld) throw new Error('A legacy recording is not readable. Nothing was imported.');
+        queue.push({ nid: legacy[1], data: audioData(ld.bytes, ld.mime) });
       } else files.push({ path: f.path, content: content });
     });
     raw.queue.forEach(function (q) {
       if (!q || !/^[\w-]+$/.test(q.nid || '') || typeof q.entry !== 'string' ||
-          q.entry.indexOf(prefix + 'queue/') !== 0 || !/\.webm$/i.test(q.entry)) {
+          q.entry.indexOf(prefix + 'queue/') !== 0 || !/\.(?:webm|m4a|ogg|wav|mp3|aac)$/i.test(q.entry)) {
         throw new Error('The export lists a waiting recording Ultima will not restore. Nothing was imported.');
       }
       var e = byName[q.entry];
       if (!e || e.size !== q.size || hex(e.crc) !== q.crc32) throw new Error('The export is corrupt or incomplete (a waiting recording). Nothing was imported.');
       used[q.entry] = 1;
       total += e.size;
-      queue.push({ nid: q.nid, data: 'data:audio/webm;base64,' + b64encode(e.data) });
+      queue.push({ nid: q.nid, data: audioData(e.data, EXT_MIME[q.entry.split('.').pop().toLowerCase()]) });
     });
     /* Old exports have only bytes in the manifest; zip.read already verified
        their embedded CRC. New ones must also agree with the manifest checksum. */
     var recorded = new Set();
     (Array.isArray(manifest.recordings) ? manifest.recordings : []).forEach(function (r) {
-      if (!r || !/^[\w-]+$/.test(r.id || '') || r.entry !== 'recordings/' + r.id + '.webm' || recorded.has(r.id)) {
+      if (!r || !/^[\w-]+$/.test(r.id || '') || recorded.has(r.id) ||
+          !new RegExp('^recordings/' + r.id + '\\.(?:webm|m4a|ogg|wav|mp3|aac)$', 'i').test(r.entry || '')) {
         throw new Error('The export lists a recording Ultima will not restore. Nothing was imported.');
       }
       var e = byName[r.entry], legacy = r.size === undefined && r.crc32 === undefined;
@@ -514,7 +548,7 @@
       recorded.add(r.id);
       used[r.entry] = 1;
       total += e.size;
-      var data = 'data:audio/webm;base64,' + b64encode(e.data);
+      var data = audioData(e.data, EXT_MIME[r.entry.split('.').pop().toLowerCase()]);
       if (!queue.some(function (q) { return q.nid === r.id && q.data === data; })) queue.push({ nid: r.id, data: data });
     });
     if (total > 512 * 1024 * 1024) throw new Error('This export is too large to import safely. Nothing was imported.');
@@ -629,7 +663,7 @@
         for (var i = 0; i < ids.length; i++) {
           var data = await U.audio.fetchData(ids[i]);
           var du = data && dataUrl(data);
-          if (du) { recs.push({ id: ids[i], bytes: du.bytes }); fetched++; } else missed++;
+          if (du) { recs.push({ id: ids[i], bytes: du.bytes, mime: du.mime }); fetched++; } else missed++;
         }
         extra = { recordings: recs };
       }
