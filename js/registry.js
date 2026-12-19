@@ -14,6 +14,43 @@
   U.current = 'home';
   U._renderSeq = 0;
 
+  /* Escape layers (B22): every overlay/menu that Escape can dismiss pushes
+     itself here when it opens and releases when it closes, in opening order.
+     One Escape closes only the last-opened (top) layer and is then consumed,
+     so no other layer or editing handler sees the same keypress; the next
+     Escape closes the next layer. A layer opened from another's onClose is a
+     new top layer and survives the Escape that closed its predecessor.
+     push(close, { isOpen, canDismiss }) returns an idempotent release().
+     isOpen lets a stale entry (closed by a path that missed its release) be
+     pruned instead of swallowing an Escape; canDismiss(event) returning
+     false (e.g. selection while typing) leaves the keypress to the local
+     editing handler and closes nothing underneath either. */
+  var escapeStack = [];
+  U.layers = {
+    push: function (close, opts) {
+      var entry = { close: close, isOpen: opts && opts.isOpen, canDismiss: opts && opts.canDismiss };
+      escapeStack.push(entry);
+      return function release() {
+        var i = escapeStack.indexOf(entry);
+        if (i >= 0) escapeStack.splice(i, 1);
+      };
+    },
+    count: function () { return escapeStack.length; }
+  };
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return;
+    while (escapeStack.length) {
+      var top = escapeStack[escapeStack.length - 1];
+      if (top.isOpen && !top.isOpen()) { escapeStack.pop(); continue; }
+      if (top.canDismiss && !top.canDismiss(e)) return;
+      escapeStack.pop();
+      e.preventDefault();
+      e.stopPropagation();
+      top.close();
+      return;
+    }
+  }, true);
+
   /* Add a view: U.register({ id, title, parent, render(container, ctx) }) */
   U.register = function (v) {
     if (!v || !v.id || typeof v.render !== 'function') throw new Error('view needs an id and a render function');

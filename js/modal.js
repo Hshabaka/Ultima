@@ -6,6 +6,7 @@
   var U = window.Ultima, el = U.el;
   var box = document.getElementById('sets');
   var onClose = null;
+  var releaseLayer = null;   /* B22: this dialog's place in the Escape stack */
   var opener = null;   /* element focus returns to when the dialog closes */
 
   /* The on-screen keyboard shrinks the visible part of the page, not the fixed overlay. Pinning the
@@ -106,6 +107,7 @@
 
   function close() {
     if (box.hidden) return;
+    if (releaseLayer) { releaseLayer(); releaseLayer = null; }
     unpin();
     box.hidden = true;
     box.textContent = '';
@@ -148,6 +150,7 @@
     box.setAttribute('aria-label', title);
     box.className = (opts && opts.cls) || '';
     box.hidden = false;
+    releaseLayer = U.layers.push(close, { isOpen: function () { return !box.hidden; } });
     onClose = opts && opts.onClose;
     if (vv) { vv.addEventListener('resize', pin); vv.addEventListener('scroll', pin); pin(); }
     x.focus();
@@ -216,5 +219,4 @@
   U.modal = { open: open, close: close, ask: ask, fieldPicker: fieldPicker, isOpen: function () { return !box.hidden; } };
   box.addEventListener('click', function (e) { if (e.target === box) close(); });
   document.addEventListener('keydown', trapTab);
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
 })();

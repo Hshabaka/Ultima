@@ -1134,6 +1134,7 @@
     var m = this.menu;
     this.menu = null;
     if (!m) return;
+    if (m.releaseLayer) { m.releaseLayer(); m.releaseLayer = null; }   /* B22 */
     if (m.control) m.control.setAttribute('aria-expanded', 'false');
     if (m.el) m.el.remove();
   };
@@ -1156,6 +1157,11 @@
     this.closeMenu();
     this.menu = { kind: kind, id: id, ta: ta, start: start, query: query, index: 0, el: null, anchor: anchor || null };
     this.renderMenu();
+    if (this.menu) {
+      var me = this, opened = this.menu;
+      opened.releaseLayer = U.layers.push(function () { me.dismissMenu(); },
+        { isOpen: function () { return me.menu === opened; } });
+    }
     /* On a phone the blocks menu needs the whole screen: close the keyboard; picking a block brings it back. */
     if (kind === 'slash' && touchy()) ta.blur();
   };

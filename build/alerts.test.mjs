@@ -81,6 +81,7 @@ function world({ permission = 'granted', show } = {}) {
     el: (tag, text, cls) => { const e = new El(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; },
     refresh() {},
     go() {},
+    layers: { push: () => () => {} },   /* B22 Escape stack: registry.js owns it in the app */
     session: { signedIn: () => true },
     store: { list: async () => nodes.map(n => ({ path: `/nodes/${n.id}.json`, content: JSON.stringify(n) })) },
     data: { list: async () => tdata },

@@ -6,6 +6,7 @@
   var U = window.Ultima, el = U.el;
   var btn = document.getElementById('bellbtn'), badge = document.getElementById('bellbadge');
   var panel = null, list = null, permissionButton = null, permissionNote = null;
+  var releaseLayer = null;   /* B22: Escape stack entry while the panel is open */
   var asking = false, rows = [], timers = [], busy = false, again = false, dirtyT = 0;
   var sending = {}, retries = {}, retryT = 0;   /* B12: in-flight displays, and bounded retries after a failed one */
   var KEY = 'ultima.notified', DKEY = 'ultima.dismissed';
@@ -293,12 +294,14 @@
     list = el('div', null, 'alb');
     panel.appendChild(list);
     document.body.appendChild(panel);
+    releaseLayer = U.layers.push(close, { isOpen: function () { return !!panel; } });
     btn.setAttribute('aria-expanded', 'true');
     fill();
     refresh();
   }
   function close() {
     if (!panel) return;
+    if (releaseLayer) { releaseLayer(); releaseLayer = null; }
     panel.remove(); panel = list = permissionButton = permissionNote = null;
     btn.setAttribute('aria-expanded', 'false');
   }
@@ -331,7 +334,6 @@
 
   btn.addEventListener('click', function () { if (panel) close(); else open(); });
   document.addEventListener('mousedown', function (e) { if (panel && !panel.contains(e.target) && !btn.contains(e.target)) close(); });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') close(); });
   document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
   window.addEventListener('focus', updatePermission);
   window.addEventListener('hashchange', function () { close(); later(); });

@@ -251,13 +251,14 @@
       tb.classList.toggle('on', mode !== 'all');
       tb.title = 'Tasks in the graph: ' + (mode === 'all' ? 'all' : mode === 'none' ? 'hidden' : 'remaining only');
     }
-    function closeMenu() { menu.hidden = true; tb.setAttribute('aria-expanded', 'false'); document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', esc, true); }
+    var releaseMenuLayer = null;   /* B22 */
+    function closeMenu() { menu.hidden = true; tb.setAttribute('aria-expanded', 'false'); document.removeEventListener('pointerdown', away, true); if (releaseMenuLayer) { releaseMenuLayer(); releaseMenuLayer = null; } }
     function away(ev) { if (!menu.contains(ev.target) && !tb.contains(ev.target)) closeMenu(); }
-    function esc(ev) { if (ev.key === 'Escape') closeMenu(); }
     tb.addEventListener('click', function () {
       if (!menu.hidden) { closeMenu(); return; }
       menu.hidden = false; tb.setAttribute('aria-expanded', 'true');
-      document.addEventListener('pointerdown', away, true); document.addEventListener('keydown', esc, true);
+      document.addEventListener('pointerdown', away, true);
+      releaseMenuLayer = U.layers.push(closeMenu, { isOpen: function () { return !menu.hidden && menu.isConnected; } });
     });
     mark();
     var taskAnchor = el('div', null, 'tool-anchor');

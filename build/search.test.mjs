@@ -236,6 +236,22 @@ function searchView() {
     outline: { isRealPage: () => true },
     fields: { svg: () => new El('svg'), text: (f, v) => (v == null ? '' : String(v)) }
   };
+  const escapeStack = [];
+  Ultima.layers = {
+    push(close, opts) {
+      const entry = { close, isOpen: opts && opts.isOpen };
+      escapeStack.push(entry);
+      return () => { const i = escapeStack.indexOf(entry); if (i >= 0) escapeStack.splice(i, 1); };
+    }
+  };
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    while (escapeStack.length) {
+      const top = escapeStack[escapeStack.length - 1];
+      if (top.isOpen && !top.isOpen()) { escapeStack.pop(); continue; }
+      escapeStack.pop(); top.close(); return;
+    }
+  });
   const location = { hash: '#/search' };
   const ctx = {
     window: Object.assign(win, { Ultima }), document, location,
@@ -266,7 +282,7 @@ function searchView() {
 test('C02: 100 enter/leave cycles return global listener counts to baseline', async () => {
   const s = searchView();
   const baseline = s.counts();
-  assert.deepEqual(baseline, { document: 0, window: 0, input: 0 });
+  assert.deepEqual(baseline, { document: 1, window: 0, input: 0 }); /* the one B22 Escape listener */
   for (let i = 0; i < 100; i++) {
     await s.enter();
     assert.deepEqual(s.counts(), { document: 2, window: 1, input: 2 }, 'cycle ' + i + ' entered');
@@ -309,7 +325,7 @@ test('C02: filters and Escape still work while in search, and go quiet after lea
   s.inp.fire('keydown', { key: 'Escape' }); /* clears the query */
   assert.equal(s.inp.value, '');
   s.leave();
-  assert.deepEqual(s.counts(), { document: 0, window: 0, input: 0 });
+  assert.deepEqual(s.counts(), { document: 1, window: 0, input: 0 });
   s.document.fire('keydown', { key: 'Escape' }); /* nothing left to react, nothing throws */
   s.inp.value = 'dentist';
   s.inp.fire('input');

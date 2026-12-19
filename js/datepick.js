@@ -6,6 +6,7 @@
   'use strict';
   var U = window.Ultima, el = U.el;
   var cur = null;
+  var releaseLayer = null;   /* B22: Escape stack entry while the panel is open */
 
   function pad(n) { return ('0' + n).slice(-2); }
   function iso(y, m, d) { var x = new Date(y, m, d); return x.getFullYear() + '-' + pad(x.getMonth() + 1) + '-' + pad(x.getDate()); }
@@ -13,8 +14,8 @@
   function close() {
     if (!cur) return;
     var c = cur; cur = null;
+    if (releaseLayer) { releaseLayer(); releaseLayer = null; }
     document.removeEventListener('mousedown', c.away, true);
-    document.removeEventListener('keydown', c.key, true);
     window.removeEventListener('hashchange', c.nav);
     window.removeEventListener('popstate', c.nav);
     window.removeEventListener('resize', c.place);
@@ -204,11 +205,10 @@
     cur = {
       back: back, box: box, anchor: anchor, onClose: onClose, place: place,
       away: function (e) { if (!box.contains(e.target) && (mob || !anchor.contains(e.target))) close(); },
-      key: function (e) { if (e.key === 'Escape') close(); },
       nav: function () { close(); }                          /* page change or Back: never float over the next screen */
     };
     document.addEventListener('mousedown', cur.away, true);
-    document.addEventListener('keydown', cur.key, true);
+    releaseLayer = U.layers.push(close, { isOpen: function () { return !!cur; } });
     window.addEventListener('hashchange', cur.nav);
     window.addEventListener('popstate', cur.nav);
     window.addEventListener('resize', place);
