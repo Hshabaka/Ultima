@@ -176,8 +176,8 @@
     });
   }
 
-  /* Validate and restore the exact reviewed Bin group in one local transaction. */
-  async function restoreTrash(paths, update) {
+  /* Apply a reviewed Bin operation in one local transaction. */
+  async function applyTrashNodes(paths, update, aborted) {
     var db = await open();
     return new Promise(function (resolve, reject) {
       var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
@@ -193,7 +193,7 @@
       }
       requests.forEach(function (req) { req.onsuccess = ready; });
       tx.oncomplete = function () { resolve(); };
-      tx.onabort = function () { reject(error || tx.error || new Error('Restore stopped. No pages were restored.')); };
+      tx.onabort = function () { reject(error || tx.error || new Error(aborted)); };
     });
   }
 
@@ -490,7 +490,8 @@
     mutateFile: mutateFile,
     splitLine: splitLine,
     reviewTagBatch: reviewTagBatch,
-    restoreTrash: restoreTrash,
+    restoreTrash: function (paths, update) { return applyTrashNodes(paths, update, 'Restore stopped. No pages were restored.'); },
+    softDeleteNodes: function (update) { return applyTrashNodes([], update, 'Delete stopped. No selected lines moved to the Bin.'); },
     moveOutlineNodes: moveOutlineNodes,
     stageTrash: stageTrash,
     createTaggedPair: createTaggedPair,
