@@ -395,3 +395,15 @@ test('disconnect preserves pending deletes for the same account, including delet
   assert.ok(!files.has('/nodes/1.json') && !files.has('/nodes/2.json'), 'acknowledged tombstones are cleaned up');
   assert.equal(calls.download, 0, 'no stale deleted page was downloaded again');
 });
+
+test('A17: a new unidentified session pauses before listing or sending, even without a binding', async () => {
+  const item=rec('demo',{v:2,dirty:true});
+  const {U,R,files,calls}=makeSync({records:[item],identity:null});
+  R.auth.identityUnverified=()=>true;
+  await U.sync.run();
+  assert.equal(calls.list,0);
+  assert.equal(calls.upload.length,0);
+  assert.equal(U.sync.status.guards[0].kind,'unknown');
+  assert.match(U.sync.guardText(U.sync.status.guards[0]),/could not be verified/);
+  assert.ok(files.get(item.path).dirty);
+});
