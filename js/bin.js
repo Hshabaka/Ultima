@@ -518,8 +518,11 @@
           var txt = el('div', null, 'btxt');
           txt.appendChild(el('span', it.name, 'bt'));
           /* Version shown so copies of one file can be told apart; a preserved
-             differing copy (exact device key) is named as such. */
-          txt.appendChild(el('span', U.cloudUI.names[it.provider] + ' · ' + fmtSize(it.size) + ' · version ' + it.rev + (it.deviceKey ? ' · preserved copy' : ''), 'bs'));
+             differing copy (exact device key) is named as such. Only a copy
+             distinguishable as uncertain-version (its size disagrees with
+             its label) is marked version-unverified; a merely unmarked
+             copy is not. Opening a copy never downloads from the cloud. */
+          txt.appendChild(el('span', U.cloudUI.names[it.provider] + ' · ' + fmtSize(it.size) + ' · version ' + it.rev + (it.unverified ? ' · version unverified' : '') + (it.deviceKey ? ' · preserved copy' : ''), 'bs'));
           row.appendChild(txt);
           var ob = el('button', null, 'bbtn bres');
           ob.type = 'button';
