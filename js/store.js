@@ -197,6 +197,28 @@
     });
   }
 
+  /* A selected Outline move checks the current node set and writes every moved
+     root in one transaction. A failed write must leave all parents as they were. */
+  async function moveOutlineNodes(update) {
+    var db = await open();
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
+      var request = files.getAll(IDBKeyRange.bound('/nodes/', '/nodes/\uffff')), result, failure;
+      request.onsuccess = function () {
+        try {
+          result = update(request.result.map(norm));
+          result.records.forEach(function (r) { files.put(r); });
+        } catch (e) { failure = e; tx.abort(); }
+      };
+      tx.oncomplete = function () { resolve(result.moves); };
+      tx.onabort = function () {
+        if (failure && failure.kind === 'move-stale') return reject(failure);
+        if (failure && failure.kind === 'format') return reject(new Error(failure.message + ' No selected lines moved.'));
+        reject(new Error('Could not save the move. No selected lines moved.'));
+      };
+    });
+  }
+
   /* Stage operation intents in the same transaction that verifies the reviewed
      file identities. No file is changed by this transaction. */
   async function stageTrash(paths, update) {
@@ -465,6 +487,7 @@
     splitLine: splitLine,
     reviewTagBatch: reviewTagBatch,
     restoreTrash: restoreTrash,
+    moveOutlineNodes: moveOutlineNodes,
     stageTrash: stageTrash,
     createTaggedPair: createTaggedPair,
     addLineTag: addLineTag,
