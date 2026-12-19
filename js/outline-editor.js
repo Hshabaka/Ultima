@@ -589,6 +589,12 @@
         saveMsg();
       };
       m.appendChild(btn);
+      var review = lane.review;
+      if (review.auto && !review.offered) setTimeout(function () {
+        if (lane.review !== review || lane.running || review.offered || U.session.changing || U.modal.isOpen() || !review.auto()) return;
+        review.offered = true;
+        btn.click();
+      }, 0);
     });
   }
 
@@ -646,6 +652,62 @@
       return false;
     });
   }
+  /* Title writes compare against the editor's displayed baseline within the
+     same transaction as the write. Normal actions on other fields stay in
+     their own save lane. Consecutive edits from this editor can follow its
+     own confirmed title write without treating it as another tab's change. */
+  function titleAccountSnapshot() {
+    if (!U.session.signedIn()) return null;
+    return JSON.stringify(U.session.active().map(function (r) {
+      var who = r.auth.identity && r.auth.identity();
+      return [r.id, who && (who.id || who.email) || localStorage.getItem('ultima.' + r.id + '.token')];
+    }).sort());
+  }
+  function saveDirectTitle(state, id, original, pending, onResolved, visible) {
+    var prior = state.tail;
+    if (prior && prior.pending === pending) return prior.promise;
+    if (!prior && original === pending) return Promise.resolve(true);
+    var credentials = titleAccountSnapshot(), job = state.tail = { pending: pending }, reviewed;
+    function finish(value, committed) {
+      job.committed = committed;
+      if (state.tail === job) state.tail = null;
+      onResolved(value, pending);
+    }
+    async function review() {
+      if (titleAccountSnapshot() !== credentials) { finish(original, false); return 'cancel'; }
+      var current = (await U.tree.load()).get(id), present = !!current;
+      var choice = [{ label: 'Cancel and reopen', value: 'cancel' }];
+      if (present) choice.push({ label: 'Keep saved title', value: 'keep', primary: true });
+      var detail = present ? 'Saved title: ' + (current.title || '(untitled)') + '\nYour pending title: ' + (pending || '(untitled)') : 'This line is no longer available.';
+      var answer = await U.modal.ask('Review title', detail, choice, 'cancel', 'inline-field-review reference-title-review');
+      if (!answer) return;
+      if (answer === 'keep' && present) {
+        var again = await U.modal.ask('Apply your pending title?', detail, [
+          { label: 'Keep saved title', value: 'cancel' }, { label: 'Apply pending title', value: 'apply', primary: true }
+        ], 'cancel', 'inline-field-review reference-title-review');
+        if (again === 'apply') { reviewed = current.title; return 'retry'; }
+      }
+      var latest = titleAccountSnapshot() === credentials && (await U.tree.load()).get(id);
+      finish(latest ? latest.title : original, false);
+      return 'cancel';
+    }
+    review.auto = visible;
+    job.promise = saveTask(state, async function () {
+      if (!credentials || titleAccountSnapshot() !== credentials) throw inlineStateError('The account changed. Reopen the line to edit the title.', review);
+      var from = reviewed !== undefined ? reviewed : prior && prior.committed ? prior.pending : original;
+      var saved = await U.tree.change(id, function (latest) {
+        if (titleAccountSnapshot() !== credentials) throw inlineStateError('The account changed. Reopen the line to edit the title.', review);
+        // A soft-deleted line still exists; saving its title must not restore it.
+        if (latest.title === pending) return;
+        if (latest.title !== from) throw inlineStateError('The title changed in another tab. Your title was not saved.', review);
+        return { title: pending };
+      });
+      if (!saved) throw inlineStateError('This line is no longer available.', review);
+      finish(saved.title, true);
+    });
+    return job.promise;
+  }
+
   async function flushAndCheck() {
     flushCurrent();
     var last;
@@ -672,6 +734,25 @@
     }, id);
   };
 
+  P.savePlainTitle = function (id) {
+    var n = this.nodes[id], me = this;
+    if (!n) return;
+    // A locally created draft may not have finished its first write yet.
+    if (n._new || n._storedTitle === undefined) return this.save(id, ['title']);
+    var state = n._directTitle || (n._directTitle = {});
+    return saveDirectTitle(state, id, n._storedTitle, n.title, function (saved, pending) {
+      n._storedTitle = saved;
+      if (n.title !== pending) return;
+      n.title = saved;
+      unsavedSplitText.delete(n);
+      var ta = me.taOf(id);
+      if (ta && ta.value === pending && ta.value !== saved) {
+        ta.value = saved;
+        ta.parentNode.setAttribute('data-v', saved + ' ');
+      }
+    }, function () { return me.host.isConnected && U.outline.current === me; });
+  };
+
   P.flush = function (id) {
     /* A still-open tag menu holds provisional text. Keep the timer entry
        until a tag is chosen or the literal text is left in the editor. */
@@ -680,7 +761,7 @@
       clearTimeout(this.timers[id]);
       delete this.timers[id];
       var n = this.nodes[id];
-      if (n && !n._pendingBlock && !(this.menu && this.menu.kind === 'slash' && this.menu.id === id) && (n.title !== '' || !n._new)) this.save(id, ['title']);
+      if (n && !n._pendingBlock && !(this.menu && this.menu.kind === 'slash' && this.menu.id === id) && (n.title !== '' || !n._new)) this.savePlainTitle(id);
     }
   };
   P.flushAll = function () { for (var id in this.timers) this.flush(id); };
@@ -1004,6 +1085,7 @@
       ta.dataset.id = n.id;
       ta.placeholder = n.a ? 'Untitled' : HINT;
       ta.setAttribute('aria-label', 'Line');
+      ta.dir = 'auto';
       ta.spellcheck = false;
       this.bindText(ta, grow, item);
       grow.appendChild(ta);
@@ -1556,9 +1638,10 @@
     this.closeMenu(true);
     if (kind === 'hash') {
       clearTimeout(this.timers[id]); delete this.timers[id];
-      if (!it.create && !n._new) {
+      if (!n._new && n._storedTitle !== undefined) {
         var tag = this.defs[it.id];
-        if (tag) this.applyImmediateChoice(n, { verb: 'add tag', tag: tag.id });
+        if (it.create) this.applyImmediateChoice(n, { verb: 'create tag', createTag: m.query.trim() });
+        else if (tag) this.applyImmediateChoice(n, { verb: 'add tag', tag: tag.id });
         return;
       }
       this.save(id, ['title']);
@@ -1595,14 +1678,16 @@
       if (inp) inp.focus();
       return;
     }
-    if (!n._new && (it.id === 'h' || it.id === 'cb')) {
-      var isHeading = it.id === 'h', selected = isHeading ? (n.t === 'h' ? '' : 'h') : (n.cb ? 0 : 1);
+    var writing = { h: 'h', c: 'c', bl: 'ul', ol: 'ol' };
+    if (!n._new && n._storedTitle !== undefined && (writing[it.id] || it.id === 'cb')) {
+      var isCheckbox = it.id === 'cb', mode = writing[it.id];
+      var selected = isCheckbox ? (n.cb ? 0 : 1) : (n.t === mode ? '' : mode);
       this.applyImmediateChoice(n, {
-        verb: isHeading ? (selected ? 'apply Heading' : 'remove Heading') : (selected ? 'apply Checkbox' : 'remove Checkbox'),
+        verb: (selected ? 'apply ' : 'remove ') + it.label,
         change: function (current) {
           /* The menu edits one kind of styling, not a snapshot of both. */
-          var type = isHeading ? selected : current.t, checkbox = isHeading ? current.cb : selected;
-          var patch = isHeading ? { t: type } : { cb: checkbox };
+          var type = isCheckbox ? current.t : selected, checkbox = isCheckbox ? selected : current.cb;
+          var patch = isCheckbox ? { cb: checkbox } : { t: type };
           if (type || checkbox) patch.plain = true;
           else if (!(current.fl || []).length) patch.plain = false;
           return patch;
@@ -1686,13 +1771,14 @@
 
   P.saveBlockChoice = function (n, block, recordingSaved) {
     var me = this, original = n._storedTitle, title = n.title, editTitle = title !== original;
-    var reviewed, target, savedTitle, styling;
+    var reviewed, target, savedTitle, styling, createdTag;
     var immediate = block && block.verb;
     async function review() {
       var current = (await U.tree.load()).get(n.id), available = current && !current.deleted;
       var choices = [{ label: 'Cancel and reopen', value: 'cancel' }];
       if (available) choices.push({ label: block ? 'Keep saved title and ' + (immediate || 'add ' + block.label) : 'Keep saved title', value: 'keep', primary: true });
       var detail = available ? 'Saved title: ' + (current.title || '(untitled)') + '\nYour pending title: ' + (title || '(untitled)') : 'This line is no longer available.';
+      if (block && block.createTag && available) detail += '\nTag to create: ' + block.createTag;
       if (recordingSaved && available) detail += '\nYour recording is already saved on this line.';
       var answer = await U.modal.ask(block && !immediate ? 'Review title before adding ' + block.label : 'Review title', detail, choices, null, 'inline-field-review reference-title-review');
       if (answer === 'keep') { reviewed = current.title; return 'retry'; }
@@ -1704,15 +1790,26 @@
       }
     }
     return this.bg(async function () {
-      var saved = await U.tree.change(n.id, function (latest) {
-        if (latest.deleted) throw inlineStateError('This line is no longer available.', review);
+      function checked(latest) {
+        if (!latest || latest.deleted) throw inlineStateError('This line is no longer available.', review);
         var conflict = reviewed !== undefined ? latest.title !== reviewed : editTitle && latest.title !== original && latest.title !== title;
         if (conflict) throw inlineStateError('The title changed in another tab. ' + (immediate ? 'Your choice was not applied.' : block ? 'The ' + block.label + ' was not added.' : 'Your title was not saved.'), review);
         styling = immediate && block.change ? block.change(latest) : null;
         var changes = Object.assign({}, styling);
         if (reviewed === undefined && editTitle && latest.title !== title) changes.title = title;
         if (Object.keys(changes).length) return changes;
-      });
+      }
+      var saved;
+      if (immediate && block.createTag) {
+        if (!createdTag) {
+          var known = await U.tags.list(), name = block.createTag;
+          createdTag = U.tags.build({ name: name, color: ['#34a46c', '#d6455b', '#e5603b', '#e0a526', '#3fbf9a', '#a35bdc', '#d65bb0'][known.length % 7], task: name.toLowerCase() === 'task' }, known);
+        }
+        saved = await U.tags.createOnLine(n.id, createdTag, checked);
+        me.defs[createdTag.id] = createdTag;
+        if (!me.defList.some(function (def) { return def.id === createdTag.id; })) me.defList.push(createdTag);
+        me.tdata[n.id] = await U.tags.dataOf(n.id);
+      } else saved = await U.tree.change(n.id, checked);
       if (!saved) throw inlineStateError('This line is no longer available.', review);
       savedTitle = saved.title;
       if (styling) Object.assign(n, { t:saved.t, cb:saved.cb, plain:saved.plain });
@@ -1834,12 +1931,14 @@
         me.host.insertBefore(status, me.host.firstChild);
       }
     }
+    function unresolvedTitle() { return n._directTitle && (n._directTitle.tail || failures.has(n._directTitle)); }
+    if (unresolvedTitle()) { say('The line was not split. Finish saving or reviewing the title first.'); return; }
     try { tokens = credentialSnapshot(); } catch (e) { say('The line was not split. Check that you are signed in.'); return; }
     clearTimeout(this.timers[id]); delete this.timers[id];
     n._splitting = true; ta.readOnly = true; say('');
     append(async function () {
       try {
-        if (failures.has(id) || n._storedTitle === undefined || credentialSnapshot() !== tokens) throw new Error('Previous edit not saved');
+        if (unresolvedTitle() || failures.has(id) || n._storedTitle === undefined || credentialSnapshot() !== tokens) throw new Error('Previous edit not saved');
         if (Object.keys(source).some(function (key) { return n[key] !== source[key]; })) throw new Error('Line moved');
         var siblings = me.kids(n.parent), index = siblings.findIndex(function (s) { return s.id === id; });
         var next = siblings[index + 1], order = next ? (n.order + next.order) / 2 : n.order + 1;
@@ -1874,7 +1973,7 @@
       if (n._homeBlock && !n._fromBar && matchMedia('(hover:hover) and (pointer:fine)').matches && addbar.parked) {
         n.title = ta.value;
         this.flush(id);
-        this.save(id, ['title']);
+        this.savePlainTitle(id);
         addbar.inp.focus({ preventScroll: true });
         this.hideSavedHomeBlock(n);
         return;
@@ -1883,7 +1982,7 @@
       if (after && !n._new) { this.splitStoredLine(n, ta, before, after); return; }
       n.title = before;
       this.flush(id);
-      this.save(id, ['title']);
+      this.savePlainTitle(id);
       var kids = this.kids(id);
       var nn;
       if (kids.length && fold(id) < 2 && after === '' && pos === ta.value.length) nn = this.newNode(id, null, '');
@@ -2521,6 +2620,7 @@
     current: null,
     connectRows: connectRows,
     saveTask: saveTask,
+    saveDirectTitle: saveDirectTitle,
     flushAndCheck: flushAndCheck,
     addbar: addbar,
     tool: tool,

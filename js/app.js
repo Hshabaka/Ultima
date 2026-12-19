@@ -72,6 +72,7 @@
   function closePop() {
     if (releasePopLayer) { releasePopLayer(); releasePopLayer = null; }
     pop.hidden = true;
+    btn.setAttribute('aria-expanded', 'false');
   }
 
   /* ============ Theme ============ */
@@ -593,6 +594,7 @@
     if (err) {
       var m = el('span', err);
       m.id = 'msg';
+      m.setAttribute('role', 'alert');
       pop.appendChild(m);
     }
     if (act.length) {
@@ -620,6 +622,7 @@
     }
     if (pop.hidden) releasePopLayer = U.layers.push(closePop, { isOpen: function () { return !pop.hidden; } });
     pop.hidden = false;
+    btn.setAttribute('aria-expanded', 'true');
     updateOneDrive();
   }
 
