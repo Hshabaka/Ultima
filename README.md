@@ -125,6 +125,15 @@ One page app. Live at https://hshabaka.github.io/Ultima/
   page has no server to hold them; the PKCE verifier lives in `sessionStorage`
   for the sign-in round trip only. Tokens are never exported, snapshotted, or
   synced. Logging out clears the device copy after review.
+- OneDrive decodes selected `id_token` claims without validating the token as
+  proof of identity. They are account labels for display and local account
+  matching: they help pause sync on an account change, keep pending actions tied
+  to the expected account, and select the matching device-copy area. These are
+  local safety checks, not an authorization boundary. Do not use these claims
+  to grant access, choose roles or scopes, or send them as credentials.
+  Microsoft Graph receives only the OAuth access token as a bearer credential
+  and decides whether the request is allowed. A valid-looking account label
+  cannot replace a missing access token or override a provider refusal.
 - Both pages carry a restrictive CSP meta tag (GitHub Pages cannot set headers):
   scripts/styles only from this site, network only to Dropbox/Microsoft store
   hosts. The file viewer is stricter still: no network, no storage, blob only.
