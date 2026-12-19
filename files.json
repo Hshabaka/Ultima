@@ -1,5 +1,5 @@
 {
- "v": "ea52fc7a69",
+ "v": "f9943acc7c",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -68,9 +68,9 @@
   "js/audio.js": "21fc94a5abe91e4d2cc391f2a3f99fdc8540375f817f0d2a7c4a72f7c4376730",
   "js/auth.js": "b86a9fa07b9086217b6920a91e4ac0f47d97074600a9398658855d2ce2b4e531",
   "js/backup.js": "6caaa7981f5a6ba7352e5dab26ddb1a8581a45febc6eb364c4600afdb761f1f3",
-  "js/bin.js": "517ac4797517ecba5b58a28b6183051c3612871eaf4150ff2dfc4e4d077446df",
+  "js/bin.js": "89d3c7b997c17be4368e30678f794c2001984d544500ac4e8eee4d58d349f022",
   "js/clock.js": "d85a574141c445f4042313a49bbea57840e8474ad4cee1dab2cf8845b40a8021",
-  "js/cloud-ui.js": "acf13650dfb704b8b896a33656fc7626bfe7ba07caf2942f4a6d4e45c99166ad",
+  "js/cloud-ui.js": "76c46a32ab5020f15b46546099185d0e3a6524f771a2862c364492dd2247acb4",
   "js/cloudfiles.js": "26a8f32b62deeaa3279c2b99509775aaace27788a655beda9d2f7bb4664f46b5",
   "js/datepick.js": "e1ea7c482c430d0a8cb077717ec7956cb0792ad8cf9b1427dd99f95245e5d109",
   "js/dropbox.js": "79e42b1629be8eef7285548d8ebe897dfbd7409962e671c9540f73277fd7e009",
