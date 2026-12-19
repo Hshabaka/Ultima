@@ -26,6 +26,17 @@ function makeApp({ records = [], queue = [], signedIn = true } = {}) {
         else if (next !== undefined) { next.key = key; files.set(key, clone(next)); }
         return next;
       },
+      commitReplace: async update => {
+        const out = update({ files: [...files.values()].map(clone), queue: clone(waiting) });
+        for (const {path, record} of out.files) {
+          const key = path.toLowerCase();
+          if (record === null) files.delete(key);
+          else files.set(key, { ...clone(record), key });
+        }
+        metas.set('replace.recovery', clone(out.recovery));
+        for (const item of out.queue) waiting.push({ ...clone(item), id: waiting.length + 1 });
+        return out.result;
+      },
       dirty: async () => [...files.values()].filter(r => r.dirty).map(clone),
       counts: async () => ({ waiting: 0, conflicts: 0 }),
       getMeta: async k => clone(metas.get(k)),
@@ -37,7 +48,7 @@ function makeApp({ records = [], queue = [], signedIn = true } = {}) {
     modal: { isOpen: () => false, ask: async () => 'cancel' }
   };
   const ctx = {
-    window: { Ultima }, navigator: {}, console, TextEncoder, TextDecoder, atob, btoa,
+    window: { Ultima }, navigator: { locks: { request: async (_name, fn) => fn() } }, console, TextEncoder, TextDecoder, atob, btoa,
     document: { activeElement: null, addEventListener() {} },
     setTimeout: () => 0, clearTimeout: () => {}
   };

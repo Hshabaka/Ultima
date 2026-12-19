@@ -350,7 +350,86 @@
     return count;
   }
 
+  function replaceScope(snapshot) {
+    return snapshot.files.filter(function (r) { return isRestorable(r.path) && !/^\/backups\//i.test(r.path); })
+      .sort(function (a, b) { return a.path.localeCompare(b.path); });
+  }
+
+  function replaceSession() {
+    function state() {
+      return U.session.active().map(function (r) { return [r.id, currentSignIn(r.id), currentIdentity(r)]; });
+    }
+    var initial = JSON.stringify(state());
+    return function () { return JSON.stringify(state()) === initial; };
+  }
+
+  function sameReplaceReview(expected, current) {
+    var a = replaceScope(expected), b = replaceScope(current);
+    return a.length === b.length && a.every(function (x, i) {
+      var y = b[i];
+      return x.path === y.path && x.v === y.v && !!x.deleted === !!y.deleted && x.content === y.content &&
+        JSON.stringify([x.revs, x.sv, x.conflict, x.uploading, x.detached]) === JSON.stringify([y.revs, y.sv, y.conflict, y.uploading, y.detached]);
+    }) && expected.queue.length === current.queue.length && expected.queue.every(function (q, i) {
+      var y = current.queue[i];
+      return q.id === y.id && q.nid === y.nid && q.data === y.data;
+    });
+  }
+
+  async function replaceImport(imported, reviewed, recovery) {
+    if (!reviewed || !recovery || !recovery.bytes || !recovery.bytes.length) throw new Error('Review the import and prepare a recovery point first.');
+    if (!navigator.locks || !navigator.locks.request) throw new Error('This browser cannot pause sync during Replace. No data was changed. Use Merge or try a browser that supports it.');
+    var report = await withSyncLock(function () {
+      return store.commitReplace(function (current) {
+        if (!U.session.signedIn() || U.session.changing) throw new Error('Sign in before importing');
+        if ((reviewed.session && !reviewed.session()) || !sameReplaceReview(reviewed, current)) {
+          var stale = new Error('This device changed after your import preview. No files were imported by Replace.');
+          stale.kind = 'replace-stale';
+          throw stale;
+        }
+        var byKey = new Map(), incoming = new Set(), writes = [], additions = [];
+        replaceScope(current).forEach(function (r) { byKey.set(r.path.toLowerCase(), r); });
+        var result = { added: 0, same: 0, kept: 0, replaced: 0, removed: 0, queueAdded: 0, queueSame: 0 };
+        function write(path, text, r) {
+          if (r && r.conflict && Object.keys(r.conflict).length) throw new Error('Resolve the sync conflict for ' + path + ' before Replace. No data was changed.');
+          U.format.assertWritable(path, r && !r.deleted ? r.content : null, text);
+          if (text === null && !r.uploading && !Object.values(r.revs).some(Boolean) && !hasDetached(r)) {
+            writes.push({ path: path, record: null });
+            return;
+          }
+          r = r || { path: path, revs: {}, sv: {}, pulled: null, v: 0 };
+          r.deleted = text === null;
+          if (text !== null) r.content = text;
+          r.v = (r.v || 0) + 1;
+          writes.push({ path: path, record: finishRecord(r) });
+        }
+        imported.files.forEach(function (f) {
+          if (!isRestorable(f.path) || /^\/backups\//i.test(f.path)) throw new Error('This export includes files that Replace cannot restore.');
+          var key = f.path.toLowerCase(), r = byKey.get(key);
+          if (incoming.has(key)) throw new Error('This export contains a duplicate file.');
+          incoming.add(key);
+          if (r && !r.deleted && r.content === f.content) { result.same++; return; }
+          result[r && !r.deleted ? 'replaced' : 'added']++;
+          write(f.path, f.content, r);
+        });
+        byKey.forEach(function (r, key) {
+          if (!r.deleted && !incoming.has(key)) { write(r.path, null, r); result.removed++; }
+        });
+        imported.queue.forEach(function (q) {
+          if (current.queue.concat(additions).some(function (x) { return x.nid === q.nid && x.data === q.data; })) result.queueSame++;
+          else { additions.push({ nid: q.nid, data: q.data }); result.queueAdded++; }
+        });
+        return { files: writes, queue: additions, recovery: recovery, result: result };
+      });
+    });
+    S.soon(); scheduleCounts();
+    return report;
+  }
+
   U.data = {
+    replaceScope: replaceScope,
+    replaceSession: replaceSession,
+    replaceImport: replaceImport,
+    replaceRecovery: function () { return store.getMeta('replace.recovery'); },
     read: function (path) { return store.get(path).then(function (r) { return r && !r.deleted ? r.content : null; }); },
     list: function (prefix) { return store.list(prefix).then(function (a) { return a.filter(function (r) { return !r.deleted; }); }); },
     change: changeFile,
