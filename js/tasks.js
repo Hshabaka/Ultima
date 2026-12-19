@@ -143,6 +143,39 @@
   /* Which filter drop list a tap leaves open: tapping the open one closes it. */
   function menuToggle(open, key) { return open === key ? null : key; }
 
+  /* B27 (option A, minimal): the section a root task's tree sits under. The tree,
+     order and folding are untouched; only the heading name changes. A tree whose
+     open dated tasks span more than one date state (or a dateless root over dated
+     descendants) gets the neutral 'scheduled' instead of claiming the root's own
+     state for the whole group. Pure groups keep their title; dateless or done
+     descendants do not make a group mixed, and a done root over open descendants
+     is not 'Completed'. */
+  function sectionState(it, groups) {
+    var dated = new Set(), openBelow = false, stack = (groups.get(it.id) || []).slice();
+    while (stack.length) {
+      var child = stack.pop();
+      if (!child.done) {
+        openBelow = true;
+        if (child.state !== 'nodate') dated.add(child.state);
+      }
+      (groups.get(child.id) || []).forEach(function (g) { stack.push(g); });
+    }
+    if (it.done) return openBelow ? 'scheduled' : 'done';
+    if (it.state !== 'nodate') dated.add(it.state);
+    if (dated.size > 1 || (it.state === 'nodate' && dated.size)) return 'scheduled';
+    return it.state;
+  }
+
+  /* B27: an open overdue task's own date is distinguished on its row even when
+     the date is ordinary (no one-time reminder), reusing the existing overdue
+     style. Other dates keep the existing reminder-only accent; done tasks get
+     none. No signal is added to any ancestor row. */
+  function dateShade(it) {
+    if (!it.due || it.done) return '';
+    if (it.state === 'overdue') return 'overdue';
+    return U.fields.outlineDateState(it.due.day, it.due.rem, it.due.rep, it.done);
+  }
+
   /* Filter choices survive leaving and returning, and across sessions on this
      device. Completed hidden by default. */
   var filter = { status: 'open', due: 'all', source: 'all' };
@@ -452,7 +485,7 @@
       });
       textLine.appendChild(path);
       if (it.due) {
-        var shade = U.fields.outlineDateState(it.due.day, it.due.rem, it.due.rep, it.done);
+        var shade = dateShade(it);
         var due = el('span', taskDate(it), 'tv tkdate' + (shade ? ' d-' + shade : ''));
         if (it.due.tag) due.title = it.due.tag.name;
         textLine.appendChild(due);
@@ -499,11 +532,11 @@
       list.textContent = '';
       var state = { count: 0 };
       /* Label runs in the existing order; never reshuffle manual ranks or separate a child from its parent. */
-      var labels = { overdue: 'Overdue', today: 'Today', later: 'Upcoming', nodate: 'No date', done: 'Completed' };
+      var labels = { overdue: 'Overdue', today: 'Today', later: 'Upcoming', nodate: 'No date', done: 'Completed', scheduled: 'Scheduled' };
       var lastState = '';
       (visibleGroups.get(null) || []).forEach(function (it) {
         if (state.count >= shownCount) return;
-        var currentState = it.done ? 'done' : it.state;
+        var currentState = sectionState(it, visibleGroups);
         if (currentState !== lastState) {
           lastState = currentState;
           var section = el('h2', labels[currentState], 'tk-section');
@@ -538,6 +571,6 @@
     placeBar(); draw();
   }
 
-  U.tasksHub = { build: build, buildFrom: buildFrom, leave: leave, groupsOf: groupsOf, rankStep: rankStep, menuToggle: menuToggle };
+  U.tasksHub = { build: build, buildFrom: buildFrom, leave: leave, groupsOf: groupsOf, rankStep: rankStep, menuToggle: menuToggle, sectionState: sectionState, dateShade: dateShade };
   U.register({ id: 'tasks', title: 'Tasks', parent: 'home', render: render });
 })();

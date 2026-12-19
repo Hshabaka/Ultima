@@ -98,6 +98,71 @@ test('Tasks nesting preserves direct parent, and filtered parents never hide mat
   assert.equal(groupsOf([c,r]).get(null).map(x => x.id).join(','), 'c,r');
 });
 
+test('B27: mixed-date trees get the neutral section, pure groups keep their title', () => {
+  const { groupsOf, sectionState } = hub();
+  const row = (id, parent, state, done = false) => ({ id, parent, state, done, tk: null });
+  const section = rows => sectionState(rows[0], groupsOf(rows));
+  /* Upcoming parent over an overdue daughter (even a granddaughter): neutral. */
+  assert.equal(section([row('p', null, 'later'), row('c', 'p', 'overdue')]), 'scheduled');
+  assert.equal(section([row('p', null, 'later'), row('c', 'p', 'nodate'), row('g', 'c', 'overdue')]), 'scheduled');
+  assert.equal(section([row('p', null, 'overdue'), row('c', 'p', 'later')]), 'scheduled');
+  assert.equal(section([row('p', null, 'today'), row('c', 'p', 'later')]), 'scheduled');
+  assert.equal(section([row('p', null, 'nodate'), row('c', 'p', 'overdue')]), 'scheduled');
+  assert.equal(section([row('p', null, 'done', true), row('c', 'p', 'overdue')]), 'scheduled');
+  /* Pure groups keep their existing titles. */
+  assert.equal(section([row('p', null, 'later'), row('c', 'p', 'later')]), 'later');
+  assert.equal(section([row('p', null, 'overdue'), row('c', 'p', 'overdue')]), 'overdue');
+  assert.equal(section([row('p', null, 'today')]), 'today');
+  assert.equal(section([row('p', null, 'nodate'), row('c', 'p', 'nodate')]), 'nodate');
+  assert.equal(section([row('p', null, 'done', true), row('c', 'p', 'overdue', true)]), 'done');
+  /* Dateless or done descendants alone do not make a group mixed. */
+  assert.equal(section([row('p', null, 'later'), row('c', 'p', 'nodate')]), 'later');
+  assert.equal(section([row('p', null, 'later'), row('c', 'p', 'overdue', true)]), 'later');
+  /* Tree and order are untouched: grouping still nests by direct parent. */
+  const rows = [row('p', null, 'later'), row('c', 'p', 'overdue'), row('r', null, 'later')];
+  assert.equal(groupsOf(rows).get(null).map(x => x.id).join(','), 'p,r');
+  assert.equal(groupsOf(rows).get('p')[0].id, 'c');
+});
+
+test('B27: an open overdue date is distinguished on its own row without a reminder', () => {
+  const { dateShade } = hub();
+  const ctx = { window: { Ultima: {} } };
+  runInNewContext(script('fields'), ctx);
+  const today = ctx.window.Ultima.fields.today();
+  const it = (state, due, done = false) => ({ state, due, done });
+  /* Ordinary overdue date, no reminder, no repeat: now distinguished. */
+  assert.equal(dateShade(it('overdue', { day: '2000-01-01', rem: false, rep: '' })), 'overdue');
+  assert.equal(dateShade(it('overdue', { day: '2000-01-01', rem: true, rep: '' })), 'overdue');
+  /* Done overdue, upcoming ordinary, and dateless rows gain no new signal. */
+  assert.equal(dateShade(it('overdue', { day: '2000-01-01', rem: false, rep: '' }, true)), '');
+  assert.equal(dateShade(it('later', { day: '2999-01-01', rem: false, rep: '' })), '');
+  assert.equal(dateShade(it('nodate', null)), '');
+  /* Existing accents are preserved: today with a one-off reminder only. */
+  assert.equal(dateShade(it('today', { day: today, rem: true, rep: '' })), 'today');
+  assert.equal(dateShade(it('today', { day: today, rem: false, rep: '' })), '');
+});
+
+test('B27: Overdue filtering still selects by the task own state, unchanged', () => {
+  const past = '2000-01-01', future = '2999-01-01';
+  const nodes = [
+    node('parent', { cb: 1, order: 0 }),
+    node('daughter', { parent: 'parent', cb: 1, order: 0 }),
+    node('plain-later', { cb: 1, order: 1 })
+  ];
+  const tdata = {
+    parent: { id: 'parent', tags: ['tg1'], values: { tg1: { d1: future } } },
+    daughter: { id: 'daughter', tags: ['tg1'], values: { tg1: { d1: past } } },
+    'plain-later': { id: 'plain-later', tags: ['tg1'], values: { tg1: { d1: future } } }
+  };
+  const out = hub().buildFrom(treeOf(nodes), [taskTag], tdata, tabs);
+  const byId = Object.fromEntries(out.map(x => [x.id, x]));
+  assert.equal(byId.parent.state, 'later');
+  assert.equal(byId.daughter.state, 'overdue');   /* ordinary date, no reminder */
+  assert.equal(byId.daughter.due.rem, false);
+  /* The Overdue preset/filter predicate (open + state overdue) picks only her. */
+  assert.equal(out.filter(x => !x.done && x.state === 'overdue').map(x => x.id).join(','), 'daughter');
+});
+
 test('hub order sorts within a group, after done and due state', () => {
   const nodes = [
     node('plain-early', { cb: 1, order: 0 }),
