@@ -14,20 +14,20 @@ function hub() {
 }
 
 const node = (id, extra = {}) => ({ id, parent: null, title: id, order: 0, deleted: false, cb: 0, tab: '', ...extra });
-const treeOf = nodes => ({
-  nodes: Object.fromEntries(nodes.map(n => [n.id, n])),
-  path(id) {
-    const out = [];
-    let n = this.nodes[id];
-    while (n) { out.unshift(n.id); n = n.parent && this.nodes[n.parent]; }
-    return out;
-  }
-});
+/* Use the same loaded Tree as the app, including the canonical visible/path methods. */
+const treeOf = nodes => {
+  const records = nodes.map(n => ({ path: '/nodes/' + n.id + '.json', content: JSON.stringify({ v: 1, ...n }) }));
+  const Ultima = { store: { list: async () => records } };
+  const ctx = { window: { Ultima } };
+  runInNewContext(script('format'), ctx);
+  runInNewContext(script('tree'), ctx);
+  return Ultima.tree.load();
+};
 const tabs = [{ id: 'nd', name: 'Not defined' }, { id: 'work', name: 'Work' }];
 const taskTag = { id: 'tg1', name: 'Task', color: '#34a46c', task: true, fields: [{ id: 'd1', name: 'Date', type: 'date' }] };
 const plainTag = { id: 'tg2', name: 'Note', color: '#888888', task: false, fields: [{ id: 'd2', name: 'Date', type: 'date' }] };
 
-test('Tasks hub gathers checkbox, capture-tab, task-tag and reminder lines from anywhere', () => {
+test('Tasks hub gathers checkbox, capture-tab, task-tag and reminder lines from anywhere', async () => {
   const today = new Date();
   const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const nodes = [
@@ -47,12 +47,12 @@ test('Tasks hub gathers checkbox, capture-tab, task-tag and reminder lines from 
     reminded: { id: 'reminded', tags: ['tg2'], values: { tg2: { d2: iso(today), 'd2~r': 'at' } } },
     'plain-date': { id: 'plain-date', tags: ['tg2'], values: { tg2: { d2: iso(today) } } }
   };
-  const out = hub().buildFrom(treeOf(nodes), [taskTag, plainTag], tdata, tabs);
+  const out = hub().buildFrom(await treeOf(nodes), [taskTag, plainTag], tdata, tabs);
   const ids = out.map(x => x.id);
   assert.deepEqual(new Set(ids), new Set(['cb-open', 'cb-done', 'capture', 'tagged', 'reminded']));
   const byId = Object.fromEntries(out.map(x => [x.id, x]));
   assert.equal(byId['cb-open'].tab, 'Work');
-  assert.deepEqual(byId['cb-open'].path, ['Work page']);
+  assert.deepEqual(Array.from(byId["cb-open"].path), ['Work page']);
   assert.equal(byId.capture.tab, 'Tasks');
   assert.equal(byId['cb-done'].done, true);
   assert.equal(byId.reminded.state, 'today');
@@ -142,7 +142,7 @@ test('B27: an open overdue date is distinguished on its own row without a remind
   assert.equal(dateShade(it('today', { day: today, rem: false, rep: '' })), '');
 });
 
-test('B27: Overdue filtering still selects by the task own state, unchanged', () => {
+test('B27: Overdue filtering still selects by the task own state, unchanged', async () => {
   const past = '2000-01-01', future = '2999-01-01';
   const nodes = [
     node('parent', { cb: 1, order: 0 }),
@@ -154,7 +154,7 @@ test('B27: Overdue filtering still selects by the task own state, unchanged', ()
     daughter: { id: 'daughter', tags: ['tg1'], values: { tg1: { d1: past } } },
     'plain-later': { id: 'plain-later', tags: ['tg1'], values: { tg1: { d1: future } } }
   };
-  const out = hub().buildFrom(treeOf(nodes), [taskTag], tdata, tabs);
+  const out = hub().buildFrom(await treeOf(nodes), [taskTag], tdata, tabs);
   const byId = Object.fromEntries(out.map(x => [x.id, x]));
   assert.equal(byId.parent.state, 'later');
   assert.equal(byId.daughter.state, 'overdue');   /* ordinary date, no reminder */
@@ -163,14 +163,14 @@ test('B27: Overdue filtering still selects by the task own state, unchanged', ()
   assert.equal(out.filter(x => !x.done && x.state === 'overdue').map(x => x.id).join(','), 'daughter');
 });
 
-test('hub order sorts within a group, after done and due state', () => {
+test('hub order sorts within a group, after done and due state', async () => {
   const nodes = [
     node('plain-early', { cb: 1, order: 0 }),
     node('moved-late', { cb: 1, order: 1, tk: 5 }),
     node('moved-early', { cb: 1, order: 2, tk: 3 }),
     node('done-moved', { cb: 2, order: 3, tk: 0 })
   ];
-  const out = hub().buildFrom(treeOf(nodes), [], {}, tabs);
+  const out = hub().buildFrom(await treeOf(nodes), [], {}, tabs);
   /* moved tasks keep hub order ahead of never-moved ones; completed still last */
   assert.equal(out.map(x => x.id).join(','), 'moved-early,moved-late,plain-early,done-moved');
 });

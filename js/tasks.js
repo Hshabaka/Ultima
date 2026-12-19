@@ -11,17 +11,6 @@
   'use strict';
   var U = window.Ultima, el = U.el;
 
-  function visible(tree, id) {
-    if (tree.visible) return tree.visible(id);
-    var n = tree.nodes[id], guard = 0;
-    while (n && guard++ < 1000) {
-      if (n.deleted || n._recovered) return false;
-      if (!n.parent) return true;
-      n = tree.nodes[n.parent];
-    }
-    return false;
-  }
-
   /* The due date to show: the earliest Reminder/Repeat date across the item's tags,
      else the first filled Date (so a plain dated task still sorts and filters by it). */
   function dueOf(defs, td) {
@@ -68,7 +57,7 @@
     var out = [];
     Object.keys(tree.nodes).forEach(function (id) {
       var n = tree.nodes[id];
-      if (!visible(tree, id)) return;
+      if (!tree.visible(id)) return;
       var td = tdata[id], tags = [];
       if (td) td.tags.forEach(function (tid) { if (byTag[tid]) tags.push(byTag[tid]); });
       var d = dueOf(tags, td);
