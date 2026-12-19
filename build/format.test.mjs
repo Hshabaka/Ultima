@@ -42,14 +42,14 @@ function makeApp({ records = [], queue = [] } = {}) {
         else if (next !== undefined) { next.key = key; files.set(key, clone(next)); }
         return next;
       },
-      commitReplace: async update => {
+      commitImport: async update => {
         const out = update({ files: [...files.values()].map(clone), queue: clone(waiting) });
         for (const {path, record} of out.files) {
           const key = path.toLowerCase();
           if (record === null) files.delete(key);
           else files.set(key, { ...clone(record), key });
         }
-        metas.set('replace.recovery', clone(out.recovery));
+        if (out.recovery) metas.set('replace.recovery', clone(out.recovery));
         const sound = keepAudio(out.audio);
         return { ...out.result, queueAdded: sound.added, queueSame: sound.same };
       },
