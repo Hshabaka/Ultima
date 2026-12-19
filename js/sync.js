@@ -351,7 +351,7 @@
   }
 
   function replaceScope(snapshot) {
-    return snapshot.files.filter(function (r) { return isRestorable(r.path) && !/^\/backups\//i.test(r.path); })
+    return snapshot.files.filter(function (r) { return isRestorable(r.path) && !/^\/(?:backups|records)\//i.test(r.path); })
       .sort(function (a, b) { return a.path.localeCompare(b.path); });
   }
 
@@ -386,7 +386,7 @@
           stale.kind = 'replace-stale';
           throw stale;
         }
-        var byKey = new Map(), incoming = new Set(), writes = [], additions = [];
+        var byKey = new Map(), incoming = new Set(), writes = [];
         replaceScope(current).forEach(function (r) { byKey.set(r.path.toLowerCase(), r); });
         var result = { added: 0, same: 0, kept: 0, replaced: 0, removed: 0, queueAdded: 0, queueSame: 0 };
         function write(path, text, r) {
@@ -403,7 +403,7 @@
           writes.push({ path: path, record: finishRecord(r) });
         }
         imported.files.forEach(function (f) {
-          if (!isRestorable(f.path) || /^\/backups\//i.test(f.path)) throw new Error('This export includes files that Replace cannot restore.');
+          if (!isRestorable(f.path) || /^\/(?:backups|records)\//i.test(f.path)) throw new Error('This export includes files that Replace cannot restore.');
           var key = f.path.toLowerCase(), r = byKey.get(key);
           if (incoming.has(key)) throw new Error('This export contains a duplicate file.');
           incoming.add(key);
@@ -414,11 +414,7 @@
         byKey.forEach(function (r, key) {
           if (!r.deleted && !incoming.has(key)) { write(r.path, null, r); result.removed++; }
         });
-        imported.queue.forEach(function (q) {
-          if (current.queue.concat(additions).some(function (x) { return x.nid === q.nid && x.data === q.data; })) result.queueSame++;
-          else { additions.push({ nid: q.nid, data: q.data }); result.queueAdded++; }
-        });
-        return { files: writes, queue: additions, recovery: recovery, result: result };
+        return { files: writes, audio: imported.queue, recovery: recovery, result: result };
       });
     });
     S.soon(); scheduleCounts();
@@ -478,17 +474,12 @@
       }, true);
       return outcome;
     },
-    /* Bring back one waiting voice recording. An identical waiting copy is not duplicated;
-       a different recording for the same line is kept beside it (audio.js uploads both,
-       the later upload wins in the cloud, nothing is silently dropped here). */
-    restoreQueue: async function (item) {
-      if (!U.session.signedIn()) throw new Error('Sign in before importing');
-      var waiting = await store.queueAll();
-      if (waiting.some(function (x) { return x.nid === item.nid && x.data === item.data; })) return 'same';
-      await store.addQueue({ nid: item.nid, data: item.data });
-      await S.recountAudio().catch(function () {});
-      return 'added';
-    }
+    /* Archive audio is a separate local copy, never a queued replacement. */
+    keepImportedAudio: async function (items) {
+      if (!U.session.signedIn() || U.session.changing) throw new Error('Sign in before importing');
+      return items.length ? store.keepImportedAudio(items) : { added: 0, same: 0 };
+    },
+    importedAudio: function () { return store.getMeta('imported.audio').then(function (items) { return items || []; }); }
   };
 
   // A successful pull is per tab and per exact current sign-in, never persisted with a token.

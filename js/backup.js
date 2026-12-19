@@ -424,7 +424,7 @@
       'Voice audio already uploaded and cloud files live in Dropbox/OneDrive only and are not in this zip; recordings still waiting on the device are under queue/.'
     ];
     if (extra && extra.recordings && extra.recordings.length) {
-      manifest.recordings = extra.recordings.map(function (r) { return { id: r.id, entry: 'recordings/' + r.id + '.webm', bytes: r.bytes.length }; });
+      manifest.recordings = extra.recordings.map(function (r) { return { id: r.id, entry: 'recordings/' + r.id + '.webm', bytes: r.bytes.length, size: r.bytes.length, crc32: hex(U.zip.crc32(r.bytes)) }; });
       extra.recordings.forEach(function (r) { entries.push({ name: 'recordings/' + r.id + '.webm', data: r.bytes }); });
       manifest.notes.push('recordings/ holds the uploaded voice audio fetched from your cloud for this export.');
     }
@@ -482,7 +482,11 @@
       try { content = dec.decode(e.data); }
       catch (x) { throw new Error('A file in this export is not readable text (' + f.path + '). Nothing was imported.'); }
       if (/\.json$/i.test(f.path) && parseJson(content) === null && content.trim() !== 'null') unreadable++;
-      files.push({ path: f.path, content: content });
+      var legacy = /^\/records\/([\w-]+)\.webm$/i.exec(f.path);
+      if (legacy) {
+        if (!dataUrl(content)) throw new Error('A legacy recording is not readable. Nothing was imported.');
+        queue.push({ nid: legacy[1], data: content });
+      } else files.push({ path: f.path, content: content });
     });
     raw.queue.forEach(function (q) {
       if (!q || !/^[\w-]+$/.test(q.nid || '') || typeof q.entry !== 'string' ||
@@ -495,19 +499,23 @@
       total += e.size;
       queue.push({ nid: q.nid, data: 'data:audio/webm;base64,' + b64encode(e.data) });
     });
-    /* Cloud recordings fetched into the export ride along; on import they join
-       the waiting list so they upload again like any restored recording. */
+    /* Old exports have only bytes in the manifest; zip.read already verified
+       their embedded CRC. New ones must also agree with the manifest checksum. */
+    var recorded = new Set();
     (Array.isArray(manifest.recordings) ? manifest.recordings : []).forEach(function (r) {
-      if (!r || !/^[\w-]+$/.test(r.id || '') || r.entry !== 'recordings/' + r.id + '.webm') {
+      if (!r || !/^[\w-]+$/.test(r.id || '') || r.entry !== 'recordings/' + r.id + '.webm' || recorded.has(r.id)) {
         throw new Error('The export lists a recording Ultima will not restore. Nothing was imported.');
       }
-      var e = byName[r.entry];
-      if (!e) throw new Error('The export is corrupt or incomplete (a recording). Nothing was imported.');
+      var e = byName[r.entry], legacy = r.size === undefined && r.crc32 === undefined;
+      if (!e || !e.size || e.size !== r.bytes || (!legacy && (e.size !== r.size || hex(e.crc) !== r.crc32))) {
+        throw new Error('The export is corrupt or incomplete (a recording). Nothing was imported.');
+      }
+      if (legacy && !recorded.size) warnings.push('Older recording metadata had no separate checksum; the ZIP checksum was verified.');
+      recorded.add(r.id);
       used[r.entry] = 1;
       total += e.size;
-      if (!queue.some(function (q) { return q.nid === r.id; })) {
-        queue.push({ nid: r.id, data: 'data:audio/webm;base64,' + b64encode(e.data) });
-      }
+      var data = 'data:audio/webm;base64,' + b64encode(e.data);
+      if (!queue.some(function (q) { return q.nid === r.id && q.data === data; })) queue.push({ nid: r.id, data: data });
     });
     if (total > 512 * 1024 * 1024) throw new Error('This export is too large to import safely. Nothing was imported.');
     entries.forEach(function (e) {
@@ -574,14 +582,12 @@
     var report = { added: 0, same: 0, kept: 0, replaced: 0, removed: 0, pendingDelete: 0, queueAdded: 0, queueSame: 0 };
     // A delete shown on the preview stays skipped even if the provider confirms it before Merge.
     var reviewed = new Set((plan && plan.pendingDeletes || []).map(function (path) { return path.toLowerCase(); }));
+    var sound = await api.keepImportedAudio(imported.queue);
+    report.queueAdded = sound.added; report.queueSame = sound.same;
     for (var i = 0; i < imported.files.length; i++) {
       var f = imported.files[i];
       if (mode === 'merge' && reviewed.has(f.path.toLowerCase())) report.pendingDelete++;
       else report[await api.restore(f.path, f.content, mode)]++;
-    }
-    for (var k = 0; k < imported.queue.length; k++) {
-      var r = await api.restoreQueue(imported.queue[k]);
-      if (r === 'added') report.queueAdded++; else report.queueSame++;
     }
     return report;
   }
@@ -596,6 +602,13 @@
     a.click();
     a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  }
+
+  async function downloadImportedAudio() {
+    var items = await U.data.importedAudio();
+    if (!items.length) throw new Error('No imported recording copies on this device.');
+    var zip = build('raw', { files: [], queue: items });
+    download(zip.bytes, 'ultima-imported-recordings-' + stamp(new Date()) + '.zip');
   }
 
   async function exportNow(kind, note, opts) {
@@ -641,7 +654,7 @@
     return imported.files.length + ' files in the export: ' + plan.add.length + ' new here, ' +
       plan.same.length + ' already identical, ' + plan.differ.length + ' different from this device, ' +
       plan.localOnly.length + ' only on this device, ' + plan.pendingDeletes.length + ' pending deletion(s)' +
-      (imported.queue.length ? ', ' + imported.queue.length + ' waiting recording(s)' : '') + '.';
+      (imported.queue.length ? ', ' + imported.queue.length + ' backup recording(s) to keep separately' : '') + '.';
   }
 
   /* again(): reopen the Backup settings tab after a dialog replaced the modal. */
@@ -690,7 +703,8 @@
         plan.differ.length + ' file(s) will be overwritten and ' + plan.localOnly.length +
         ' file(s) only on this device will be deleted. Those deletions sync to your connected stores. ' +
         (plan.pendingDeletes.length ? plan.pendingDeletes.length + ' file(s) with pending deletions will be restored. ' : '') +
-        'Waiting recordings on this device are kept. The latest pre-Replace export will be available in Backup settings until the next Replace or sign-out. ' +
+        'Current recordings stay as they are. Imported recordings are kept separately in Backup settings and are not uploaded. ' +
+        'The latest pre-Replace export will be available in Backup settings until the next Replace or sign-out. ' +
         'It does not include pending deletion records, uploaded audio, or cloud attachment files. Export a separate copy of any files you need.',
         [{ label: 'Cancel', value: 'cancel', primary: true },
          { label: 'Replace', value: 'replace' }], 'cancel');
@@ -716,13 +730,12 @@
       if (again) again();
       return;
     }
-    if (U.audio && report.queueAdded) U.audio.flush();
     U.refresh();
     await U.modal.ask('Import done',
       report.added + ' added, ' + report.same + ' already identical, ' +
       (choice === 'merge' ? report.kept + ' kept as they were on this device, ' + report.pendingDelete + ' pending deletion(s) skipped' :
         report.replaced + ' overwritten, ' + report.removed + ' deleted. A local recovery export is available in Backup settings') +
-      (imported.queue.length ? ', ' + report.queueAdded + ' waiting recording(s) restored' : '') +
+      (imported.queue.length ? '. ' + report.queueAdded + ' backup recording copy/copies kept separately in Backup settings, ' + report.queueSame + ' already present' : '') +
       '. Imported files sync like edits.',
       [{ label: 'OK', value: true, primary: true }], true);
     if (again) again();
@@ -772,7 +785,7 @@
       throw new Error('This snapshot has an unreadable recording.');
     }
     var imported = parseImport(build('raw', { files: files, queue: raw.queue }).bytes);
-    imported.warnings.push('This snapshot includes local notes, fields, relationships, embedded media and cloud attachment references. Cloud attachment files and uploaded audio are not included. Any saved waiting recordings restore to the waiting list.');
+    imported.warnings.push('This snapshot includes local notes, fields, relationships, embedded media and cloud attachment references. Cloud attachment files and uploaded audio are not included. Any saved recordings are kept as separate device copies in Backup, not uploaded.');
     return imported;
   }
 
@@ -836,8 +849,8 @@
     recRow.appendChild(recBox);
     box.appendChild(recRow);
     box.appendChild(el('div', 'Fetches uploaded audio from your cloud into the zip under recordings/. Off by default; waiting recordings are always included.', 'note'));
-    exportRow(box, 'Export everything', 'One zip: raw files (restorable) + readable Markdown.', 'full', note, recBox);
-    exportRow(box, 'Raw only', 'Every local file exactly as stored. Import restores this.', 'raw', note, recBox);
+    exportRow(box, 'Export everything', 'One zip: raw files and readable Markdown. Use Download imported recordings for separate device copies.', 'full', note, recBox);
+    exportRow(box, 'Raw only', 'Local library files and waiting recordings. Previously imported recording copies are downloaded separately.', 'raw', note, recBox);
     var recovery = el('button', 'Download pre-Replace export');
     recovery.type = 'button'; recovery.disabled = true;
     var recoveryRow = el('div', null, 'row');
@@ -856,6 +869,19 @@
         } catch (e) { note.textContent = 'Recovery export unavailable: ' + (e && e.message || e); }
       };
     }).catch(function () { note.textContent = 'Could not check for a pre-Replace export.'; });
+    var soundRow = el('div', null, 'row'); soundRow.hidden = true;
+    var soundLabel = el('div', 'Imported recording copies (kept separately on this device)');
+    var sound = el('button', 'Download imported recordings'); sound.type = 'button';
+    soundRow.appendChild(soundLabel); soundRow.appendChild(sound); box.appendChild(soundRow);
+    U.data.importedAudio().then(function (items) {
+      if (!items.length) return;
+      soundLabel.textContent = items.length + (items.length === 1 ? ' imported recording copy' : ' imported recording copies') + ', kept separately until sign-out. Not uploaded.';
+      soundRow.hidden = false;
+    }).catch(function () { note.textContent = 'Could not check for imported recording copies.'; });
+    sound.onclick = async function () {
+      try { await downloadImportedAudio(); }
+      catch (e) { note.textContent = 'Recording download failed: ' + (e && e.message || e); }
+    };
     exportRow(box, 'Markdown only', 'Readable pages, tags, dates, media as real files.', 'markdown', note, recBox);
     var autoRow = el('div', null, 'row');
     autoRow.appendChild(el('span', 'Automatic snapshot'));
@@ -1024,6 +1050,6 @@
   U.backup = {
     FORMAT: FORMAT, collect: collect, parseSnapshot: parseSnapshot, build: build,
     parseImport: parseImport, planImport: planImport, applyImport: applyImport,
-    exportNow: exportNow, settingsBuild: settingsBuild, maybeAutoSnapshot: maybeAutoSnapshot, snapshotNow: snapshotNow, confirmSnapshotRotation: confirmSnapshotRotation, pruneSnapshots: pruneSnapshots, hasLocal: hasLocal, renderReadOnly: renderReadOnly
+    exportNow: exportNow, downloadImportedAudio: downloadImportedAudio, settingsBuild: settingsBuild, maybeAutoSnapshot: maybeAutoSnapshot, snapshotNow: snapshotNow, confirmSnapshotRotation: confirmSnapshotRotation, pruneSnapshots: pruneSnapshots, hasLocal: hasLocal, renderReadOnly: renderReadOnly
   };
 })();
