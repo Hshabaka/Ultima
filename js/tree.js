@@ -34,6 +34,13 @@
 
   function nodePath(id) { return DIR + id + '.json'; }
 
+  /* A single opaque id is copied into every member newly sent to Trash.
+     Older clients preserve the unknown JSON field; it is not a format bump. */
+  function trashPatch() {
+    return { deleted: true, dt: Date.now(), trashGroup: rid() };
+  }
+
+
   /* Parse one stored record into a node. Returns { node, problem } (only one is set). */
   function parse(rec) {
     var n;
@@ -302,6 +309,8 @@
       n = p ? p.node : { id: id, parent: null, title: '', order: 0, deleted: false, cb: 0, t: '', ref: '', url: '', img: '', fl: [], tab: '', _x: {} };
       var patch = edit(n);
       if (!patch) return;
+      if (patch.deleted === false) delete n._x.trashGroup;
+      else if (patch.deleted === true && /^[A-Za-z0-9_-]{12}$/.test(patch.trashGroup || '')) n._x.trashGroup = patch.trashGroup;
       ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'deleted', 'lk', 'dt', 'a', 'cloud', 'plain', 'tab', 'tk'].forEach(function (k) {
         if (patch[k] !== undefined) n[k] = patch[k];
       });
@@ -315,6 +324,7 @@
     DIR: DIR,
     rid: rid,
     path: nodePath,
+    trashPatch: trashPatch,
     load: load,
     cleanLegacyAudio: cleanLegacyAudio,
     parse: parse,          // one stored record -> { node } or { problem }; encode is its inverse
@@ -399,11 +409,12 @@
     /* Soft delete id and everything under it. Returns how many nodes were marked,
        so the caller can ask "delete N items?" first via count(). */
     remove: async function (id) {
-      var t = await load(), ids = t.subtree(id), dt = Date.now();
+      var t = await load(), ids = t.subtree(id);
       if (ids.length > REMOVE_LIMIT) {
         var e = new Error(removeLimitMessage()); e.kind = 'soft-delete-limit'; throw e;
       }
-      for (var i = 0; i < ids.length; i++) await U.tree.patch(ids[i], { deleted: true, dt: dt });
+      var trash = trashPatch();
+      for (var i = 0; i < ids.length; i++) await U.tree.patch(ids[i], trash);
       return ids.length;
     },
 

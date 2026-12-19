@@ -138,7 +138,7 @@
     if (pick.scope === 'cloud') {
       for (i = 0; i < cloudIds.length; i++) {
         var id = cloudIds[i], n2 = o.nodes[id];
-        try { await U.tree.patch(id, { deleted: true, dt: Date.now() }); await U.bin.purge(id); } catch (x2) { /* stays restorable in Deleted pages */ }
+        try { await U.tree.patch(id, U.tree.trashPatch()); await U.bin.purge(id); } catch (x2) { /* stays restorable in Deleted pages */ }
         if (n2) { n2.deleted = true; if (o.tdata && o.tdata[id]) delete o.tdata[id]; }
       }
       await o.draw();

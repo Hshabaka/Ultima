@@ -2036,7 +2036,7 @@
     if (!n) return;
     var ids = [];
     (function walk(x) { ids.push(x); me.kids(x).forEach(function (k) { walk(k.id); }); })(id);
-    var dt = Date.now();
+    var trash = U.tree.trashPatch();
     ids.forEach(function (x) {
       var m = me.nodes[x];
       if (!m) return;
@@ -2044,7 +2044,7 @@
       m.deleted = true;
       /* Its tags, fields and image stay stored (hidden) until it is deleted for good from the Recycle Bin. */
       if (me.tdata[x]) delete me.tdata[x];
-      if (!isNew) me.bg(function () { return U.tree.patch(x, { deleted: true, dt: dt }); }, x);
+      if (!isNew) me.bg(function () { return U.tree.patch(x, trash); }, x);
       delete me.timers[x];
     });
     if (this.sel === id) this.sel = null;
