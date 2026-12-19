@@ -60,7 +60,7 @@ jobs:
           set -euo pipefail
           TESTS="$RUNNER_TEMP/ultima-tests"
           mkdir -p "$TESTS/build" "$TESTS/shots"
-          cp build/{ui,data-safety,onedrive-countdown,review-followups,search-regression,repair-ui-only,mobile-home,datetime,graph-a11y,tag-create,item-date-save,startup-shell,signin-firstpaint,cloud-preview,record-outline,modal-focus,quota-conflict,compact-home-render,pdf-viewer,precache-offline,outline-numbering,audio-waiting,multi-provider-status,upload-progress,per-provider-conflict,a13-provider-progress,a09-merge-deletion,a11-snapshot-roundtrip,attachment-size,a08-dbx-pages,a07-disconnect,tree-delete-limit,escape-top-layer,b22-repeat-native,b06-reminder,e10-fields-two-tabs,e10-append-field}.playwright.mjs "$TESTS/build/"
+          cp build/{ui,data-safety,onedrive-countdown,review-followups,search-regression,repair-ui-only,mobile-home,datetime,graph-a11y,tag-create,item-date-save,startup-shell,signin-firstpaint,cloud-preview,record-outline,modal-focus,quota-conflict,compact-home-render,pdf-viewer,precache-offline,outline-numbering,audio-waiting,multi-provider-status,upload-progress,per-provider-conflict,a13-provider-progress,a09-merge-deletion,a11-snapshot-roundtrip,attachment-size,a08-dbx-pages,a07-disconnect,tree-delete-limit,escape-top-layer,b22-repeat-native,b06-reminder,e10-fields-two-tabs,e10-append-field,cloud-rename,b14-graph-actual-offline}.playwright.mjs "$TESTS/build/"
           cp build/e08-split-{guards,indexeddb-quota}.mjs "$TESTS/build/"
           python3 -m http.server 8901 --bind 127.0.0.1 > "$TESTS/http.log" 2>&1 &
           SERVER=$!
@@ -88,6 +88,8 @@ jobs:
           node "$TESTS/build/e10-fields-two-tabs.playwright.mjs"
           node "$TESTS/build/e10-append-field.playwright.mjs"
           WIDTH=390 node "$TESTS/build/e10-append-field.playwright.mjs"
+          CHROME_BIN=/usr/bin/google-chrome node "$TESTS/build/cloud-rename.playwright.mjs"
+          node "$TESTS/build/b14-graph-actual-offline.playwright.mjs"
           node "$TESTS/build/quota-conflict.playwright.mjs"
           node "$TESTS/build/compact-home-render.playwright.mjs"
           node "$TESTS/build/pdf-viewer.playwright.mjs"
