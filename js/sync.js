@@ -32,7 +32,7 @@
 
   /* ============ Part 6: status, in one place ============ */
   var S = U.sync = {
-    status: { phase: 'idle', lastOk: null, kind: null, error: null, store: null, waiting: 0, conflicts: 0, progress: null, guards: [], audioWaiting: 0, providerErrors: [] },
+    status: { phase: 'idle', lastOk: null, kind: null, error: null, store: null, waiting: 0, conflicts: 0, progress: null, guards: [], audioWaiting: 0, providerErrors: [], fileErrors: [] },
     listeners: [], timer: null, running: null, asked: {}, askedGuard: {}
   };
 
@@ -82,11 +82,14 @@
   }
   S.recount = recount;
 
-  /* Keep one problem per provider so the first failure cannot hide a second. */
+  function providerWide(kind) {
+    return kind === 'auth' || kind === 'network' || kind === 'limit' || kind === 'scope';
+  }
+  /* Keep one problem per provider. A provider-wide outage outranks a file error. */
   function rememberProvider(problems, provider, e) {
-    if (!problems.some(function (x) { return x.id === provider.id; })) {
-      problems.push({ id: provider.id, name: provider.name, kind: e && e.kind || 'unknown' });
-    }
+    var kind = e && e.kind || 'unknown', prior = problems.find(function (p) { return p.id === provider.id; });
+    if (!prior) problems.push({ id: provider.id, name: provider.name, kind: kind });
+    else if (!providerWide(prior.kind) && providerWide(kind)) prior.kind = kind;
   }
   S.providerHasError = function (name, kind) {
     return S.status.providerErrors.some(function (p) { return p.name === name && p.kind === kind; }) ||
@@ -350,8 +353,8 @@
   function runBody() {
     return (async function () {
       if (U.session.changing || !U.session.signedIn()) return;
-      setStatus({ phase: 'syncing', providerErrors: [] });
-      var err = null, failed = {}, problems = [];
+      setStatus({ phase: 'syncing', providerErrors: [], fileErrors: [] });
+      var err = null, failed = {}, problems = [], fileErrors = [];
       try {
         S.changed = false;
         await S.activeSet();
@@ -367,13 +370,13 @@
           }
         }
         if (U.tree && U.tree.cleanLegacyAudio && rs.some(function (r) { return !failed[r.id]; })) await U.tree.cleanLegacyAudio();
-        err = (await push(rs, failed, problems)) || err;
+        err = (await push(rs, failed, problems, fileErrors)) || err;
       } catch (e) {
         err = err || { e: e, store: null };
       }
       if (S.changed) redraw();
       await recount();
-      if (err) setStatus({ phase: err.e.kind === 'network' ? 'offline' : 'error', error: err.e.message, kind: err.e.kind, store: err.store, progress: null, providerErrors: problems });
+      if (err) setStatus({ phase: err.e.kind === 'network' ? 'offline' : 'error', error: err.e.message, kind: err.e.kind, store: err.store, progress: null, providerErrors: problems, fileErrors: fileErrors });
       else setStatus({ phase: 'idle', lastOk: Date.now(), error: null, kind: null, store: null });
     })();
   }
@@ -391,7 +394,7 @@
     audioCountVersion++;
     S.asked = {};
     S.askedGuard = {};
-    setStatus({ phase: 'idle', lastOk: null, error: null, kind: null, store: null, waiting: 0, conflicts: 0, guards: [], audioWaiting: 0, providerErrors: [] });
+    setStatus({ phase: 'idle', lastOk: null, error: null, kind: null, store: null, waiting: 0, conflicts: 0, guards: [], audioWaiting: 0, providerErrors: [], fileErrors: [] });
   };
 
   /* A store no longer has this file. expectedRev is the rev the pull saw when it decided:
@@ -594,11 +597,12 @@
   }
 
   /* Send what each connected store is missing. One store at a time; inside a store, up to 4 files at once.
-     Every file still carries its own version check. A store that fails stops getting new files. Returns the first error, or null. */
+     Every file still carries its own version check. An isolated file failure stays waiting;
+     only a provider-wide error stops queuing more work there. */
   var PARALLEL = 4;
-  async function push(rs, failed, problems) {
+  async function push(rs, failed, problems, fileErrors) {
     var recs = (await store.dirty()).filter(function (r) { return r.dirty && !r.conflict; });   /* a file in conflict waits; the others go on */
-    var err = null;
+    var err = null, stopped = null;
     for (var j = 0; j < rs.length; j++) {
       var R = rs[j], next = 0;
       if (failed[R.id]) continue;
@@ -607,8 +611,12 @@
           var rec = recs[next++];
           try { await pushOne(R, rec.path); }
           catch (e) {
+            var kind = e && e.kind || 'unknown';
+            var issue = { e: e && e.message ? e : new Error('A file could not be synced.'), store: R.name };
+            fileErrors.push({ provider: R.id, path: rec.path, kind: kind });
             rememberProvider(problems, R, e);
-            failed[R.id] = 1; err = err || { e: e, store: R.name };
+            if (providerWide(kind)) { failed[R.id] = 1; stopped = stopped || issue; }
+            err = err || issue;
           }
         }
       };
@@ -616,7 +624,7 @@
       for (var k = 0; k < Math.min(PARALLEL, recs.length); k++) ws.push(worker());
       await Promise.all(ws);
     }
-    return err;
+    return stopped || err;
   }
 
   async function pushOne(R, path) {
