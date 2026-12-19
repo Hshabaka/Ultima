@@ -186,8 +186,15 @@
       var dot = U.fields.dot ? U.fields.dot(r.tag.color) : null;
       if (dot) b.appendChild(dot);
       var tx = el('span', null, 'alt');
-      tx.appendChild(el('b', r.title));
-      tx.appendChild(el('i', r.tag.name + ' · ' + (r.p.f.name || 'Date') + ' · ' + (r.state === 'overdue' ? r.late + (r.late === 1 ? ' day late' : ' days late') : 'Due today' + (r.p.time ? ', ' + U.fields.timeText(r.p.time) : ''))));
+      var title = el('b', r.title);
+      title.dir = 'auto';
+      tx.appendChild(title);
+      var detail = el('i');
+      detail.appendChild(el('bdi', r.tag.name));
+      detail.appendChild(document.createTextNode(' · '));
+      detail.appendChild(el('bdi', r.p.f.name || 'Date'));
+      detail.appendChild(document.createTextNode(' · ' + (r.state === 'overdue' ? r.late + (r.late === 1 ? ' day late' : ' days late') : 'Due today' + (r.p.time ? ', ' + U.fields.timeText(r.p.time) : ''))));
+      tx.appendChild(detail);
       b.appendChild(tx);
       var go = el('button', null, 'alo'); go.type = 'button'; go.setAttribute('aria-label', 'Open ' + r.title);
       go.appendChild(U.fields.svg('chevr', 'alc'));
