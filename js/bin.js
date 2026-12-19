@@ -443,16 +443,20 @@
           } finally { trigger.disabled = false; }
           again();
         }));
-        items.forEach(function (it) {
-          var row = el('div', null, 'brow');
+        items.forEach(function (it, index) {
+          var row = el('div', null, 'brow bpage');
           var txt = el('div', null, 'btxt');
-          txt.appendChild(el('span', it.title || 'Untitled', 'bt'));
+          var title = el('span', it.title || 'Untitled', 'bt');
+          title.dir = 'auto';
+          title.id = 'bin-page-title-' + index;
+          txt.appendChild(title);
           if (it.count > 1) txt.appendChild(el('span', it.count - 1 + ' under it', 'bs'));
           row.appendChild(txt);
           var rb = el('button', null, 'bbtn bres');
           rb.type = 'button';
           rb.title = 'Restore';
           rb.setAttribute('aria-label', 'Restore');
+          rb.setAttribute('aria-describedby', title.id);
           rb.appendChild(U.fields.svg('undo'));
           rb.addEventListener('click', async function () {
             rb.disabled = true;
@@ -465,6 +469,7 @@
           db.type = 'button';
           db.title = 'Delete forever';
           db.setAttribute('aria-label', 'Delete forever');
+          db.setAttribute('aria-describedby', title.id);
           db.appendChild(U.fields.svg('trash'));
           db.addEventListener('click', async function () {
             if (!db.classList.contains('sure')) {              /* first tap asks, second tap deletes */

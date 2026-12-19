@@ -769,6 +769,12 @@ textarea.vtxtarea{box-sizing:border-box;min-height:28px;padding:4px 6px}
   #sets.st .spane .provider-info{flex-basis:108px}
   #sets.st .spane .row:not(.provider-row)>div:first-child{min-width:0}
 }
+/* Keep English control positions while each user title chooses its own writing direction. */
+.alr .alt b[dir], #sets .bpage .bt[dir]{text-align:left}
+@media (any-pointer:coarse){
+  .alp .alx,.alp .alo,.alp .ald{width:44px;height:44px;flex:none}
+  #sets .bpage .bbtn{min-width:44px;height:44px;flex:none}
+}
 #sets .bbtn.bres svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 
 /* Desktop clock time picker */
