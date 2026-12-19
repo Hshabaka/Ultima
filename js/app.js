@@ -187,7 +187,7 @@
         if (U.record.isBusy()) { odRenewMessage = 'Stop the recording and wait for it to save before signing in again.'; return; }
         var a = document.activeElement;
         if (a && a !== b && a.blur) a.blur();
-        if (!await U.outline.flushAndCheck()) { odRenewMessage = 'An edit is still not saved. Retry the edit before signing in again.'; return; }
+        if (!await U.outline.flushAndCheck(true)) { odRenewMessage = 'An edit is still not saved. Retry the edit before signing in again.'; return; }
         if (U.record.isBusy()) { odRenewMessage = 'Stop the recording and wait for it to save before signing in again.'; return; }
         if (!U.session.changing) await U.session.login('od');
       } catch (e) {
@@ -202,6 +202,7 @@
 
   /* ============ Sign-in button state ============ */
   function paint() {
+    U.outline.syncRecovery();
     var on = U.session.signedIn();
     btn.classList.toggle('on', on);
     btn.removeAttribute('data-starting');
@@ -707,9 +708,11 @@
           }
           if (backupChoice !== 'out') return;
         }
-        if (state.edits || state.recordings) {
+        if (state.edits || state.recordings || state.drafts) {
+          var waiting = 'Waiting to sync: ' + state.edits + ' edit(s) and ' + state.recordings + ' recording(s).';
+          var recovery = state.drafts ? ' Unsaved Outline recovery copies will also be removed.' : '';
           var answer = await U.modal.ask('Log out',
-            'Waiting to sync: ' + state.edits + ' edit(s) and ' + state.recordings + ' recording(s). Logging out removes the local copies.',
+            waiting + ' Logging out removes the local copies.' + recovery,
             [{ label: 'Stay logged in', value: 'stay', primary: true }, { label: 'Log out anyway', value: 'out' }], 'stay');
           if (answer !== 'out') return;
         }
@@ -718,6 +721,7 @@
           if (result.cleared) {
             U.sync.stop(); U.record.stopPlay();
             await U.session.logout();
+            await U.outline.finishRecoveryLogout();
             await U.cloudUI.clear();
           }
           return result;
@@ -730,6 +734,7 @@
     } finally {
       if (rootView) rootView.inert = false;
       U.session.changing = false;
+      U.outline.syncRecovery(true);
       schedule();
     }
   }

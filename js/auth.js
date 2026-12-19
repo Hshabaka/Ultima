@@ -85,6 +85,7 @@
       var r = await fetch('https://api.dropboxapi.com/2/users/get_current_account', { method: 'POST', headers: { Authorization: 'Bearer ' + a }, signal: AbortSignal.timeout(8000) });
       if (!r.ok) throw new Error('account ' + r.status);
       var j = await r.json();
+      if (jget(TK)?.access !== a) return null; // Do not publish the old account after a concurrent sign-in.
       var o = { id: j.account_id || '', name: (j.name && j.name.display_name) || '', email: j.email || '' };
       localStorage.setItem(AC, JSON.stringify(o));
       return o;
@@ -100,7 +101,9 @@
       history.replaceState(null, '', location.pathname);
       if (p.has('error')) return 'failed';
       try {
-        save(await tokenCall({ grant_type: 'authorization_code', code: p.get('code'), client_id: KEY, redirect_uri: redirect, code_verifier: saved.v }));
+        var credentials = await tokenCall({ grant_type: 'authorization_code', code: p.get('code'), client_id: KEY, redirect_uri: redirect, code_verifier: saved.v });
+        localStorage.removeItem(AC); // The new token must not inherit the old account while lookup is pending.
+        save(credentials);
         await U.dbxAuth.loadAccount();
         return 'ok';
       } catch (e) {

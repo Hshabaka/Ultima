@@ -300,7 +300,7 @@
     return U.data.save(nodePath(n.id), encodeNode(n));
   }
 
-  async function changeNode(id, edit, intent) {
+  async function changeNode(id, edit, intent, outlineDraft) {
     var path = nodePath(id), n;
     await U.data.change(path, function (text, record) {
       var p = text !== null ? parse({ path: path, content: text }) : null;
@@ -309,6 +309,7 @@
         var collision = new Error('This new line could not be saved because that page already exists.');
         collision.kind = 'node-exists'; throw collision;
       }
+      if (text === null && outlineDraft) throw new Error('The saved line is no longer available.');
       if (text === null && intent !== 'create') {
         if (intent !== 'patch') return;
         var missing = new Error('This page is no longer available. Reopen the list to continue.');
@@ -323,7 +324,7 @@
         if (patch[k] !== undefined) n[k] = patch[k];
       });
       return encodeNode(n);
-    });
+    }, false, null, null, null, outlineDraft);
     return n;
   }
 
@@ -416,6 +417,7 @@
 
     /* For edits derived from another screen, verify their precondition against the current node. */
     change: function (id, edit) { return changeNode(id, edit); },
+    restoreOutlineTitle: function (id, edit, draft) { return changeNode(id, edit, null, draft); },
 
     /* Soft delete id and everything under it. Returns how many nodes were marked,
        so the caller can ask "delete N items?" first via count(). */

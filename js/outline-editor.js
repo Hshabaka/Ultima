@@ -524,6 +524,8 @@
 
   P.load = async function () {
     var parts = await Promise.all([U.tree.load(), U.data.list(U.tags.TDIR), U.tags.list()]);
+    this.recoveryOwner = outlineOwner();
+    this.recoverySession = this.recoveryOwner ? null : titleAccountSnapshot();
     this.tree = parts[0];
     this.nodes = parts[0].nodes;
     for (var key in this.nodes) this.nodes[key]._storedTitle = this.nodes[key].title;
@@ -539,6 +541,236 @@
      same record wait, so retrying an older edit cannot overwrite a newer one. */
   var queue = Promise.resolve(), failures = new Map(), unsavedSplitText = new Map();
   var quotaLeaveGuard = false, quotaRejected = new WeakSet();
+  /* E08 covers the plain text of already-saved Outline lines only. Identity
+     comes from the same provider bindings as sync, never from the token value. */
+  function outlineOwner() {
+    var active = U.session.active().map(function (r) {
+      var who = r.auth.identity && r.auth.identity();
+      var normalized = U.guard.mergeIdentity(null, who);
+      return { provider: r.id, who: normalized ? { id: normalized.id, email: normalized.email } : null };
+    });
+    return active.length && active.every(function (r) { return r.who; }) ? active : null;
+  }
+  function sameOwner(expected, actual) {
+    return !!expected && !!actual && expected.length === actual.length && expected.every(function (r) {
+      var current = actual.find(function (a) { return a.provider === r.provider; });
+      return current && U.guard.compareIdentity(r.who, current.who) === 'ok';
+    });
+  }
+  function switchedAccount(expected, actual) {
+    return expected.some(function (r) {
+      var current = actual.find(function (a) { return a.provider === r.provider; });
+      return current && U.guard.compareIdentity(r.who, current.who) === 'mismatch';
+    });
+  }
+  function allowedDraft(draft) { return !!draft && sameOwner(draft.owner, outlineOwner()); }
+  function sameDraft(expected, actual) {
+    return !!actual && actual.key === expected.key && actual.id === expected.id &&
+      actual.from === expected.from && actual.text === expected.text && allowedDraft(actual);
+  }
+  var durableCount = 0, recoveryScope = null, recoveryScan = 0, recoveryDialog = null, quotaTitleReview;
+  var draftChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('ultima.outline.recovery') : null;
+  var memoryDrafts = new Map();
+  function changedDrafts() {
+    if (draftChannel) draftChannel.postMessage(null);  // A notification, never draft contents or identity.
+    return syncRecovery(true);
+  }
+  function clearRecoveryDialog() {
+    if (recoveryDialog && recoveryDialog.isConnected) U.modal.close();
+    recoveryDialog = null;
+  }
+  function syncRecovery(force) {
+    var owner = outlineOwner(), snapshot = JSON.stringify(owner);
+    if (!force && recoveryScope === snapshot) return;
+    if (recoveryScope !== snapshot) { durableCount = 0; saveMsg(); }
+    recoveryScope = snapshot;
+    var scan = ++recoveryScan;
+    if (memoryDrafts.size) {
+      var removed = false;
+      memoryDrafts.forEach(function (entry, key) {
+        if (sameOwner(entry.draft.owner, owner) || (!entry.draft.owner && entry.visible())) return;
+        // Never leave rejected text in an old editor, even during an unidentified sign-in.
+        entry.redact(true);
+        if (owner || !U.session.signedIn()) { forgetMemoryDraft(key, false); removed = true; }
+      });
+      if (removed) saveMsg();
+    }
+    if (recoveryDialog && !recoveryDialog.canShow()) clearRecoveryDialog();
+    if (quotaTitleReview && !quotaTitleReview() && document.querySelector('#sets.outline-quota-title:not([hidden])')) U.modal.close();
+    if (!owner || U.session.changing) {
+      durableCount = 0;
+      saveMsg();
+      return;
+    }
+    return U.store.readOutlineDrafts().then(function (rows) {
+      if (scan !== recoveryScan || !sameOwner(owner, outlineOwner()) || U.session.changing) return;
+      var count = rows.filter(function (row) { return sameOwner(row.owner, owner); }).length;
+      if (count !== durableCount) { durableCount = count; saveMsg(); }
+      if (recoveryDialog && recoveryDialog.recoveryKey && !memoryDrafts.has(recoveryDialog.recoveryKey) &&
+          !rows.some(function (r) { return r.key === recoveryDialog.recoveryKey && sameOwner(r.owner, owner); })) clearRecoveryDialog();
+      // An identified account switch removes the old account's copies. A missing
+      // identity (including renewal in progress) must not delete another copy.
+      if (rows.some(function (row) { return switchedAccount(row.owner, owner); })) return U.store.removeOutlineDrafts(function (row) {
+        return !U.session.changing && sameOwner(owner, outlineOwner()) && switchedAccount(row.owner, owner);
+      }, true);
+    }).catch(function () { /* No readable copy is advertised when IndexedDB cannot confirm it. */
+      if (scan === recoveryScan) { durableCount = 0; saveMsg(); }
+    });
+  }
+  function forgetMemoryDraft(key, update) {
+    var entry = memoryDrafts.get(key);
+    if (!entry) return;
+    memoryDrafts.delete(key);
+    entry.drop();
+    var lane = failures.get(entry.lane);
+    if (lane && !lane.running) {
+      var wasFirst = lane.jobs[0] === entry.job;
+      lane.jobs = lane.jobs.filter(function (job) { return job !== entry.job; });
+      if (!lane.jobs.length) failures.delete(entry.lane);
+      else if (wasFirst) { lane.review = null; lane.note = ''; }
+    }
+    if (update) {
+      entry.redact(false);
+      saveMsg();
+    }
+  }
+  function sameDraftAfterRead(expected, rows) { return rows.some(function (row) { return sameDraft(expected, row); }); }
+  async function keepRejectedText(job, key) {
+    var entry = job.outlineText;
+    if (!entry || entry.keeping || entry.kept || (!entry.draft.owner && !entry.visible())) return;
+    if (entry.draft.owner && !allowedDraft(entry.draft)) return;
+    entry.lane = key; entry.job = job;
+    memoryDrafts.set(entry.draft.key, entry);
+    entry.keeping = true;
+    saveMsg();
+    try {
+      if (!allowedDraft(entry.draft)) return;
+      await U.store.keepOutlineDraft(entry.draft, function () {
+        return !U.session.changing && allowedDraft(entry.draft);
+      });
+      entry.kept = true;  // keepOutlineDraft resolves only after strict transaction completion.
+      await changedDrafts();
+    } catch (e) { /* Quota may refuse the recovery transaction too. Leave the text in the original tab. */ }
+    finally { entry.keeping = false; saveMsg(); }
+  }
+  function recoveryButton(text, operation, primary) {
+    var button = U.el('button', text, 'ubtn' + (primary ? ' pri' : ''));
+    button.type = 'button'; button.onclick = operation;
+    return button;
+  }
+  function openRecoveryDialog(title, body, canShow, key) {
+    U.modal.open(title, body, { cls: 'outline-recovery reference-title-review', onClose: function () {
+      if (recoveryDialog === body) recoveryDialog = null;
+    } });
+    body.canShow = canShow;
+    body.recoveryKey = key;
+    recoveryDialog = body;
+  }
+  async function availableRecovery() {
+    var owner = outlineOwner(), rows = [];
+    try { if (owner) rows = await U.store.readOutlineDrafts(); } catch (e) { /* Memory copy remains available in its tab. */ }
+    if (U.session.changing || (owner && !sameOwner(owner, outlineOwner()))) return [];
+    var eligible = new Map();
+    rows.forEach(function (row) { if (sameOwner(row.owner, owner)) eligible.set(row.key, { draft: row, durable: true }); });
+    memoryDrafts.forEach(function (entry, key) {
+      if (!entry.kept && !eligible.has(key) && (sameOwner(entry.draft.owner, outlineOwner()) || (!entry.draft.owner && entry.visible() && U.session.signedIn()))) {
+        eligible.set(key, { draft: entry.draft, durable: false });
+      }
+    });
+    return Array.from(eligible.values()).reverse();
+  }
+  async function reviewRecovery() {
+    var owner = outlineOwner(), ephemeral = titleAccountSnapshot();
+    var choices = await availableRecovery();
+    function canShow() {
+      return !U.session.changing && (owner ? sameOwner(owner, outlineOwner()) : ephemeral && ephemeral === titleAccountSnapshot());
+    }
+    if (!canShow() || !choices.length) { syncRecovery(true); return; }
+    var body = U.el('div', null, 'outline-recovery-list');
+    body.appendChild(U.el('p', 'Review each edit before restoring, copying or discarding it.', 'ptext'));
+    choices.forEach(function (choice) {
+      var excerpt = choice.draft.text.trim().slice(0, 72) || '(empty text)';
+      body.appendChild(recoveryButton(excerpt, function () { previewRecovery(choice.draft.key); }));
+    });
+    openRecoveryDialog('Review unsaved Outline text', body, canShow);
+  }
+  async function previewRecovery(key) {
+    var item = (await availableRecovery()).find(function (choice) { return choice.draft.key === key; });
+    if (!item) { clearRecoveryDialog(); syncRecovery(true); return; }
+    var draft = item.draft, current;
+    try {
+      var text = await U.data.read(U.tree.path(draft.id));
+      var parsed = text !== null && U.tree.parse({ path: U.tree.path(draft.id), content: text });
+      current = parsed && parsed.node;
+    } catch (e) { /* Cannot check the line: copy only. */ }
+    function mayUse() {
+      var live = memoryDrafts.get(key);
+      return !U.session.changing && (allowedDraft(draft) || (!draft.owner && live && live.visible() && U.session.signedIn()));
+    }
+    if (!mayUse()) return;
+    var available = !!current && !current.deleted, title = available ? current.title : null;
+    var canRestore = available && (title === draft.from || title === draft.text) && !!draft.owner;
+    var body = U.el('div'), controls = U.el('div', null, 'bar'), status = U.el('p', '', 'ptext');
+    status.setAttribute('role', 'status');
+    var field = U.el('textarea', null, 'outline-recovery-text');
+    field.setAttribute('aria-label', 'Unsaved Outline text'); field.readOnly = true; field.value = draft.text;
+    body.append(U.el('p', item.durable ? 'A copy is saved on this browser only.' : 'No recovery copy is confirmed. Keep this tab open and copy the text to a safe place.', 'ptext'),
+      U.el('p', available ? 'Saved text: ' + (title || '(empty text)') : 'The saved line is not available.', 'ptext'), field,
+      U.el('p', available && !canRestore && draft.owner ? 'The saved text has changed. Restore will not replace it. Copy your text to keep it.' : '', 'ptext'),
+      status, controls);
+    controls.appendChild(recoveryButton('Copy text', async function () {
+      if (!mayUse()) { clearRecoveryDialog(); return; }
+      try {
+        if (!navigator.clipboard) throw new Error('Clipboard unavailable');
+        await navigator.clipboard.writeText(draft.text);
+        status.textContent = 'Copied. Paste into a safe place before leaving.';
+      } catch (e) {
+        if (!mayUse()) return;
+        field.focus(); field.select();
+        status.textContent = 'Text selected. Copy it using your browser or keyboard, then paste it into a safe place.';
+      }
+    }));
+    function changingDraft() {
+      var entry = memoryDrafts.get(key), lane = entry && failures.get(entry.lane);
+      return entry && (entry.keeping || (lane && lane.running));
+    }
+    function completed() {
+      clearRecoveryDialog(); forgetMemoryDraft(key, true); changedDrafts();
+      if (!failures.size) U.refresh();
+    }
+    controls.appendChild(recoveryButton('Discard text', async function () {
+      if (!mayUse() || changingDraft()) return;
+      try {
+        if (item.durable) {
+          if (!await U.store.removeOutlineDrafts(function (row) { return mayUse() && sameDraft(draft, row); }, true)) throw new Error('Recovery copy changed');
+        }
+        completed();
+      } catch (e) { status.textContent = 'Discard could not be confirmed. Reopen the review and try again.'; }
+    }));
+    if (canRestore) controls.appendChild(recoveryButton(!item.durable ? 'Retry saving' : title === draft.text ? 'Finish recovery' : 'Restore text', async function () {
+      if (!mayUse() || changingDraft()) return;
+      try {
+        var removal = item.durable ? { key: key, check: function (row) { return mayUse() && sameDraft(draft, row); } } : null;
+        var saved = await U.tree.restoreOutlineTitle(draft.id, function (latest) {
+          if (!mayUse() || latest.deleted || latest.title !== title) throw new Error('The saved line changed.');
+          if (latest.title !== draft.text) return { title: draft.text };
+        }, removal);
+        if (!saved) throw new Error('The saved line is unavailable.');
+        completed();
+      } catch (e) {
+        status.textContent = 'Not restored. The saved text may have changed or storage may still be full. Copy your text or review again before retrying.';
+      }
+    }, true));
+    openRecoveryDialog('Preview unsaved Outline text', body, mayUse, key);
+  }
+  if (draftChannel) draftChannel.onmessage = function () { clearRecoveryDialog(); syncRecovery(true); };
+  addEventListener('storage', function (e) {
+    if (!e.key || /^ultima\.(dbx|od)\.(token|account)$/.test(e.key)) syncRecovery(true);
+  });
+  addEventListener('focus', function () { syncRecovery(true); });
+  addEventListener('pageshow', function () { syncRecovery(true); });
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) syncRecovery(true); });
+
   function warnBeforeLeavingQuota(e) {
     e.preventDefault();
     e.returnValue = true;
@@ -555,7 +787,10 @@
   function saveMsg() {
     syncQuotaLeaveGuard();
     var m = document.getElementById('savemsg');
-    if (!failures.size) { if (m) m.remove(); return; }
+    var canReviewText = !!durableCount || Array.from(memoryDrafts.values()).some(function (entry) {
+      return allowedDraft(entry.draft) || (!entry.draft.owner && entry.visible() && U.session.signedIn());
+    });
+    if (!failures.size && !canReviewText) { if (m) m.remove(); return; }
     if (!m) {
       m = U.el('div', null, 'upd');
       m.id = 'savemsg';
@@ -572,7 +807,13 @@
     m.hidden = !!reviewing;
     if (reviewing) return;
     m.textContent = '';
-    m.appendChild(U.el('span', note || (quotaLeaveGuard ? 'Browser storage is full. Stay on this tab, copy your changes or free space and retry.' : count + (count === 1 ? ' change not saved.' : ' changes not saved.'))));
+    m.appendChild(U.el('span', note || (quotaLeaveGuard ? 'Browser storage is full. Stay on this tab, copy your changes or free space and retry.' :
+      count ? count + (count === 1 ? ' change not saved.' : ' changes not saved.') : 'Unsaved Outline text found on this browser.')));
+    if (canReviewText) {
+      var recovery = recoveryButton('Review text', reviewRecovery);
+      recovery.classList.add('recovery-trigger');
+      m.appendChild(recovery);
+    }
     if (ready) {
       var b = U.el('button', 'Retry');
       b.type = 'button';
@@ -596,7 +837,8 @@
         lane.running = lane.reviewing = false;
         if (!resume) { saveMsg(); return; }
         if (resume === 'cancel') {
-          var dropped = lane.jobs.shift().inlineField;
+          var droppedJob = lane.jobs.shift(), dropped = droppedJob.inlineField;
+          if (droppedJob.outlineText) memoryDrafts.delete(droppedJob.outlineText.draft.key);
           if (dropped !== undefined) lane.jobs = lane.jobs.filter(function (job) { return job.inlineField !== dropped; });
         }
         lane.review = null;
@@ -613,18 +855,22 @@
     });
   }
 
-  function recordLaneError(lane, job) {
+  async function recordLaneError(lane, job, key) {
     var err = lastSaveError;
     lane.note = err && (err.kind === 'format' || err.kind === 'inline-field-state') ? err.message : '';
     lane.review = err && err.review;
-    if (err && err.name === 'QuotaExceededError') quotaRejected.add(job);
+    if (err && err.name === 'QuotaExceededError') {
+      quotaRejected.add(job);
+      saveMsg();
+      await keepRejectedText(job, key);
+    }
   }
   function restartLane(key, lane) {
     lane.running = true;
     append(async function () {
       try {
         while (lane.jobs.length) {
-          if (!await trySave(lane.jobs[0])) { recordLaneError(lane, lane.jobs[0]); return; }
+          if (!await trySave(lane.jobs[0])) { await recordLaneError(lane, lane.jobs[0], key); return; }
           lane.jobs.shift();
         }
         failures.delete(key);
@@ -645,7 +891,8 @@
       catch (e) {
         console.error(e);
         lastSaveError = e;
-        if (e && (e.kind === 'format' || e.kind === 'inline-field-state')) return false;   /* wait for the user to review */
+        if (e && (e.kind === 'format' || e.kind === 'inline-field-state' ||
+            (fn.outlineText && e.name === 'QuotaExceededError'))) return false;   /* review, or capture a quota rejection now */
       }
       if (i < 3) await new Promise(function (r) { setTimeout(r, 800 * i); });
     }
@@ -658,12 +905,20 @@
          failed edit cannot run after the newer one or affect a different page. */
       if (lane && retryPending && !lane.running && !lane.review) {
         while (lane.jobs.length && await trySave(lane.jobs[0])) lane.jobs.shift();
-        if (lane.jobs.length) recordLaneError(lane, lane.jobs[0]);
+        if (lane.jobs.length) await recordLaneError(lane, lane.jobs[0], key);
         if (!lane.jobs.length) { failures.delete(key); saveMsg(); lane = null; }
       }
       if (!lane && await trySave(fn)) return true;
-      if (!lane) { lane = { jobs: [], running: false }; recordLaneError(lane, fn); failures.set(key, lane); }
-      lane.jobs.push(fn);
+      if (!lane) {
+        lane = { jobs: [fn], running: false }; failures.set(key, lane);
+        await recordLaneError(lane, fn, key);
+      } else {
+        lane.jobs.push(fn);
+        if (fn.outlineText && lane.jobs.some(function (job) { return quotaRejected.has(job); })) {
+          quotaRejected.add(fn);
+          await keepRejectedText(fn, key);
+        }
+      }
       saveMsg();
       return false;
     });
@@ -679,23 +934,32 @@
       return [r.id, who && (who.id || who.email) || localStorage.getItem('ultima.' + r.id + '.token')];
     }).sort());
   }
-  function saveDirectTitle(state, id, original, pending, onResolved, visible) {
+  function saveDirectTitle(state, id, original, pending, onResolved, visible, outline) {
     var prior = state.tail;
     if (prior && prior.pending === pending) return prior.promise;
     if (!prior && original === pending) return Promise.resolve(true);
     var credentials = titleAccountSnapshot(), job = state.tail = { pending: pending }, reviewed;
+    var draft = outline && (outline.owner || (credentials && outline.session === credentials)) && { key: U.tree.rid(), id: id, owner: outline.owner, from: original, text: pending };
+    function sameSession() {
+      return draft && draft.owner ? allowedDraft(draft) : !!credentials && titleAccountSnapshot() === credentials;
+    }
     function finish(value, committed) {
       job.committed = committed;
       if (state.tail === job) state.tail = null;
       onResolved(value, pending);
     }
     async function review() {
-      if (titleAccountSnapshot() !== credentials) { finish(original, false); return 'cancel'; }
+      if (!sameSession()) { finish(original, false); return 'cancel'; }
       var current = (await U.tree.load()).get(id), present = !!current;
+      if (!sameSession()) { finish(original, false); return 'cancel'; }
       var choice = [{ label: 'Cancel and reopen', value: 'cancel' }];
-      if (present) choice.push({ label: 'Keep saved title', value: 'keep', primary: true });
+      if (present && !quotaRejected.has(writeTitle)) choice.push({ label: 'Keep saved title', value: 'keep', primary: true });
       var detail = present ? 'Saved title: ' + (current.title || '(untitled)') + '\nYour pending title: ' + (pending || '(untitled)') : 'This line is no longer available.';
-      var answer = await U.modal.ask('Review title', detail, choice, 'cancel', 'inline-field-review reference-title-review');
+      var failedQuota = draft && quotaRejected.has(writeTitle);
+      if (failedQuota) quotaTitleReview = sameSession;
+      var answer = await U.modal.ask('Review title', detail, choice, 'cancel',
+        'inline-field-review reference-title-review' + (failedQuota ? ' outline-quota-title' : ''));
+      if (failedQuota) quotaTitleReview = null;
       if (!answer) return;
       if (answer === 'keep' && present) {
         var again = await U.modal.ask('Apply your pending title?', detail, [
@@ -703,32 +967,56 @@
         ], 'cancel', 'inline-field-review reference-title-review');
         if (again === 'apply') { reviewed = current.title; return 'retry'; }
       }
-      var latest = titleAccountSnapshot() === credentials && (await U.tree.load()).get(id);
+      var latest = sameSession() && (await U.tree.load()).get(id);
       finish(latest ? latest.title : original, false);
       return 'cancel';
     }
     review.auto = visible;
-    job.promise = saveTask(state, async function () {
-      if (!credentials || titleAccountSnapshot() !== credentials) throw inlineStateError('The account changed. Reopen the line to edit the title.', review);
+    async function writeTitle() {
+      if (!sameSession()) throw inlineStateError('The account changed. Reopen the line to edit the title.', review);
       var from = reviewed !== undefined ? reviewed : prior && prior.committed ? prior.pending : original;
-      var saved = await U.tree.change(id, function (latest) {
-        if (titleAccountSnapshot() !== credentials) throw inlineStateError('The account changed. Reopen the line to edit the title.', review);
+      var kept = draft && writeTitle.outlineText.kept;
+      function edit(latest) {
+        if (!sameSession()) throw inlineStateError('The account changed. Reopen the line to edit the title.', review);
         // A soft-deleted line still exists; saving its title must not restore it.
+        if (draft && quotaRejected.has(writeTitle) && latest.deleted) throw inlineStateError('This line is no longer available.', review);
         if (latest.title === pending) return;
         if (latest.title !== from) throw inlineStateError('The title changed in another tab. Your title was not saved.', review);
+        if (draft && !kept && !memoryDrafts.has(draft.key)) draft.from = from;
         return { title: pending };
-      });
+      }
+      var saved = kept ? await U.tree.restoreOutlineTitle(id, edit, { key: draft.key, check: function (row) {
+        if (!sameDraft(draft, row)) throw inlineStateError('This recovery copy is no longer available.', review);
+        return true;
+      } }) : await U.tree.change(id, edit);
       if (!saved) throw inlineStateError('This line is no longer available.', review);
+      if (draft) memoryDrafts.delete(draft.key);
+      if (kept) changedDrafts();
       finish(saved.title, true);
-    });
+    }
+    if (draft) writeTitle.outlineText = {
+      draft: draft, visible: function () { return visible() && sameSession(); },
+      redact: function (accountChanged) { outline.redact(pending, accountChanged); },
+      drop: function () { if (state.tail === job) state.tail = null; }
+    };
+    job.promise = saveTask(state, writeTitle);
     return job.promise;
   }
 
-  async function flushAndCheck() {
+  async function flushAndCheck(allowRecovery) {
     flushCurrent();
     var last;
     do { last = queue; await last; } while (last !== queue);
-    return failures.size === 0 && unsavedSplitText.size === 0;
+    if (unsavedSplitText.size) return false;
+    if (!failures.size) return true;
+    if (!allowRecovery) return false;
+    var rows;
+    try { rows = await U.store.readOutlineDrafts(); } catch (e) { return false; }
+    return Array.from(failures.values()).every(function (lane) {
+      return lane.jobs.every(function (job) {
+        return job.outlineText && job.outlineText.kept && sameDraftAfterRead(job.outlineText.draft, rows);
+      });
+    });
   }
   P.bg = function (fn, key) {
     return saveTask(key === undefined ? this : key, fn);
@@ -766,7 +1054,16 @@
         ta.value = saved;
         ta.parentNode.setAttribute('data-v', saved + ' ');
       }
-    }, function () { return me.host.isConnected && U.outline.current === me; });
+    }, function () { return me.host.isConnected && U.outline.current === me; }, {
+      owner: me.recoveryOwner, session: me.recoverySession,
+      redact: function (pending, accountChanged) {
+        var ta = me.taOf(id);
+        if (accountChanged || n.title === pending) n.title = n._storedTitle;
+        if (ta && (accountChanged || ta.value === pending)) {
+          ta.value = n._storedTitle; ta.parentNode.setAttribute('data-v', ta.value + ' ');
+        }
+      }
+    });
   };
 
   P.flush = function (id) {
@@ -2639,6 +2936,13 @@
     saveTask: saveTask,
     saveDirectTitle: saveDirectTitle,
     flushAndCheck: flushAndCheck,
+    syncRecovery: syncRecovery,
+    finishRecoveryLogout: async function () {
+      clearRecoveryDialog();
+      // A writer already queued in another tab may have raced the first clear, before auth was removed.
+      await U.store.removeOutlineDrafts(function () { return !U.session.signedIn(); });
+      await changedDrafts();
+    },
     addbar: addbar,
     tool: tool,
     retireConnected: function () {

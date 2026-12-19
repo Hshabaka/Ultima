@@ -38,7 +38,11 @@ try {
     await one.waitFor();
   }
   function patchRejections() {return p.evaluate(() => {
-    const put=IDBObjectStore.prototype.put;
+    const put=IDBObjectStore.prototype.put, add=IDBObjectStore.prototype.add;
+    IDBObjectStore.prototype.add=function(row,...rest){
+      if(this.name==='meta'&&row?.k?.startsWith('outline.recovery.'))throw new DOMException('No space for recovery copy','QuotaExceededError');
+      return add.call(this,row,...rest);
+    };
     window.testReject={}; window.testRejectCount={};
     IDBObjectStore.prototype.put=function(r,...args){
       if(this.name==='files'&&r?.path?.startsWith('/nodes/e08-')){
@@ -54,7 +58,7 @@ try {
   await patchRejections(); await one.click();
   await reject('First rejected','QuotaExceededError');await reject('Second rejected','QuotaExceededError');
   await one.fill('First rejected');await one.blur();await warn.waitFor();
-  await two.fill('Second rejected');await two.blur();await p.waitForFunction(()=>window.testRejectCount['Second rejected']===3);
+  await two.fill('Second rejected');await two.blur();await p.waitForFunction(()=>window.testRejectCount['Second rejected']>=1);
   await reload(true);
   assert.deepEqual([await one.inputValue(),await two.inputValue()],['First rejected','Second rejected']);
   assert.deepEqual([await saved('e08-one'),await saved('e08-two')],['Saved normally','Saved two']);
