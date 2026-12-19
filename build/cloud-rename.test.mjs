@@ -37,7 +37,9 @@ class El {
   remove() { if (this.parent) this.parent.children = this.parent.children.filter(c => c !== this); }
   setAttribute(k, v) { this.attrs[k] = String(v); }
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
-  focus() {} select() {} click() { if (this.onclick) return this.onclick(); }
+  focus() {} select() {}
+  addEventListener(type, fn) { (this.listeners = this.listeners || {})[type] = fn; }
+  click() { if (this.tagName === 'A') El.lastAnchor = this; if (this.onclick) return this.onclick(); if (this.listeners && this.listeners.click) return this.listeners.click(); }
   querySelector() { return null; }
 }
 function walk(root, out = []) { out.push(root); root.children.forEach(c => walk(c, out)); return out; }
@@ -47,14 +49,14 @@ function harness(opts = {}) {
   const state = {
     cloudName: OLD.name, cloudRev: OLD.rev, renameCalls: 0, renameFailures: opts.renameFailures || 0,
     treeFailures: opts.treeFailures || 0, node: { cloud: { ...OLD }, title: OLD.name },
-    saved: new Map(), modal: null, closed: 0
+    saved: new Map(), modal: null, closed: 0, downloadCalls: 0, openedBlob: null, viewerUrl: null, win: null
   };
   const cacheMap = new Map();
-  const seed = (key, item, text) => cacheMap.set(key, { text: text == null ? 'pdf' : text, type: 'application/pdf', header: encodeURIComponent(JSON.stringify(item)) });
+  const seed = (key, item, text, type) => cacheMap.set(key, { text: text == null ? 'pdf' : text, type: type || 'application/pdf', header: encodeURIComponent(JSON.stringify(item)) });
   seed(KEY, OLD);
   if (opts.staleDuplicate) seed(STALE_KEY, OLD);
   if (opts.extraDuplicate) seed(KEY + '-extra-copy', OLD);
-  if (opts.differingCopy) seed(STALE_KEY, opts.differingCopy.item, opts.differingCopy.text);
+  if (opts.differingCopy) seed(STALE_KEY, opts.differingCopy.item, opts.differingCopy.text, opts.differingCopy.type);
   const cache = {
     async match(k) { const e = cacheMap.get(k.url || k); return e ? new Response(e.text, { headers: { 'X-Ultima-File': e.header, 'Content-Type': e.type } }) : undefined; },
     async put(k, v) { cacheMap.set(k.url || k, { text: await v.text(), type: v.headers.get('Content-Type'), header: v.headers.get('X-Ultima-File') }); },
@@ -76,7 +78,7 @@ function harness(opts = {}) {
     tree: {
       load: async () => ({ nodes: { n1: state.node } }),
       change: async (id, fn) => {
-        if (state.treeFailures > 0) { state.treeFailures--; const e = new Error('Newer format refused'); e.kind = 'format'; throw e; }
+        if (state.treeFailures > 0) { state.treeFailures--; const e = new Error('"nodes/n1.json" was written by a newer Ultima (format v2; this app writes v1), so it is read-only here. Update Ultima to edit it. Nothing was changed.'); e.kind = 'format'; throw e; }
         const patch = fn(state.node); if (patch) Object.assign(state.node, patch);
       }
     },
@@ -92,13 +94,26 @@ function harness(opts = {}) {
         if (state.renameFailures > 0) { state.renameFailures--; const e = new Error('Could not reach the cloud.'); e.kind = 'network'; throw e; }
         if (name !== state.cloudName) { state.cloudName = name; state.cloudRev = '"v' + (state.renameCalls + 1) + '"'; }
         return { provider: 'od', id: OLD.id, name: state.cloudName, rev: state.cloudRev, size: OLD.size };
+      },
+      download: async item => {
+        state.downloadCalls++;
+        const blob = new Blob(['current-cloud-bytes'], { type: 'application/pdf' });
+        return { item: { provider: 'od', id: OLD.id, name: state.cloudName, rev: state.cloudRev, size: blob.size }, blob };
       }
     }
   };
+  class TestURL extends URL {
+    static createObjectURL(blob) { state.openedBlob = blob; return 'blob:test'; }
+    static revokeObjectURL() {}
+  }
   const context = {
-    window: { Ultima: U, caches }, document: { querySelector: () => null, createElement: t => new El(t) },
+    window: { Ultima: U, caches, open: () => {
+      const win = { closed: false, close() { this.closed = true; }, location: { href: 'about:blank', replace(u) { this.href = u; state.viewerUrl = u; } } };
+      state.win = win; return win;
+    } },
+    document: { querySelector: () => null, createElement: t => new El(t), body: new El('body') },
     location: { href: 'https://local.invalid/Ultima/' }, caches, crypto: webcrypto,
-    TextEncoder, Response, Blob, URL, URLSearchParams, setInterval, clearInterval, setTimeout
+    TextEncoder, Response, Blob, URL: TestURL, URLSearchParams, setInterval, clearInterval, setTimeout: (fn, ms) => setTimeout(fn, Math.min(ms || 0, 50))
   };
   runInNewContext(readFileSync(new URL('../js/cloud-ui.js', import.meta.url), 'utf8'), context);
   const settle = async () => { for (let i = 0; i < 30; i++) await new Promise(r => setTimeout(r, 0)); };
@@ -118,7 +133,7 @@ function harness(opts = {}) {
     };
   }
   const cacheItems = () => [...cacheMap.entries()].map(([url, e]) => ({ url, text: e.text, item: JSON.parse(decodeURIComponent(e.header)) }));
-  return { U, state, cacheMap, openRename, cacheItems, settle };
+  return { U, state, cacheMap, openRename, cacheItems, settle, context, walk, El };
 }
 
 test('B14 successful rename cleans the stale duplicate download copy, leaving exactly one', async () => {
@@ -296,4 +311,130 @@ test('B14 rework: persistent relink refusal never deletes the differing copy acr
   const items = h.cacheItems();
   assert.equal(items.length, 2, 'no copy lost or duplicated across retries');
   assert.equal(items.find(i => i.url === STALE_KEY).text, 'newest-bytes', 'newest bytes still intact');
+});
+
+/* Nour's second return: the kept old bytes were relabelled with the new cloud
+   version, the normal opener then served them as current, the preserved copy
+   could not be opened or version-checked in Downloaded on this device, and
+   the refusal message still claimed nothing was changed after the cloud
+   rename had in fact happened. */
+test('B14 rework#2: kept copy keeps its true version, message is honest, preserved copy opens under its exact name', async () => {
+  const h = harness({ treeFailures: 1, differingCopy: { item: NEWEST, text: 'newest-bytes' } });
+  const d = await h.openRename();
+  d.input.value = 'New';
+  await d.save.click(); await h.settle();
+  assert.doesNotMatch(d.msg.textContent, /Nothing was changed/, 'message must not claim nothing changed after a cloud rename');
+  assert.match(d.msg.textContent, /Renamed in OneDrive/, 'message says the cloud rename did happen');
+  assert.match(d.msg.textContent, /stored link was left unchanged/, 'message scopes the refusal to the stored link');
+  assert.match(d.msg.textContent, /kept on this device is New\.pdf, version "v1", 3 bytes/, 'warning states the kept copy true version');
+  assert.match(d.msg.textContent, /not relabelled as the new cloud version/);
+  let items = h.cacheItems();
+  const kept = items.find(i => i.url === KEY);
+  assert.equal(kept.item.name, 'New.pdf', 'kept copy follows the new name');
+  assert.equal(kept.item.rev, '"v1"', 'kept old bytes keep their true version, not the new cloud version');
+  assert.equal(kept.item.size, 3, 'kept copy records its true byte size');
+  assert.equal(kept.text, 'pdf');
+  /* retry completes; preserved copy opens locally under its exact name/version,
+     with no cloud download substituting current bytes */
+  await d.save.click(); await h.settle();
+  assert.equal(d.save.textContent.trim(), 'Close');
+  const downloads = await h.U.cloudUI.downloads();
+  const preservedRow = downloads.find(i => i.rev === '"v9"');
+  assert.ok(preservedRow && preservedRow.deviceKey, 'preserved row carries its exact device key');
+  assert.equal(preservedRow.name, 'Old.pdf');
+  assert.equal(preservedRow.size, 12, 'downloads list shows true byte size');
+  await h.U.cloudUI.openDownload(preservedRow);
+  if (h.state.win) h.state.win.closed = true;
+  assert.equal(h.state.downloadCalls, 0, 'opening the preserved copy never downloads current cloud bytes');
+  assert.match(decodeURIComponent(h.state.viewerUrl), /name=Old\.pdf/, 'preserved copy opens under its exact preserved name');
+  assert.equal(await h.state.openedBlob.text(), 'newest-bytes', 'preserved copy opens its own bytes');
+  if (h.state.win) h.state.win.closed = true;
+  await h.settle();
+  /* canonical download row also opens its local bytes under its listed name/version */
+  const keptRow = downloads.find(i => i.rev === '"v1"');
+  await h.U.cloudUI.openDownload(keptRow);
+  if (h.state.win) h.state.win.closed = true;
+  assert.match(decodeURIComponent(h.state.viewerUrl), /name=New\.pdf/);
+  assert.equal(await h.state.openedBlob.text(), 'pdf');
+  assert.equal(h.state.downloadCalls, 0);
+  if (h.state.win) h.state.win.closed = true;
+  await h.settle();
+  await d.save.click(); await h.settle();
+  assert.equal(h.state.modal, null);
+});
+
+test('B14 rework#2: normal opener does not serve stale kept bytes as the new version', async () => {
+  const h = harness({ differingCopy: { item: NEWEST, text: 'newest-bytes' } });
+  const d = await h.openRename();
+  d.input.value = 'New';
+  await d.save.click(); await h.settle();
+  await d.save.click(); await h.settle();   /* Close the preserved-copy warning */
+  assert.equal(h.state.modal, null);
+  /* open through a fresh line carrying the new cloud reference (rev "v2") */
+  const fresh = { provider: 'od', id: OLD.id, name: 'New.pdf', rev: h.state.cloudRev, size: OLD.size };
+  const row = h.U.cloudUI.line(fresh, 'Home', null);
+  await h.settle();
+  const open = h.walk(row).find(e => (e.getAttribute('aria-label') || '') === 'Open New.pdf');
+  assert.ok(open, 'open button present');
+  await open.click(); await h.settle();
+  if (h.state.win) h.state.win.closed = true;
+  assert.equal(h.state.downloadCalls, 1, 'stale local copy is not served as current: current cloud bytes are fetched');
+  assert.equal(await h.state.openedBlob.text(), 'current-cloud-bytes', 'opener shows current bytes, not the kept old bytes');
+  assert.match(decodeURIComponent(h.state.viewerUrl), /name=New\.pdf/);
+  const items = h.cacheItems();
+  const kept = items.find(i => i.url === KEY);
+  assert.equal(kept.text, 'current-cloud-bytes', 'device copy refreshed to the bytes it now claims');
+  assert.equal(kept.item.rev, h.state.cloudRev, 'refreshed copy honestly carries the new version');
+  assert.equal(items.find(i => i.url === STALE_KEY).text, 'newest-bytes', 'preserved copy untouched by the refresh');
+  if (h.state.win) h.state.win.closed = true;
+  await h.settle();
+});
+
+test('B14 rework#2: Downloaded on this device shows version and opens the preserved copy', async () => {
+  const h = harness({ differingCopy: { item: NEWEST, text: 'newest-bytes' } });
+  const d = await h.openRename();
+  d.input.value = 'New';
+  await d.save.click(); await h.settle();
+  await d.save.click(); await h.settle();
+  h.U.fields = { svg: () => new h.El('svg') };
+  h.U.modal = { ask: async () => true };
+  h.U.refresh = () => {};
+  h.U.tree = { load: async () => ({ bin: () => [] }) };
+  h.U.format = { newerIn: () => [] };
+  h.U.data = { snapshot: async () => ({ files: [] }) };
+  h.U.tags = { tpath: id => '/tags/' + id };
+  runInNewContext(readFileSync(new URL('../js/bin.js', import.meta.url), 'utf8'), h.context);
+  const box = new h.El('div');
+  h.U.bin.build(box, () => {});
+  const dataTab = h.walk(box).find(e => e.getAttribute('data-pane') === 'data');
+  assert.ok(dataTab, 'Data tab present');
+  dataTab.click(); await h.settle();
+  const text = box.textContent;
+  assert.match(text, /Old\.pdf/, 'preserved copy listed under its exact name');
+  assert.match(text, /version "v9"/, 'preserved copy version is shown');
+  assert.match(text, /preserved copy/, 'preserved copy is identified as such');
+  assert.match(text, /New\.pdf/);
+  assert.match(text, /version "v1"/, 'kept copy true version is shown');
+  const openBtn = h.walk(box).find(e => (e.getAttribute('aria-label') || '').includes('Old.pdf') && (e.getAttribute('aria-label') || '').includes('"v9"') && /open/i.test(e.getAttribute('aria-label')));
+  assert.ok(openBtn, 'preserved copy has an open control naming it and its version');
+  await openBtn.click(); await h.settle();
+  if (h.state.win) h.state.win.closed = true;
+  assert.equal(h.state.downloadCalls, 0, 'Downloads open uses the local preserved bytes only');
+  assert.match(decodeURIComponent(h.state.viewerUrl), /name=Old\.pdf/);
+  assert.equal(await h.state.openedBlob.text(), 'newest-bytes');
+  if (h.state.win) h.state.win.closed = true;
+  await h.settle();
+});
+
+test('B14 rework#2: non-openable preserved copy downloads under its exact preserved name', async () => {
+  const bin = { provider: 'od', id: OLD.id, name: 'Old.bin', rev: '"v9"', size: 12 };
+  const h = harness({ differingCopy: { item: bin, text: 'newest-bytes', type: 'application/octet-stream' } });
+  const downloads = await h.U.cloudUI.downloads();
+  const row = downloads.find(i => i.rev === '"v9"');
+  assert.ok(row && row.deviceKey);
+  await h.U.cloudUI.openDownload(row);
+  assert.equal(h.state.downloadCalls, 0, 'no cloud substitution for a preserved download');
+  assert.ok(h.El.lastAnchor, 'a download was triggered');
+  assert.equal(h.El.lastAnchor.download, 'Old.bin', 'download uses the exact preserved name');
+  assert.equal(await h.state.openedBlob.text(), 'newest-bytes');
 });

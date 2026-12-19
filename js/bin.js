@@ -215,8 +215,26 @@
           row.appendChild(ico);
           var txt = el('div', null, 'btxt');
           txt.appendChild(el('span', it.name, 'bt'));
-          txt.appendChild(el('span', U.cloudUI.names[it.provider] + ' · ' + fmtSize(it.size), 'bs'));
+          /* Version shown so copies of one file can be told apart; a preserved
+             differing copy (exact device key) is named as such. */
+          txt.appendChild(el('span', U.cloudUI.names[it.provider] + ' · ' + fmtSize(it.size) + ' · version ' + it.rev + (it.deviceKey ? ' · preserved copy' : ''), 'bs'));
           row.appendChild(txt);
+          var ob = el('button', null, 'bbtn bres');
+          ob.type = 'button';
+          ob.title = 'Open this copy';
+          ob.setAttribute('aria-label', 'Open ' + it.name + ' version ' + it.rev + ' from this device');
+          ob.appendChild(U.fields.svg('eye'));
+          ob.addEventListener('click', async function () {
+            ob.disabled = true;
+            try { await U.cloudUI.openDownload(it); }
+            catch (e) {
+              await U.modal.ask('Could not open file', (e && e.message) || 'This downloaded copy is not available.',
+                [{ label: 'OK', value: true, primary: true }], false);
+              await draw();
+            }
+            ob.disabled = false;
+          });
+          row.appendChild(ob);
           var db = el('button', null, 'bbtn bdel');
           db.type = 'button';
           db.title = 'Delete from this device';

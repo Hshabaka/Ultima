@@ -76,10 +76,23 @@
     return a && typeof a.email === 'string' && a.email ? a.email.trim().toLowerCase() : '';
   }
   function cacheKey(item, email) { return new URL('./__device-files/' + item.provider + '/' + idPart(email) + '/' + idPart(item.id), location.href).href; }
+  function headerItem(r) {
+    try { return valid(JSON.parse(decodeURIComponent(r.headers.get('X-Ultima-File')))); } catch (e) { return null; }
+  }
+  /* A preserved differing copy is listed with its exact device key. The key
+     is honoured only inside this account's own download area. */
+  function exactKey(item, who) {
+    if (!item || typeof item.deviceKey !== 'string') return null;
+    try {
+      var prefix = '/__device-files/' + item.provider + '/' + idPart(who) + '/';
+      if (new URL(item.deviceKey).pathname.indexOf(prefix) !== -1) return item.deviceKey;
+    } catch (e) { /* not a usable key */ }
+    return null;
+  }
   async function lookup(item) {
     var who = account(item.provider);
     if (!who || !('caches' in window) || !(await caches.has(CACHE))) return null;
-    return (await caches.open(CACHE)).match(cacheKey(item, who));
+    return (await caches.open(CACHE)).match(exactKey(item, who) || cacheKey(item, who));
   }
   function serial(fn) { var next = tail.then(fn, fn); tail = next.catch(function () {}); return next; }
   async function cacheFile(item) {
@@ -99,16 +112,8 @@
     var who = account(item.provider);
     return serial(async function () {
       if (!who || !('caches' in window) || !(await caches.has(CACHE))) return false;
-      var key = cacheKey(item, who);
-      /* A preserved differing copy (see migrateDownload) is listed with its
-         exact device key: deleting that row removes only that copy. The key
-         is honoured only inside this account's own download area. */
-      if (item && typeof item.deviceKey === 'string') {
-        try {
-          var prefix = '/__device-files/' + item.provider + '/' + idPart(who) + '/';
-          if (new URL(item.deviceKey).pathname.indexOf(prefix) !== -1) key = item.deviceKey;
-        } catch (e) { /* not a usable key: fall back to the canonical copy */ }
-      }
+      /* Deleting a preserved row removes only that exact copy. */
+      var key = exactKey(item, who) || cacheKey(item, who);
       return (await caches.open(CACHE)).delete(key);
     });
   }
@@ -126,10 +131,11 @@
     if (!('caches' in window) || !(await caches.has(CACHE))) return rows;
     var c = await caches.open(CACHE), keys = await c.keys();
     for (var i = 0; i < keys.length; i++) {
-      var r = await c.match(keys[i]), item;
-      try { item = valid(JSON.parse(decodeURIComponent(r.headers.get('X-Ultima-File')))); } catch (e) { continue; }
-      var who = item && account(item.provider);
+      var r = await c.match(keys[i]), item = headerItem(r);
+      if (!item) continue;
+      var who = account(item.provider);
       if (!who) continue;
+      item.size = (await r.blob()).size;   /* true bytes held, whatever an older header claimed */
       /* Canonical copies and preserved differing copies alike belong to this
          account's download area; a preserved copy keeps its old name and
          version in the list and carries its exact key for deletion. */
@@ -138,7 +144,7 @@
       if (cacheKey(item, who) !== keys[i].url) item.deviceKey = keys[i].url;
       rows.push(item);
     }
-    return rows.sort(function (a, b) { return a.name.localeCompare(b.name); });
+    return rows.sort(function (a, b) { return a.name.localeCompare(b.name) || a.rev.localeCompare(b.rev); });
   }
   /* Types a tab can show safely. Anything that could run script (HTML, SVG, ...) downloads instead. */
   var OPENABLE = /^(?:image\/(?!svg\+xml)[\w.+-]+|video\/[\w.+-]+|audio\/[\w.+-]+|application\/pdf|text\/plain)$/i;
@@ -159,12 +165,45 @@
   /* Viewable types open in the app's own viewer page, which renders the blob at the full window size on
      every browser and is kept on the device by the service worker, so a downloaded copy also opens
      with no connection. Anything that could run script (HTML, SVG, ...) still downloads instead. */
-  async function openFile(item) {
+  /* Open a downloaded copy exactly as held on this device: its own bytes,
+     under its exact stored name and version. Never substitutes current
+     cloud bytes, so a preserved differing copy opens as itself. */
+  function openDownload(item) { return openFile(item, true); }
+  async function openFile(item, localOnly) {
     /* Reserve the tab on the click, before the browser loses the user gesture during fetch. */
     var win = null;
     try { win = window.open('', '_blank'); } catch (e) { /* popup blocked */ }
     try {
-      var r = await lookup(item), d = r ? { item: item, blob: await r.blob() } : await U.cloudFiles.download(item);
+      var r = await lookup(item), d = null;
+      if (r) {
+        var held = headerItem(r);
+        if (localOnly) {
+          if (!held || !same(held, item)) { var gone = new Error('This downloaded copy is no longer on this device.'); gone.kind = 'notfound'; throw gone; }
+          d = { item: held, blob: await r.blob() };
+        } else if (held && same(held, item) && held.rev === item.rev) {
+          d = { item: item, blob: await r.blob() };
+        }
+        /* else: the device copy is an older version than the link claims.
+           It must not be served as the current version: fetch the current
+           cloud bytes below and refresh the device copy to match. */
+      }
+      if (!d) {
+        if (localOnly) { var missing = new Error('This downloaded copy is no longer on this device.'); missing.kind = 'notfound'; throw missing; }
+        d = await U.cloudFiles.download(item);
+        if (r) {
+          /* A device copy existed but was stale: refresh it (best effort --
+             the file still opens if the refresh cannot be stored). A
+             preserved differing copy under its own key is untouched. */
+          try {
+            var who = account(item.provider), started = epoch;
+            if (who) await serial(async function () {
+              if (started !== epoch || account(item.provider) !== who) return;
+              var c = await caches.open(CACHE);
+              await c.put(cacheKey(d.item, who), new Response(d.blob, { headers: { 'X-Ultima-File': encodeURIComponent(JSON.stringify(d.item)), 'Content-Type': d.blob.type || 'application/octet-stream' } }));
+            });
+          } catch (e) { /* opening the current bytes matters more */ }
+        }
+      }
       var type = fileType(d.item.name, d.blob.type), preview = OPENABLE.test(type);
       if (preview && (!win || win.closed)) {
         var e = new Error('Allow pop-ups for Ultima to open the file viewer.'); e.kind = 'viewer'; throw e;
@@ -368,8 +407,14 @@
           return (await hash(blob)) === keptHash;
         } catch (e) { return false; }
       }
-      await c.put(target, new Response(keptBlob, { headers: { 'X-Ultima-File': encodeURIComponent(JSON.stringify(newItem)), 'Content-Type': kept.response.headers.get('Content-Type') || 'application/octet-stream' } }));
+      /* Honest local record: the name follows the rename, but the version
+         and size stay the true ones of the bytes actually held. Relabelling
+         old bytes with the new cloud version made the normal opener serve
+         them as current. The opener refreshes a stale copy instead. */
+      var keptItem = { provider: newItem.provider, id: newItem.id, name: newItem.name, rev: kept.held.rev, size: keptBlob.size };
+      await c.put(target, new Response(keptBlob, { headers: { 'X-Ultima-File': encodeURIComponent(JSON.stringify(keptItem)), 'Content-Type': kept.response.headers.get('Content-Type') || 'application/octet-stream' } }));
       var preserved = [];
+      preserved.kept = keptItem;
       for (var j = 0; j < mine.length; j++) {
         var other = mine[j];
         if (other === kept) {
@@ -393,12 +438,16 @@
     if (!preserved || !preserved.length) return '';
     var list = preserved.map(function (p) { return p.name + ', version ' + p.rev + ', ' + p.size + ' bytes'; }).join('; ');
     var one = preserved.length === 1;
+    var keptNote = preserved.kept ? ' The copy kept on this device is ' + preserved.kept.name + ', version ' +
+      preserved.kept.rev + ', ' + preserved.kept.size + ' bytes; it was not relabelled as the new cloud version,' +
+      ' and opening the file fetches the current cloud version instead of serving those older bytes as new.' : '';
     return preserved.length + ' other downloaded ' + (one ? 'copy' : 'copies') + ' of this file on this device ' +
       (one ? 'differs' : 'differ') + ' from the copy that was kept (' + list + ') and ' + (one ? 'was' : 'were') +
       ' NOT deleted. ' + (one ? 'It may' : 'They may') + ' hold different or newer contents. ' +
       (one ? 'It stays' : 'They stay') + ' listed in Downloaded on this device under ' + (one ? 'its' : 'their') +
-      ' old name and version; check ' + (one ? 'it' : 'them') + ' there and delete ' + (one ? 'it' : 'them') +
-      ' yourself only if not needed. Renaming or retrying will not remove ' + (one ? 'it' : 'them') + '.';
+      ' old name and version; open ' + (one ? 'it' : 'them') + ' there to check ' + (one ? 'its' : 'their') +
+      ' exact contents, and delete ' + (one ? 'it' : 'them') +
+      ' yourself only if not needed. Renaming or retrying will not remove ' + (one ? 'it' : 'them') + '.' + keptNote;
   }
   /* Rename dialog: a wide field for the name and a narrow one beside it for the extension. The
      extension stays as it is unless it is edited on purpose. -> fresh reference or null */
@@ -451,7 +500,10 @@
           save.disabled = false; cancel.disabled = false;
           if (pending) {
             save.textContent = 'Retry';
-            msg.textContent = 'Renamed in ' + names[item.provider] + ', but updating its links and download did not finish. Press Retry to finish. ' + reason(e, '') +
+            /* The cloud rename did happen, so a stored-file refusal must not
+               claim "Nothing was changed": scope it to the stored link. */
+            var detail = reason(e, '').replace('Nothing was changed.', 'That stored link was left unchanged.');
+            msg.textContent = 'Renamed in ' + names[item.provider] + ', but updating its links and download did not finish. Press Retry to finish. ' + detail +
               (e && e.preservedCopies && e.preservedCopies.length ? ' ' + preservedWarning(e.preservedCopies) : '');
           } else {
             msg.textContent = reason(e, 'Could not rename this file. Try again.');
@@ -515,19 +567,23 @@
     badge.setAttribute('role', 'img');
     stat.appendChild(badge); stat.appendChild(rn);
     w.appendChild(dl); w.appendChild(stat); var local = false;
-    function show(isLocal) {
-      local = isLocal; dl.hidden = local;
+    function show(state) {
+      local = state === 'current'; dl.hidden = local;
       stat.classList.toggle('local', local);
-      var text = local ? 'On this device' : 'Cloud only';
+      var text = local ? 'On this device' : state === 'older' ? 'Older version on this device' : 'Cloud only';
       stat.title = text; badge.setAttribute('aria-label', text);
-      badge.replaceChildren(branded(local ? 'pc' : 'cloud'));
+      badge.replaceChildren(branded(state === 'cloud' ? 'cloud' : 'pc'));
     }
-    show(false);
-    lookup(item).then(function (r) { show(!!r); }).catch(function () {});
+    show('cloud');
+    lookup(item).then(async function (r) {
+      if (!r) { show('cloud'); return; }
+      var held = headerItem(r);
+      show(held && same(held, item) && held.rev === item.rev ? 'current' : 'older');
+    }).catch(function () {});
     dl.onclick = function () {
       return busy(dl, async function () {
         w.classList.add('cl-dling');
-        try { await cacheFile(item); show(true); } catch (e) { show(false); throw e; }
+        try { await cacheFile(item); show('current'); } catch (e) { show('cloud'); throw e; }
         finally { w.classList.remove('cl-dling'); }
       }, 'Download did not finish', 'Could not save this download. Check your connection and device space.');
     };
@@ -549,5 +605,5 @@
     };
     return w;
   }
-  U.cloudUI = { choose: choose, line: line, icon: branded, valid: valid, names: names, downloads: downloads, delLocal: delLocal, clear: clearDevice, remember: remember, forget: forget, deleteScope: deleteScope };
+  U.cloudUI = { choose: choose, line: line, icon: branded, valid: valid, names: names, downloads: downloads, delLocal: delLocal, clear: clearDevice, remember: remember, forget: forget, deleteScope: deleteScope, openDownload: openDownload };
 })();
