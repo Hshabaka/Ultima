@@ -178,6 +178,33 @@
     });
   }
 
+  /* Read the exact library to replace, validate, and commit the recovery point and
+     all file/queue changes in one shared IndexedDB transaction. */
+  async function commitReplace(update) {
+    var db = await open();
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction(['files', 'queue', 'meta'], 'readwrite');
+      var files = tx.objectStore('files'), queue = tx.objectStore('queue');
+      var listed = files.getAll(), waiting = queue.getAll(), remaining = 2, result, failure;
+      function ready() {
+        if (--remaining) return;
+        try {
+          var out = update({ files: listed.result.map(norm), queue: waiting.result });
+          tx.objectStore('meta').put({ k: 'replace.recovery', v: out.recovery });
+          out.files.forEach(function (write) {
+            if (write.record === null) files.delete(keyOf(write.path));
+            else { write.record.key = keyOf(write.path); files.put(write.record); }
+          });
+          out.queue.forEach(function (item) { queue.add(item); });
+          result = out.result;
+        } catch (e) { failure = e; tx.abort(); }
+      }
+      listed.onsuccess = waiting.onsuccess = ready;
+      tx.oncomplete = function () { resolve(result); };
+      tx.onabort = function () { reject(failure || tx.error || new Error('Replace transaction aborted')); };
+    });
+  }
+
   /* Count and, if asked, clear in the same transaction. Recheck the exact set reviewed
      before discarding; a new edit (including in another tab) must be reviewed again. */
   async function logoutState(reviewed) {
@@ -256,6 +283,7 @@
     splitLine: splitLine,
     reviewTagBatch: reviewTagBatch,
     createTaggedPair: createTaggedPair,
+    commitReplace: commitReplace,
     logoutState: logoutState,
     dirty: pendingFiles,
     counts: function () {

@@ -524,10 +524,11 @@
 
   /* What importing would do to this device, for the choice dialog. */
   function planImport(imported, snapshot) {
-    var local = {}, tombstones = new Set(), c = collect(snapshot);
+    var reviewed = { files: U.data && U.data.replaceScope ? U.data.replaceScope(snapshot) : snapshot.files || [], queue: snapshot.queue || [] };
+    var local = Object.create(null), tombstones = new Set(), c = collect(reviewed);
     c.files.forEach(function (f) { local[f.path.toLowerCase()] = f; });
-    (snapshot.files || []).forEach(function (f) { if (f.deleted) tombstones.add(f.path.toLowerCase()); });
-    var plan = { add: [], same: [], differ: [], localOnly: [], pendingDeletes: [], blocked: [], queueAdd: 0, queueSame: 0 };
+    reviewed.files.forEach(function (f) { if (f.deleted) tombstones.add(f.path.toLowerCase()); });
+    var plan = { add: [], same: [], differ: [], localOnly: [], pendingDeletes: [], blocked: [], queueAdd: 0, queueSame: 0, reviewed: reviewed };
     var incoming = {};
     imported.files.forEach(function (f) {
       var key = f.path.toLowerCase();
@@ -556,9 +557,20 @@
     return plan;
   }
 
-  /* Apply a validated import through the data API. mode 'merge' (default, safe) or
-     'replace' (also removes plan.localOnly). Returns outcome counts. */
+  /* Merge stays additive. Replace is bound to the exact files and revisions reviewed. */
   async function applyImport(imported, mode, api, plan) {
+    if (mode === 'replace') {
+      if (!plan || !plan.reviewed) throw new Error('Review the import before Replace.');
+      var recovery = build('raw', plan.reviewed, new Date());
+      var raw = recovery.manifest.raw;
+      var bytes = raw.files.concat(raw.queue).reduce(function (n, f) { return n + f.size; }, 0);
+      if (raw.counts.queueUnreadable || raw.files.length > 100000 || bytes > 512 * 1024 * 1024 ||
+          raw.files.some(function (f) { return !restorablePath(f.path); }) ||
+          raw.queue.some(function (q) { return !/^[\w-]+$/.test(q.nid); })) {
+        throw new Error('A restorable recovery point could not be prepared.');
+      }
+      return api.replaceImport(imported, plan.reviewed, { filename: recovery.filename, bytes: recovery.bytes, created: recovery.manifest.created });
+    }
     var report = { added: 0, same: 0, kept: 0, replaced: 0, removed: 0, pendingDelete: 0, queueAdded: 0, queueSame: 0 };
     // A delete shown on the preview stays skipped even if the provider confirms it before Merge.
     var reviewed = new Set((plan && plan.pendingDeletes || []).map(function (path) { return path.toLowerCase(); }));
@@ -566,11 +578,6 @@
       var f = imported.files[i];
       if (mode === 'merge' && reviewed.has(f.path.toLowerCase())) report.pendingDelete++;
       else report[await api.restore(f.path, f.content, mode)]++;
-    }
-    if (mode === 'replace' && plan) {
-      for (var j = 0; j < plan.localOnly.length; j++) {
-        if (await api.restore(plan.localOnly[j], null, mode) === 'removed') report.removed++;
-      }
     }
     for (var k = 0; k < imported.queue.length; k++) {
       var r = await api.restoreQueue(imported.queue[k]);
@@ -652,7 +659,12 @@
 
   async function reviewImport(imported, again) {
     var plan;
-    try { plan = planImport(imported, await U.data.snapshot()); }
+    try {
+      if (U.outline && !await U.outline.flushAndCheck()) throw new Error('An edit is still not saved. Retry it, then import.');
+      var session = U.data.replaceSession();
+      plan = planImport(imported, await U.data.snapshot());
+      plan.reviewed.session = session;
+    }
     catch (e) { return importStopped(e, again); }
     var warn = imported.warnings.length ? '\n' + imported.warnings.join('\n') : '';
     if (U.sync && U.sync.status.guards.length) {
@@ -678,27 +690,41 @@
         plan.differ.length + ' file(s) will be overwritten and ' + plan.localOnly.length +
         ' file(s) only on this device will be deleted. Those deletions sync to your connected stores. ' +
         (plan.pendingDeletes.length ? plan.pendingDeletes.length + ' file(s) with pending deletions will be restored. ' : '') +
-        'Waiting recordings on this device are kept. This cannot be undone — export first if unsure.',
+        'Waiting recordings on this device are kept. The latest pre-Replace export will be available in Backup settings until the next Replace or sign-out. ' +
+        'It does not include pending deletion records, uploaded audio, or cloud attachment files. Export a separate copy of any files you need.',
         [{ label: 'Cancel', value: 'cancel', primary: true },
          { label: 'Replace', value: 'replace' }], 'cancel');
       if (sure !== 'replace') { if (again) again(); return; }
     }
+    var report;
     try {
-      var report = await applyImport(imported, choice, U.data, plan);
-      if (U.audio && report.queueAdded) U.audio.flush();
-      U.refresh();
-      await U.modal.ask('Import done',
-        report.added + ' added, ' + report.same + ' already identical, ' +
-        (choice === 'merge' ? report.kept + ' kept as they were on this device, ' + report.pendingDelete + ' pending deletion(s) skipped' :
-          report.replaced + ' overwritten, ' + report.removed + ' deleted') +
-        (imported.queue.length ? ', ' + report.queueAdded + ' waiting recording(s) restored' : '') +
-        '. Imported files sync like edits.',
-        [{ label: 'OK', value: true, primary: true }], true);
+      if (choice === 'replace' && U.outline && !await U.outline.flushAndCheck()) throw new Error('An edit is still not saved. Retry it, then import.');
+      report = await applyImport(imported, choice, U.data, plan);
     } catch (e) {
-      await U.modal.ask('Import failed partway',
-        'Some files may already be imported; importing the same export again with Merge is safe. (' + (e && e.message || e) + ')',
-        [{ label: 'OK', value: true, primary: true }], true);
+      if (choice === 'replace' && e && e.kind === 'replace-stale') {
+        var review = await U.modal.ask('Preview out of date', e.message + ' Review an updated preview before deciding again.',
+          [{ label: 'Review updated preview', value: true, primary: true }, { label: 'Cancel', value: false }], false);
+        if (review) return reviewImport(imported, again);
+      } else if (choice === 'replace') {
+        await U.modal.ask('Replace stopped', String(e && e.message || e) + ' No files were replaced.',
+          [{ label: 'OK', value: true, primary: true }], true);
+      } else {
+        await U.modal.ask('Import failed partway',
+          'Some files may already be imported; importing the same export again with Merge is safe. (' + (e && e.message || e) + ')',
+          [{ label: 'OK', value: true, primary: true }], true);
+      }
+      if (again) again();
+      return;
     }
+    if (U.audio && report.queueAdded) U.audio.flush();
+    U.refresh();
+    await U.modal.ask('Import done',
+      report.added + ' added, ' + report.same + ' already identical, ' +
+      (choice === 'merge' ? report.kept + ' kept as they were on this device, ' + report.pendingDelete + ' pending deletion(s) skipped' :
+        report.replaced + ' overwritten, ' + report.removed + ' deleted. A local recovery export is available in Backup settings') +
+      (imported.queue.length ? ', ' + report.queueAdded + ' waiting recording(s) restored' : '') +
+      '. Imported files sync like edits.',
+      [{ label: 'OK', value: true, primary: true }], true);
     if (again) again();
   }
 
@@ -812,6 +838,24 @@
     box.appendChild(el('div', 'Fetches uploaded audio from your cloud into the zip under recordings/. Off by default; waiting recordings are always included.', 'note'));
     exportRow(box, 'Export everything', 'One zip: raw files (restorable) + readable Markdown.', 'full', note, recBox);
     exportRow(box, 'Raw only', 'Every local file exactly as stored. Import restores this.', 'raw', note, recBox);
+    var recovery = el('button', 'Download pre-Replace export');
+    recovery.type = 'button'; recovery.disabled = true;
+    var recoveryRow = el('div', null, 'row');
+    recoveryRow.hidden = true;
+    recoveryRow.appendChild(el('div', 'Latest pre-Replace copy on this device'));
+    recoveryRow.appendChild(recovery);
+    box.appendChild(recoveryRow);
+    U.data.replaceRecovery().then(function (saved) {
+      if (!saved) return;
+      recoveryRow.hidden = false; recovery.disabled = false;
+      recovery.onclick = async function () {
+        try {
+          var latest = await U.data.replaceRecovery();
+          if (latest) download(latest.bytes, latest.filename);
+          else note.textContent = 'This device no longer has a pre-Replace export.';
+        } catch (e) { note.textContent = 'Recovery export unavailable: ' + (e && e.message || e); }
+      };
+    }).catch(function () { note.textContent = 'Could not check for a pre-Replace export.'; });
     exportRow(box, 'Markdown only', 'Readable pages, tags, dates, media as real files.', 'markdown', note, recBox);
     var autoRow = el('div', null, 'row');
     autoRow.appendChild(el('span', 'Automatic snapshot'));
