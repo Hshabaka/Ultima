@@ -11,8 +11,9 @@
 
   /* A pull that would delete more than 10 known files and more than a fifth of everything
      the store is known to hold stops for explicit confirmation. Both halves matter:
-     11 deletions in a 1,000-file store is routine, 9 of 10 is covered by the empty-folder
-     rule when the folder comes back empty, and small libraries are not nagged. */
+     11 deletions in a 1,000-file store is routine. A small library still stops if at
+     least two known live files would be removed and they are more than half. The
+     separate empty-folder guard still takes priority over both checks. */
   var MASS_MIN = 10, MASS_SHARE = 0.2;
   var BACKUP_MS = 5 * 864e5;                 /* conflict backups are kept 5 days, as the dialog promises */
 
@@ -57,6 +58,8 @@
      known        live files this store is known to hold (recorded revs)
      deletingPaths live known files this pull would delete here
      approvedPaths deletions the user already confirmed for this exact situation
+     unboundDisjoint initial full listing overlaps none of the device's known files;
+                    the new majority check must not shadow the account guard
      -> { action: 'ok' } or { action: 'empty' | 'mass-delete', known, deleting }
      An empty folder while known files exist is never read as a mass deletion: it is the
      wrong-account / emptied-folder signature, and it stops even for a single file.
@@ -67,7 +70,9 @@
     var unapproved = deleting.filter(function (p) { return !approved[String(p).toLowerCase()]; });
     if (!unapproved.length) return { action: 'ok', known: o.known, deleting: deleting.length };
     if (o.full && !o.listed && o.known > 0) return { action: 'empty', known: o.known, deleting: deleting.length };
-    if (deleting.length > MASS_MIN && deleting.length > o.known * MASS_SHARE) {
+    var many = deleting.length > MASS_MIN && deleting.length > o.known * MASS_SHARE;
+    var majority = !o.unboundDisjoint && deleting.length >= 2 && deleting.length > o.known / 2;
+    if (many || majority) {
       return { action: 'mass-delete', known: o.known, deleting: deleting.length };
     }
     return { action: 'ok', known: o.known, deleting: deleting.length };
