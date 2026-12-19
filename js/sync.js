@@ -595,6 +595,31 @@
     return { bound: bound, current: current, state: state };
   }
 
+  /* Dropbox returns an ordered stream across continuation pages. The last
+     event per path wins, including a later parent deletion that covers a file. */
+  function orderedDropboxEntries(entries) {
+    var latest = new Map(), subtreeDeletes = new Map();
+    entries.forEach(function (e, i) {
+      var path = e.path.toLowerCase();
+      latest.delete(path);
+      latest.set(path, { event: e, pos: i });
+      if (e.tag === 'file' || e.tag === 'shadow' || (e.tag === 'deleted' && e.folder)) subtreeDeletes.set(path, i);
+    });
+    var final = Array.from(latest.values()).filter(function (x) {
+      if (x.event.tag === 'shadow') return false;
+      return x.event.tag === 'deleted' || !ancestorEvent(x.event.path.toLowerCase(), subtreeDeletes, x.pos);
+    }).map(function (x) { return x.event; });
+    return { entries: final, subtreeDeletes: subtreeDeletes };
+  }
+  function ancestorEvent(path, ordered, after) {
+    var next;
+    while ((next = path.lastIndexOf('/')) > 0) {
+      path = path.slice(0, next);
+      if (ordered.get(path) > after) return true;
+    }
+    return false;
+  }
+
   async function pull(R) {
     var id = R.id, ck = 'cursor.' + id;
     var ident = await checkIdentity(R);
@@ -623,26 +648,31 @@
     }
     /* Pre-scan only: work out downloads and deletions before applying any of them, so a
        guard pause leaves this device exactly as it was. */
+    var dbxOrder = id === 'dbx' ? orderedDropboxEntries(res.entries) : null;
+    var entries = dbxOrder ? dbxOrder.entries : res.entries;
     var seen = {}, need = [], listed = 0, candidates = {};
-    res.entries.forEach(function (e) {
+    entries.forEach(function (e) {
       if (e.tag !== 'deleted') { seen[e.path.toLowerCase()] = 1; listed++; }
     });
-    for (var i = 0; i < res.entries.length; i++) {
-      var e = res.entries[i], rec = byKey[e.path.toLowerCase()];
+    for (var i = 0; i < entries.length; i++) {
+      var e = entries[i], rec = byKey[e.path.toLowerCase()];
       if (e.tag === 'deleted') {
-        if (e.folder) {                                     /* a folder went away: every file under it did */
+        if (e.folder && !dbxOrder) {                           /* a folder went away: every file under it did */
           var prefix = e.path.toLowerCase() + '/';
           local.forEach(function (r) {
             if (r.key.indexOf(prefix) === 0 && r.revs[id] && !seen[r.key]) candidates[r.key] = r;
           });
-        } else if (rec && rec.revs[id] && !seen[rec.key]) candidates[rec.key] = rec;
+        }
+        if (rec && rec.revs[id] && !seen[rec.key]) candidates[rec.key] = rec;
         continue;
       }
       if (rec && rec.revs[id] === e.rev) continue;          /* nothing new */
       need.push(e);
     }
-    if (res.full) {                                         /* after a full listing, files the store did not list are gone */
-      local.forEach(function (r) { if (!seen[r.key] && r.revs[id]) candidates[r.key] = r; });
+    if (dbxOrder || res.full) {
+      local.forEach(function (r) {
+        if (!seen[r.key] && r.revs[id] && (res.full || ancestorEvent(r.key, dbxOrder.subtreeDeletes, -1))) candidates[r.key] = r;
+      });
     }
     var deletingPaths = Object.keys(candidates).filter(function (k) {
       var r = candidates[k];

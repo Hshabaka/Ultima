@@ -76,8 +76,9 @@
     isSynced: isSynced,
 
     /* Changes since cursor (everything when cursor is empty).
-       -> { entries: [{ path, tag: 'file'|'deleted', folder, rev, modified }], cursor, full }
-       A deleted entry that is not a .json file is reported with folder = true (it may be a whole folder). */
+       -> { entries: [{ path, tag: 'file'|'deleted'|'shadow', folder, rev, modified }], cursor, full }
+       A DeletedMetadata entry covers its own path and any descendants if it was a folder.
+       A FolderMetadata at a file-shaped path replaces the file, not the folder's children. */
     list: async function (cursor) {
       var j;
       try {
@@ -87,17 +88,24 @@
         if (e.kind === 'notfound' && !cursor) return { entries: [], cursor: null, full: true };
         throw e;
       }
-      var all = j.entries;
-      while (j.has_more) {
+      var all = [], visited = new Set();
+      for (;;) {
+        if (!Array.isArray(j.entries) || !j.cursor) throw fail('server', 'Incomplete Dropbox change listing');
+        if (j.has_more && visited.has(j.cursor)) throw fail('server', 'Dropbox repeated a listing page');
+        j.entries.forEach(function (entry) { all.push(entry); });
+        if (!j.has_more) break;
+        visited.add(j.cursor);
         j = await rpc('files/list_folder/continue', { cursor: j.cursor });
-        all = all.concat(j.entries);
       }
       var entries = [];
       all.forEach(function (e) {
         var path = e.path_display || e.path_lower;
         if (!path || /^\/cloud files(?:\/|$)/i.test(path)) return;
-        if (e['.tag'] === 'file' && isSynced(path)) entries.push({ path: path, tag: 'file', rev: e.rev, modified: e.server_modified });
-        else if (e['.tag'] === 'deleted') entries.push({ path: path, tag: 'deleted', folder: !isSynced(path) });
+        if (e['.tag'] === 'file') entries.push(isSynced(path)
+          ? { path: path, tag: 'file', rev: e.rev, modified: e.server_modified }
+          : { path: path, tag: 'shadow' });  // non-app file can still replace a folder
+        else if (e['.tag'] === 'deleted') entries.push({ path: path, tag: 'deleted', folder: true });
+        else if (e['.tag'] === 'folder' && isSynced(path)) entries.push({ path: path, tag: 'deleted', folder: false });
       });
       return { entries: entries, cursor: j.cursor, full: !cursor };
     },
