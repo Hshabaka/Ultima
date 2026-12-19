@@ -152,6 +152,91 @@ try {
     console.log('A01 local: stale-tab reorder preserves newer title; pending title and caret survive keyboard indent.');
     await ctx.close();
   }
+  /* Replace must preserve a newer write even when the preview counts stay the same. */
+  {
+    const ctx = await makeContext(), preview = await boot(ctx), editor = await boot(ctx);
+    const exported = await preview.evaluate(async () => {
+      const U = window.Ultima;
+      await U.tree.patch('a02-note', { title: 'Title from export' });
+      const archive = U.backup.build('raw', await U.data.snapshot());
+      await U.tree.patch('a02-note', { title: 'Title when preview opened' });
+      return Array.from(archive.bytes);
+    });
+    const notes = '/nodes/a02-note.json';
+    const backup = async () => openSettings(preview, 'Backup');
+    const choose = async () => {
+      await preview.locator('input[aria-label="Choose an Ultima export zip"]').setInputFiles({
+        name: 'synthetic-ultima-export.zip', mimeType: 'application/zip', buffer: Buffer.from(exported)
+      });
+      await preview.getByRole('button', { name: 'Replace…' }).click({noWaitAfter:true});
+      await preview.getByRole('heading', { name: 'Replace this device\'s copy?' }).waitFor();
+    };
+    await backup(); await choose();
+    await editor.evaluate(() => window.Ultima.tree.patch('a02-note', { title: 'Newer edit after preview' }));
+    await preview.getByRole('button', { name: 'Replace', exact: true }).click({noWaitAfter:true});
+    const stale = preview.getByRole('heading', { name: 'Preview out of date' });
+    await stale.or(preview.getByRole('heading', { name: 'Import done' })).waitFor();
+    assert.equal((await read(editor, notes)).title, 'Newer edit after preview', 'a stale confirmation cannot overwrite a newer edit');
+    await stale.waitFor();
+    assert.equal(await preview.evaluate(() => window.Ultima.data.replaceRecovery()), undefined);
+    if (shots) await preview.screenshot({ path: shots + '/ultima-a02-stale-preview.png' });
+    await preview.getByRole('button', { name: 'Review updated preview' }).click();
+    await preview.getByRole('button', { name: 'Replace…' }).click({noWaitAfter:true});
+
+    // Hold the same cross-tab lock a sync cycle uses. Meanwhile change the set of notes.
+    await editor.evaluate(() => new Promise(resolve => {
+      navigator.locks.request('ultima.sync', () => new Promise(release => {
+        window.releaseSync = release;
+        resolve();
+      }));
+    }));
+    await preview.getByRole('button', { name: 'Replace', exact: true }).click({noWaitAfter:true});
+    await editor.waitForFunction(async () => (await navigator.locks.query()).pending.some(x => x.name === 'ultima.sync'));
+    await editor.evaluate(async () => {
+      await window.Ultima.tree.patch('a02-fresh', { title: 'Note added while sync was busy' });
+      window.releaseSync();
+    });
+    await stale.waitFor();
+    assert.equal((await read(editor, '/nodes/a02-fresh.json')).title, 'Note added while sync was busy');
+    assert.equal((await read(editor, notes)).title, 'Newer edit after preview');
+    assert.equal(await preview.evaluate(() => window.Ultima.data.replaceRecovery()), undefined);
+    await preview.getByRole('button', { name: 'Review updated preview' }).click();
+    await preview.getByRole('button', { name: 'Replace…' }).click({noWaitAfter:true});
+
+    // A simulated storage failure after the recovery write is queued must abort everything.
+    await preview.evaluate(() => {
+      const original = IDBObjectStore.prototype.put;
+      window.restorePut = () => { IDBObjectStore.prototype.put = original; };
+      IDBObjectStore.prototype.put = function (value, ...args) {
+        if (this.name === 'files' && value.path === '/nodes/a02-note.json') throw Error('Synthetic IndexedDB write failure');
+        return original.call(this, value, ...args);
+      };
+    });
+    await preview.getByRole('button', { name: 'Replace', exact: true }).click({noWaitAfter:true});
+    await preview.getByRole('heading', { name: 'Replace stopped' }).waitFor();
+    assert.equal((await read(editor, notes)).title, 'Newer edit after preview');
+    assert.equal(await preview.evaluate(() => window.Ultima.data.replaceRecovery()), undefined);
+    await preview.evaluate(() => window.restorePut());
+    await preview.getByRole('button', { name: 'OK', exact: true }).click({noWaitAfter:true});
+    await choose();
+    await preview.getByRole('button', { name: 'Replace', exact: true }).click({noWaitAfter:true});
+    await preview.getByRole('heading', { name: 'Import done' }).waitFor();
+    assert.equal((await read(editor, notes)).title, 'Title from export');
+    assert.equal(await read(editor, '/nodes/a02-fresh.json'), null);
+    await preview.getByRole('button', { name: 'OK', exact: true }).click({noWaitAfter:true});
+    const download = preview.waitForEvent('download');
+    await preview.getByRole('button', { name: 'Download pre-Replace export' }).click();
+    const data = await download;
+    const { readFile } = await import('node:fs/promises');
+    const saved = Array.from(await readFile(await data.path()));
+    const recovered = await preview.evaluate(buf => window.Ultima.backup.parseImport(new Uint8Array(buf)).files, saved);
+    const copy = recovered.find(r => r.path === notes);
+    assert.equal(JSON.parse(copy.content).title, 'Newer edit after preview');
+    assert.equal(JSON.parse(recovered.find(r => r.path === '/nodes/a02-fresh.json').content).title, 'Note added while sync was busy');
+    if (shots) await preview.screenshot({ path: shots + '/ultima-a02-recovery-export.png' });
+    console.log('A02 local: stale title and file-set changes refused (including while sync lock held), transaction failure rolled back, new explicit confirmation passed, recovery ZIP reopened.');
+    await ctx.close();
+  }
   /* Two definition editors use field identities. A stale outline editor preserves another field. */
   {
     const ctx = await makeContext(), first = await boot(ctx);
