@@ -161,40 +161,16 @@
     var pick = await U.outline.pickPage(o.tree, null, { block: c.ids, home: true, tabs: tabs, pagesOnly: true, nofocus: true, move: true, selectPick: o.hub });
     if (!pick) return;
     if (o.hub) { await o.moveTo(c.ids, pick); clear(); return; }
-    if (pick.indexOf('__tab:') === 0) { moveToTab(o, c.ids, pick.slice(6) === 'nd' ? '' : pick.slice(6)); return; }
-    var dest = pick === '__home' ? null : pick;
+    var tabId = pick.indexOf('__tab:') === 0 ? pick.slice(6) : null;
+    var tab = tabId && tabs.find(function (t) { return t.id === tabId; });
+    var dest = pick === '__home' || tabId ? null : pick;
     if (c.ids.some(function (id) { return dest && o.inSubtree(dest, id); })) { note('Not possible', 'A page cannot move into itself or into a page under it.'); return; }
-    if (dest) {
-      function stillHere() { return cur() === o && sameSession(); }
-      if (!stillHere() || !await U.outline.flushAndCheck()) throw new Error('Save pending edits and open Move again. No selected lines moved.');
-      var moved = await U.data.moveOutlineNodes(expected, dest, stillHere);
-      if (!stillHere()) return;
-      moved.forEach(function (m) {
-        var n = o.nodes[m.id]; if (n) { n.parent = m.parent; n.order = m.order; }
-      });
-      sel = Object.create(null); o.draw(); paint();
-      return;
-    }
-    c.ids.forEach(function (id) {
-      var n = o.nodes[id], last = o.kids(dest).filter(function (k) { return k.id !== id; }).pop();
-      o.flush(id);
-      n.order = o.orderAfter(dest, last ? last.id : null, id);
-      n.parent = dest;
-      o.save(id, ['parent', 'order']);
-    });
-    sel = Object.create(null); o.draw(); paint();
-  }
-
-  /* A Home tab as the destination: the lines become root lines of that tab ('' = Not defined), at its end. */
-  function moveToTab(o, ids, tab) {
-    var last = -Infinity;
-    for (var k in o.nodes) { var x = o.nodes[k]; if (!x.parent && !x.deleted && (x.tab || '') === tab && ids.indexOf(x.id) < 0 && x.order > last) last = x.order; }
-    ids.forEach(function (id) {
-      var n = o.nodes[id];
-      o.flush(id);
-      last = last === -Infinity ? 0 : last + 1;
-      n.order = last; n.parent = null; n.tab = tab;
-      o.save(id, ['parent', 'order', 'tab']);
+    function stillHere() { return cur() === o && sameSession(); }
+    if ((tabId && !tab) || !stillHere() || !await U.outline.flushAndCheck()) throw new Error('Save pending edits and open Move again. No selected lines moved.');
+    var moved = await U.data.moveOutlineNodes(expected, dest, stillHere, tab);
+    if (!stillHere()) return;
+    moved.forEach(function (m) {
+      var n = o.nodes[m.id]; if (n) { n.parent = m.parent; n.order = m.order; n.tab = m.tab; }
     });
     sel = Object.create(null); o.draw(); paint();
   }

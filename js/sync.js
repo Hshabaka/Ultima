@@ -469,19 +469,32 @@
     return report;
   }
 
-  /* Only the Outline picker move to an existing page uses this batch. Title and
-     other fields are read from the fresh record; only parent and order change. */
-  async function moveOutlineNodes(expected, dest, stillHere) {
+  /* The Outline picker uses one batch for a page, Home or a named Home tab.
+     Read current titles and unrelated fields without overwriting them. */
+  async function moveOutlineNodes(expected, dest, stillHere, targetTab) {
     function changed() {
       var error = new Error('The selected lines or destination changed. Open Move again. No selected lines moved.');
       error.kind = 'move-stale'; throw error;
     }
-    if (!/^[\w-]+$/.test(dest) || !expected.length || expected.some(function (n) { return !/^[\w-]+$/.test(n.id); })) changed();
+    if ((dest !== null && !/^[\w-]+$/.test(dest)) || !expected.length || expected.some(function (n) { return !/^[\w-]+$/.test(n.id); })) changed();
+    if (targetTab && (dest !== null || !targetTab.id)) changed();
+    var tab = targetTab && (targetTab.id === 'nd' ? '' : targetTab.id);
     var selection = new Set(expected.map(function (n) { return n.id; }));
     if (selection.size !== expected.length || selection.has(dest)) changed();
     var moves = await withSyncLock(function () {
-      return store.moveOutlineNodes(function (current) {
+      return store.moveOutlineNodes(function (current, tabs) {
         if (!U.session.signedIn() || U.session.changing || !stillHere()) changed();
+        if (targetTab) {
+          var tabText = tabs && !tabs.deleted ? tabs.content : null;
+          if (tabs && tabs.conflict && Object.keys(tabs.conflict).length) changed();
+          if (tabText !== null) {
+            var data;
+            try { data = JSON.parse(tabText); } catch (e) { changed(); }
+            if (!data || typeof data !== 'object' || Array.isArray(data) || U.format.isNewer(tabText)) changed();
+          }
+          var matching = U.home.decode(tabText).tabs.filter(function (t) { return t.id === targetTab.id; });
+          if (matching.length !== 1 || matching[0].name !== targetTab.name) changed();
+        }
         var nodes = new Map();
         current.forEach(function (r) {
           if (r.deleted) return;
@@ -499,12 +512,14 @@
             chain.add(next); next = entry.n.parent;
           }
         }
-        var to = nodes.get(dest);
-        verifyChain(dest, true);
-        if (conflicted(to) || to.n.fmt > U.format.FMT || !U.outline.isRealPage(to.n)) changed();
+        if (dest) {
+          var to = nodes.get(dest);
+          verifyChain(dest, true);
+          if (conflicted(to) || to.n.fmt > U.format.FMT || !U.outline.isRealPage(to.n)) changed();
+        }
         var last = null;
         nodes.forEach(function (entry, id) {
-          if (!selection.has(id) && available(entry) && entry.n.parent === dest) {
+          if (!selection.has(id) && available(entry) && entry.n.parent === dest && (!targetTab || entry.n.tab === tab)) {
             last = last === null ? entry.n.order : Math.max(last, entry.n.order);
           }
         });
@@ -518,14 +533,15 @@
           last = nextOrder;
           var old = entry.r.content, raw = JSON.parse(old);
           raw.parent = dest; raw.order = nextOrder;
+          if (targetTab) { if (tab) raw.tab = tab; else delete raw.tab; }
           var text = U.format.encode(raw);
           U.format.assertWritable(entry.r.path, old, text);
           entry.r.content = text; entry.r.v = (entry.r.v || 0) + 1;
           records.push(finishRecord(entry.r));
-          result.push({ id: e.id, parent: dest, order: nextOrder });
+          result.push({ id: e.id, parent: dest, order: nextOrder, tab: targetTab ? tab : entry.n.tab });
         });
         return { records: records, moves: result };
-      });
+      }, targetTab && U.home.TPATH);
     });
     if (moves.length) { S.soon(); scheduleCounts(); }
     return moves;
