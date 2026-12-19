@@ -397,7 +397,7 @@
     if (!reviewed || !recovery || !recovery.bytes || !recovery.bytes.length) throw new Error('Review the import and prepare a recovery point first.');
     if (!navigator.locks || !navigator.locks.request) throw new Error('This browser cannot pause sync during Replace. No data was changed. Use Merge or try a browser that supports it.');
     var report = await withSyncLock(function () {
-      return store.commitReplace(function (current) {
+      return store.commitImport(function (current) {
         if (!U.session.signedIn() || U.session.changing) throw new Error('Sign in before importing');
         if ((reviewed.session && !reviewed.session()) || !sameReplaceReview(reviewed, current)) {
           var stale = new Error('This device changed after your import preview. No files were imported by Replace.');
@@ -439,7 +439,38 @@
     return report;
   }
 
+  /* Merge must not expose a partial batch to another tab or a scheduled push.
+     The transaction also preserves existing separately stored recording copies. */
+  async function mergeImport(imported, reviewedTombstones, reviewedSession) {
+    var stillHere = reviewedSession || replaceSession();
+    var report = await withSyncLock(function () {
+      return store.commitImport(function (current) {
+        if (!U.session.signedIn() || U.session.changing) throw new Error('Sign in before importing');
+        if (!stillHere()) throw new Error('The account changed after your import preview. Reopen it before importing.');
+        var byKey = new Map(), seen = new Set(), writes = [];
+        current.files.forEach(function (r) { byKey.set(r.path.toLowerCase(), r); });
+        var result = { added: 0, same: 0, kept: 0, replaced: 0, removed: 0, pendingDelete: 0, queueAdded: 0, queueSame: 0 };
+        imported.files.forEach(function (f) {
+          if (!isRestorable(f.path) || typeof f.content !== 'string') throw new Error('This export includes a file that Merge cannot restore.');
+          var key = f.path.toLowerCase(), record = byKey.get(key);
+          if (seen.has(key)) throw new Error('This export contains a duplicate file.');
+          seen.add(key);
+          if (reviewedTombstones.has(key) || (record && record.deleted)) result.pendingDelete++;
+          else if (record) result[record.content === f.content ? 'same' : 'kept']++;
+          else {
+            writes.push({ path: f.path, record: finishRecord({ path: f.path, content: f.content, revs: {}, sv: {}, pulled: null, v: 1, deleted: false }) });
+            result.added++;
+          }
+        });
+        return { files: writes, audio: imported.queue, result: result };
+      });
+    });
+    S.soon(); scheduleCounts();
+    return report;
+  }
+
   U.data = {
+    mergeImport: mergeImport,
     replaceScope: replaceScope,
     replaceSession: replaceSession,
     replaceImport: replaceImport,
