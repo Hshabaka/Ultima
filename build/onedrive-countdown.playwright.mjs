@@ -13,7 +13,7 @@ const clock = '#od-clock-ring';
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome' });
 const errors = [];
 
-async function profile({ viewport = { width: 390, height: 760 }, reducedMotion = 'no-preference', theme = 'light', reject = false } = {}) {
+async function profile({ viewport = { width: 390, height: 760 }, reducedMotion = 'no-preference', theme = 'light', reject = false, unidentified = false } = {}) {
   const ctx = await browser.newContext({ viewport, reducedMotion, timezoneId: 'Asia/Riyadh', serviceWorkers: 'block' });
   const calls = [];
   let pending;
@@ -29,7 +29,12 @@ async function profile({ viewport = { width: 390, height: 760 }, reducedMotion =
       calls.push(grant);
       if (grant === 'refresh_token' && holdRefresh) await new Promise(resolve => { pending = resolve; });
       if (reject) return route.fulfill({ status: 400, body: '{}' });
-      return route.fulfill({ json: { access_token: 'test-access-' + calls.length, refresh_token: 'test-refresh-' + calls.length, expires_in: 3600 } });
+      const reply = { access_token: 'test-access-' + calls.length, refresh_token: 'test-refresh-' + calls.length, expires_in: 3600 };
+      if (grant === 'authorization_code' && !unidentified) {
+        // Local identity-only fixture. All auth and Graph requests are intercepted.
+        reply.id_token = 'fixture.' + Buffer.from(JSON.stringify({sub:'onedrive-test',name:'Demo',email:'onedrive@example.test'})).toString('base64url') + '.fixture';
+      }
+      return route.fulfill({ json: reply });
     }
     if (url.hostname === 'graph.microsoft.com' && url.pathname.endsWith('/delta')) {
       return route.fulfill({ json: { value: [], '@odata.deltaLink': url.href } });
@@ -184,6 +189,36 @@ try {
     }, nodeId);
     assert.deepEqual(after, { dirty: true, title: 'Edited just before signing in again', bytes: recording });
     assert.ok((await info(p)).start > old.signedInAt, 'fresh sign-in starts a new estimate');
+    await ctx.close();
+  }
+  /* Incomplete new sign-in cannot use a previous account or send any provider request. */
+  {
+    const { ctx, page: p, calls } = await profile({ unidentified:true });
+    const prev={id:'sub:previous',email:'previous@example.test',name:'Previous'};
+    await enter(p,{[token]:{access:'old-demo',refresh:'old-refresh',exp:start.getTime()+hour()},'ultima.od.account':prev,
+      'ultima.od.pkce':{v:'test-verifier',s:'test-state'}},new URL('?code=test-code&state=test-state',base).href);
+    const paused=await p.evaluate(async()=>{
+      const U=window.Ultima;
+      await U.sync.run();
+      return {account:U.odAuth.identity(),guard:U.sync.status.guards[0]?.kind,warning:U.sync.status.guards[0] && U.sync.guardText(U.sync.status.guards[0]),providerToken:await U.odAuth.token()};
+    });
+    assert.deepEqual(paused,{account:null,guard:'unknown',warning:'OneDrive sync is paused: the signed-in account could not be verified.',providerToken:null});
+    assert.deepEqual(calls,['authorization_code']);
+    if (process.env.OLD_BASE) {
+      const source = new URL(process.env.OLD_BASE), old = await ctx.newPage();
+      await old.route('**/*', async r => {
+        const u=new URL(r.request().url());
+        if (u.origin!==base.origin) return r.abort();
+        return r.fulfill({response:await r.fetch({url:new URL(u.pathname,source).href})});
+      });
+      await old.goto(base.href);
+      await old.waitForFunction(()=>window.Ultima?.odAuth);
+      const access=await old.evaluate(async()=>({stored:JSON.parse(localStorage.getItem('ultima.od.token')), canUseToken:!!await Ultima.odAuth.token(), canRefresh:!!await Ultima.odAuth.token(true)}));
+      assert.deepEqual(access,{stored:{account:null},canUseToken:false,canRefresh:false});
+      await old.close();
+      console.log('A17 compatibility: an older tab on the same origin cannot read or renew the unidentified credentials.');
+    }
+    console.log('A17 local: an incomplete sign-in clears the previous identity, pauses with a warning, and cannot start a provider request.');
     await ctx.close();
   }
   /* Failed renewal and an in-flight refresh are safe around an existing sign-in and logout. */

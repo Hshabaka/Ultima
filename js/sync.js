@@ -639,7 +639,9 @@
     var current = currentIdentity(R);
     var state = U.guard.compareIdentity(bound, current);
     if (state === 'mismatch') await pauseGuard(R, { kind: 'account', bound: bound, current: current });
-    if (state === 'unknown') await pauseGuard(R, { kind: 'unknown', bound: bound, current: current });
+    if (state === 'unknown' || (R.auth.identityUnverified && R.auth.identityUnverified())) {
+      await pauseGuard(R, { kind: 'unknown', bound: bound, current: current });
+    }
     return { bound: bound, current: current, state: state };
   }
 
@@ -955,8 +957,10 @@
             { label: 'Keep paused', value: 'later', primary: true }
           ];
         } else if (g.kind === 'unknown') {
-          text = 'This device syncs ' + R.name + ' with ' + who(g.bound) + ', but the current sign-in could not be identified, so it cannot be verified as the same account.\n\n' +
-            'Nothing was downloaded, deleted, or sent to the other store.\n\n' +
+          text = (g.bound
+            ? 'This device syncs ' + R.name + ' with ' + who(g.bound) + ', but the current sign-in could not be verified as that account.\n\n'
+            : 'The current ' + R.name + ' sign-in could not be verified.\n\n') +
+            'This sign-in was not used to download, upload, or delete any files.\n\n' +
             'Sign in again: sign in to ' + R.name + ' so the account can be verified.\nKeep paused: nothing changes.';
           buttons = [
             { label: 'Sign in again', value: 'signin' },

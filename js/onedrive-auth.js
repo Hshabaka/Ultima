@@ -55,13 +55,31 @@
     }
     return r.json();
   }
+  function tokenAccount(t) {
+    return t ? (Object.prototype.hasOwnProperty.call(t, 'account') ? t.account : jget(AC)) : null;
+  }
+  function unverified(t) {
+    return !!(t && Object.prototype.hasOwnProperty.call(t, 'account') && !t.account);
+  }
   function save(t, old) {
     var now = Date.now();
     var o = { access: t.access_token, refresh: t.refresh_token || (old && old.refresh), exp: now + (t.expires_in || 3600) * 1000 - 60000 };
     /* Microsoft keeps the original refresh-token deadline on renewal. Legacy sessions have no known start. */
     if (o.refresh && (!old || Number.isFinite(old.signedInAt))) o.signedInAt = old ? old.signedInAt : now;
+    /* A new code exchange can be a different account. The new token gets its own
+       identity (or an explicit null), never a cached identity from that account.
+       Only a refresh response for this same token chain can retain its identity. */
+    var c = t.id_token ? claims(t.id_token) : tokenAccount(old);
+    var identified = c && (c.id || c.email) ? c : null;
+    if (identified || !old || t.id_token || Object.prototype.hasOwnProperty.call(old, 'account')) {
+      o.account = identified;
+      localStorage.removeItem(AC);     /* clear the previous account for older open clients first */
+    }
+    /* Keep local editing available, but never give an older open tab usable
+       access or refresh credentials for an unidentified new session. */
+    if (unverified(o)) o = { account: null };
     localStorage.setItem(TK, JSON.stringify(o));
-    if (t.id_token) { var c = claims(t.id_token); if (c) localStorage.setItem(AC, JSON.stringify(c)); }
+    if (o.account) localStorage.setItem(AC, JSON.stringify(o.account));
     return o;
   }
 
@@ -70,7 +88,7 @@
   var refreshing = null;
   async function access(force) {
     var savedToken = localStorage.getItem(TK), t = jget(TK);
-    if (!t) return null;
+    if (!t || unverified(t)) return null;
     if (!force && Date.now() < t.exp) return t.access;
     if (!t.refresh) return null;
     if (!refreshing) refreshing = tokenCall({ grant_type: 'refresh_token', refresh_token: t.refresh, client_id: CID, scope: SCOPE }).then(function (j) {
@@ -81,11 +99,11 @@
       throw e;
     }).finally(function () { refreshing = null; });
     var renewed = await refreshing;
-    return renewed ? renewed.access : null;
+    return renewed && !unverified(renewed) ? renewed.access : null;
   }
 
   U.odAuth = {
-    fresh: function () { var t = jget(TK); return !!(t && t.access && Number.isFinite(t.exp) && Date.now() < t.exp); },
+    fresh: function () { var t = jget(TK); return !!(t && !unverified(t) && t.access && Number.isFinite(t.exp) && Date.now() < t.exp); },
     signedIn: function () { return !!jget(TK); },
     token: access,
     /* Not a provider-supplied expiry or a promise the sign-in will last. Never use this to block access. */
@@ -94,11 +112,12 @@
       if (!t || !t.refresh || !Number.isFinite(t.signedInAt) || t.signedInAt <= 0) return null;
       return { start: t.signedInAt, end: t.signedInAt + SPA_LIFETIME };
     },
-    account: function () { return jget(AC); },
+    account: function () { return tokenAccount(jget(TK)); },
+    identityUnverified: function () { return unverified(jget(TK)); },
     /* Who is signed in, for sync's account binding (see claims above). Sessions saved
        before ids were kept identify by email until the next sign-in records the oid. */
     identity: function () {
-      var a = jget(AC);
+      var a = tokenAccount(jget(TK));
       return a && (a.id || a.email) ? { id: a.id || '', email: a.email || '', name: a.name || '' } : null;
     },
     /* Go to Microsoft to sign in. */
@@ -113,7 +132,7 @@
       location.href = BASE + '/authorize?' + q;
     },
     /* The name and email come with the sign-in, so there is nothing to load. */
-    loadAccount: async function () { return jget(AC); },
+    loadAccount: async function () { return tokenAccount(jget(TK)); },
     /* Handle the return from Microsoft (?code=...). 'none' when this return was not started here. */
     finishLogin: async function () {
       var p = new URLSearchParams(location.search);
