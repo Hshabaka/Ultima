@@ -1,0 +1,40 @@
+name: compatibility
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  storage-login-roundtrip:
+    name: storage-login-roundtrip
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Compare exact base and merge candidate
+        env:
+          PREVIOUS_SHA: ${{ github.event.pull_request.base.sha }}
+          PROPOSED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$PREVIOUS_SHA" =~ ^[0-9a-f]{40}$ && "$PROPOSED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          read -r first second extra <<< "$(git show -s --format=%P HEAD)"
+          [[ "$first" == "$PREVIOUS_SHA" && "$second" == "$PROPOSED_SHA" && -z "$extra" ]]
+          git show -s --format='%H %P %T' "$PREVIOUS_SHA" HEAD
+          # Always run against main PRs, including ambiguous changes; do not skip by path.
+          PREVIOUS_TREE="$RUNNER_TEMP/ultima-previous"
+          CANDIDATE_TREE="$RUNNER_TEMP/ultima-candidate"
+          TESTS="$RUNNER_TEMP/ultima-compat"
+          export PREVIOUS_TREE CANDIDATE_TREE
+          mkdir -p "$PREVIOUS_TREE" "$CANDIDATE_TREE" "$TESTS/build"
+          git archive "$PREVIOUS_SHA" | tar xf - -C "$PREVIOUS_TREE"
+          git archive HEAD | tar xf - -C "$CANDIDATE_TREE"
+          npm install --prefix "$TESTS" --no-audit --no-fund playwright@1.58.2
+          cp build/d09-storage-login-roundtrip.playwright.mjs "$TESTS/build/"
+          node "$TESTS/build/d09-storage-login-roundtrip.playwright.mjs"
