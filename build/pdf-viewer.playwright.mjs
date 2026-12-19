@@ -220,6 +220,19 @@ console.log('offline preparation ok: release cache holds viewer + pdf.js parts +
 await ctx.setOffline(true);
 await page.reload({ waitUntil: 'domcontentloaded' });
 for (const sample of SAMPLES) await renderSample('offline ' + sample.id, sample);
+const sampleText = '<notes> & stock count: 2\nمرحبا';
+const [textViewer] = await Promise.all([
+  ctx.waitForEvent('page', { timeout: 15000 }),
+  page.evaluate(text => {
+    const src = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+    window.open('viewer.html?' + new URLSearchParams({ src, name: 'notes.txt', type: 'text/plain' }), '_blank');
+  }, sampleText)
+]);
+await textViewer.locator('pre.textview').waitFor({ state: 'visible' });
+assert.equal(await textViewer.locator('pre.textview').textContent(), sampleText);
+assert.equal(textViewer.frames().length, 1);
+await textViewer.close();
+console.log('offline text viewer renders ordinary UTF-8 without a frame');
 await ctx.setOffline(false);
 
 assert.deepEqual(problems, [], 'no page errors, console errors, or decoder warnings');

@@ -1,5 +1,5 @@
 {
- "v": "f7181d32b4",
+ "v": "4c7f58fd2e",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -60,9 +60,9 @@
  "sha256": {
   "manifest.webmanifest": "35dfe9052ec78f3668cbf2df5dec5d90413d747838b63e2bf745d464d4ba461e",
   "quiet-focus-network.css": "4152cb0c64d5862375bb040806f5f34f73a42612fa9bc2be5e5f389e8885834a",
-  "viewer.html": "8a560425b26ee95cb71e62d98aff2a9f50113e5b1d96a5021f55ac8d51e250e7",
+  "viewer.html": "cf5802fea5a1950d7edbcb2df7b54f0024f6e890f9742424a623fa0715cc5887",
   "css/app.css": "2c64845cecb542458a3db78a432534c305cfc076fbda06721e63b665894f68ac",
-  "css/viewer.css": "98d00c768e2ea9ce09fd8f70e4160339c0a75a71c394fb02f3b9f4444b0ff56a",
+  "css/viewer.css": "c1d4b7814548894827db85db4ac31deb4df3a02cb354aa0e61a4050f61dc19b2",
   "js/alerts.js": "308fa0214f210f824284a274f61d518ae174a9d148f50bab32786d7989d4cfee",
   "js/app.js": "4992ddc87e59ffd7afc1fa14a5773d13fcacba5c24711c5d90e86018b3e01e73",
   "js/audio.js": "21fc94a5abe91e4d2cc391f2a3f99fdc8540375f817f0d2a7c4a72f7c4376730",
@@ -70,7 +70,7 @@
   "js/backup.js": "7f43e02419fed8de7d816d77c29fb835c288741affae31fcff2fcf62759fe365",
   "js/bin.js": "517ac4797517ecba5b58a28b6183051c3612871eaf4150ff2dfc4e4d077446df",
   "js/clock.js": "d85a574141c445f4042313a49bbea57840e8474ad4cee1dab2cf8845b40a8021",
-  "js/cloud-ui.js": "1a56a33269d204248a605e1ce1343c92b15dbd683991134bc4c35ee15e686c9d",
+  "js/cloud-ui.js": "acf13650dfb704b8b896a33656fc7626bfe7ba07caf2942f4a6d4e45c99166ad",
   "js/cloudfiles.js": "26a8f32b62deeaa3279c2b99509775aaace27788a655beda9d2f7bb4664f46b5",
   "js/datepick.js": "72b97bad20f45b67c0d1b6e24975bffe5070e1cf5a407d1fb36c987a0d268fad",
   "js/dropbox.js": "5af89b29f437a053b9aa7416d5ea3fb93b969d701301a4d06892e3fdf2fa9f48",
@@ -100,7 +100,7 @@
   "js/tasks.js": "3aee05e1fca376d8d4695375533c893b18198a4953f88f1e956e7fa91a509de7",
   "js/theme.js": "7872c3136e964be27b9beba584bc9010282452e0afd378ad90b91db985fe74c5",
   "js/tree.js": "a623e00d5a15fee03cc13871939df45133249ec999c176c09959888b2f0e347d",
-  "js/viewer.js": "f3d33c967724b0c8a5aab95f3f7de203b02c3adfdaae9cc9a66eef005be73ea1",
+  "js/viewer.js": "8bdf2a2e72974785096daac615bdaa5ebeed2e92e651b5e5a7c69a357132c726",
   "js/zip.js": "df20b921d38e23fc8514fd9548cbdfb5c613f4f4f556b6a4ad8113517619bf4b",
   "js/vendor/pdf.min.js": "522ad2c83bc8a0010e7f0cc60d0892b77c8d2bf2c9702dc12288311d94270f42",
   "js/vendor/pdf.worker.part1.txt": "085f2270dda2f489a9f4d9faed237f7c2234362451de0eafb340c4845ace79f5",

@@ -1,7 +1,6 @@
 /* Ultima file viewer: fills the whole window with a file the app already holds on this device
-   (a download, or bytes fetched for this session). It frames one same-origin blob: no network,
-   no storage, nothing else. The service worker keeps this page available without a connection,
-   so a downloaded file opens fully offline. */
+   (a download, or bytes fetched for this session). It renders one same-origin blob without navigating
+   to it. The service worker also keeps the viewer and its PDF dependencies available offline. */
 (function () {
   'use strict';
   var q = new URLSearchParams(location.search);
@@ -16,27 +15,66 @@
   if (name) document.title = name;
   if (!ok) { document.getElementById('bad').hidden = false; return; }
   if (type === 'application/pdf') { renderPdf(); return; }
+  if (type === 'text/plain') { renderText(); return; }
   var n;
   if (type.indexOf('image/') === 0) { n = document.createElement('img'); n.alt = name; }
   else if (type.indexOf('video/') === 0) { n = document.createElement('video'); n.controls = true; }
   else if (type.indexOf('audio/') === 0) { n = document.createElement('audio'); n.controls = true; }
-  else { n = document.createElement('iframe'); n.title = name; }
+  if (!n) { document.getElementById('bad').hidden = false; return; }
   n.className = 'view';
   n.src = src;
   document.getElementById('m').appendChild(n);
+
+  async function renderText() {
+    // Bound the read before decoding. Large or unsupported text remains available as a download.
+    var maxPreviewBytes = 1024 * 1024;
+    try {
+      var response = await fetch(src);
+      if (!response.ok) throw new Error('Text preview unavailable');
+      var length = Number(response.headers.get('Content-Length'));
+      if (length > maxPreviewBytes) {
+        if (response.body) await response.body.cancel().catch(function () {});
+        throw new Error('Text preview too large');
+      }
+      var reader = response.body.getReader(), decoder = new TextDecoder('utf-8', { fatal: true });
+      var size = 0, chunks = [];
+      try {
+        while (true) {
+          var chunk = await reader.read();
+          if (chunk.done) break;
+          size += chunk.value.byteLength;
+          if (size > maxPreviewBytes) throw new Error('Text preview too large');
+          chunks.push(decoder.decode(chunk.value, { stream: true }));
+        }
+        chunks.push(decoder.decode());
+      } catch (e) {
+        await reader.cancel().catch(function () {});
+        throw e;
+      } finally {
+        reader.releaseLock();
+      }
+      var contents = chunks.join('');
+      var text = document.createElement('pre');
+      text.className = 'textview';
+      text.textContent = contents;
+      document.getElementById('m').appendChild(text);
+    } catch (e) {
+      downloadFallback('This text file cannot be shown here.');
+    }
+  }
 
   /* PDFs: Chrome and other browsers refuse to render blob: PDFs in subframes, and the
      native full-tab viewer showed quarter-height on the user's phone. So the viewer renders
      the document itself with pdf.js onto full-width canvases that fill the window. If that
      is impossible (very old browser, corrupt file), show a message with a download button. */
-  function pdfFallback() {
+  function downloadFallback(message) {
     var m = document.getElementById('m');
     if (m.querySelector('.pdfalt')) return;
     m.textContent = '';
     var fb = document.createElement('div');
     fb.className = 'pdfalt';
     var msg = document.createElement('p');
-    msg.textContent = 'This PDF cannot be shown here.';
+    msg.textContent = message;
     var dl = document.createElement('a');
     dl.className = 'dl';
     dl.href = src;
@@ -101,6 +139,6 @@
           await page.render(params).promise;
         }
       });
-    }).catch(function () { pdfFallback(); });
+    }).catch(function () { downloadFallback('This PDF cannot be shown here.'); });
   }
 })();
