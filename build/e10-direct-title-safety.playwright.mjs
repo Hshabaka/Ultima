@@ -115,8 +115,65 @@ async function splitWaitsForReview(){
  console.log('outline / split waits for unresolved direct-title review: PASS');
  }finally{await c.close();}
 }
+async function softDeleted(){
+ const c=await browser.newContext({serviceWorkers:'block',reducedMotion:'reduce',locale:'ar-SA',viewport:{width:390,height:820}});
+ await c.route('**/*',r=>new URL(r.request().url()).origin===base.origin&&r.request().method()==='GET'?r.continue():r.abort());
+ await c.addInitScript(()=>{localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.od.token',JSON.stringify({access:'synthetic',exp:Date.now()+3600000}));});
+ try {
+ const editor=await c.newPage(),bin=await c.newPage(),other=await c.newPage(),errors=[];
+ for(const p of [editor,bin,other]){p.setDefaultTimeout(8000);p.on('pageerror',e=>errors.push(e.message));}
+ await editor.goto(base.href);await editor.locator('#signin.on').waitFor();
+ await editor.evaluate(async()=>{
+  const U=Ultima;await U.tree.patch('folder',{title:'فريق A',order:1});
+  await U.tree.patch('restore-root',{parent:'folder',title:'مسودة April',order:2});
+  await U.tree.patch('restore-child',{parent:'restore-root',title:'تفاصيل April',order:3});
+  await U.tree.patch('leave-alone',{parent:'folder',title:'ملاحظة مستقلة',order:4});
+  await U.data.save('/tagdata/restore-child.json',JSON.stringify({v:1,id:'restore-child',tags:['synthetic'],values:{synthetic:{memo:'بيانات محفوظة'}}}));
+ });
+ const state=()=>bin.evaluate(async()=>{const U=Ultima;const nodes=await Promise.all(['restore-root','restore-child','leave-alone'].map(async id=>JSON.parse(await U.data.read('/nodes/'+id+'.json'))));
+ return {nodes:nodes.map(n=>[n.title,n.parent,n.deleted]),tags:(await U.tags.dataOf('restore-child')).values};});
+ await bin.goto(base.href);await bin.locator('#signin.on').waitFor();
+ await editor.goto(new URL('#/p/restore-root',base).href);const title=editor.getByRole('textbox',{name:'Page title'});assert.equal(await title.inputValue(),'مسودة April');
+ await other.goto(new URL('#/p/restore-root',base).href);const competing=other.getByRole('textbox',{name:'Page title'});assert.equal(await competing.inputValue(),'مسودة April');
+ await bin.evaluate(()=>Ultima.tree.remove('restore-root'));
+ await bin.locator('#signin').click();await bin.getByRole('button',{name:'Settings',exact:true}).click();await bin.getByRole('button',{name:'Delete',exact:true}).click();
+ const row=bin.locator('.brow').filter({hasText:'مسودة April'});await row.waitFor();assert.equal(await title.inputValue(),'مسودة April');
+ await title.fill('مسودة May');await title.press('Enter');assert.equal(await editor.evaluate(()=>Ultima.outline.flushAndCheck()),true);
+ assert.deepEqual((await state()).nodes[0],['مسودة May','folder',true]);
+ await competing.fill('مسودة June');await competing.press('Enter');assert.equal(await other.evaluate(()=>Ultima.outline.flushAndCheck()),false);
+ const review=other.getByRole('dialog',{name:'Review title',exact:true});await review.getByText('Saved title: مسودة May Your pending title: مسودة June',{exact:true}).waitFor();
+ await review.getByRole('button',{name:'Cancel and reopen',exact:true}).click();await other.waitForFunction(async()=>await Ultima.outline.flushAndCheck());
+ assert.deepEqual((await state()).nodes[0],['مسودة May','folder',true]);
+ await row.getByRole('button',{name:'Restore',exact:true}).click();
+ await row.waitFor({state:'detached'});
+ const after=await state();assert.deepEqual(after.nodes,[['مسودة May','folder',false],['تفاصيل April','restore-root',false],['ملاحظة مستقلة','folder',false]]);assert.deepEqual(after.tags,{synthetic:{memo:'بيانات محفوظة'}});
+ await editor.reload();assert.equal(await title.inputValue(),'مسودة May');assert.deepEqual(errors,[]);
+ console.log('item / soft-deleted title saves and restores with hierarchy and tags: PASS');
+ }finally{await c.close();}
+}
+async function purged(){
+ const c=await browser.newContext({serviceWorkers:'block',reducedMotion:'reduce',viewport:{width:390,height:820}});
+ try {
+  await c.route('**/*',r=>new URL(r.request().url()).origin===base.origin&&r.request().method()==='GET'?r.continue():r.abort());
+  await c.addInitScript(()=>{localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.od.token',JSON.stringify({access:'synthetic',exp:Date.now()+3600000}));});
+  const open=await c.newPage(),remove=await c.newPage();for(const p of [open,remove])p.setDefaultTimeout(8500);
+  await remove.goto(base.href);await remove.locator('#signin.on').waitFor();await remove.evaluate(()=>Ultima.tree.patch('purged-title',{title:'No longer present',order:1}));
+  await open.goto(url('#/p/purged-title'));const title=open.getByRole('textbox',{name:'Page title'});assert.equal(await title.inputValue(),'No longer present');
+  await remove.evaluate(async()=>{await Ultima.tree.remove('purged-title');await Ultima.data.remove('/nodes/purged-title.json');});
+  const state=()=>remove.evaluate(async()=>!!(await Ultima.store.get('/nodes/purged-title.json')));
+  assert.equal(await state(),false,'fixture is physically absent, not merely in the Bin');
+  await title.fill('Try draft');await title.press('Enter');assert.equal(await open.evaluate(()=>Ultima.outline.flushAndCheck()),false);
+  const review=open.getByRole('dialog',{name:'Review title',exact:true});await review.getByText('This line is no longer available.',{exact:true}).waitFor();
+  assert.equal(await review.getByRole('button',{name:'Keep saved title',exact:true}).count(),0);
+  assert.equal(await state(),false);await review.getByRole('button',{name:'Cancel and reopen',exact:true}).click();
+  await open.waitForFunction(async()=>await Ultima.outline.flushAndCheck());assert.equal(await state(),false);
+  console.log('item / physically purged line cannot be recreated by a stale title: PASS');
+ }finally{await c.close();}
+}
 try{
  for(const test of cases)if(!process.env.SINGLE||test.join('/')===process.env.SINGLE)await exercise(test);
  for(const kind of ['item','outline'])if(!process.env.SINGLE||process.env.SINGLE==='rapid/'+kind)await rapid(kind);
  if(!process.env.SINGLE||process.env.SINGLE==='split-unresolved-title')await splitWaitsForReview();
+ if(!process.env.SINGLE||process.env.SINGLE==='soft-deleted-title')await softDeleted();
+ if(!process.env.SINGLE||process.env.SINGLE==='purged-title')await purged();
 }finally{await browser.close();}
