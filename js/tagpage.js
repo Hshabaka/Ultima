@@ -208,7 +208,7 @@
       }
       inp.addEventListener('keydown', function (e) {
         if (e.key === 'Enter') commit();
-        if (e.key === 'Escape') { done = true; U.refresh(); }
+        if (e.key === 'Escape' && !e.repeat) { done = true; U.refresh(); }
       });
       inp.addEventListener('blur', commit);
     });

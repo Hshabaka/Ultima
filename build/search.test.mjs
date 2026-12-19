@@ -245,7 +245,7 @@ function searchView() {
     }
   };
   document.addEventListener('keydown', e => {
-    if (e.key !== 'Escape') return;
+    if (e.key !== 'Escape' || e.repeat) return;
     while (escapeStack.length) {
       const top = escapeStack[escapeStack.length - 1];
       if (top.isOpen && !top.isOpen()) { escapeStack.pop(); continue; }

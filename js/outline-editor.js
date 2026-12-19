@@ -1242,7 +1242,7 @@
       else if (row.bottom > bounds.bottom) m.el.scrollTop += (row.bottom - bounds.bottom) / Zf();
       return true;
     }
-    if (e.key === 'Escape') { e.preventDefault(); this.dismissMenu(); return true; }
+    if (e.key === 'Escape') { e.preventDefault(); if (!e.repeat) this.dismissMenu(); return true; }
     if (e.key === 'Enter' || e.key === 'Tab') {
       e.preventDefault();
       if (items[m.index]) this.pickMenu(items[m.index]);
@@ -1567,7 +1567,7 @@
       var nx = this.nextLine(id);
       if (nx) { e.preventDefault(); this.focusLine(nx, 0); }
     }
-    if (e.key === 'Escape') ta.blur();
+    if (e.key === 'Escape' && !e.repeat) ta.blur();
   };
 
   P.lineIds = function () {

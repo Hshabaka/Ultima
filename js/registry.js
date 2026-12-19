@@ -24,7 +24,10 @@
      isOpen lets a stale entry (closed by a path that missed its release) be
      pruned instead of swallowing an Escape; canDismiss(event) returning
      false (e.g. selection while typing) leaves the keypress to the local
-     editing handler and closes nothing underneath either. */
+     editing handler and closes nothing underneath either. One physical
+     press closes one layer: auto-repeat keydowns from holding Escape down
+     are swallowed here, so they close neither the next layer nor reach a
+     local Escape handler underneath; only a fresh press acts again. */
   var escapeStack = [];
   U.layers = {
     push: function (close, opts) {
@@ -38,7 +41,9 @@
     count: function () { return escapeStack.length; }
   };
   document.addEventListener('keydown', function (e) {
-    if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return;
+    if (e.key !== 'Escape' || e.isComposing) return;
+    if (e.repeat) { e.preventDefault(); e.stopPropagation(); return; }
+    if (e.defaultPrevented) return;
     while (escapeStack.length) {
       var top = escapeStack[escapeStack.length - 1];
       if (top.isOpen && !top.isOpen()) { escapeStack.pop(); continue; }

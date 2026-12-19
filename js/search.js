@@ -540,7 +540,7 @@
        retire with the render too; without AbortController they stay
        property assignments, overwritten by the next render as before. */
     function onInput() { limit = PAGE; saveQuery(); clearTimeout(t); t = setTimeout(draw, 100); }
-    function onKeydown(e) { if (e.key === 'Enter') remember(inp.value); if (e.key === 'Escape') { inp.value = ''; limit = PAGE; saveQuery(); clearTimeout(t); draw(); } }
+    function onKeydown(e) { if (e.key === 'Enter') remember(inp.value); if (e.key === 'Escape' && !e.repeat) { inp.value = ''; limit = PAGE; saveQuery(); clearTimeout(t); draw(); } }
     if (mine) {
       inp.addEventListener('input', onInput, sig);
       inp.addEventListener('keydown', onKeydown, sig);

@@ -151,6 +151,26 @@ ok(await page.evaluate(() => document.getElementById('sets').getAttribute('aria-
 await esc(); s = await state();
 ok(!s.modal && s.focus === 'opener', 'next Escape closes replacement, focus restored');
 
+/* 6. One physical press = one layer: holding Escape down fires auto-repeat
+   keydowns (repeat:true); they must not close the next layer. Only a fresh
+   press (repeat:false) closes it. A repeat with no fresh press before it
+   closes nothing either. */
+const escRepeat = () => page.evaluate(() => {
+  (document.activeElement || document.body).dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Escape', repeat: true, bubbles: true, cancelable: true }));
+});
+await page.evaluate(() => { window.__modalCloses = 0; document.getElementById('opener').focus(); window.__openDate(); window.__openModal(); });
+s = await state();
+ok(s.modal && s.date, 'repeat case: date + modal both open');
+await escRepeat(); s = await state();
+ok(s.modal && s.date, 'repeat keydown alone closes nothing');
+await esc(); s = await state();
+ok(!s.modal && s.date, 'fresh press closes modal only');
+await escRepeat(); await escRepeat(); await escRepeat(); s = await state();
+ok(!s.modal && s.date && s.dateCloses === 0, 'held-key repeats do not close the date panel underneath');
+await esc(); s = await state();
+ok(!s.modal && !s.date && s.dateCloses === 1, 'next fresh press closes date panel');
+
 assert.deepEqual(errors, [], 'no page errors: ' + errors.join('; '));
 await browser.close();
 if (server) server.close();
