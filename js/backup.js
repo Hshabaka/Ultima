@@ -82,6 +82,35 @@
   function exportExt(bytes, declared) {
     return EXPORT_TYPED_EXTENSIONS ? audioFormat(bytes, declared).ext : 'webm';
   }
+  /* A stored legacy recording whose name carries a typed extension (/records/<id>.m4a
+     and friends). The current recorder never creates one, but such an entry can already
+     exist, and carrying it into an export as-is makes published #310/#313 refuse the
+     whole archive — ordinary notes included — because their reader only restores
+     /records/<id>.webm. So export/backup serialization renames it to the legacy .webm
+     name (content byte-for-byte, so the declared type survives even there) and records
+     the original path as origPath, which published readers ignore and this reader uses
+     to attribute the recording to its real id/type. A -2/-3 suffix avoids colliding
+     with a stored .webm of the same id. Stored data itself is never renamed. */
+  function typedRecord(path) {
+    var m = /^\/records\/([\w-]+)\.([A-Za-z0-9]+)$/i.exec(String(path || ''));
+    if (!m) return null;
+    var ext = m[2].toLowerCase();
+    return ext === 'webm' || ext === 'json' ? null : { id: m[1], ext: ext };
+  }
+  /* files -> { storedPath: exportedPath } for the typed recordings among them. */
+  function exportRecordPaths(files) {
+    var reserved = {}, out = {};
+    files.forEach(function (f) { if (!typedRecord(f.path)) reserved[f.path.toLowerCase()] = 1; });
+    files.forEach(function (f) {
+      var rec = typedRecord(f.path);
+      if (!rec || out[f.path]) return;
+      var path = '/records/' + rec.id + '.webm', n = 2;
+      while (reserved[path.toLowerCase()]) path = '/records/' + rec.id + '-' + n++ + '.webm';
+      reserved[path.toLowerCase()] = 1;
+      out[f.path] = path;
+    });
+    return out;
+  }
   function hex(n) { return ('0000000' + n.toString(16)).slice(-8); }
   function stamp(d) {
     function p(n) { return ('0' + n).slice(-2); }
@@ -117,10 +146,14 @@
 
   function rawPart(snapshot) {
     var c = collect(snapshot), entries = [], files = [], queue = [], used = {};
+    var renamed = exportRecordPaths(c.files);
     c.files.forEach(function (f) {
-      var data = enc.encode(f.content), name = 'files' + f.path;
+      var path = renamed[f.path] || f.path;
+      var data = enc.encode(f.content), name = 'files' + path;
       entries.push({ name: name, data: data });
-      files.push({ path: f.path, entry: name, size: data.length, crc32: hex(U.zip.crc32(data)) });
+      var meta = { path: path, entry: name, size: data.length, crc32: hex(U.zip.crc32(data)) };
+      if (renamed[f.path]) meta.origPath = f.path;
+      files.push(meta);
     });
     c.queue.forEach(function (q) {
       var d = dataUrl(q.data);
@@ -462,7 +495,7 @@
       entries = entries.concat(prefixed(md.entries, mp));
     }
     manifest.notes = [
-      'Raw files are the local files exactly as stored (nodes, tags, tagdata, home tabs, media, cloud links).',
+      'Raw files are the local files exactly as stored (nodes, tags, tagdata, home tabs, media, cloud links); a stored typed recording (/records/<id>.m4a) is listed under the legacy .webm name with origPath, content unchanged, so older Ultima can import this zip.',
       'Sign-in tokens, sync revs, cursors and account bindings are not exported.',
       'Voice audio already uploaded and cloud files live in Dropbox/OneDrive only and are not in this zip; recordings still waiting on the device are under queue/.'
     ];
@@ -529,7 +562,13 @@
       if (legacy) {
         var ld = dataUrl(content);
         if (!ld) throw new Error('A legacy recording is not readable. Nothing was imported.');
-        queue.push({ nid: legacy[1], data: audioData(ld.bytes, ld.mime) });
+        /* origPath: a typed stored recording exported under the legacy .webm name
+           (see exportRecordPaths); recover its real id, and its extension as the
+           declared type when the content itself declares nothing usable. */
+        var orig = typedRecord(f.origPath);
+        var declared = AUDIO_EXT[String(ld.mime).toLowerCase().split(';')[0].trim()] ? ld.mime
+          : (orig && EXT_MIME[orig.ext]) || ld.mime;
+        queue.push({ nid: orig ? orig.id : legacy[1], data: audioData(ld.bytes, declared) });
       } else files.push({ path: f.path, content: content });
     });
     raw.queue.forEach(function (q) {
@@ -824,7 +863,11 @@
     }
     var files = Object.keys(raw.files).map(function (path) {
       if (!restorablePath(path) || /^\/backups\//i.test(path) || typeof raw.files[path] !== 'string') throw new Error('This snapshot contains an unrecognized file.');
-      return { path: path, content: raw.files[path] };
+      /* renamed: typed stored recordings held under the legacy .webm name so the
+         published reader can restore the snapshot too (see exportRecordPaths);
+         hand the original path back to the export builder, which re-derives it. */
+      var orig = raw.renamed && typeof raw.renamed === 'object' ? raw.renamed[path] : null;
+      return { path: typedRecord(orig) ? orig : path, content: raw.files[path] };
     });
     if (raw.queue.some(function (q) { return !q || !/^[\w-]+$/.test(q.nid || '') || !dataUrl(q.data); })) {
       throw new Error('This snapshot has an unreadable recording.');
@@ -851,10 +894,16 @@
     now = now || new Date();
     var path = snapshotName(now);
     function buildSnapshot(snapshot) {
-      var c = collect(snapshot), files = Object.create(null);
+      var c = collect(snapshot), files = Object.create(null), renamed = Object.create(null);
       if (automatic && (autoMode() === 'off' || !c.files.length || c.dirty || c.conflicts || c.pendingDeletes || c.queue.length)) return null;
-      c.files.forEach(function (f) { files[f.path] = f.content; });
-      return JSON.stringify({ app: 'ultima', kind: 'snapshot', v: FORMAT, created: now.toISOString(), files: files, queue: c.queue });
+      var paths = exportRecordPaths(c.files);
+      c.files.forEach(function (f) {
+        files[paths[f.path] || f.path] = f.content;
+        if (paths[f.path]) renamed[paths[f.path]] = f.path;
+      });
+      var snap = { app: 'ultima', kind: 'snapshot', v: FORMAT, created: now.toISOString(), files: files, queue: c.queue };
+      if (Object.keys(renamed).length) snap.renamed = renamed;
+      return JSON.stringify(snap);
     }
     if (automatic) path = await U.sync.captureBackup(path, SNAP_PENDING, buildSnapshot);
     else if (!await U.data.read(path)) await U.data.save(path, buildSnapshot(await U.data.snapshot()));

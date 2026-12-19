@@ -321,9 +321,15 @@ Export (Settings → Backup) writes a zip whose first entry is
   as `audio/mp4` and a true WebM stays `audio/webm`. Export naming is still
   step 1: entries keep the legacy `.webm` names (bytes preserved exactly),
   because published #310 refuses a `.m4a` archive whole and an export must
-  stay importable on rollback. Step 2 — export entries carrying the real
-  extension — is enabled only after this reader is live in a published
-  release. In a `raw`-only zip the `raw/`
+  stay importable on rollback. That includes a typed recording already stored
+  as `/records/<id>.m4a` (the current recorder never creates one, but the entry
+  can pre-exist): export and saved snapshots list it under the legacy
+  `/records/<id>.webm` name — content byte-for-byte, a `-2`/`-3` suffix if that
+  name is taken — with the original path in the manifest file entry's
+  `origPath` (snapshot: the top-level `renamed` map), which older readers
+  ignore and this reader uses to recover the real id and type. Step 2 — export
+  entries carrying the real extension — is enabled only after this reader is
+  live in a published release. In a `raw`-only zip the `raw/`
   prefix is dropped and `files`/`queue`/`counts` also sit at the top level.
 - `markdown/…` is a readable copy (index/tags/deleted pages, media and
   on-device recordings as real files); it is not importable. Cloud-only audio

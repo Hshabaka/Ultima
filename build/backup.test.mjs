@@ -448,3 +448,113 @@ test('B17 step 1: reader accepts real m4a, export stays importable by published 
     { files: [{ path: '/records/leg2.m4a', content: dataUrl('audio/mp4', mp4) }], queue: [] }, new Date(2026, 11, 19));
   assert.ok(U.backup.parseImport(typed.bytes).queue[0].data.startsWith('data:audio/mp4;'));
 });
+
+test('B17 rework #8: pre-existing raw .m4a entry cannot poison the export for published #310/#313', async () => {
+  const { U } = makeApp();
+  const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypM4A '), Buffer.from([4, 5, 6])]);
+  const webm = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 7, 7]);
+  /* Simulated published reader (f028a7d #310, same rules in #313 5fc3ef3): raw file
+     paths must be .json or /records/<id>.webm, queue entries .webm, recordings
+     exactly recordings/<id>.webm, unlisted entries reject the whole archive;
+     a legacy /records file imports as a waiting recording with its content
+     data URL verbatim, queue/recordings entries as audio/webm. */
+  function strictPublished(bytes) {
+    const entries = U.zip.read(bytes), byName = Object.fromEntries(entries.map(e => [e.name, e]));
+    const man = JSON.parse(new TextDecoder().decode(byName['ultima-export.json'].data));
+    const raw = man.kind === 'full' ? man.raw : man, prefix = man.kind === 'full' ? 'raw/' : '';
+    const used = new Set(['ultima-export.json']), files = [], queue = [];
+    for (const f of raw.files) {
+      if (!((/\.json$/i.test(f.path) && !/^\/cloud files(?:\/|$)/i.test(f.path)) ||
+            /^\/records\/[\w-]+\.webm$/i.test(f.path)) || f.path[0] !== '/' || f.path.includes('..'))
+        throw new Error('will not restore: ' + f.path);
+      if (f.entry !== prefix + 'files' + f.path || !byName[f.entry]) throw new Error('manifest mismatch: ' + f.path);
+      used.add(f.entry);
+      const content = new TextDecoder().decode(byName[f.entry].data);
+      const legacy = /^\/records\/([\w-]+)\.webm$/i.exec(f.path);
+      if (legacy) queue.push({ nid: legacy[1], data: content }); else files.push({ path: f.path, content });
+    }
+    for (const q of raw.queue) {
+      if (!/^[\w-]+$/.test(q.nid || '') || !q.entry.startsWith(prefix + 'queue/') || !/\.webm$/i.test(q.entry))
+        throw new Error('waiting recording will not restore');
+      used.add(q.entry);
+      queue.push({ nid: q.nid, data: 'data:audio/webm;base64,' + Buffer.from(byName[q.entry].data).toString('base64') });
+    }
+    for (const r of man.recordings || []) {
+      if (!/^[\w-]+$/.test(r.id || '') || r.entry !== 'recordings/' + r.id + '.webm')
+        throw new Error('recording will not restore');
+      used.add(r.entry);
+      queue.push({ nid: r.id, data: 'data:audio/webm;base64,' + Buffer.from(byName[r.entry].data).toString('base64') });
+    }
+    for (const e of entries) {
+      if (used.has(e.name) || (man.kind === 'full' && e.name.startsWith('markdown/'))) continue;
+      throw new Error('unlisted file: ' + e.name);
+    }
+    return { files, queue };
+  }
+  const note = { path: '/nodes/note1.json', content: J({ v: 1, id: 'note1', parent: null, title: 'ordinary note' }) };
+  const stored = { files: [note,
+      { path: '/records/old1.m4a', content: dataUrl('audio/mp4', mp4) },
+      { path: '/records/old2.ogg', content: dataUrl('audio/ogg', [1, 2, 3]) }],
+    queue: [{ nid: 'wait1', data: dataUrl('audio/mp4', mp4) }] };
+
+  for (const kind of ['full', 'raw']) {
+    const built = U.backup.build(kind, stored, new Date(2026, 11, 19));
+    const names = U.zip.read(built.bytes).map(e => e.name);
+    assert.ok(!names.some(n => /\.(m4a|ogg|wav|mp3|aac)$/i.test(n)), kind + ': no entry published rejects: ' + names.join(','));
+    const raw = kind === 'full' ? built.manifest.raw : built.manifest;
+    const renamed = raw.files.find(f => f.origPath === '/records/old1.m4a');
+    assert.equal(renamed.path, '/records/old1.webm', kind + ': stored .m4a exported under the legacy name');
+    assert.equal(renamed.entry, (kind === 'full' ? 'raw/' : '') + 'files/records/old1.webm');
+    /* Rollback: published reader imports the whole archive, note and recording alike,
+       and the legacy content data URL keeps the real declared type there too. */
+    const pub = strictPublished(built.bytes);
+    assert.ok(pub.files.some(f => f.path === '/nodes/note1.json'), kind + ': ordinary note imports on published');
+    assert.equal(pub.queue.find(q => q.nid === 'old1').data, dataUrl('audio/mp4', mp4),
+      kind + ': stored content carried byte-for-byte');
+    /* Candidate reader recovers the real types and exact bytes. */
+    const cand = U.backup.parseImport(built.bytes);
+    assert.ok(cand.files.some(f => f.path === '/nodes/note1.json'), kind + ': note imports on candidate');
+    const byId = Object.fromEntries(cand.queue.map(q => [q.nid, q.data]));
+    assert.ok(byId.old1.startsWith('data:audio/mp4;'), kind + ': old1 real MIME');
+    assert.deepEqual(Buffer.from(byId.old1.split(',')[1], 'base64'), mp4, kind + ': old1 bytes exact');
+    assert.ok(byId.old2.startsWith('data:audio/ogg;'), kind + ': old2 declared type kept');
+    assert.ok(byId.wait1.startsWith('data:audio/mp4;'), kind + ': waiting recording real MIME');
+  }
+
+  /* Before: the pre-fix export carried /records/old1.m4a as-is; published rejects
+     the whole archive, ordinary note included, while the candidate accepts it. */
+  const before = U.backup.build('raw', stored, new Date(2026, 11, 19));
+  const entries = U.zip.read(before.bytes).map(e => ({ name: e.name.replace('old1.webm', 'old1.m4a'), data: e.data }));
+  const man = JSON.parse(new TextDecoder().decode(entries[0].data));
+  man.files.forEach(f => { f.path = f.path.replace('old1.webm', 'old1.m4a'); f.entry = f.entry.replace('old1.webm', 'old1.m4a'); delete f.origPath; });
+  entries[0] = { name: entries[0].name, data: new TextEncoder().encode(J(man)) };
+  const beforeBytes = U.zip.write(entries);
+  assert.throws(() => strictPublished(beforeBytes), /will not restore: \/records\/old1\.m4a/,
+    'pre-fix archive rejected whole by published reader');
+  assert.ok(U.backup.parseImport(beforeBytes).queue.some(q => q.nid === 'old1' && q.data.startsWith('data:audio/mp4;')),
+    'candidate reader already accepted the typed entry');
+
+  /* Collision: /records/dup.webm and /records/dup-2.webm already stored beside
+     /records/dup.m4a — the renamed entry must not duplicate a path, and the
+     candidate must still attribute it to dup with the real type. */
+  const clash = U.backup.build('raw', { files: [note,
+      { path: '/records/dup.webm', content: dataUrl('audio/webm', webm) },
+      { path: '/records/dup-2.webm', content: dataUrl('audio/webm', webm) },
+      { path: '/records/dup.m4a', content: dataUrl('audio/mp4', mp4) }], queue: [] }, new Date(2026, 11, 19));
+  const paths = clash.manifest.files.map(f => f.path);
+  assert.equal(new Set(paths.map(p => p.toLowerCase())).size, paths.length, 'no duplicate exported path: ' + paths.join(','));
+  assert.equal(strictPublished(clash.bytes).queue.length, 3, 'published imports all three recordings');
+  const dupQueue = U.backup.parseImport(clash.bytes).queue;
+  assert.deepEqual([...dupQueue.filter(q => q.nid === 'dup').map(q => q.data.slice(5, q.data.indexOf(';')))].sort(),
+    ['audio/mp4', 'audio/webm'], 'candidate attributes both dup recordings to dup, typed by bytes');
+
+  /* Saved snapshots are backups too: the stored .m4a key must not make a snapshot
+     unrestorable on the published reader after rollback. */
+  const app = makeApp({ records: [node('note1', { title: 'ordinary note' }),
+    rec('/records/old1.m4a', dataUrl('audio/mp4', mp4))], queue: [] });
+  const snapName = await app.U.backup.snapshotNow(new Date(2026, 11, 19, 13, 0));
+  const snap = JSON.parse(app.files.get(snapName.toLowerCase()).content);
+  assert.ok(!Object.keys(snap.files).some(p => /\.m4a$/i.test(p)), 'snapshot holds no .m4a key');
+  assert.equal(snap.files['/records/old1.webm'], dataUrl('audio/mp4', mp4), 'snapshot content byte-for-byte');
+  assert.equal(snap.renamed['/records/old1.webm'], '/records/old1.m4a', 'snapshot records the original path');
+});

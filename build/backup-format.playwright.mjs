@@ -16,7 +16,10 @@ try {
     const webm = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 9, 9]);
     const du = (mime, b) => 'data:' + mime + ';base64,' + btoa(String.fromCharCode(...b));
     const built = U.backup.build('full',
-      { files: [{ path: '/nodes/n1.json', content: JSON.stringify({ v: 1, id: 'n1', parent: null, title: 'n1', a: { dur: 3 } }) }],
+      { files: [{ path: '/nodes/n1.json', content: JSON.stringify({ v: 1, id: 'n1', parent: null, title: 'n1', a: { dur: 3 } }) },
+                /* pre-existing typed stored recording: must not poison the archive
+                   for published #310/#313 (B17 rework #8) */
+                { path: '/records/old1.m4a', content: du('audio/mp4', mp4) }],
         queue: [{ nid: 'waitm4a', data: du('audio/mp4', mp4) }, { nid: 'waitwebm', data: du('audio/webm', webm) }] },
       new Date(2026, 11, 19),
       { recordings: [{ id: 'cloudm4a', bytes: mp4 }, { id: 'cloudwebm', bytes: webm }] });
@@ -26,12 +29,14 @@ try {
     const entries = U.zip.read(built.bytes).map(e => ({ name: e.name.replace(/\.webm$/, '.m4a'), data: e.data }));
     const man = JSON.parse(new TextDecoder().decode(entries[0].data));
     man.raw.queue.forEach(q => { q.entry = q.entry.replace(/\.webm$/, '.m4a'); });
+    man.raw.files.forEach(f => { f.path = f.path.replace(/\.webm$/, '.m4a'); f.entry = f.entry.replace(/\.webm$/, '.m4a'); delete f.origPath; });
     man.recordings.forEach(r => { r.entry = r.entry.replace(/\.webm$/, '.m4a'); });
     entries[0] = { name: entries[0].name, data: new TextEncoder().encode(JSON.stringify(man)) };
     const legacy = Object.fromEntries(U.backup.parseImport(U.zip.write(entries)).queue.map(q => [q.nid, q.data]));
     const mime = d => d.slice(5, d.indexOf(';'));
     return {
       names,
+      renamed: built.manifest.raw.files.filter(f => f.origPath).map(f => f.origPath + ' -> ' + f.path),
       manifest: built.manifest.recordings.map(r => r.entry),
       imported: Object.fromEntries(Object.entries(imported).map(([k, v]) => [k, mime(v)])),
       typed: Object.fromEntries(Object.entries(legacy).map(([k, v]) => [k, mime(v)])),
@@ -43,8 +48,10 @@ try {
     assert.ok(out.names.includes(name), name);
   }
   assert.ok(!out.names.some(n => /\.(m4a|ogg|wav|mp3|aac)$/i.test(n)), 'no entry #310 rejects');
+  assert.ok(out.names.includes('raw/files/records/old1.webm'), 'stored .m4a exported under legacy name');
+  assert.deepEqual(out.renamed, ['/records/old1.m4a -> /records/old1.webm']);
   assert.deepEqual(out.manifest, ['recordings/cloudm4a.webm', 'recordings/cloudwebm.webm']);
-  assert.deepEqual(out.imported, { waitm4a: 'audio/mp4', waitwebm: 'audio/webm', cloudm4a: 'audio/mp4', cloudwebm: 'audio/webm' });
+  assert.deepEqual(out.imported, { old1: 'audio/mp4', waitm4a: 'audio/mp4', waitwebm: 'audio/webm', cloudm4a: 'audio/mp4', cloudwebm: 'audio/webm' });
   assert.deepEqual(out.typed, out.imported, 'real .m4a entries import as audio/mp4; legacy .webm names typed by bytes');
   console.log('B17 archive format browser proof passed; canPlayType(audio/mp4)=', JSON.stringify(out.canPlayMp4));
 } finally {
