@@ -251,13 +251,14 @@
       tb.classList.toggle('on', mode !== 'all');
       tb.title = 'Tasks in the graph: ' + (mode === 'all' ? 'all' : mode === 'none' ? 'hidden' : 'remaining only');
     }
-    function closeMenu() { menu.hidden = true; tb.setAttribute('aria-expanded', 'false'); document.removeEventListener('pointerdown', away, true); document.removeEventListener('keydown', esc, true); }
+    var releaseMenuLayer = null;   /* B22 */
+    function closeMenu() { menu.hidden = true; tb.setAttribute('aria-expanded', 'false'); document.removeEventListener('pointerdown', away, true); if (releaseMenuLayer) { releaseMenuLayer(); releaseMenuLayer = null; } }
     function away(ev) { if (!menu.contains(ev.target) && !tb.contains(ev.target)) closeMenu(); }
-    function esc(ev) { if (ev.key === 'Escape') closeMenu(); }
     tb.addEventListener('click', function () {
       if (!menu.hidden) { closeMenu(); return; }
       menu.hidden = false; tb.setAttribute('aria-expanded', 'true');
-      document.addEventListener('pointerdown', away, true); document.addEventListener('keydown', esc, true);
+      document.addEventListener('pointerdown', away, true);
+      releaseMenuLayer = U.layers.push(closeMenu, { isOpen: function () { return !menu.hidden && menu.isConnected; } });
     });
     mark();
     var taskAnchor = el('div', null, 'tool-anchor');
@@ -803,7 +804,7 @@
         viewTo(clamp((zt ? zt.k : view.k) * f), W / 2, H / 2, (W / 2 - view.x) / view.k, (H / 2 - view.y) / view.k);
       } else if (k === '0') { if (iso) clearIsolation(); else fitView(); }
       else if (k === 'i' || k === 'I') { if (kb >= 0 && visible(kb)) applyIsolation(N[kb].key, true); else handled = false; }
-      else if (k === 'Escape') {
+      else if (k === 'Escape' && !ev.repeat) {
         if (iso) clearIsolation();
         else if (kb >= 0) { kb = -1; setFocus(null); announce(); wake(); }
         else handled = false;

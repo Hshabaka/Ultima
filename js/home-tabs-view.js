@@ -179,19 +179,17 @@
     showTarget(selected);
     U.outline.addbar.el.appendChild(go);
 
-    var pick = null;
+    var pick = null, releasePickLayer = null;   /* B22 */
     function closePick(focus) {
       if (!pick) return;
       var old = pick;
       pick = null;
+      if (releasePickLayer) { releasePickLayer(); releasePickLayer = null; }
       old.remove();
       go.setAttribute('aria-expanded', 'false');
       if (focus) go.focus();
     }
     host.addEventListener('focusout', function (e) { if (!host.contains(e.relatedTarget)) closePick(false); });
-    host.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && pick) { e.preventDefault(); closePick(true); }
-    });
     go.addEventListener('click', function () {
       if (pick) { closePick(true); return; }
       pick = el('div', null, 'abpick');
@@ -217,6 +215,7 @@
         pick.appendChild(r);
       });
       U.outline.addbar.el.appendChild(pick);
+      releasePickLayer = U.layers.push(function () { closePick(true); }, { isOpen: function () { return !!pick; } });
       go.setAttribute('aria-expanded', 'true');
       (pick.querySelector('.on') || pick.firstElementChild).focus();
     });

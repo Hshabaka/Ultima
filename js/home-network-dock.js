@@ -15,6 +15,7 @@
   trigger.setAttribute('aria-controls', dial.id);
   dial.setAttribute('aria-label', 'Home tabs');
   dial.hidden = wash.hidden = startMarker.hidden = true;
+  var releaseDialLayer = null;   /* B22: Escape stack entry while the dial is open */
   document.body.append(wash, dial, startMarker);
 
   /* Touch haptics for the arc. navigator.vibrate needs sticky user
@@ -411,6 +412,10 @@
     allTabs = options; page = 0; pageLock = false; edgeDirection = 0; layout();
     wash.style.top = document.getElementById('hbar').getBoundingClientRect().bottom + 'px';
     wash.hidden = dial.hidden = startMarker.hidden = false;
+    if (!releaseDialLayer) releaseDialLayer = U.layers.push(clearDial, {
+      isOpen: function () { return !dial.hidden; },
+      canDismiss: function () { return !pendingReveal; }
+    });
     liftGraph();
     trigger.setAttribute('aria-expanded', 'true');
     if (keyboard) focusChoice();
@@ -418,6 +423,7 @@
   }
   function clearDial() {
     if (pendingReveal) return;
+    if (releaseDialLayer) { releaseDialLayer(); releaseDialLayer = null; }
     generation++;
     var restoreFocus = keyboard && (dial.contains(document.activeElement) || document.activeElement === document.body);
     keyboard = false;
@@ -586,5 +592,4 @@
   window.addEventListener('hashchange', clearDial);
   window.addEventListener('resize', function () { clearDial(); fitBar(); });
   window.addEventListener('blur', clearDial);
-  document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') clearDial(); });
 })();

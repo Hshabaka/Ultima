@@ -367,6 +367,7 @@
        Scope options are read from the live Home tabs, so a renamed tab
        renames itself here. */
     var scope = 'all', group = 'none', completed = 'show', openMenu = null;
+    var releaseMenuLayer = null;   /* B22: Escape stack entry while the filter list is open */
     /* Chip names stay short (All, Group, Done); the drop list keeps the full wording. */
     function filterGroups() {
       return [
@@ -385,6 +386,13 @@
       else completed = value;
     }
     function drawFilters() {
+      if (openMenu && !releaseMenuLayer) {
+        releaseMenuLayer = U.layers.push(function () {
+          openMenu = null; drawFilters();
+          var scopeButton = filters.querySelector('[aria-haspopup]');
+          if (scopeButton) scopeButton.focus();
+        }, { isOpen: function () { return !!openMenu && seq === U._renderSeq; } });
+      } else if (!openMenu && releaseMenuLayer) { releaseMenuLayer(); releaseMenuLayer = null; }
       filters.textContent = '';
       filterGroups().forEach(function (g) {
         var cur = g.opts.filter(function (o) { return o.key === g.value; })[0] || g.opts[0];
@@ -453,13 +461,6 @@
       if (!openMenu) return;
       if (e.target && e.target.closest && e.target.closest('.srchfilters, .srchmenu')) return;
       openMenu = null; drawFilters();
-    }, sig);
-    document.addEventListener('keydown', function (e) {
-      if (seq !== U._renderSeq) { retire(); return; }
-      if (e.key !== 'Escape' || !openMenu) return;
-      openMenu = null; drawFilters();
-      var scopeButton = filters.querySelector('[aria-haspopup]');
-      if (scopeButton) scopeButton.focus();
     }, sig);
     drawFilters();
     function draw() {
@@ -539,7 +540,7 @@
        retire with the render too; without AbortController they stay
        property assignments, overwritten by the next render as before. */
     function onInput() { limit = PAGE; saveQuery(); clearTimeout(t); t = setTimeout(draw, 100); }
-    function onKeydown(e) { if (e.key === 'Enter') remember(inp.value); if (e.key === 'Escape') { inp.value = ''; limit = PAGE; saveQuery(); clearTimeout(t); draw(); } }
+    function onKeydown(e) { if (e.key === 'Enter') remember(inp.value); if (e.key === 'Escape' && !e.repeat) { inp.value = ''; limit = PAGE; saveQuery(); clearTimeout(t); draw(); } }
     if (mine) {
       inp.addEventListener('input', onInput, sig);
       inp.addEventListener('keydown', onKeydown, sig);
