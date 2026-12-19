@@ -1,0 +1,70 @@
+/* Disposable profile using only static app bytes and synthetic fixtures. */
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+const base=new URL(process.env.BASE),b=await chromium.launch({executablePath:'/usr/bin/google-chrome'});
+try{
+ const c=await b.newContext({serviceWorkers:'block',reducedMotion:'reduce',viewport:{width:Number(process.env.WIDTH)||1280,height:820}});
+ await c.route('**/*',r=>new URL(r.request().url()).origin===base.origin&&r.request().method()==='GET'?r.continue():r.abort());
+ await c.addInitScript(()=>{localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.od.token',JSON.stringify({access:'synthetic',exp:Date.now()+3_600_000}));});
+ const a=await c.newPage(),q=await c.newPage(), go=(p,h)=>p.goto(new URL(h,base).href);
+ a.setDefaultTimeout(7000);q.setDefaultTimeout(7000);
+ await go(a,'');await a.locator('#signin.on').waitFor();
+ await a.evaluate(async()=>Ultima.tree.patch('add-note',{title:'Original demo title',fl:[{id:'old',name:'Old field',type:'text',value:'Original value'}]}));
+ await go(q,'#/h/nd');const row=q.locator('.oitem[data-id="add-note"]');const title=row.getByRole('textbox',{name:'Line',exact:true});assert.equal(await title.inputValue(),'Original demo title');
+ await a.evaluate(()=>Ultima.tree.change('add-note',n=>({title:'Later demo title',fl:n.fl.map(f=>({...f,value:'Later field value'}))})));
+ assert.equal(await title.inputValue(),'Original demo title');
+ await title.fill('Original demo title /');await q.getByRole('option',{name:'Text',exact:true}).click();
+ assert.equal(await q.evaluate(()=>Ultima.outline.flushAndCheck()),true);
+ const actual=await a.evaluate(async()=>{const n=JSON.parse(await Ultima.data.read('/nodes/add-note.json'));return {title:n.title,first:n.fl.find(f=>f.id==='old').value,fieldCount:n.fl.length};});
+ console.log(JSON.stringify(actual));
+ assert.deepEqual(actual,process.env.EXPECT_OLD?{title:'Original demo title',first:'Original value',fieldCount:2}:{title:'Later demo title',first:'Later field value',fieldCount:2});
+ if(!process.env.EXPECT_OLD){
+  await a.evaluate(async()=>{for(const n of ['append-own','append-overlap','append-cancel'])await Ultima.tree.patch(n,{title:'Starting title',fl:n==='append-cancel'?[{id:'prior',name:'Earlier field',type:'text',value:'Earlier value'}]:[]});});
+  await q.reload();
+  const line=id=>q.locator('.oitem[data-id="'+id+'"]').getByRole('textbox',{name:'Line',exact:true});
+  await line('append-own').fill('Intended title /');await q.getByRole('option',{name:'Text',exact:true}).click();
+  assert.equal(await q.evaluate(()=>Ultima.outline.flushAndCheck()),true);
+  const n=id=>a.evaluate(async id=>JSON.parse(await Ultima.data.read('/nodes/'+id+'.json')),id);
+  assert.equal((await n('append-own')).title,'Intended title');assert.equal((await n('append-own')).fl.length,1);
+  assert.equal(await line('append-overlap').inputValue(),'Starting title');
+  await a.evaluate(()=>Ultima.tree.patch('append-overlap',{title:'Different saved title'}));
+  await line('append-overlap').fill('Conflicting title /');await q.getByRole('option',{name:'Text',exact:true}).click();
+  assert.equal(await q.evaluate(()=>Ultima.outline.flushAndCheck()),false);
+  await q.getByText('The title changed in another tab. The new field was not saved.',{exact:true}).waitFor();
+  await q.locator('.oitem[data-id="append-overlap"]').getByRole('textbox',{name:'Field name'}).fill('Queued field name');
+  await q.locator('.oitem[data-id="append-overlap"]').getByRole('textbox',{name:'Field name'}).press('Tab');
+  await q.getByRole('button',{name:'Review title',exact:true}).click();
+  const dialog=q.getByRole('dialog',{name:'Review title before adding field'});
+  await dialog.getByText('Saved title: Different saved title Your pending title: Conflicting title',{exact:true}).waitFor();
+  if(process.env.SHOTS)await q.screenshot({path:process.env.SHOTS+'/stale-add-dialog-'+(process.env.WIDTH||'1280')+'.png',animations:'disabled'});
+  await a.evaluate(()=>Ultima.tree.patch('append-overlap',{title:'Newer again while reviewing'}));
+  const keep=dialog.getByRole('button',{name:'Keep saved title and add field',exact:true});
+  await keep.click(); assert.equal(await q.evaluate(()=>Ultima.outline.flushAndCheck()),false);
+  assert.equal((await n('append-overlap')).title,'Newer again while reviewing');assert.equal((await n('append-overlap')).fl,undefined);
+  await q.getByRole('button',{name:'Review title',exact:true}).click();
+  await dialog.getByText('Saved title: Newer again while reviewing Your pending title: Conflicting title',{exact:true}).waitFor();
+  await keep.click();assert.equal(await q.evaluate(()=>Ultima.outline.flushAndCheck()),true);
+  assert.equal((await n('append-overlap')).title,'Newer again while reviewing');
+  assert.equal((await n('append-overlap')).fl[0].name,'Queued field name');
+
+  await line('append-cancel').waitFor();assert.equal(await line('append-cancel').inputValue(),'Starting title');
+  await a.evaluate(()=>Ultima.tree.patch('append-cancel',{title:'Keep this saved title'}));
+  await line('append-cancel').fill('Pending alternative /');await q.getByRole('option',{name:'Text',exact:true}).click();
+  assert.equal(await q.evaluate(()=>Ultima.outline.flushAndCheck()),false);
+  const cancelRow=q.locator('.oitem[data-id="append-cancel"]');
+  const draft=cancelRow.locator('[data-inline-field]:not([data-inline-field="prior"])').getByRole('textbox',{name:'Field name'});
+  await draft.fill('Discard this field draft');await draft.press('Tab');
+  const prior=cancelRow.locator('[data-inline-field="prior"]').getByRole('textbox',{name:'Field value'});
+  await prior.fill('Keep this other edit');await prior.press('Tab');
+  await q.getByRole('button',{name:'Review title',exact:true}).click();await dialog.waitFor();
+  await q.keyboard.press('Escape');await dialog.waitFor({state:'hidden'});
+  assert.equal(await q.evaluate(()=>Ultima.outline.flushAndCheck()),false);
+  assert.equal((await n('append-cancel')).fl.length,1);
+  await q.getByRole('button',{name:'Review title',exact:true}).click();
+  await dialog.getByRole('button',{name:'Cancel and reopen',exact:true}).click();
+  assert.equal(await q.evaluate(()=>Ultima.outline.flushAndCheck()),true);
+  assert.equal((await n('append-cancel')).title,'Keep this saved title');assert.deepEqual((await n('append-cancel')).fl,[{id:'prior',name:'Earlier field',type:'text',value:'Keep this other edit'}]);
+  await draft.waitFor({state:'detached'});assert.equal(await line('append-cancel').inputValue(),'Keep this saved title');
+  console.log('Nonconflicting edit saved; both titles shown on conflict; stale review wrote nothing; fresh approval kept the saved title plus queued field name; cancel discarded only the new field draft.');
+ }
+}finally{await b.close();}
