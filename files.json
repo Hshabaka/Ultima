@@ -1,5 +1,5 @@
 {
- "v": "263a92c275",
+ "v": "528d912e11",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -78,7 +78,7 @@
   "js/format.js": "e2f57c68654c161e5bd179f63f0b427effc605877db1d161c84c015edfa11122",
   "js/graph.js": "bbf153e1b2d740b5f05f7d0db67300aea00c8d470d9a9bdecbdd5678a0336dd5",
   "js/guard.js": "2ec412b9b637a5aff96391e69b3051d3787e76ee523b3d53a4aa50ef0bdd3788",
-  "js/home-network-dock.js": "5ae69d0b92d9b8d8ee2c21e6ea6604d6e9fda5445029b75f09d3290b5a2171b8",
+  "js/home-network-dock.js": "ab543b4063f73e0c12c50a370d2cd1b34b624fc898fed4d9da0e82a7dc61d4bd",
   "js/home-tabs-view.js": "a85e337b43e52fa4ef59ba9b654ca47df4653bd9d5ee6aeefa6fd08374cf069b",
   "js/itempage.js": "f208510beba3d54a53d146425d4a2b37026325d5c0e265a0158642122e7033c4",
   "js/modal.js": "a3bb9906660c01d54cc50d641dc14519909d80343c1edf832f9ec0658a36d835",

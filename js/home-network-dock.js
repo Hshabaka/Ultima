@@ -172,25 +172,42 @@
         p.node.setAttribute('r',p.size.toFixed(2));
       });
     }
-    var raf=0;
+    /* C15: the loop runs only while Home is actually on show — signed in,
+       tab visible, window focused, no keyboard (body.kbopen hides the bar),
+       no dialog (#sets) or account popover (#pop) over it, dial closed.
+       Every other state cancels the frame instead of spinning rAF doing
+       nothing; the observers below wake it again when the state clears.
+       Pausing freezes the phase (origin shifts by the paused span on
+       resume) so motion continues smoothly instead of jumping ahead.
+       The static first paint and reduced-motion stillness are unchanged. */
+    var raf=0, pausedAt=0;
     function visible() {
-      return graph.isConnected && !networkMotion.matches && !document.hidden && trigger.getAttribute('aria-expanded')!=='true';
+      var sets=document.getElementById('sets'), pop=document.getElementById('pop');
+      return graph.isConnected && !networkMotion.matches && !document.hidden &&
+        (!document.hasFocus || document.hasFocus()) && U.session.signedIn() &&
+        !document.body.classList.contains('kbopen') &&
+        !(sets && !sets.hidden) && !(pop && !pop.hidden) &&
+        trigger.getAttribute('aria-expanded')!=='true';
     }
-    function pause() { cancelAnimationFrame(raf); raf=0; }
+    function pause() {
+      cancelAnimationFrame(raf); raf=0;
+      if (!pausedAt) pausedAt=performance.now();
+    }
     function resume() {
       if (!visible()) { pause(); return; }
+      if (pausedAt) { origin+=performance.now()-pausedAt; pausedAt=0; }
       if (!raf) raf=requestAnimationFrame(tick);
     }
     function tick(now) {
       raf=0;
-      if (!visible()) return;
-      if (now-lastTick>=30 && !document.body.classList.contains('kbopen')) {
+      if (!visible()) { pause(); return; }
+      if (now-lastTick>=30) {
         lastTick=now;paint((now-origin)/1000,false);
       }
       resume();
     }
     function reset() {
-      pause();next=0;epoch=0;origin=performance.now();lastTick=-100;
+      pause();next=0;epoch=0;origin=performance.now();lastTick=-100;pausedAt=0;
       paint(0,true);
       resume();
     }
@@ -202,6 +219,15 @@
   networkMotion.addEventListener('change',function () { if (restMotion) restMotion.reset(); });
   document.addEventListener('visibilitychange',syncRestMotion);
   window.addEventListener('pageshow',syncRestMotion);
+  window.addEventListener('focus',syncRestMotion);
+  /* C15 wake-ups: keyboard and dialog/popover state flip a class or the
+     hidden attribute; tick() is the backstop that stops within a frame,
+     these observers are what restart the loop when the state clears. */
+  new MutationObserver(syncRestMotion).observe(document.body, { attributes:true, attributeFilter:['class'] });
+  ['sets','pop'].forEach(function (id) {
+    var node=document.getElementById(id);
+    if (node) new MutationObserver(syncRestMotion).observe(node, { attributes:true, attributeFilter:['hidden'] });
+  });
   function activateNode(graph, route) {
     if (!graph) return;
     graph.querySelectorAll('[data-route]').forEach(function (branch) {
@@ -217,8 +243,10 @@
       var nextGraph = makeNetwork(visible);
       trigger.replaceChildren(nextGraph);
       dockGraph = nextGraph;
-      syncRestMotion();
     }
+    /* C15: sync even when the graph key is unchanged — sign-out can land
+       on the same routes, and the loop must still stop. */
+    syncRestMotion();
     activateNode(dockGraph, U.current);
   }
   function drawOpenGraph(entries) {
