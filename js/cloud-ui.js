@@ -294,21 +294,47 @@
       var current = parse(text);
       if (current && same(current.item, oldItem)) { current.item = newItem; return U.format.encode(current); }
     }).catch(function (e) { refused.push({ status: 'rejected', reason: e }); });
+    /* The device download follows even when a stored reference refused its
+       relink: throwing first left the old-name copy stale (and any duplicate
+       copy beside it) with no way to clean it up by retrying. Migrate and
+       clean first, then report the refusal; a retry redoes all of this
+       idempotently and leaves exactly one copy. */
+    var localError = null;
+    try { await migrateDownload(oldItem, newItem); } catch (e) { localError = e; }
     if (refused.length) throw refused[0].reason;
-    var local = await lookup(oldItem);
-    if (local) {
-      var who = account(oldItem.provider);
-      await serial(async function () {
-        var c = await caches.open(CACHE);
-        await c.put(cacheKey(newItem, who), new Response(await local.blob(), { headers: { 'X-Ultima-File': encodeURIComponent(JSON.stringify(newItem)), 'Content-Type': local.headers.get('Content-Type') || 'application/octet-stream' } }));
-      });
-    }
+    if (localError) throw localError;
+  }
+  /* Move this device's download to the renamed reference and delete every
+     other copy of the same file held for this account (a stale duplicate
+     under an old key must not survive a rename). The canonical key carries
+     the stable item id, so the common case is one entry rewritten in place;
+     the scan is what guarantees exactly one copy afterwards. */
+  async function migrateDownload(oldItem, newItem) {
+    var who = account(oldItem.provider);
+    if (!who || !('caches' in window) || !(await caches.has(CACHE))) return;
+    await serial(async function () {
+      var c = await caches.open(CACHE), target = cacheKey(newItem, who);
+      var prefix = '/__device-files/' + oldItem.provider + '/' + idPart(who) + '/';
+      var keys = await c.keys(), mine = [], kept = null;
+      for (var i = 0; i < keys.length; i++) {
+        if (new URL(keys[i].url).pathname.indexOf(prefix) === -1) continue;
+        var r = await c.match(keys[i]), held = null;
+        try { held = valid(JSON.parse(decodeURIComponent(r.headers.get('X-Ultima-File')))); } catch (e) { /* unreadable header: not provably this file, leave it */ }
+        if (!held || !same(held, oldItem)) continue;
+        mine.push(keys[i]);
+        if (keys[i].url === target) kept = r;
+        else if (!kept) kept = r;
+      }
+      if (!mine.length) return;
+      await c.put(target, new Response(await kept.blob(), { headers: { 'X-Ultima-File': encodeURIComponent(JSON.stringify(newItem)), 'Content-Type': kept.headers.get('Content-Type') || 'application/octet-stream' } }));
+      for (var j = 0; j < mine.length; j++) if (mine[j].url !== target) await c.delete(mine[j]);
+    });
   }
   /* Rename dialog: a wide field for the name and a narrow one beside it for the extension. The
      extension stays as it is unless it is edited on purpose. -> fresh reference or null */
   function renameAsk(item) {
     return new Promise(function (resolve) {
-      var body = el('div'), done = false;
+      var body = el('div'), done = false, pending = null;
       function finish(v) { if (done) return; done = true; resolve(v || null); }
       body.appendChild(el('p', 'The file is renamed in ' + names[item.provider] + ' too, and every link to it follows. The extension stays unless you change it.', 'cl-current'));
       var parts = U.cloudFiles.splitName(item.name);
@@ -327,17 +353,33 @@
       save.onclick = function () {
         var base = input.value.trim(), suffix = ext.value.trim().replace(/^\.+/, '').replace(/\s+/g, '');
         if (!base) { msg.textContent = 'Enter a file name.'; msg.hidden = false; return; }
+        var target = suffix ? base + '.' + suffix : base;
         save.disabled = true; cancel.disabled = true; msg.hidden = true;
-        U.cloudFiles.rename(item, suffix ? base + '.' + suffix : base).then(async function (fresh) {
-          await relink(item, fresh);
-          finish(fresh); U.modal.close();
-        }).catch(function (e) {
+        /* Once the cloud rename has landed, `pending` holds the fresh
+           reference: a relink failure is then a partial failure, and Retry
+           in this same dialog only redoes the relink (idempotent, exactly
+           one device copy) instead of renaming again from the stale
+           reference. Editing the name after a partial failure renames from
+           the fresh reference to the new target. */
+        (async function () {
+          if (!pending || pending.name !== target) pending = await U.cloudFiles.rename(pending || item, target);
+          await relink(item, pending);
+          finish(pending); U.modal.close();
+        })().catch(function (e) {
           save.disabled = false; cancel.disabled = false;
-          msg.textContent = reason(e, 'Could not rename this file. Try again.'); msg.hidden = false;
+          if (pending) {
+            save.textContent = 'Retry';
+            msg.textContent = 'Renamed in ' + names[item.provider] + ', but updating its links and download did not finish. Press Retry to finish. ' + reason(e, '');
+          } else {
+            msg.textContent = reason(e, 'Could not rename this file. Try again.');
+          }
+          msg.hidden = false;
         });
       };
       bar.appendChild(cancel); bar.appendChild(save); body.appendChild(bar);
-      U.modal.open('Rename file', body, { cls: 'cloud-panel', onClose: function () { finish(null); } });
+      /* Closing after a partial failure still reports the renamed reference,
+         so the row follows the cloud instead of showing the old name. */
+      U.modal.open('Rename file', body, { cls: 'cloud-panel', onClose: function () { finish(pending); } });
       input.focus(); input.select();
     });
   }
