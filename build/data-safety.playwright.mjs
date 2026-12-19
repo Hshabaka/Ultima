@@ -206,6 +206,38 @@ try {
   await a.getByRole('button', { name: 'Log out anyway' }).click();
   await a.getByRole('button', { name: 'Sign in, not connected' }).waitFor();
   assert.equal(await a.evaluate(async () => (await window.Ultima.store.logoutState()).recordings), 0);
+
+  const archived = await ctx.newPage();
+  await archived.goto(base);
+  await archived.locator('#signin.on').waitFor();
+  await archived.evaluate(() => window.Ultima.data.keepImportedAudio([{ nid: 'a05-copy', data: 'data:audio/webm;base64,AQID' }]));
+  const oldReview = await archived.evaluate(() => window.Ultima.store.logoutState());
+  assert.equal(oldReview.imported, 1);
+  await archived.evaluate(() => window.Ultima.data.keepImportedAudio([{ nid: 'a05-copy', data: 'data:audio/webm;base64,BAUG' }]));
+  const checked = await archived.evaluate(key => window.Ultima.store.logoutState(key), oldReview.key);
+  assert.equal(checked.cleared, false);
+  assert.equal(checked.imported, 2);
+  const logOut = async () => {
+    await archived.locator('#signin').click();
+    await archived.getByRole('button', { name: 'Settings', exact: true }).click();
+    await archived.getByRole('button', { name: 'Log out', exact: true }).click();
+    await archived.getByRole('heading', { name: 'Download imported recordings before logging out?' }).waitFor();
+  };
+  await logOut();
+  if (process.env.A05_SHOTS) await archived.screenshot({ path: process.env.A05_SHOTS + '/ultima-a05-logout-warning.png' });
+  await archived.getByRole('button', { name: 'Stay logged in', exact: true }).click();
+  assert.equal((await archived.evaluate(() => window.Ultima.data.importedAudio())).length, 2);
+  await logOut();
+  const downloaded = archived.waitForEvent('download');
+  await archived.getByRole('button', { name: 'Download and stay logged in' }).click();
+  assert.match((await downloaded).suggestedFilename(), /^ultima-imported-recordings-/);
+  await archived.locator('#signin.on').waitFor();
+  assert.equal((await archived.evaluate(() => window.Ultima.data.importedAudio())).length, 2);
+  await logOut();
+  await archived.getByRole('button', { name: 'Log out without downloading copies' }).click();
+  await archived.getByRole('button', { name: 'Sign in, not connected' }).waitFor();
+  assert.deepEqual(await archived.evaluate(() => window.Ultima.data.importedAudio()), []);
+  console.log('A05 sign-out: stale acknowledgment refused, Cancel and Download keep copies, explicit sign-out clears them.');
   await ctx.close();
   console.log('Data safety passed: cross-tab node/tag updates, first-upload deletion, atomic logout recheck and recording warning.');
 } finally { await browser.close(); }

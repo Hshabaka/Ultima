@@ -20,6 +20,16 @@ function makeApp({ records = [], queue = [] } = {}) {
   const files = new Map(records.map(r => [r.key, clone(r)]));
   const waiting = queue.map((q, i) => ({ id: i + 1, ...clone(q) }));
   const metas = new Map();
+  function keepAudio(items) {
+    const copies = metas.get('imported.audio') || [];
+    let added = 0, same = 0;
+    for (const item of items) {
+      if ([...copies, ...waiting].some(x => x.nid === item.nid && x.data === item.data)) same++;
+      else { copies.push(clone(item)); added++; }
+    }
+    metas.set('imported.audio', copies);
+    return { added, same };
+  }
   const Ultima = {
     el: () => { throw new Error('no DOM in this test'); },
     store: {
@@ -40,9 +50,10 @@ function makeApp({ records = [], queue = [] } = {}) {
           else files.set(key, { ...clone(record), key });
         }
         metas.set('replace.recovery', clone(out.recovery));
-        for (const item of out.queue) waiting.push({ ...clone(item), id: waiting.length + 1 });
-        return out.result;
+        const sound = keepAudio(out.audio);
+        return { ...out.result, queueAdded: sound.added, queueSame: sound.same };
       },
+      keepImportedAudio: async items => keepAudio(items),
       dirty: async () => [...files.values()].filter(r => r.dirty).map(clone),
       counts: async () => ({ waiting: 0, conflicts: 0 }),
       getMeta: async k => clone(metas.get(k)),

@@ -14,6 +14,16 @@ function makeApp({ records = [], queue = [], signedIn = true } = {}) {
   const files = new Map(records.map(r => [r.key, clone(r)]));
   const waiting = queue.map((q, i) => ({ id: i + 1, ...clone(q) }));
   const metas = new Map();
+  function keepAudio(items) {
+    const copies = metas.get('imported.audio') || [];
+    let added = 0, same = 0;
+    for (const item of items) {
+      if ([...copies, ...waiting].some(x => x.nid === item.nid && x.data === item.data)) same++;
+      else { copies.push(clone(item)); added++; }
+    }
+    metas.set('imported.audio', copies);
+    return { added, same };
+  }
   const Ultima = {
     el: () => { throw new Error('no DOM in this test'); },
     store: {
@@ -34,9 +44,10 @@ function makeApp({ records = [], queue = [], signedIn = true } = {}) {
           else files.set(key, { ...clone(record), key });
         }
         metas.set('replace.recovery', clone(out.recovery));
-        for (const item of out.queue) waiting.push({ ...clone(item), id: waiting.length + 1 });
-        return out.result;
+        const sound = keepAudio(out.audio);
+        return { ...out.result, queueAdded: sound.added, queueSame: sound.same };
       },
+      keepImportedAudio: async items => keepAudio(items),
       dirty: async () => [...files.values()].filter(r => r.dirty).map(clone),
       counts: async () => ({ waiting: 0, conflicts: 0 }),
       getMeta: async k => clone(metas.get(k)),
@@ -137,7 +148,7 @@ test('raw backup: 65,534 and 65,535 archive entries round-trip; 65,536 cannot re
   assert.match(status.textContent, /^Export failed: Too many files for one export zip/);
 });
 
-test('restore round-trip: raw export into an empty store reproduces every file and the waiting recording', async () => {
+test('restore round-trip: raw export restores library files and preserves audio separately', async () => {
   const fx = fixture();
   const a = makeApp(fx);
   const built = a.U.backup.build('raw', await a.U.data.snapshot(), new Date(2026, 11, 12, 21, 0));
@@ -152,16 +163,18 @@ test('restore round-trip: raw export into an empty store reproduces every file a
   assert.equal(plan.add.length, imported.files.length);
   const report = await b.U.backup.applyImport(imported, 'merge', b.U.data, plan);
   assert.equal(report.added, imported.files.length);
-  assert.equal(report.queueAdded, 1);
-  assert.deepEqual(liveMap(b.files), liveMap(a.files), 'files identical after restore');
-  assert.deepEqual(b.waiting.map(q => [q.nid, q.data]), fx.queue.map(q => [q.nid, q.data]));
+  assert.equal(report.queueAdded, 2);
+  const expected = liveMap(a.files); delete expected['/records/legacy1.webm'];
+  assert.deepEqual(liveMap(b.files), expected, 'library files identical after restore');
+  assert.deepEqual(b.waiting, [], 'no archive audio enters the upload queue');
+  assert.deepEqual((await b.U.data.importedAudio()).map(q => q.nid).sort(), ['legacy1', 'recqueue']);
   assert.ok(![...b.files.keys()].includes('/nodes/gone1.json'), 'pending deletion stays deleted');
 
   /* importing the same export again is a no-op merge */
   const again = await b.U.backup.applyImport(imported, 'merge', b.U.data,
     b.U.backup.planImport(imported, await b.U.data.snapshot()));
   assert.equal(again.same, imported.files.length);
-  assert.equal(again.queueSame, 1);
+  assert.equal(again.queueSame, 2);
 });
 
 test('full export: one zip carries raw + markdown and imports from the raw half', async () => {
@@ -174,7 +187,8 @@ test('full export: one zip carries raw + markdown and imports from the raw half'
   const imported = a.U.backup.parseImport(built.bytes);
   const b = makeApp();
   await b.U.backup.applyImport(imported, 'merge', b.U.data, b.U.backup.planImport(imported, await b.U.data.snapshot()));
-  assert.deepEqual(liveMap(b.files), liveMap(a.files));
+  const expected = liveMap(a.files); delete expected['/records/legacy1.webm'];
+  assert.deepEqual(liveMap(b.files), expected);
 });
 
 test('markdown export: tree, checkboxes, tags, dates, media and recordings as files, cloud audio named not faked', async () => {
@@ -287,7 +301,7 @@ test('signed out: snapshot (read/export) works, restore (import/edit) refuses', 
   const built = out.U.backup.build('full', snapshot, new Date(2026, 11, 12));
   assert.ok(built.bytes.length > 0);
   await assert.rejects(() => out.U.data.restore('/nodes/task1.json', '{}', 'merge'), /Sign in before editing/);
-  await assert.rejects(() => out.U.data.restoreQueue({ nid: 'x', data: 'data:audio/webm;base64,AA==' }), /Sign in before importing/);
+  await assert.rejects(() => out.U.data.keepImportedAudio([{ nid: 'x', data: 'data:audio/webm;base64,AA==' }]), /Sign in before importing/);
 });
 
 test('auto snapshots: retention keeps newest five, exports never nest snapshots', async () => {
@@ -316,4 +330,24 @@ test('export with fetched cloud recordings carries them under recordings/', asyn
   assert.deepEqual([...built.manifest.recordings.map(r => r.entry)], ['recordings/reccloud.webm']);
   const imported = app.U.backup.parseImport(built.bytes);
   assert.ok(imported.files.length > 0, 'full export still imports from its raw half');
+});
+
+test('recording manifest binds size and checksum; legacy ZIP integrity still accepted', () => {
+  const { U } = makeApp();
+  const pack = U.backup.build('raw', { files: [], queue: [] }, new Date(2026, 11, 18),
+    { recordings: [{ id: 'demo', bytes: new Uint8Array([1, 2, 3]) }] });
+  const detail = pack.manifest.recordings[0];
+  assert.equal(detail.size, 3);
+  assert.match(detail.crc32, /^[a-f0-9]{8}$/);
+  const entries = U.zip.read(pack.bytes).map(({ name, data }) => ({ name, data }));
+  const manifest = entries.find(e => e.name === 'ultima-export.json');
+  const recording = entries.find(e => e.name === detail.entry);
+  recording.data = new Uint8Array([9, 2, 3]); // new valid ZIP CRC, different audio from manifest
+  assert.throws(() => U.backup.parseImport(U.zip.write(entries)), /corrupt or incomplete.*recording/);
+  recording.data = new Uint8Array([1, 2]);
+  assert.throws(() => U.backup.parseImport(U.zip.write(entries)), /corrupt or incomplete.*recording/);
+  recording.data = new Uint8Array([1, 2, 3]);
+  delete detail.size; delete detail.crc32;
+  manifest.data = new TextEncoder().encode(J(pack.manifest));
+  assert.equal(U.backup.parseImport(U.zip.write(entries)).queue.length, 1);
 });
