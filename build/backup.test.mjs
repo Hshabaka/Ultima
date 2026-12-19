@@ -10,7 +10,7 @@ const J = o => JSON.stringify(o);
 
 /* One app instance (zip + guard + sync + backup) over a fake device store, the same
    wiring index.html uses, so the round-trip runs through the real data API. */
-function makeApp({ records = [], queue = [], signedIn = true } = {}) {
+function makeApp({ records = [], queue = [], signedIn = true, testImportLimit } = {}) {
   const files = new Map(records.map(r => [r.key, clone(r)]));
   const waiting = queue.map((q, i) => ({ id: i + 1, ...clone(q) }));
   const metas = new Map();
@@ -63,7 +63,12 @@ function makeApp({ records = [], queue = [], signedIn = true } = {}) {
     document: { activeElement: null, addEventListener() {} },
     setTimeout: () => 0, clearTimeout: () => {}
   };
-  for (const name of ['zip', 'format', 'guard', 'sync', 'backup']) runInNewContext(script(name), ctx);
+  for (const name of ['zip', 'format', 'guard', 'sync', 'backup']) {
+    const source = script(name);
+    const limit = 'var IMPORT_BYTES = 512 * 1024 * 1024;';
+    if (name === 'backup' && testImportLimit !== undefined) assert.ok(source.includes(limit));
+    runInNewContext(name === 'backup' && testImportLimit !== undefined ? source.replace(limit, `var IMPORT_BYTES = ${testImportLimit};`) : source, ctx);
+  }
   return { U: Ultima, files, waiting };
 }
 
@@ -127,6 +132,36 @@ test('zip: crc32 known value, unicode round-trip, foreign bytes refused', () => 
   assert.throws(() => U.zip.read(new TextEncoder().encode('not a zip at all, really')), /not a zip/);
   const evil = U.zip.write([{ name: '../evil.json', data: new Uint8Array([1]) }]);
   assert.throws(() => U.zip.read(evil), /unsafe file name/);
+});
+
+test('D02: preflight preserves full-export compatibility and reads only the manifest before oversized refusal', () => {
+  const { U } = makeApp();
+  const nodeFile = node('d02', { title: 'A normal test page' });
+  const source = { files: [nodeFile], queue: [{ nid: 'd02', data: dataUrl('audio/webm', [1, 2, 3]) }] };
+  const extra = { recordings: [{ id: 'd02-second', mime: 'audio/webm', bytes: new Uint8Array([7, 8, 9, 10]) }] };
+  const pack = U.backup.build('full', source, new Date(2026, 11, 19), extra);
+  const restorable = pack.manifest.raw.files[0].size + pack.manifest.raw.queue[0].size + pack.manifest.recordings[0].size;
+  const all = Array.from(U.zip.inspect(pack.bytes).entries);
+  assert.ok(all.some(e => e.name.startsWith('markdown/')));
+  assert.ok(all.reduce((sum, e) => sum + e.size, 0) > restorable);
+  for (const limit of [restorable - 1, restorable]) {
+    const { U: A } = makeApp({ testImportLimit: limit });
+    const inspect = A.zip.inspect, accessed = [];
+    A.zip.inspect = input => {
+      const archive = inspect(input), data = archive.data;
+      archive.data = e => { accessed.push(e.name); return data(e); };
+      return archive;
+    };
+    if (limit < restorable) {
+      assert.throws(() => A.backup.parseImport(pack.bytes), /too large to import safely.*Nothing was imported/);
+      assert.deepEqual(accessed, ['ultima-export.json']);
+    } else {
+      const got = A.backup.parseImport(pack.bytes);
+      assert.equal(got.files[0].content, nodeFile.content);
+      assert.deepEqual(Array.from(got.queue, q => q.nid), ['d02','d02-second']);
+      assert.ok(accessed.some(e => e.startsWith('markdown/')), 'ignored Markdown still has its ZIP checksum checked');
+    }
+  }
 });
 
 test('raw backup: 65,534 and 65,535 archive entries round-trip; 65,536 cannot report a download', async () => {
