@@ -687,6 +687,16 @@
         await U.modal.ask('Finish your recording first', 'Stop the recording before you log out.', [{ label: 'OK', value: true }], true);
         return;
       }
+      /* E08: a kept Outline draft never survives log out; say so before it goes. */
+      var keptDrafts = 0;
+      try { keptDrafts = Object.keys(localStorage).filter(function (k) { return k.indexOf('ultima.outlineDraft.v1.') === 0; }).length; } catch (e) { /* unreadable */ }
+      if (keptDrafts) {
+        var draftChoice = await U.modal.ask('Outline draft on this device',
+          keptDrafts + (keptDrafts === 1 ? ' Outline draft is' : ' Outline drafts are') +
+            ' kept on this device and will be removed when you log out. Review or restore the draft first, or log out and discard it.',
+          [{ label: 'Stay logged in', value: 'stay', primary: true }, { label: 'Log out and discard draft', value: 'out' }], 'stay');
+        if (draftChoice !== 'out') return;
+      }
       await U.sync.running;
       await U.audio.idle();
       var state = await U.store.logoutState();

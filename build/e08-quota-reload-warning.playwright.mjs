@@ -61,7 +61,9 @@ try {
   if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/e08-quota-outstanding.png',animations:'disabled'});
   await reject('First rejected');await retry.click();
   await p.waitForFunction(async()=>JSON.parse(await Ultima.data.read('/nodes/e08-one.json')).title==='First rejected');
-  await warn.waitFor(); await reload(true);
+  await warn.waitFor();
+  await p.locator('#draftmsg').getByText('An Outline draft is kept on this device.',{exact:true}).waitFor();
+  await reload(true);
   assert.equal(await two.inputValue(),'Second rejected');assert.equal(await saved('e08-two'),'Saved two');
   await p.evaluate(()=>Ultima.tree.patch('e08-two',{title:'Newer saved title'}));
   await reject('Second rejected');await retry.click();
@@ -82,5 +84,8 @@ try {
   await reject('Leave discards this','QuotaExceededError');await one.fill('Leave discards this');await one.blur();await warn.waitFor();
   stay=false;const before=dialogs.length;await p.reload();await one.waitFor();
   assert.equal(dialogs.length,before+1);assert.equal(dialogs.at(-1),'beforeunload');assert.equal(await one.inputValue(),'Stay then recover');
-  console.log('E08 warning: no prompt for clean or non-quota state; two rejected edits warned, saving one kept protection for the other, discard/success cleared it, and explicit Leave did not retain the draft.');
+  /* The published warning still guards leaving; the text is now also kept as a
+     local draft (previewed, never auto-applied) instead of being lost. */
+  await p.locator('#draftmsg').getByRole('button',{name:'Review draft: Leave discards this'}).waitFor();
+  console.log('E08 warning: no prompt for clean or non-quota state; two rejected edits warned, saving one kept protection for the other, discard/success cleared it, and explicit Leave kept a previewable local draft.');
 } finally { await browser.close(); }

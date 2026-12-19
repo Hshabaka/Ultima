@@ -48,6 +48,13 @@
     },
     /* Forget the sign-in on this device. One store (id) or all of them. */
     logout: async function (id) {
+      /* E08: no readable Outline draft survives sign-out or an account switch. */
+      try {
+        Object.keys(localStorage).forEach(function (k) {
+          if (k.indexOf('ultima.outlineDraft.v1.') === 0) localStorage.removeItem(k);
+        });
+      } catch (e) { /* storage unavailable: nothing readable */ }
+      if (U.outline && U.outline.clearDrafts) U.outline.clearDrafts();
       var rs = id ? [U.session.get(id)] : list.slice();
       await Promise.all(rs.filter(Boolean).map(function (r) { return r.auth.logout(); }));
     }

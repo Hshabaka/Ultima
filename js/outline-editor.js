@@ -552,6 +552,179 @@
     if (needed) window.addEventListener('beforeunload', warnBeforeLeavingQuota);
     else window.removeEventListener('beforeunload', warnBeforeLeavingQuota);
   }
+
+  /* E08: Outline text only. When storage refuses a title save for quota, keep
+     that text as a local draft on this device -- but only claim it is
+     recoverable after the local write is read back and verified. Drafts are
+     bound to the signed-in account identity (stable id/email, never the
+     token, so same-account renewal keeps them); a different account, a
+     sign-out, or no stable identity leaves no readable draft. They are never
+     synced and never applied without an explicit preview. */
+  var DRAFT_PREFIX = 'ultima.outlineDraft.v1.';
+  var unkeptDrafts = new Map();   // id -> draft that could not be kept locally (copy it now)
+  function draftAccountKey() {
+    if (!U.session || !U.session.signedIn()) return null;
+    var parts = U.session.active().map(function (r) {
+      var who = r.auth.identity && r.auth.identity();
+      var id = who && (who.id || who.email);
+      return id ? [r.id, String(id)] : null;
+    });
+    if (!parts.length || parts.some(function (part) { return !part; })) return null;
+    return JSON.stringify(parts.sort());
+  }
+  function draftKeys() {
+    var keys = [];
+    try {
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (k && k.indexOf(DRAFT_PREFIX) === 0) keys.push(k);
+      }
+    } catch (e) { /* storage unavailable: no readable draft */ }
+    return keys;
+  }
+  function listDrafts() {
+    var account = draftAccountKey(), drafts = [];
+    draftKeys().forEach(function (k) {
+      var d = null;
+      try { d = JSON.parse(localStorage.getItem(k)); } catch (e) { /* invalid draft below */ }
+      if (!d || d.v !== 1 || typeof d.id !== 'string' || typeof d.text !== 'string' || !account || d.account !== account) {
+        try { localStorage.removeItem(k); } catch (e) { /* already unreadable */ }
+        return;
+      }
+      drafts.push(d);
+    });
+    return drafts.sort(function (a, b) { return (a.at || 0) - (b.at || 0); });
+  }
+  function keepDraft(meta) {
+    if (!meta || typeof meta.text !== 'string' || (meta.baseKnown && meta.text === meta.base)) return 'kept';
+    var account = draftAccountKey();
+    var draft = { v: 1, id: meta.id, base: meta.baseKnown ? meta.base : null, baseKnown: !!meta.baseKnown,
+      text: meta.text, account: account, at: Date.now() };
+    if (account) {
+      try {
+        var raw = JSON.stringify(draft);
+        localStorage.setItem(DRAFT_PREFIX + meta.id, raw);
+        var back = JSON.parse(localStorage.getItem(DRAFT_PREFIX + meta.id));
+        if (back && back.text === meta.text && back.account === account) {
+          unkeptDrafts.delete(meta.id);
+          refreshDraftBanner();
+          return 'kept';
+        }
+      } catch (e) { /* no room locally: fall through to the copy offer */ }
+    }
+    unkeptDrafts.set(meta.id, draft);
+    return account ? 'unkept-room' : 'unkept-account';
+  }
+  function removeDraft(id, text) {
+    var unkept = unkeptDrafts.get(id);
+    if (unkept && (text === undefined || unkept.text === text)) unkeptDrafts.delete(id);
+    try {
+      var raw = localStorage.getItem(DRAFT_PREFIX + id);
+      if (raw && (text === undefined || JSON.parse(raw).text === text)) localStorage.removeItem(DRAFT_PREFIX + id);
+    } catch (e) { /* nothing readable to remove */ }
+    refreshDraftBanner();
+  }
+  function clearAllDrafts() {
+    unkeptDrafts.clear();
+    draftKeys().forEach(function (k) { try { localStorage.removeItem(k); } catch (e) { /* ignore */ } });
+    refreshDraftBanner();
+  }
+  function draftSaved(job) {
+    if (job && job.outlineDraft) removeDraft(job.outlineDraft.id, job.outlineDraft.text);
+  }
+  function discardDraft(draft) {
+    removeDraft(draft.id, draft.text);
+    failures.forEach(function (lane, key) {
+      lane.jobs = lane.jobs.filter(function (job) {
+        return !(job.outlineDraft && job.outlineDraft.id === draft.id && job.outlineDraft.text === draft.text);
+      });
+      if (!lane.jobs.length && !lane.running) failures.delete(key);
+    });
+    saveMsg();
+  }
+  async function copyDraftText(text, btn) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch (e) {
+      var ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); } catch (err) { /* user can still select the preview text */ }
+      ta.remove();
+    }
+    if (btn) btn.textContent = 'Copied';
+  }
+  async function reviewDraft(draft) {
+    var current = null;
+    try { current = (await U.tree.load()).get(draft.id); } catch (e) { /* preview still offers copy/discard */ }
+    if (current && current.deleted) current = null;
+    var saved = current ? current.title : null;
+    var newer = !!current && draft.baseKnown && saved !== draft.base && saved !== draft.text;
+    var detail = (current ? 'Saved text: ' + (saved || '(untitled)') : 'This line is no longer saved on this device.') +
+      '\nDraft text: ' + (draft.text || '(untitled)') +
+      (newer ? '\nThe saved text changed after this draft was kept, so the draft will not replace it. Copy it if you still need it.' : '') +
+      (!current ? '\nThe draft cannot be restored to a missing line. Copy it if you still need it.' : '');
+    var choices = [{ label: 'Keep for later', value: 'keep' }, { label: 'Copy draft text', value: 'copy' },
+      { label: 'Discard draft', value: 'discard' }];
+    if (current && !newer) choices.push({ label: 'Restore draft', value: 'restore', primary: true });
+    var answer = await U.modal.ask('Review Outline draft', detail, choices, 'keep', 'outline-draft-review');
+    if (answer === 'copy') { await copyDraftText(draft.text); return; }
+    if (answer === 'discard') { discardDraft(draft); return; }
+    if (answer !== 'restore' || !current) return;
+    if (saved === draft.text) { removeDraft(draft.id, draft.text); return; }
+    var expected = draft.baseKnown ? draft.base : saved;
+    try {
+      var done = await U.tree.change(draft.id, function (latest) {
+        if (latest.title === draft.text) return;
+        if (latest.title !== expected) throw new Error('The saved text changed. The draft was kept and nothing was replaced.');
+        return { title: draft.text };
+      });
+      if (!done) throw new Error('This line is no longer available. The draft was kept.');
+      removeDraft(draft.id, draft.text);
+      if (U.refresh) U.refresh();
+    } catch (e) {
+      if (e && e.name === 'QuotaExceededError') keepDraft(draft);
+      await U.modal.ask('Draft not restored',
+        (e && e.name === 'QuotaExceededError'
+          ? 'Browser storage is still full. The draft is kept on this device; free space, then review it again.'
+          : String(e && e.message || 'The draft was kept and nothing was replaced.')),
+        [{ label: 'OK', value: true, primary: true }], true);
+      refreshDraftBanner();
+    }
+  }
+  function refreshDraftBanner() {
+    var drafts = listDrafts();
+    var m = document.getElementById('draftmsg');
+    if (!drafts.length) { if (m) m.remove(); return; }
+    if (!m) {
+      m = U.el('div', null, 'upd');
+      m.id = 'draftmsg';
+      m.setAttribute('role', 'status');
+      document.body.appendChild(m);
+    }
+    m.textContent = '';
+    m.appendChild(U.el('span', drafts.length === 1
+      ? 'An Outline draft is kept on this device.'
+      : drafts.length + ' Outline drafts are kept on this device.'));
+    drafts.forEach(function (draft) {
+      var review = U.el('button', 'Review draft');
+      review.type = 'button';
+      review.setAttribute('aria-label', 'Review draft: ' + draft.text);
+      review.addEventListener('click', function () { reviewDraft(draft); });
+      m.appendChild(review);
+      var discard = U.el('button', 'Discard draft');
+      discard.type = 'button';
+      discard.setAttribute('aria-label', 'Discard draft: ' + draft.text);
+      discard.addEventListener('click', function () { discardDraft(draft); });
+      m.appendChild(discard);
+    });
+  }
+  /* Another tab signing out or switching account must not leave a readable
+     draft here; same-account renewal (new token, same identity) keeps it.
+     A draft kept in another tab also appears here without a reload. */
+  addEventListener('storage', function (e) {
+    if (!e.key || e.key.indexOf(DRAFT_PREFIX) === 0 || /\.(token|account)$/.test(e.key)) refreshDraftBanner();
+  });
   function saveMsg() {
     syncQuotaLeaveGuard();
     var m = document.getElementById('savemsg');
@@ -562,17 +735,30 @@
       m.setAttribute('role', 'status');
       document.body.appendChild(m);
     }
-    var count = 0, ready = false, note = '', reviewing = false;
+    var count = 0, ready = false, note = '', reviewing = false, draftKept = false, draftUnkept = [];
     failures.forEach(function (lane) {
       count += lane.jobs.length;
       reviewing = reviewing || lane.reviewing;
       ready = ready || (!lane.running && !lane.review);
       if (lane.note) note = lane.note;
+      lane.jobs.forEach(function (job) {
+        if (job.draftState === 'kept') draftKept = true;
+        if (job.draftState && job.draftState.indexOf('unkept') === 0 && job.outlineDraft) draftUnkept.push(job.outlineDraft);
+      });
     });
     m.hidden = !!reviewing;
     if (reviewing) return;
     m.textContent = '';
-    m.appendChild(U.el('span', note || (quotaLeaveGuard ? 'Browser storage is full. Stay on this tab, copy your changes or free space and retry.' : count + (count === 1 ? ' change not saved.' : ' changes not saved.'))));
+    var unkeptNoRoom = failures.size && Array.from(failures.values()).some(function (lane) {
+      return lane.jobs.some(function (job) { return job.draftState === 'unkept-room'; });
+    });
+    m.appendChild(U.el('span', note || (draftUnkept.length
+      ? (unkeptNoRoom
+        ? 'Browser storage is full and there is no room to keep a draft on this device. Copy your text now or save it manually \u2014 it will not be recoverable after you leave this tab.'
+        : 'Browser storage is full and this text could not be kept as a draft on this device. Copy your text now or save it manually \u2014 it will not be recoverable after you leave this tab.')
+      : draftKept
+        ? 'Browser storage is full. Your Outline text is kept on this device as a draft \u2014 free space and Retry, or review the draft later on this device.'
+        : quotaLeaveGuard ? 'Browser storage is full. Stay on this tab, copy your changes or free space and retry.' : count + (count === 1 ? ' change not saved.' : ' changes not saved.'))));
     if (ready) {
       var b = U.el('button', 'Retry');
       b.type = 'button';
@@ -584,6 +770,18 @@
       });
       m.appendChild(b);
     }
+    draftUnkept.forEach(function (draft) {
+      var copy = U.el('button', 'Copy text');
+      copy.type = 'button';
+      copy.setAttribute('aria-label', 'Copy draft text: ' + draft.text);
+      copy.addEventListener('click', function () { copyDraftText(draft.text, copy); });
+      m.appendChild(copy);
+      var discard = U.el('button', 'Discard');
+      discard.type = 'button';
+      discard.setAttribute('aria-label', 'Discard draft: ' + draft.text);
+      discard.addEventListener('click', function () { discardDraft(draft); });
+      m.appendChild(discard);
+    });
     failures.forEach(function (lane, key) {
       if (lane.running || !lane.review) return;
       var btn = U.el('button', 'Review title');
@@ -596,7 +794,9 @@
         lane.running = lane.reviewing = false;
         if (!resume) { saveMsg(); return; }
         if (resume === 'cancel') {
-          var dropped = lane.jobs.shift().inlineField;
+          var droppedJob = lane.jobs.shift();
+          draftSaved(droppedJob);
+          var dropped = droppedJob.inlineField;
           if (dropped !== undefined) lane.jobs = lane.jobs.filter(function (job) { return job.inlineField !== dropped; });
         }
         lane.review = null;
@@ -617,7 +817,10 @@
     var err = lastSaveError;
     lane.note = err && (err.kind === 'format' || err.kind === 'inline-field-state') ? err.message : '';
     lane.review = err && err.review;
-    if (err && err.name === 'QuotaExceededError') quotaRejected.add(job);
+    if (err && err.name === 'QuotaExceededError') {
+      quotaRejected.add(job);
+      if (job && job.outlineDraft) job.draftState = keepDraft(job.outlineDraft);
+    }
   }
   function restartLane(key, lane) {
     lane.running = true;
@@ -625,7 +828,7 @@
       try {
         while (lane.jobs.length) {
           if (!await trySave(lane.jobs[0])) { recordLaneError(lane, lane.jobs[0]); return; }
-          lane.jobs.shift();
+          draftSaved(lane.jobs.shift());
         }
         failures.delete(key);
         if (!failures.size && !document.activeElement?.matches('input, textarea, [contenteditable=true]')) U.refresh();
@@ -657,11 +860,11 @@
       /* A fresh date edit is an explicit retry. Drain in order so an older
          failed edit cannot run after the newer one or affect a different page. */
       if (lane && retryPending && !lane.running && !lane.review) {
-        while (lane.jobs.length && await trySave(lane.jobs[0])) lane.jobs.shift();
+        while (lane.jobs.length && await trySave(lane.jobs[0])) draftSaved(lane.jobs.shift());
         if (lane.jobs.length) recordLaneError(lane, lane.jobs[0]);
         if (!lane.jobs.length) { failures.delete(key); saveMsg(); lane = null; }
       }
-      if (!lane && await trySave(fn)) return true;
+      if (!lane && await trySave(fn)) { draftSaved(fn); return true; }
       if (!lane) { lane = { jobs: [], running: false }; recordLaneError(lane, fn); failures.set(key, lane); }
       lane.jobs.push(fn);
       saveMsg();
@@ -708,9 +911,10 @@
       return 'cancel';
     }
     review.auto = visible;
-    job.promise = saveTask(state, async function () {
+    var titleJob = async function () {
       if (!credentials || titleAccountSnapshot() !== credentials) throw inlineStateError('The account changed. Reopen the line to edit the title.', review);
       var from = reviewed !== undefined ? reviewed : prior && prior.committed ? prior.pending : original;
+      titleJob.outlineDraft.base = from; titleJob.outlineDraft.baseKnown = true;
       var saved = await U.tree.change(id, function (latest) {
         if (titleAccountSnapshot() !== credentials) throw inlineStateError('The account changed. Reopen the line to edit the title.', review);
         // A soft-deleted line still exists; saving its title must not restore it.
@@ -720,7 +924,9 @@
       });
       if (!saved) throw inlineStateError('This line is no longer available.', review);
       finish(saved.title, true);
-    });
+    };
+    titleJob.outlineDraft = { id: id, base: original, baseKnown: true, text: pending };
+    job.promise = saveTask(state, titleJob);
     return job.promise;
   }
 
@@ -741,13 +947,17 @@
     var patch = {}, firstWrite = !!n._new;
     if (firstWrite) { fields = ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'a', 'cloud', 'plain', 'tab']; delete n._new; }
     fields.forEach(function (k) { if (n[k] !== undefined) patch[k] = structuredClone(n[k]); });
-    return this.bg(async function () {
+    var job = async function () {
       var saved = await (firstWrite ? U.tree.createFromDraft(id, patch) : U.tree.patch(id, patch));
       if (saved && patch.title !== undefined) {
         n._storedTitle = saved.title;
         if (n.title === saved.title) unsavedSplitText.delete(n);
       }
-    }, id);
+    };
+    if (patch.title !== undefined) {
+      job.outlineDraft = { id: id, base: n._storedTitle, baseKnown: n._storedTitle !== undefined, text: patch.title };
+    }
+    return this.bg(job, id);
   };
 
   P.savePlainTitle = function (id) {
@@ -1971,6 +2181,9 @@
         me.nodes[child.id] = child;
         if (showing()) me.draw(document.activeElement === ta ? { id: child.id, pos: 0 } : null);
       } catch (err) {
+        if (err && err.name === 'QuotaExceededError') {
+          keepDraft({ id: id, base: n._storedTitle, baseKnown: n._storedTitle !== undefined, text: ta.value });
+        }
         if (showing() && n.title !== n._storedTitle) unsavedSplitText.set(n, me);
         say(err && err.name === 'QuotaExceededError' ? 'Not enough storage to split this line. The saved line was not shortened. Free space, then press Enter to try again.' :
           'The line was not split. The saved line was not shortened. Check for a newer edit or try again.');
@@ -2639,6 +2852,7 @@
     saveTask: saveTask,
     saveDirectTitle: saveDirectTitle,
     flushAndCheck: flushAndCheck,
+    clearDrafts: clearAllDrafts,
     addbar: addbar,
     tool: tool,
     retireConnected: function () {
@@ -2656,6 +2870,7 @@
       U.outline.current = o;
       tool.hide();
       o.draw();
+      refreshDraftBanner();
       addbar.sync();
       return o;
     },

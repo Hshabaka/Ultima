@@ -580,6 +580,8 @@ textarea.vtxtarea{box-sizing:border-box;min-height:28px;padding:4px 6px}
 #savemsg{top:calc(var(--hh) + 8px + env(safe-area-inset-top));bottom:auto;z-index:110}
 #savemsg span{white-space:normal}
 #savemsg[hidden]{display:none}
+#draftmsg{top:auto;bottom:calc(128px + env(safe-area-inset-bottom));z-index:109;flex-wrap:wrap}
+#draftmsg span{white-space:normal}
 #sets.inline-field-review .ptext{overflow-wrap:anywhere}
 #sets.reference-title-review .ubtn{height:auto;min-height:44px;padding-block:8px;line-height:1.2}
 /* pull to refresh: one small circle that follows the finger, arrow flips when ready, spinner while refreshing */
