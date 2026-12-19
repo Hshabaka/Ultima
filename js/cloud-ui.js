@@ -138,7 +138,7 @@
     var m = /\.([a-z0-9]{1,8})$/i.exec(name || '');
     return (m && TYPE_BY_EXT[m[1].toLowerCase()]) || reported || '';
   }
-  /* Viewable types open in the app's own viewer page, which frames the blob at the full window size on
+  /* Viewable types open in the app's own viewer page, which renders the blob at the full window size on
      every browser and is kept on the device by the service worker, so a downloaded copy also opens
      with no connection. Anything that could run script (HTML, SVG, ...) still downloads instead. */
   async function openFile(item) {
