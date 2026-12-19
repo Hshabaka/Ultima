@@ -1,5 +1,5 @@
 {
- "v": "41b02a228c",
+ "v": "4b33de298a",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -61,7 +61,7 @@
   "manifest.webmanifest": "35dfe9052ec78f3668cbf2df5dec5d90413d747838b63e2bf745d464d4ba461e",
   "quiet-focus-network.css": "4037110b7f443e4490c8139ad189b097e5db2a9449496280ffc0d610b61e8f19",
   "viewer.html": "cf5802fea5a1950d7edbcb2df7b54f0024f6e890f9742424a623fa0715cc5887",
-  "css/app.css": "0c3f23b119cae7188f767704643635f4054af65224adc10fcda765099f7b2ca8",
+  "css/app.css": "f76b11180e4de2a01e48640603135325ca29272245726dece1ac3d7da8711154",
   "css/viewer.css": "c1d4b7814548894827db85db4ac31deb4df3a02cb354aa0e61a4050f61dc19b2",
   "js/alerts.js": "a32ed88058877f081bd6a70a557009386d22c6a71b31ccdff4052f50920b3560",
   "js/app.js": "c96eeb7d943df4c6b86f4d43ac532c0847ff77d9c2905aca38c2790c18b2c932",
@@ -97,7 +97,7 @@
   "js/tagpage.js": "57be35bf12b4c4e096e5158e62b03d9ecf2b195a9d2484f4ea4a686a4ef8f89d",
   "js/tags.js": "56ddb3e2fff2e75edd8636519e3c6d2051e89d98e94874d19df1af2ce06ca8f0",
   "js/tagslist.js": "6c87ee9cce14f9b13503f4b69ff90d2f1f415025c0b82dcf523813d49a862a95",
-  "js/tasks.js": "07a877399c5d93807c6f3002f91c515b34e46618cd04a9c8197adf61e4af8c59",
+  "js/tasks.js": "2a4150a600928e4e9e7a92e347cf15e14b593afd4fcb4db25fd60deab87f291d",
   "js/theme.js": "7872c3136e964be27b9beba584bc9010282452e0afd378ad90b91db985fe74c5",
   "js/tree.js": "9cab8258918fe68f5a24b6bf73e2a1abf8ce3bb7ee71b1d49e0f6e226686f976",
   "js/viewer.js": "8bdf2a2e72974785096daac615bdaa5ebeed2e92e651b5e5a7c69a357132c726",

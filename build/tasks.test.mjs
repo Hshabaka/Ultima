@@ -109,3 +109,100 @@ test('hub order sorts within a group, after done and due state', () => {
   /* moved tasks keep hub order ahead of never-moved ones; completed still last */
   assert.equal(out.map(x => x.id).join(','), 'moved-early,moved-late,plain-early,done-moved');
 });
+
+/* B27: date-grouped display. Rows are shaped like buildFrom output, already sorted. */
+const row = (id, state, extra = {}) => ({ id, title: id, parent: null, state, done: false, tk: null, due: null, ...extra });
+const sectionIds = plan => Object.fromEntries(Array.from(plan.sections, s => [s.key, Array.from(s.entries, r => r.id)]));
+const kidIds = (plan, id) => Array.from(plan.children.get(id), r => r.id);
+
+test('B27: overdue child of an upcoming parent moves to Overdue with parent context and badge', () => {
+  const { displayPlan } = hub();
+  const parent = row('parent', 'later', { title: 'Renew car license' });
+  const child = row('child', 'overdue', { title: 'Book inspection appointment', parent: 'parent' });
+  const bill = row('bill', 'today');
+  const call = row('call', 'later');
+  const plan = displayPlan([child, bill, parent, call]);
+  assert.deepEqual(sectionIds(plan), { overdue: ['child'], today: ['bill'], later: ['parent', 'call'] });
+  assert.equal(plan.sections[0].count, 1);   /* matches the Overdue counter */
+  assert.equal(plan.context.get('child'), parent);   /* parent name stays visible on the child */
+  assert.equal(plan.badge.get('parent'), 1);
+  assert.equal(plan.children.get('parent'), undefined);   /* nothing nested under the parent now */
+});
+
+test('B27: same-bucket child stays nested, with no context line or badge noise', () => {
+  const { displayPlan } = hub();
+  const parent = row('parent', 'overdue');
+  const child = row('child', 'overdue', { parent: 'parent' });
+  const plan = displayPlan([parent, child]);
+  assert.deepEqual(sectionIds(plan), { overdue: ['parent'] });
+  assert.equal(plan.sections[0].count, 2);
+  assert.deepEqual(kidIds(plan, 'parent'), ['child']);
+  assert.equal(plan.context.size, 0);
+  assert.equal(plan.badge.size, 0);
+});
+
+test('B27: badge counts open overdue subtasks only; completed child regroups to Completed', () => {
+  const { displayPlan } = hub();
+  const parent = row('parent', 'later');
+  const a = row('a', 'overdue', { parent: 'parent' });
+  const b = row('b', 'overdue', { parent: 'parent' });
+  const doneChild = row('done-child', 'overdue', { parent: 'parent', done: true });
+  const plan = displayPlan([a, b, parent, doneChild]);
+  assert.deepEqual(sectionIds(plan), { overdue: ['a', 'b'], later: ['parent'], done: ['done-child'] });
+  assert.equal(plan.badge.get('parent'), 2);   /* the completed subtask is not counted */
+  assert.equal(plan.context.get('done-child'), parent);
+});
+
+test('B27: deeper nesting rolls the badge up, and an overdue subtree counts once at the top', () => {
+  const { displayPlan } = hub();
+  const gp = row('gp', 'later');
+  const p = row('p', 'later', { parent: 'gp' });
+  const c = row('c', 'overdue', { parent: 'p' });
+  let plan = displayPlan([c, gp, p]);
+  assert.deepEqual(sectionIds(plan), { overdue: ['c'], later: ['gp'] });
+  assert.deepEqual(kidIds(plan, 'gp'), ['p']);
+  assert.equal(plan.context.get('c'), p);   /* immediate parent named */
+  assert.equal(plan.badge.get('p'), 1);
+  assert.equal(plan.badge.get('gp'), 1);
+  const pOver = row('p', 'overdue', { parent: 'gp' });
+  const cOver = row('c', 'overdue', { parent: 'p' });
+  plan = displayPlan([pOver, cOver, gp]);
+  assert.deepEqual(sectionIds(plan), { overdue: ['p'], later: ['gp'] });
+  assert.deepEqual(kidIds(plan, 'p'), ['c']);
+  assert.equal(plan.badge.get('gp'), 1);   /* one detached overdue entry, not two */
+  assert.equal(plan.badge.get('p'), undefined);
+});
+
+test('B27: no-date and dated tasks regroup by their own bucket in both directions', () => {
+  const { displayPlan } = hub();
+  const dated = row('dated', 'later');
+  const nodateChild = row('nodate-child', 'nodate', { parent: 'dated' });
+  const nodate = row('nodate', 'nodate');
+  const laterChild = row('later-child', 'later', { parent: 'nodate' });
+  const plan = displayPlan([dated, laterChild, nodate, nodateChild]);
+  assert.deepEqual(sectionIds(plan), { later: ['dated', 'later-child'], nodate: ['nodate', 'nodate-child'] });
+  assert.equal(plan.context.get('nodate-child'), dated);
+  assert.equal(plan.context.get('later-child'), nodate);
+  assert.equal(plan.badge.size, 0);
+});
+
+test('B27: filtered-out parent leaves the overdue child alone, as the Overdue filter does today', () => {
+  const { displayPlan } = hub();
+  const child = row('child', 'overdue', { parent: 'parent' });
+  const plan = displayPlan([child]);
+  assert.deepEqual(sectionIds(plan), { overdue: ['child'] });
+  assert.equal(plan.context.size, 0);
+  assert.equal(plan.badge.size, 0);
+});
+
+test('B27: manual hub order is kept within a section and among nested siblings', () => {
+  const { displayPlan } = hub();
+  const parent = row('parent', 'later', { tk: 1 });
+  const child = row('child', 'overdue', { parent: 'parent', tk: 5 });
+  const other = row('other', 'overdue', { tk: 2 });
+  const kidB = row('kid-b', 'later', { parent: 'parent', tk: 9 });
+  const kidA = row('kid-a', 'later', { parent: 'parent', tk: 3 });
+  const plan = displayPlan([other, child, parent, kidA, kidB]);
+  assert.deepEqual(sectionIds(plan).overdue, ['other', 'child']);   /* tk order, as roots had */
+  assert.deepEqual(kidIds(plan, 'parent'), ['kid-a', 'kid-b']);
+});

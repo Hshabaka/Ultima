@@ -908,6 +908,13 @@ main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 .tkmeta:not(:has(.tkdate,.tkvalue)){margin-top:0}
 .oline:has(>.seldot.on) .tkmeta{display:block;margin-top:2px;white-space:normal;overflow-wrap:anywhere}
 .oline:has(>.seldot.on) .tkmeta .tvicons{margin-left:7px;vertical-align:middle}
+/* B27 date-grouped sections: a task sits under its own due bucket; a detached
+   subtask names its parent, and the parent carries an overdue count badge. */
+.tk-section{display:flex;align-items:baseline;gap:8px;margin:18px 2px 4px;padding-bottom:5px;border-bottom:1px solid var(--line);font-size:13px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.tk-section[data-state=overdue]{color:var(--err)}
+.tk-section-count{color:var(--muted);font-size:12px;font-weight:400;letter-spacing:0}
+.tkctx{color:var(--muted);font-size:12px;margin-top:2px;overflow-wrap:anywhere}
+.tkbadge{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;color:var(--err);background:color-mix(in srgb,var(--err) 14%,transparent);border:1px solid color-mix(in srgb,var(--err) 40%,transparent)}
 .selbar .rbtn:disabled{opacity:.35;cursor:default}
 
 .pkrow.tgrow.on{border-color:var(--ring)}

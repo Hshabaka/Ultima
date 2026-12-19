@@ -128,6 +128,47 @@
     return groups;
   }
 
+  function bucketOf(it) { return it.done ? 'done' : it.state; }
+
+  /* B27 date-grouped display: every task sits in the section of its own due
+     bucket, never its parent's. A child whose bucket matches its parent's
+     stays nested under it; a child in another bucket becomes an entry in its
+     own section, carrying its parent as context, and an open overdue entry
+     rolls a count up to each ancestor it was detached from (the parent's
+     badge). A parent the filters removed leaves the child alone, exactly as
+     the Overdue filter shows it today. Display only: dates, manual order
+     within a section or sibling group, and the real hierarchy are untouched. */
+  function displayPlan(rows) {
+    var byId = new Map(rows.map(function (r) { return [r.id, r]; }));
+    var children = new Map(), context = new Map(), badge = new Map();
+    var entries = { overdue: [], today: [], later: [], nodate: [], done: [] }, counts = {};
+    rows.forEach(function (r) {
+      var bucket = bucketOf(r), parent = r.parent ? byId.get(r.parent) : null;
+      counts[bucket] = (counts[bucket] || 0) + 1;
+      if (parent && bucketOf(parent) === bucket) {
+        if (!children.has(parent.id)) children.set(parent.id, []);
+        children.get(parent.id).push(r);
+      } else {
+        entries[bucket].push(r);
+        if (parent) context.set(r.id, parent);
+      }
+    });
+    Object.keys(entries).forEach(function (k) { entries[k].sort(hubCmp); });
+    children.forEach(function (g) { g.sort(hubCmp); });
+    entries.overdue.forEach(function (r) {
+      var seen = new Set(), p = r.parent ? byId.get(r.parent) : null;
+      while (p && !seen.has(p.id)) {
+        seen.add(p.id);
+        badge.set(p.id, (badge.get(p.id) || 0) + 1);
+        p = p.parent ? byId.get(p.parent) : null;
+      }
+    });
+    var sections = ['overdue', 'today', 'later', 'nodate', 'done']
+      .filter(function (k) { return entries[k].length; })
+      .map(function (k) { return { key: k, count: counts[k], entries: entries[k] }; });
+    return { sections: sections, children: children, context: context, badge: badge };
+  }
+
   /* Move each selected item across one unselected sibling, keeping group order. */
   function rankStep(group, selected, dir) {
     var rows = group.slice(), set = new Set(selected), changed = false;
@@ -219,7 +260,7 @@
     var openMenu = null;    /* which filter drop list is open: 'status' | 'due' | 'source' */
     var releaseMenuLayer = null;   /* B22: Escape stack entry while a filter list is open */
     var folded = new Set();
-    var byId, visibleGroups, ctx;
+    var byId, visibleGroups, plan, ctx;
     var shownCount = 100;   /* rows drawn at once; Show more adds another page (search caps at 100 too) */
 
     async function reload() {
@@ -471,7 +512,23 @@
         });
         meta.appendChild(icons);
       }
-      main.appendChild(meta); row.appendChild(main); row.appendChild(U.select.dot(it.id));
+      main.appendChild(meta);
+      /* B27: a task shown away from its parent names that parent; a parent
+         whose overdue subtask moved up to Overdue carries the count. */
+      var parent = plan.context.get(it.id);
+      if (parent) {
+        var ctxLine = el('div', '↳ in ' + (parent.title || 'Untitled') +
+          (parent.due ? ' · parent due ' + taskDate(parent) : '') +
+          (parent.done ? ' · parent completed' : ''), 'tkctx');
+        ctxLine.setAttribute('dir', 'auto');
+        main.appendChild(ctxLine);
+      }
+      var overdueInside = plan.badge.get(it.id);
+      if (overdueInside) {
+        main.appendChild(el('span', overdueInside + (overdueInside === 1 ? ' subtask' : ' subtasks') +
+          ' overdue' + (bucketOf(it) === 'overdue' ? '' : ' ↑'), 'tkbadge'));
+      }
+      row.appendChild(main); row.appendChild(U.select.dot(it.id));
       item.appendChild(row); host.appendChild(item);
       if (kids.length && !shut) {
         var nest = el('div', null, 'ochildren tknest'); item.appendChild(nest);
@@ -491,26 +548,29 @@
       drawBar();
       var rows = items.filter(shown);
       byId = new Map(items.map(function (it) { return [it.id, it]; }));
-      visibleGroups = groupsOf(rows);
+      plan = displayPlan(rows);
+      /* Rank groups are the display siblings: each section's entries, and
+         each parent's nested children. */
+      visibleGroups = new Map(plan.children);
+      plan.sections.forEach(function (s) { visibleGroups.set('section:' + s.key, s.entries); });
       ctx.tree = tree; ctx.nodes = tree.nodes; ctx.defList = defs;
       note.hidden = rows.length > 0;
       note.textContent = rows.length ? '' : items.length ? 'Nothing matches these filters.'
         : 'No tasks yet. Lines with a checkbox, a task tag or a reminder date gather here.';
       list.textContent = '';
       var state = { count: 0 };
-      /* Label runs in the existing order; never reshuffle manual ranks or separate a child from its parent. */
+      /* B27: sections follow each task's own due bucket, in bucket order;
+         the count is every shown task in the bucket, nested ones included,
+         so Overdue matches its counter. */
       var labels = { overdue: 'Overdue', today: 'Today', later: 'Upcoming', nodate: 'No date', done: 'Completed' };
-      var lastState = '';
-      (visibleGroups.get(null) || []).forEach(function (it) {
+      plan.sections.forEach(function (s) {
         if (state.count >= shownCount) return;
-        var currentState = it.done ? 'done' : it.state;
-        if (currentState !== lastState) {
-          lastState = currentState;
-          var section = el('h2', labels[currentState], 'tk-section');
-          section.dataset.state = currentState;
-          list.appendChild(section);
-        }
-        renderRow(it, list, state);
+        var section = el('h2', null, 'tk-section');
+        section.dataset.state = s.key;
+        section.appendChild(el('span', labels[s.key]));
+        section.appendChild(el('span', String(s.count), 'tk-section-count'));
+        list.appendChild(section);
+        s.entries.forEach(function (it) { renderRow(it, list, state); });
       });
       if (state.count === shownCount && rows.length > shownCount) {
         var more = el('button', 'Show more', 'rbtn sm tkmore'); more.type = 'button';
@@ -538,6 +598,6 @@
     placeBar(); draw();
   }
 
-  U.tasksHub = { build: build, buildFrom: buildFrom, leave: leave, groupsOf: groupsOf, rankStep: rankStep, menuToggle: menuToggle };
+  U.tasksHub = { build: build, buildFrom: buildFrom, leave: leave, groupsOf: groupsOf, displayPlan: displayPlan, rankStep: rankStep, menuToggle: menuToggle };
   U.register({ id: 'tasks', title: 'Tasks', parent: 'home', render: render });
 })();
