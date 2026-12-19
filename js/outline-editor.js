@@ -673,6 +673,9 @@
   };
 
   P.flush = function (id) {
+    /* A still-open tag menu holds provisional text. Keep the timer entry
+       until a tag is chosen or the literal text is left in the editor. */
+    if (this.menu && this.menu.kind === 'hash' && this.menu.id === id && this.nodes[id] && !this.nodes[id]._new) return;
     if (this.timers[id]) {
       clearTimeout(this.timers[id]);
       delete this.timers[id];
@@ -1369,13 +1372,14 @@
     } else this.openMenu(ch === '/' ? 'slash' : 'hash', n.id, ta, i, q);
   };
 
-  P.closeMenu = function () {
+  P.closeMenu = function (switchingOrChoosing) {
     var m = this.menu;
     this.menu = null;
     if (!m) return;
     if (m.releaseLayer) { m.releaseLayer(); m.releaseLayer = null; }   /* B22 */
     if (m.control) m.control.setAttribute('aria-expanded', 'false');
     if (m.el) m.el.remove();
+    if (m.kind === 'hash' && !switchingOrChoosing) this.flush(m.id);
   };
 
   P.menuItems = function () {
@@ -1393,7 +1397,7 @@
   };
 
   P.openMenu = function (kind, id, ta, start, query, anchor) {
-    this.closeMenu();
+    this.closeMenu(true);
     this.menu = { kind: kind, id: id, ta: ta, start: start, query: query, index: 0, el: null, anchor: anchor || null };
     this.renderMenu();
     if (this.menu) {
@@ -1549,8 +1553,14 @@
     var m = this.menu;
     var id = m.id, kind = m.kind;
     var n = this.stripTrigger();
-    this.closeMenu();
+    this.closeMenu(true);
     if (kind === 'hash') {
+      clearTimeout(this.timers[id]); delete this.timers[id];
+      if (!it.create && !n._new) {
+        var tag = this.defs[it.id];
+        if (tag) this.applyImmediateChoice(n, { verb: 'add tag', tag: tag.id });
+        return;
+      }
       this.save(id, ['title']);
       var def;
       if (it.create) {
@@ -1583,6 +1593,21 @@
       this.redrawRow(id);
       var inp = this.host.querySelector('.oitem[data-id="' + id + '"] .inlinefields .fn');
       if (inp) inp.focus();
+      return;
+    }
+    if (!n._new && (it.id === 'h' || it.id === 'cb')) {
+      var isHeading = it.id === 'h', selected = isHeading ? (n.t === 'h' ? '' : 'h') : (n.cb ? 0 : 1);
+      this.applyImmediateChoice(n, {
+        verb: isHeading ? (selected ? 'apply Heading' : 'remove Heading') : (selected ? 'apply Checkbox' : 'remove Checkbox'),
+        change: function (current) {
+          /* The menu edits one kind of styling, not a snapshot of both. */
+          var type = isHeading ? selected : current.t, checkbox = isHeading ? current.cb : selected;
+          var patch = isHeading ? { t: type } : { cb: checkbox };
+          if (type || checkbox) patch.plain = true;
+          else if (!(current.fl || []).length) patch.plain = false;
+          return patch;
+        }
+      });
       return;
     }
     switch (it.id) {
@@ -1654,16 +1679,22 @@
 
   /* A picker removes a slash trigger, not an existing title. The shared
      review is for a genuine typed title, never for an untouched snapshot. */
+  P.applyImmediateChoice = function (n, action) {
+    clearTimeout(this.timers[n.id]); delete this.timers[n.id];
+    return this.saveBlockChoice(n, action);
+  };
+
   P.saveBlockChoice = function (n, block, recordingSaved) {
     var me = this, original = n._storedTitle, title = n.title, editTitle = title !== original;
-    var reviewed, target, savedTitle;
+    var reviewed, target, savedTitle, styling;
+    var immediate = block && block.verb;
     async function review() {
       var current = (await U.tree.load()).get(n.id), available = current && !current.deleted;
       var choices = [{ label: 'Cancel and reopen', value: 'cancel' }];
-      if (available) choices.push({ label: block ? 'Keep saved title and add ' + block.label : 'Keep saved title', value: 'keep', primary: true });
+      if (available) choices.push({ label: block ? 'Keep saved title and ' + (immediate || 'add ' + block.label) : 'Keep saved title', value: 'keep', primary: true });
       var detail = available ? 'Saved title: ' + (current.title || '(untitled)') + '\nYour pending title: ' + (title || '(untitled)') : 'This line is no longer available.';
       if (recordingSaved && available) detail += '\nYour recording is already saved on this line.';
-      var answer = await U.modal.ask(block ? 'Review title before adding ' + block.label : 'Review title', detail, choices, null, 'inline-field-review reference-title-review');
+      var answer = await U.modal.ask(block && !immediate ? 'Review title before adding ' + block.label : 'Review title', detail, choices, null, 'inline-field-review reference-title-review');
       if (answer === 'keep') { reviewed = current.title; return 'retry'; }
       if (answer === 'cancel') {
         if (target && target._new) delete me.nodes[target.id];
@@ -1676,12 +1707,20 @@
       var saved = await U.tree.change(n.id, function (latest) {
         if (latest.deleted) throw inlineStateError('This line is no longer available.', review);
         var conflict = reviewed !== undefined ? latest.title !== reviewed : editTitle && latest.title !== original && latest.title !== title;
-        if (conflict) throw inlineStateError('The title changed in another tab. ' + (block ? 'The ' + block.label + ' was not added.' : 'Your title was not saved.'), review);
-        if (reviewed === undefined && editTitle && latest.title !== title) return { title: title };
+        if (conflict) throw inlineStateError('The title changed in another tab. ' + (immediate ? 'Your choice was not applied.' : block ? 'The ' + block.label + ' was not added.' : 'Your title was not saved.'), review);
+        styling = immediate && block.change ? block.change(latest) : null;
+        var changes = Object.assign({}, styling);
+        if (reviewed === undefined && editTitle && latest.title !== title) changes.title = title;
+        if (Object.keys(changes).length) return changes;
       });
       if (!saved) throw inlineStateError('This line is no longer available.', review);
       savedTitle = saved.title;
-      if (block) {
+      if (styling) Object.assign(n, { t:saved.t, cb:saved.cb, plain:saved.plain });
+      if (immediate && block.tag) {
+        await U.tags.tag(n.id, block.tag);
+        me.tdata[n.id] = await U.tags.dataOf(n.id);
+      }
+      if (block && !immediate) {
         if (!target) target = me.newNode(n.parent, n.id, '', n._homeBlock ? { _homeBlock: true } : null);
         var patch = Object.assign({ title: '', parent: target.parent, order: target.order, tab: target.tab, plain: true }, block.fields);
         if (block.media) await U.data.save(block.media.path, block.media.content);
@@ -1692,6 +1731,7 @@
       if (n.title === title) n.title = n._storedTitle = savedTitle;
     }, n.id).then(async function (saved) {
       if (!saved || !me.host.isConnected) return;
+      if (immediate) { me.draw({ id:n.id, pos:n.title.length }); return; }
       await me.hideSavedHomeBlock(n);
       if (target) await me.hideSavedHomeBlock(target);
       me.draw();
@@ -2101,7 +2141,11 @@
      (each page used to add its own, and they were never removed). */
   function flushCurrent() { var o = U.outline && U.outline.current; if (o) o.flushAll(); }
   document.addEventListener('visibilitychange', function () { if (document.hidden) flushCurrent(); });
-  addEventListener('pagehide', flushCurrent);
+  addEventListener('pagehide', function () {
+    var o = U.outline && U.outline.current;
+    if (o && o.menu && o.menu.kind === 'hash') o.closeMenu();
+    flushCurrent();
+  });
 
   /* A tag field with data, edited in place on the line. */
   P.tagEditor = function (n, row) {
