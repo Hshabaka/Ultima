@@ -266,16 +266,28 @@
      whole just to refuse it afterwards spikes memory for nothing. */
   var MEDIA_LIMIT = 2800000;
   var SHRINK_MAX = 1280;   /* longest side kept when an image is shrunk */
-  /* Bound for the legacy fallback below, the one path that must hold the
-     whole file in memory as a data URL (the page CSP allows img-src data:
-     only, so no blob: object URL). It is not a cap on images: the
-     createImageBitmap path has no such bound. The fallback read is
-     bounded by the raw RGBA size of the largest image the shrinker
-     keeps (1280 x 1280 x 4 = 6,553,600 bytes), decided from file.size
-     metadata before FileReader starts, so a huge file is refused unread
-     there too while an image that can plausibly shrink under the limit
-     (e.g. a 5.76 MB BMP) still downscales through the legacy path. */
-  var FALLBACK_READ_LIMIT = SHRINK_MAX * SHRINK_MAX * 4;
+  /* The legacy fallback below is the one path that must hold the whole
+     file in memory as a data URL (the page CSP allows img-src data:
+     only, so no blob: object URL), so its whole-file read needs a bound
+     decided before FileReader starts. That bound is measured from the
+     image itself, not a blanket input cap: only a header slice is read
+     first, the dimensions and format are parsed from it, and the file
+     may be at most as large as those pixels can encode in that format
+     (BMP: header offset + row stride x height exactly; PNG: the raw
+     scanlines deflate cannot exceed, by bit depth and channels;
+     JPEG/WebP/AVIF: 4 bytes per pixel), plus a metadata allowance for
+     profiles/EXIF/palette. A 1920x1500 BMP (8,640,054 bytes) therefore
+     still downscales through the fallback, while a 500 MiB file whose
+     header claims a small image is refused after the header slice,
+     with no full read. The decoded bitmap is bounded too: at most
+     8192x8192 pixels (256 MiB of RGBA) in the fallback, whatever the
+     file size, so a tiny file claiming huge dimensions is refused
+     before decode. The createImageBitmap path is unchanged and has
+     neither bound. */
+  var HEADER_SLICE = 65536;
+  var MAX_DECODE_PIXELS = 8192 * 8192;
+  var MAX_DECODE_DIM = 65535;
+  var META_ALLOWANCE = 1048576;
   function mediaTooBig() {
     var e = new Error('Files up to about 2 MB can be kept. This one is bigger.');
     e.code = 'MEDIA_TOO_BIG';
@@ -295,13 +307,115 @@
     });
   }
 
+  /* Read only [start, end) of the file (the header gate). Blob.arrayBuffer
+     where available; older browsers fall back to a FileReader on the
+     slice, never on the whole file. */
+  function readSlice(file, start, end) {
+    var blob = file.slice(start, end);
+    if (blob.arrayBuffer) return blob.arrayBuffer().then(function (ab) { return new Uint8Array(ab); });
+    return new Promise(function (resolve, reject) {
+      var fr = new FileReader();
+      fr.onerror = function () { reject(new Error('read failed')); };
+      fr.onload = function () { resolve(new Uint8Array(fr.result)); };
+      fr.readAsArrayBuffer(blob);
+    });
+  }
+
+  /* Parse dimensions and the dimension-derived byte bound from a header
+     slice. Returns { w, h, maxBytes } or null when the header is not a
+     format parsed here (BMP, PNG, JPEG, WebP, AVIF/HEIF ispe). */
+  async function imageHeader(file) {
+    var head = await readSlice(file, 0, Math.min(file.size, HEADER_SLICE));
+    var dv = new DataView(head.buffer, head.byteOffset, head.byteLength);
+    function ascii(at, n) { var t = ''; for (var i = 0; i < n; i++) t += String.fromCharCode(head[at + i]); return t; }
+    /* BMP: bound is the exact uncompressed size the header describes. */
+    if (head.length >= 26 && ascii(0, 2) === 'BM') {
+      var offset = dv.getUint32(10, true), dib = dv.getUint32(14, true), w, h, bpp;
+      if (dib === 12) { w = dv.getUint16(18, true); h = dv.getUint16(20, true); bpp = dv.getUint16(24, true); }
+      else if (dib >= 40 && head.length >= 30) {
+        w = dv.getInt32(18, true); h = Math.abs(dv.getInt32(22, true)); bpp = dv.getUint16(28, true);
+      } else return null;
+      if (w <= 0 || h <= 0 || [1, 4, 8, 16, 24, 32].indexOf(bpp) < 0) return null;
+      var stride = Math.floor((bpp * w + 31) / 32) * 4;
+      return { w: w, h: h, maxBytes: Math.min(offset, META_ALLOWANCE) + stride * h + 65536 };   /* a claimed huge offset cannot inflate the bound */
+    }
+    /* PNG: IHDR is always the first chunk; bound is the raw scanline
+       size (deflate output cannot meaningfully exceed it) + allowance. */
+    if (head.length >= 29 && head[0] === 0x89 && ascii(1, 3) === 'PNG' && ascii(12, 4) === 'IHDR') {
+      var pw = dv.getUint32(16), ph = dv.getUint32(20), depth = head[24];
+      var channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[head[25]];
+      if (!pw || !ph || !channels || [1, 2, 4, 8, 16].indexOf(depth) < 0) return null;
+      var raw = ph * (1 + Math.ceil(pw * channels * depth / 8));
+      return { w: pw, h: ph, maxBytes: Math.ceil(raw * 1.02) + META_ALLOWANCE };
+    }
+    /* WebP: dimensions sit in the first chunk (VP8X / VP8L / VP8 ). */
+    if (head.length >= 30 && ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WEBP') {
+      var kind = ascii(12, 4), ww = 0, wh = 0;
+      if (kind === 'VP8X') {
+        ww = 1 + (head[24] | (head[25] << 8) | (head[26] << 16));
+        wh = 1 + (head[27] | (head[28] << 8) | (head[29] << 16));
+      } else if (kind === 'VP8L' && head[20] === 0x2f) {
+        var bits = dv.getUint32(21, true);
+        ww = 1 + (bits & 0x3fff); wh = 1 + ((bits >> 14) & 0x3fff);
+      } else if (kind === 'VP8 ' && head[23] === 0x9d && head[24] === 0x01 && head[25] === 0x2a) {
+        ww = dv.getUint16(26, true) & 0x3fff; wh = dv.getUint16(28, true) & 0x3fff;
+      } else return null;
+      if (!ww || !wh) return null;
+      return { w: ww, h: wh, maxBytes: Math.ceil(ww * wh * 4 * 1.02) + META_ALLOWANCE };
+    }
+    /* JPEG: walk segment headers (skipping payloads by length, reading
+       further bounded slices only if SOF sits past the first slice)
+       until a start-of-frame segment gives the dimensions. */
+    if (head.length >= 4 && head[0] === 0xff && head[1] === 0xd8) {
+      var at = 2;
+      for (var seg = 0; seg < 1024 && at + 4 <= file.size; seg++) {
+        var b = at + 9 <= head.length ? head.subarray(at, at + 9) : await readSlice(file, at, Math.min(file.size, at + 9));
+        if (b.length < 4 || b[0] !== 0xff) return null;
+        var marker = b[1];
+        if (marker === 0xff) { at += 1; continue; }   /* fill byte */
+        if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd9)) {
+          if (marker === 0xd9) return null;
+          at += 2; continue;
+        }
+        if (marker === 0xda) return null;   /* scan data before any SOF */
+        var len = (b[2] << 8) | b[3];
+        if (len < 2) return null;
+        if ([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf].indexOf(marker) >= 0) {
+          if (b.length < 9) return null;
+          var jh = (b[5] << 8) | b[6], jw = (b[7] << 8) | b[8];
+          if (!jw || !jh) return null;
+          return { w: jw, h: jh, maxBytes: jw * jh * 4 + META_ALLOWANCE };
+        }
+        at += 2 + len;
+      }
+      return null;
+    }
+    /* AVIF/HEIF: an ispe box in the header slice carries the size. */
+    if (head.length >= 16 && ascii(4, 4) === 'ftyp') {
+      for (var i = 8; i + 16 <= head.length; i++) {
+        if (ascii(i, 4) === 'ispe') {
+          var aw = dv.getUint32(i + 8), ah = dv.getUint32(i + 12);
+          if (aw && ah) return { w: aw, h: ah, maxBytes: aw * ah * 4 + META_ALLOWANCE };
+          return null;
+        }
+      }
+    }
+    return null;
+  }
+
   /* Legacy shrink path, for when createImageBitmap is absent or rejects
-     an image the HTML image decoder can still handle (e.g. BMP): read the
-     file as a data URL and shrink through an <img>. The pre-read gate
-     above bounds that whole-file read; an image that turns out
-     undecodable here is kept as picked only if it already fits. */
+     an image the HTML image decoder can still handle (e.g. BMP): gate on
+     the header slice, then read the file as a data URL and shrink
+     through an <img>. An image that turns out undecodable here is kept
+     as picked only if it already fits; one whose header cannot be
+     parsed is kept only if it fits, and refused unread over the limit. */
   async function readPickedLegacy(file) {
-    if (file.size > FALLBACK_READ_LIMIT) throw mediaTooBig();
+    var info = null;
+    try { info = await imageHeader(file); } catch (e) { info = null; }
+    if (info) {
+      if (info.w > MAX_DECODE_DIM || info.h > MAX_DECODE_DIM || info.w * info.h > MAX_DECODE_PIXELS) throw mediaTooBig();
+      if (file.size > info.maxBytes && dataUrlLength(file) > MEDIA_LIMIT) throw mediaTooBig();
+    } else if (dataUrlLength(file) > MEDIA_LIMIT) throw mediaTooBig();
     var url = await readAsDataUrl(file);
     return new Promise(function (resolve, reject) {
       var im = new Image();
