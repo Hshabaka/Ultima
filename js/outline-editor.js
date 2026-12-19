@@ -261,38 +261,238 @@
     });
   }
 
-  /* Read a file picked by the user into a JSON-safe object. Images are shrunk. */
-  function readPicked(file) {
+  /* Attachments are kept as data URLs of at most this many characters. The
+     size is checked before FileReader starts (B26): reading a huge file
+     whole just to refuse it afterwards spikes memory for nothing. */
+  var MEDIA_LIMIT = 2800000;
+  var SHRINK_MAX = 1280;   /* longest side kept when an image is shrunk */
+  /* The legacy fallback below is the one path that must hold the whole
+     file in memory as a data URL (the page CSP allows img-src data:
+     only, so no blob: object URL), so its whole-file read needs a bound
+     decided before FileReader starts. That bound is measured from the
+     image itself, not a blanket input cap: only a header slice is read
+     first, the dimensions and format are parsed from it, and the file
+     may be at most as large as those pixels can encode in that format
+     (BMP: header offset + row stride x height exactly; PNG: the raw
+     scanlines deflate cannot exceed, by bit depth and channels;
+     JPEG/WebP/AVIF: 4 bytes per pixel), plus a metadata allowance for
+     profiles/EXIF/palette. A 1920x1500 BMP (8,640,054 bytes) therefore
+     still downscales through the fallback, while a 500 MiB file whose
+     header claims a small image is refused after the header slice,
+     with no full read. The decoded bitmap is bounded too: at most
+     8192x8192 pixels (256 MiB of RGBA) in the fallback. Both bounds
+     apply only when a downscale is actually needed, i.e. the file is
+     over the stored limit: a file that already fits is kept
+     byte-for-byte with no decode and no dimension refusal, however
+     wide it is (a valid 70000x23 PNG can compress to a few KB). The
+     createImageBitmap path is unchanged and has neither bound. */
+  var HEADER_SLICE = 65536;
+  var MAX_DECODE_PIXELS = 8192 * 8192;
+  var MAX_DECODE_DIM = 65535;
+  var META_ALLOWANCE = 1048576;
+  function mediaTooBig() {
+    var e = new Error('Files up to about 2 MB can be kept. This one is bigger.');
+    e.code = 'MEDIA_TOO_BIG';
+    return e;
+  }
+  /* Exact length of the data URL FileReader would produce for this file:
+     the "data:<type>;base64," prefix plus 4 base64 chars per 3 bytes. */
+  function dataUrlLength(file) {
+    return ('data:' + (file.type || 'application/octet-stream') + ';base64,').length + 4 * Math.ceil(file.size / 3);
+  }
+  function readAsDataUrl(file) {
     return new Promise(function (resolve, reject) {
       var fr = new FileReader();
       fr.onerror = function () { reject(new Error('read failed')); };
-      fr.onload = function () {
-        var url = String(fr.result);
-        if (!/^image\//.test(file.type) || file.type === 'image/gif' || file.type === 'image/svg+xml') { resolve({ name: file.name, mime: file.type || 'application/octet-stream', data: url }); return; }
-        var im = new Image();
-        im.onerror = function () { resolve({ name: file.name, mime: file.type, data: url }); };
-        im.onload = function () {
-          var max = 1280, w = im.naturalWidth, h = im.naturalHeight, k = Math.min(1, max / Math.max(w, h));
+      fr.onload = function () { resolve(String(fr.result)); };
+      fr.readAsDataURL(file);
+    });
+  }
+
+  /* Read only [start, end) of the file (the header gate). Blob.arrayBuffer
+     where available; older browsers fall back to a FileReader on the
+     slice, never on the whole file. */
+  function readSlice(file, start, end) {
+    var blob = file.slice(start, end);
+    if (blob.arrayBuffer) return blob.arrayBuffer().then(function (ab) { return new Uint8Array(ab); });
+    return new Promise(function (resolve, reject) {
+      var fr = new FileReader();
+      fr.onerror = function () { reject(new Error('read failed')); };
+      fr.onload = function () { resolve(new Uint8Array(fr.result)); };
+      fr.readAsArrayBuffer(blob);
+    });
+  }
+
+  /* Parse dimensions and the dimension-derived byte bound from a header
+     slice. Returns { w, h, maxBytes } or null when the header is not a
+     format parsed here (BMP, PNG, JPEG, WebP, AVIF/HEIF ispe). */
+  async function imageHeader(file) {
+    var head = await readSlice(file, 0, Math.min(file.size, HEADER_SLICE));
+    var dv = new DataView(head.buffer, head.byteOffset, head.byteLength);
+    function ascii(at, n) { var t = ''; for (var i = 0; i < n; i++) t += String.fromCharCode(head[at + i]); return t; }
+    /* BMP: bound is the exact uncompressed size the header describes. */
+    if (head.length >= 26 && ascii(0, 2) === 'BM') {
+      var offset = dv.getUint32(10, true), dib = dv.getUint32(14, true), w, h, bpp;
+      if (dib === 12) { w = dv.getUint16(18, true); h = dv.getUint16(20, true); bpp = dv.getUint16(24, true); }
+      else if (dib >= 40 && head.length >= 30) {
+        w = dv.getInt32(18, true); h = Math.abs(dv.getInt32(22, true)); bpp = dv.getUint16(28, true);
+      } else return null;
+      if (w <= 0 || h <= 0 || [1, 4, 8, 16, 24, 32].indexOf(bpp) < 0) return null;
+      var stride = Math.floor((bpp * w + 31) / 32) * 4;
+      return { w: w, h: h, maxBytes: Math.min(offset, META_ALLOWANCE) + stride * h + 65536 };   /* a claimed huge offset cannot inflate the bound */
+    }
+    /* PNG: IHDR is always the first chunk; bound is the raw scanline
+       size (deflate output cannot meaningfully exceed it) + allowance. */
+    if (head.length >= 29 && head[0] === 0x89 && ascii(1, 3) === 'PNG' && ascii(12, 4) === 'IHDR') {
+      var pw = dv.getUint32(16), ph = dv.getUint32(20), depth = head[24];
+      var channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[head[25]];
+      if (!pw || !ph || !channels || [1, 2, 4, 8, 16].indexOf(depth) < 0) return null;
+      var raw = ph * (1 + Math.ceil(pw * channels * depth / 8));
+      return { w: pw, h: ph, maxBytes: Math.ceil(raw * 1.02) + META_ALLOWANCE };
+    }
+    /* WebP: dimensions sit in the first chunk (VP8X / VP8L / VP8 ). */
+    if (head.length >= 30 && ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WEBP') {
+      var kind = ascii(12, 4), ww = 0, wh = 0;
+      if (kind === 'VP8X') {
+        ww = 1 + (head[24] | (head[25] << 8) | (head[26] << 16));
+        wh = 1 + (head[27] | (head[28] << 8) | (head[29] << 16));
+      } else if (kind === 'VP8L' && head[20] === 0x2f) {
+        var bits = dv.getUint32(21, true);
+        ww = 1 + (bits & 0x3fff); wh = 1 + ((bits >> 14) & 0x3fff);
+      } else if (kind === 'VP8 ' && head[23] === 0x9d && head[24] === 0x01 && head[25] === 0x2a) {
+        ww = dv.getUint16(26, true) & 0x3fff; wh = dv.getUint16(28, true) & 0x3fff;
+      } else return null;
+      if (!ww || !wh) return null;
+      return { w: ww, h: wh, maxBytes: Math.ceil(ww * wh * 4 * 1.02) + META_ALLOWANCE };
+    }
+    /* JPEG: walk segment headers (skipping payloads by length, reading
+       further bounded slices only if SOF sits past the first slice)
+       until a start-of-frame segment gives the dimensions. */
+    if (head.length >= 4 && head[0] === 0xff && head[1] === 0xd8) {
+      var at = 2;
+      for (var seg = 0; seg < 1024 && at + 4 <= file.size; seg++) {
+        var b = at + 9 <= head.length ? head.subarray(at, at + 9) : await readSlice(file, at, Math.min(file.size, at + 9));
+        if (b.length < 4 || b[0] !== 0xff) return null;
+        var marker = b[1];
+        if (marker === 0xff) { at += 1; continue; }   /* fill byte */
+        if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd9)) {
+          if (marker === 0xd9) return null;
+          at += 2; continue;
+        }
+        if (marker === 0xda) return null;   /* scan data before any SOF */
+        var len = (b[2] << 8) | b[3];
+        if (len < 2) return null;
+        if ([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf].indexOf(marker) >= 0) {
+          if (b.length < 9) return null;
+          var jh = (b[5] << 8) | b[6], jw = (b[7] << 8) | b[8];
+          if (!jw || !jh) return null;
+          return { w: jw, h: jh, maxBytes: jw * jh * 4 + META_ALLOWANCE };
+        }
+        at += 2 + len;
+      }
+      return null;
+    }
+    /* AVIF/HEIF: an ispe box in the header slice carries the size. */
+    if (head.length >= 16 && ascii(4, 4) === 'ftyp') {
+      for (var i = 8; i + 16 <= head.length; i++) {
+        if (ascii(i, 4) === 'ispe') {
+          var aw = dv.getUint32(i + 8), ah = dv.getUint32(i + 12);
+          if (aw && ah) return { w: aw, h: ah, maxBytes: aw * ah * 4 + META_ALLOWANCE };
+          return null;
+        }
+      }
+    }
+    return null;
+  }
+
+  /* Legacy shrink path, for when createImageBitmap is absent or rejects
+     an image the HTML image decoder can still handle (e.g. BMP). A file
+     that already fits the stored limit needs no downscale, so it is
+     kept byte-for-byte as picked: no header gate, no decode, and no
+     refusal for its dimensions. Only an over-limit file is gated on
+     the header slice, then read as a data URL and shrunk through an
+     <img>; one whose header cannot be parsed, or that turns out
+     undecodable here, is refused over the limit. */
+  async function readPickedLegacy(file) {
+    if (dataUrlLength(file) <= MEDIA_LIMIT) {
+      return { name: file.name, mime: file.type, data: await readAsDataUrl(file) };
+    }
+    var info = null;
+    try { info = await imageHeader(file); } catch (e) { info = null; }
+    if (!info) throw mediaTooBig();
+    if (info.w > MAX_DECODE_DIM || info.h > MAX_DECODE_DIM || info.w * info.h > MAX_DECODE_PIXELS) throw mediaTooBig();
+    if (file.size > info.maxBytes) throw mediaTooBig();
+    var url = await readAsDataUrl(file);
+    return new Promise(function (resolve, reject) {
+      var im = new Image();
+      im.onerror = function () { reject(mediaTooBig()); };
+      im.onload = function () {
+        try {
+          var w = im.naturalWidth, h = im.naturalHeight, k = Math.min(1, SHRINK_MAX / Math.max(w, h));
           var c = document.createElement('canvas');
           c.width = Math.max(1, Math.round(w * k));
           c.height = Math.max(1, Math.round(h * k));
           c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
           var out = c.toDataURL('image/jpeg', 0.82);
           resolve({ name: file.name, mime: 'image/jpeg', data: out.length < url.length ? out : url });
-        };
-        im.src = url;
+        } catch (e) {
+          reject(new Error('read failed'));
+        }
       };
-      fr.readAsDataURL(file);
+      im.src = url;
     });
+  }
+
+  /* Read a file picked by the user into a JSON-safe object. Images are shrunk. */
+  async function readPicked(file) {
+    var shrinkable = /^image\//.test(file.type) && file.type !== 'image/gif' && file.type !== 'image/svg+xml';
+    if (!shrinkable) {
+      /* Kept exactly as picked, so an over-limit file is refused unread. */
+      if (dataUrlLength(file) > MEDIA_LIMIT) throw mediaTooBig();
+      return { name: file.name, mime: file.type || 'application/octet-stream', data: await readAsDataUrl(file) };
+    }
+    /* A shrinkable image may start over the limit and fit once shrunk, so it
+       is decoded directly from the file (createImageBitmap; an object URL
+       would be blocked by the page CSP) instead of a whole-file data URL.
+       The original bytes are read only when they are the smaller result and
+       are already known to fit, which bounds that read by the same limit. */
+    if (typeof createImageBitmap === 'function') {
+      var bm = null;
+      try {
+        try { bm = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+        catch (e) {
+          if (!(e instanceof TypeError)) throw e;   /* options unsupported: retry plain; a decode failure is not retried */
+          bm = await createImageBitmap(file);
+        }
+      } catch (e) {
+        /* Native decode unavailable for this image is not a refusal: the
+           legacy path may still downscale it, behind its pre-read gate. */
+        return readPickedLegacy(file);
+      }
+      var out;
+      try {
+        var w = bm.width, h = bm.height, k = Math.min(1, SHRINK_MAX / Math.max(w, h));
+        var c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(w * k));
+        c.height = Math.max(1, Math.round(h * k));
+        c.getContext('2d').drawImage(bm, 0, 0, c.width, c.height);
+        out = c.toDataURL('image/jpeg', 0.82);
+      } catch (e) {
+        throw new Error('read failed');
+      } finally {
+        if (bm.close) bm.close();
+      }
+      if (out.length < dataUrlLength(file)) return { name: file.name, mime: 'image/jpeg', data: out };
+      if (dataUrlLength(file) > MEDIA_LIMIT) throw mediaTooBig();
+      return { name: file.name, mime: 'image/jpeg', data: await readAsDataUrl(file) };
+    }
+    /* No createImageBitmap (older browsers): the gated legacy path. */
+    return readPickedLegacy(file);
   }
 
   function readMedia(file) {
     return readPicked(file).then(function (m) {
-      if (m.data.length > 2800000) {
-        var e = new Error('Files up to about 2 MB can be kept. This one is bigger.');
-        e.code = 'MEDIA_TOO_BIG';
-        throw e;
-      }
+      if (m.data.length > MEDIA_LIMIT) throw mediaTooBig();   /* backstop; the pre-read check is the gate */
       return m;
     });
   }
