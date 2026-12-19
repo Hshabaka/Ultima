@@ -544,32 +544,68 @@
       m.setAttribute('role', 'status');
       document.body.appendChild(m);
     }
-    var count = 0, ready = false, note = '';
-    failures.forEach(function (lane) { count += lane.jobs.length; ready = ready || !lane.running; if (lane.note) note = lane.note; });
+    var count = 0, ready = false, note = '', reviewing = false;
+    failures.forEach(function (lane) {
+      count += lane.jobs.length;
+      reviewing = reviewing || lane.reviewing;
+      ready = ready || (!lane.running && !lane.review);
+      if (lane.note) note = lane.note;
+    });
+    m.hidden = !!reviewing;
+    if (reviewing) return;
     m.textContent = '';
-    /* A newer-format refusal explains itself; anything else is the plain count. */
     m.appendChild(U.el('span', note || count + (count === 1 ? ' change not saved.' : ' changes not saved.')));
     if (ready) {
       var b = U.el('button', 'Retry');
       b.type = 'button';
       b.addEventListener('click', function () {
         failures.forEach(function (lane, key) {
-          if (!lane.running) {
-            lane.running = true;
-            append(async function () {
-              try {
-                while (lane.jobs.length && await trySave(lane.jobs[0])) lane.jobs.shift();
-                if (!lane.jobs.length) { failures.delete(key);
-                  if (!failures.size && !document.activeElement?.matches('input, textarea, [contenteditable=true]')) U.refresh();
-                }
-              } finally { lane.running = false; saveMsg(); }
-            });
-          }
+          if (!lane.running && !lane.review) restartLane(key, lane);
         });
         saveMsg();
       });
       m.appendChild(b);
     }
+    failures.forEach(function (lane, key) {
+      if (lane.running || !lane.review) return;
+      var btn = U.el('button', 'Review title');
+      btn.type = 'button';
+      btn.onclick = async function () {
+        lane.running = lane.reviewing = true; saveMsg();
+        var resume;
+        try { resume = await lane.review(); }
+        catch (e) { lane.note = 'Could not check the saved title. Try Review title again.'; }
+        lane.running = lane.reviewing = false;
+        if (!resume) { saveMsg(); return; }
+        if (resume === 'cancel') {
+          var dropped = lane.jobs.shift().inlineField;
+          lane.jobs = lane.jobs.filter(function (job) { return job.inlineField !== dropped; });
+        }
+        lane.review = null;
+        restartLane(key, lane);
+        saveMsg();
+      };
+      m.appendChild(btn);
+    });
+  }
+
+  function recordLaneError(lane) {
+    var err = lastSaveError;
+    lane.note = err && (err.kind === 'format' || err.kind === 'inline-field-state') ? err.message : '';
+    lane.review = err && err.review;
+  }
+  function restartLane(key, lane) {
+    lane.running = true;
+    append(async function () {
+      try {
+        while (lane.jobs.length) {
+          if (!await trySave(lane.jobs[0])) { recordLaneError(lane); return; }
+          lane.jobs.shift();
+        }
+        failures.delete(key);
+        if (!failures.size && !document.activeElement?.matches('input, textarea, [contenteditable=true]')) U.refresh();
+      } finally { lane.running = false; saveMsg(); }
+    });
   }
 
   function append(fn) {
@@ -584,7 +620,7 @@
       catch (e) {
         console.error(e);
         lastSaveError = e;
-        if (e && e.kind === 'format') return false;   /* retrying cannot help until the app is updated */
+        if (e && (e.kind === 'format' || e.kind === 'inline-field-state')) return false;   /* wait for the user to review */
       }
       if (i < 3) await new Promise(function (r) { setTimeout(r, 800 * i); });
     }
@@ -595,13 +631,13 @@
       var lane = failures.get(key);
       /* A fresh date edit is an explicit retry. Drain in order so an older
          failed edit cannot run after the newer one or affect a different page. */
-      if (lane && retryPending && !lane.running) {
+      if (lane && retryPending && !lane.running && !lane.review) {
         while (lane.jobs.length && await trySave(lane.jobs[0])) lane.jobs.shift();
+        if (lane.jobs.length) recordLaneError(lane);
         if (!lane.jobs.length) { failures.delete(key); saveMsg(); lane = null; }
       }
       if (!lane && await trySave(fn)) return true;
-      if (!lane) { lane = { jobs: [], running: false }; failures.set(key, lane); }
-      if (lastSaveError && lastSaveError.kind === 'format') lane.note = lastSaveError.message;
+      if (!lane) { lane = { jobs: [], running: false }; recordLaneError(lane); failures.set(key, lane); }
       lane.jobs.push(fn);
       saveMsg();
       return false;
@@ -1532,8 +1568,11 @@
     this.finishBlock(id, true);
     if (it.field) {
       this.markPlain(n);   /* a field item lands on this line: the line becomes plain, its dot opens no page */
-      n.fl = (n.fl || []).concat([{ id: U.tree.rid(), name: '', type: it.id, value: '' }]);
-      this.save(id, ['title', 'fl', 'plain']);
+      var field = { id: U.tree.rid(), name: '', type: it.id, value: '' };
+      n.fl = (n.fl || []).concat([field]);
+      clearTimeout(this.timers[id]); delete this.timers[id];
+      if (n._new) this.save(id, ['title', 'fl', 'plain']);
+      else this.appendInlineField(n, field);
       this.redrawRow(id);
       var inp = this.host.querySelector('.oitem[data-id="' + id + '"] .inlinefields .fn');
       if (inp) inp.focus();
@@ -2023,6 +2062,63 @@
     return r;
   };
 
+  P.appendInlineField = function (n, field) {
+    var initialTitle = n._storedTitle, title = n.title, editTitle = title !== initialTitle;
+    var entry = structuredClone(field), reviewedTitle;
+    var me = this;
+    async function review() {
+      var current = (await U.tree.load()).get(n.id);
+      var latest = current && !current.deleted;
+      var choices = latest ? [
+        { label: 'Cancel and reopen', value: 'cancel' },
+        { label: 'Keep saved title and add field', value: 'keep', primary: true }
+      ] : [{ label: 'Cancel and reopen', value: 'cancel', primary: true }];
+      var detail = latest ? 'Saved title: ' + (current.title || '(untitled)') + '\nYour pending title: ' + (title || '(untitled)') : 'This line is no longer available.';
+      var choice = await U.modal.ask('Review title before adding field', detail, choices, null, 'inline-field-review');
+      if (choice === 'keep') { reviewedTitle = current.title; return 'retry'; }
+      if (choice === 'cancel') {
+        n.fl = n.fl.filter(function (f) { return f.id !== entry.id; });
+        if (latest && n.title === title) n.title = n._storedTitle = current.title;
+        if (me.host.isConnected) me.redrawRow(n.id);
+        return 'cancel';
+      }
+    }
+    async function add() {
+      var saved = await U.tree.change(n.id, function (latest) {
+        if (latest.deleted) throw inlineStateError('This line is no longer available.', review);
+        if (latest.fl.some(function (f) { return f.id === entry.id; })) return;
+        var conflict = reviewedTitle !== undefined ? latest.title !== reviewedTitle :
+          editTitle && latest.title !== initialTitle && latest.title !== title;
+        if (conflict) throw inlineStateError('The title changed in another tab. The new field was not saved.', review);
+        return { title: reviewedTitle === undefined && editTitle ? title : undefined, fl: latest.fl.concat([entry]), plain: true };
+      });
+      if (!saved) throw inlineStateError('This line is no longer available.', review);
+      if (editTitle) n._storedTitle = saved.title;
+    }
+    add.inlineField = field.id;
+    return this.bg(add, n.id);
+  };
+
+  function inlineStateError(message, review) {
+    var err = new Error(message); err.kind = 'inline-field-state'; err.review = review; return err;
+  }
+
+  P.saveInlineField = function (n, fid, type, edit) {
+    if (n._new) return this.save(n.id, ['fl']);
+    // Save only the edited property of the current field. A stale outline
+    // must not replace other fields, or recreate a removed field or page.
+    async function update() {
+      var saved = await U.tree.change(n.id, function (latest) {
+        var found = !latest.deleted && latest.fl.some(function (f) { return f.id === fid && f.type === type; });
+        if (!found) throw inlineStateError('This field is no longer available.');
+        return { fl: latest.fl.map(function (f) { return f.id === fid && f.type === type ? Object.assign({}, f, edit) : f; }) };
+      });
+      if (!saved) throw inlineStateError('This field is no longer available.');
+    }
+    update.inlineField = fid;
+    return this.bg(update, n.id);
+  };
+
   P.inlineEditor = function (n, fid) {
     var me = this, f = n.fl.filter(function (x) { return x.id === fid; })[0];
     var row = el('div', null, 'ofrow edit');
@@ -2040,7 +2136,7 @@
     fn.value = f.name;
     fn.placeholder = 'Name';
     fn.setAttribute('aria-label', 'Field name');
-    fn.addEventListener('change', function () { f.name = fn.value.trim(); me.save(n.id, ['fl']); });
+    fn.addEventListener('change', function () { f.name = fn.value.trim(); me.saveInlineField(n, fid, f.type, { name: f.name }); });
     /* The label hugs its text pixel-exact (measured by the shared mirror span, not guessed), so the
        bar sits one space after it. The row is detached while it is built, so the first measure runs after it lands. */
     var fitName = function () { if (filled) fn.style.width = measureFn(fn.value || '') + 4 + 'px'; };
@@ -2063,7 +2159,7 @@
       ta.addEventListener('input', grow);
       ta.addEventListener('change', function () {
         f.value = ta.value;
-        me.save(n.id, ['fl']);
+        me.saveInlineField(n, fid, f.type, { value: f.value });
         if ((f.value.trim() !== '') !== filled) me.redrawRow(n.id);
       });
       v.appendChild(ta);
@@ -2077,7 +2173,7 @@
       inp.setAttribute('aria-label', 'Field value');
       inp.addEventListener('change', function () {
         f.value = f.type === 'number' && inp.value !== '' ? +inp.value : inp.value;
-        me.save(n.id, ['fl']);
+        me.saveInlineField(n, fid, f.type, { value: f.value });
         var now = f.value != null && String(f.value).trim() !== '';
         if (f.type === 'date' || now !== filled) me.redrawRow(n.id);
       });
