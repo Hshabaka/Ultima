@@ -273,6 +273,30 @@
     countTimer = setTimeout(function () { recount().catch(function () {}); }, 100);
   }
 
+  async function applyReviewedTagEdit(tagPath, stillHere, review) {
+    if (!/^\/tags\/[\w-]+\.json$/i.test(tagPath)) throw new Error('Invalid tag');
+    var count = await withSyncLock(function () {
+      return store.reviewTagBatch(tagPath, function (records) {
+        if (!U.session.signedIn() || U.session.changing || !stillHere()) throw new Error('Sign in again before changing this tag.');
+        var edits = review(records), current = new Map(), seen = new Set();
+        records.forEach(function (r) { current.set(r.path.toLowerCase(), r); });
+        return edits.map(function (edit) {
+          var key = edit.path.toLowerCase(), r = current.get(key);
+          if ((key !== tagPath.toLowerCase() && !/^\/tagdata\/[\w-]+\.json$/i.test(key)) ||
+              !r || r.deleted || seen.has(key) || (r.conflict && Object.keys(r.conflict).length)) {
+            throw new Error('The reviewed files changed or have a sync conflict. Nothing was removed.');
+          }
+          seen.add(key);
+          U.format.assertWritable(edit.path, r.content, edit.text);
+          r.content = edit.text; r.v = (r.v || 0) + 1;
+          return finishRecord(r);
+        });
+      });
+    });
+    if (count) { S.soon(); scheduleCounts(); }
+    return count;
+  }
+
   U.data = {
     read: function (path) { return store.get(path).then(function (r) { return r && !r.deleted ? r.content : null; }); },
     list: function (prefix) { return store.list(prefix).then(function (a) { return a.filter(function (r) { return !r.deleted; }); }); },
@@ -288,6 +312,7 @@
     },
     createTaggedPair: createTaggedPair,
     splitLine: splitLine,
+    applyReviewedTagEdit: applyReviewedTagEdit,
     save: function (path, text) { return changeFile(path, function () { return text; }); },
     remove: async function (path) { await changeFile(path, function () { return null; }); },
     /* Everything on this device, as stored: every file record (pending deletions flagged

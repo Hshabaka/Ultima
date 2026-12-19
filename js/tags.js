@@ -146,12 +146,12 @@
     return U.data.save(tpath(d.id), encodeData(d));
   }
 
-  async function list() {
+  async function list(includeDeleted) {
     var recs = await U.data.list(DIR), out = [];
     recs.forEach(function (r) {
       if (r.deleted) return;
       var d = parseDef(r);
-      if (d && !d.deleted) out.push(d);
+      if (d && (!d.deleted || includeDeleted === true)) out.push(d);
     });
     return out.sort(function (a, b) { return a.order - b.order || (a.id < b.id ? -1 : 1); });
   }
@@ -226,6 +226,83 @@
     return setValues(nodeId, tagId, values);
   }
 
+  function carried(d, id) {
+    return d.tags.indexOf(id) >= 0 || Object.prototype.hasOwnProperty.call(d.values, id);
+  }
+
+  function reviewRecords(id, recs) {
+    var definition = null, related = [];
+    recs.forEach(function (rec) {
+      if (rec.deleted) return;
+      if (rec.path.toLowerCase() === path(id).toLowerCase()) {
+        definition = { rec: rec, def: parseDef(rec) };
+      } else if (rec.path.indexOf(TDIR) === 0) {
+        var data = parseData(rec);
+        if (carried(data, id)) related.push({ rec: rec, data: data });
+      }
+    });
+    if (!definition || !definition.def || definition.def.id !== id) throw new Error('This tag is no longer available.');
+    related.sort(function (a, b) { return a.rec.path.localeCompare(b.rec.path); });
+    var values = related.reduce(function (sum, item) {
+      return sum + Object.keys(item.data.values[id] || {}).filter(function (key) { return key.indexOf('~') < 0; }).length;
+    }, 0);
+    var signature = [definition.rec].concat(related.map(function (x) { return x.rec; })).map(function (r) {
+      return [r.path, r.v, r.content, r.conflict];
+    });
+    return { id: id, definition: definition, related: related, values: values, signature: JSON.stringify(signature) };
+  }
+
+  async function reviewRemoval(id) {
+    var tokens = [localStorage.getItem('ultima.dbx.token'), localStorage.getItem('ultima.od.token')];
+    var preview = reviewRecords(id, (await U.data.list(DIR)).concat(await U.data.list(TDIR)));
+    preview.stillHere = function () {
+      return localStorage.getItem('ultima.dbx.token') === tokens[0] && localStorage.getItem('ultima.od.token') === tokens[1];
+    };
+    return preview;
+  }
+
+  async function removeReviewed(preview) {
+    return U.data.applyReviewedTagEdit(path(preview.id), preview.stillHere, function (recs) {
+      var latest = reviewRecords(preview.id, recs);
+      if (latest.signature !== preview.signature) throw new Error('The tag or its values changed after the preview. Review the updated counts and try again.');
+      var writes = [];
+      var def = latest.definition.def;
+      if (!def.deleted) {
+        def.deleted = true;
+        writes.push({ path: latest.definition.rec.path, text: encodeDef(def) });
+      }
+      latest.related.forEach(function (item) {
+        var d = item.data;
+        d.tags = d.tags.filter(function (tagId) { return tagId !== preview.id; });
+        delete d.values[preview.id];
+        /* Keep unrelated fields and even an empty data record; other tag values
+           and unknown keys are not part of this removal. */
+        writes.push({ path: item.rec.path, text: encodeData(d) });
+      });
+      return writes;
+    });
+  }
+
+  async function confirmRemoval(id) {
+    try {
+      if (!await U.outline.flushAndCheck()) return false;
+      var preview = await reviewRemoval(id), definition = preview.definition.def;
+      var title = definition.deleted ? 'Finish tag cleanup' : 'Delete tag';
+      var n = preview.related.length, values = preview.values;
+      var answer = await U.modal.ask(title,
+        '"' + definition.name + '": removes this tag from ' + n + (n === 1 ? ' page' : ' pages') +
+        ' and removes ' + values + (values === 1 ? ' stored field value.' : ' stored field values.') +
+        ' The pages, other tags, and their values stay.',
+        [{ label: 'Cancel', value: 'cancel', primary: true }, { label: title, value: 'delete' }], 'cancel');
+      if (answer !== 'delete') return false;
+      await removeReviewed(preview);
+      return true;
+    } catch (e) {
+      await U.modal.ask('Could not finish deleting this tag', (e && e.message || 'Nothing was removed.') + ' Review and try again.', [{ label: 'OK', value: true }], true);
+      return false;
+    }
+  }
+
   U.tags = {
     FMT: FMT, DIR: DIR, TDIR: TDIR,
     saveDef: saveDef, saveData: saveData, parseDef: parseDef, encodeDef: encodeDef,
@@ -271,13 +348,8 @@
       });
     },
 
-    /* Soft delete. The items keep their pages; only the tag comes off (their tagdata files are
-       cleaned too, so nothing half-deleted stays behind). */
-    remove: async function (id) {
-      await editDef(id, function (d) { d.deleted = true; });
-      var ids = await items(id);
-      for (var i = 0; i < ids.length; i++) await untag(ids[i], id);
-    },
+    reviewRemoval: reviewRemoval, removeReviewed: removeReviewed,
+    confirmRemoval: confirmRemoval,
 
     /* The new node and the tag values are committed locally in one write. */
     createItem: async function (opts) {

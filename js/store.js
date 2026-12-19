@@ -133,6 +133,29 @@
     });
   }
 
+  /* Read one tag definition and only the tagdata range, then write the
+     confirmed changes in the same transaction. Never touches note/audio stores. */
+  async function reviewTagBatch(tagPath, update) {
+    var db = await open(), key = keyOf(tagPath);
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
+      var def = files.get(key), rows = files.getAll(IDBKeyRange.bound('/tagdata/', '/tagdata/\uffff'));
+      var left = 2, count = 0, error;
+      function ready() {
+        if (--left) return;
+        try {
+          var all = (def.result ? [def.result] : []).concat(rows.result).map(norm);
+          var edits = update(all);
+          edits.forEach(function (r) { r.key = keyOf(r.path); files.put(r); });
+          count = edits.length;
+        } catch (e) { error = e; tx.abort(); }
+      }
+      def.onsuccess = rows.onsuccess = ready;
+      tx.oncomplete = function () { resolve(count); };
+      tx.onabort = function () { reject(error || tx.error || new Error('Tag cleanup aborted')); };
+    });
+  }
+
   /* Create a note and its tag data together, based on this transaction's
      current tag and sibling order. add() refuses collisions, including tombstones. */
   async function createTaggedPair(tagPath, build) {
@@ -204,6 +227,7 @@
     },
     mutateFile: mutateFile,
     splitLine: splitLine,
+    reviewTagBatch: reviewTagBatch,
     createTaggedPair: createTaggedPair,
     logoutState: logoutState,
     dirty: pendingFiles,
