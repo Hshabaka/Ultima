@@ -1,6 +1,7 @@
 /* C15: Home icon animation loop must idle to ~zero calls when it should stop
-   (keyboard open, dialog open, signed out, tab hidden, window unfocused,
-   reduced motion) and resume smoothly when Home is visible and active.
+   (keyboard open, dialog open, actual Alerts window open from the bell,
+   signed out, tab hidden, window unfocused, reduced motion) and resume
+   smoothly when Home is visible and active.
    Synthetic sign-in only; counts every rAF callback plus attribute writes
    inside #homebtn (the loop's paint) over a 1s window per state.
    Keyboard is simulated with the app's own signal: body.kbopen, which
@@ -73,6 +74,16 @@ try {
     await measure(page, `${tag} dialog-open`);
     await page.evaluate(() => Ultima.modal.close());
     await measure(page, `${tag} dialog-closed-resume`);
+    /* Actual Alerts window: open via the bell button, close via its × —
+       not a synthetic modal. The panel is #alp, appended by alerts.js. */
+    await page.locator('#bellbtn').click();
+    await page.locator('#alp').waitFor();
+    assert.equal(await page.locator('#bellbtn').getAttribute('aria-expanded'), 'true', `${tag} bell expanded while Alerts open`);
+    await measure(page, `${tag} alerts-open`);
+    await page.locator('#alp .alx[aria-label="Close"]').click();
+    await page.locator('#alp').waitFor({ state: 'detached' });
+    assert.equal(await page.locator('#bellbtn').getAttribute('aria-expanded'), 'false', `${tag} bell collapsed after Alerts close`);
+    await measure(page, `${tag} alerts-closed-resume`);
     await page.evaluate(() => {
       Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
       Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });

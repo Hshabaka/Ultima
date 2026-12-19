@@ -174,7 +174,8 @@
     }
     /* C15: the loop runs only while Home is actually on show — signed in,
        tab visible, window focused, no keyboard (body.kbopen hides the bar),
-       no dialog (#sets) or account popover (#pop) over it, dial closed.
+       no dialog (#sets), account popover (#pop) or Alerts panel (#alp,
+       opened from the bell) over it, dial closed.
        Every other state cancels the frame instead of spinning rAF doing
        nothing; the observers below wake it again when the state clears.
        Pausing freezes the phase (origin shifts by the paused span on
@@ -182,11 +183,14 @@
        The static first paint and reduced-motion stillness are unchanged. */
     var raf=0, pausedAt=0;
     function visible() {
-      var sets=document.getElementById('sets'), pop=document.getElementById('pop');
+      var sets=document.getElementById('sets'), pop=document.getElementById('pop'),
+        bell=document.getElementById('bellbtn');
       return graph.isConnected && !networkMotion.matches && !document.hidden &&
         (!document.hasFocus || document.hasFocus()) && U.session.signedIn() &&
         !document.body.classList.contains('kbopen') &&
         !(sets && !sets.hidden) && !(pop && !pop.hidden) &&
+        !document.getElementById('alp') &&
+        !(bell && bell.getAttribute('aria-expanded')==='true') &&
         trigger.getAttribute('aria-expanded')!=='true';
     }
     function pause() {
@@ -221,12 +225,14 @@
   window.addEventListener('pageshow',syncRestMotion);
   window.addEventListener('focus',syncRestMotion);
   /* C15 wake-ups: keyboard and dialog/popover state flip a class or the
-     hidden attribute; tick() is the backstop that stops within a frame,
-     these observers are what restart the loop when the state clears. */
+     hidden attribute; Alerts flips the bell's aria-expanded on both its
+     real open and close (the #alp panel itself is appended/removed);
+     tick() is the backstop that stops within a frame, these observers
+     are what restart the loop when the state clears. */
   new MutationObserver(syncRestMotion).observe(document.body, { attributes:true, attributeFilter:['class'] });
-  ['sets','pop'].forEach(function (id) {
-    var node=document.getElementById(id);
-    if (node) new MutationObserver(syncRestMotion).observe(node, { attributes:true, attributeFilter:['hidden'] });
+  [['sets','hidden'],['pop','hidden'],['bellbtn','aria-expanded']].forEach(function (pair) {
+    var node=document.getElementById(pair[0]);
+    if (node) new MutationObserver(syncRestMotion).observe(node, { attributes:true, attributeFilter:[pair[1]] });
   });
   function activateNode(graph, route) {
     if (!graph) return;
