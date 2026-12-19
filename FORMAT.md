@@ -297,6 +297,7 @@ Export (Settings → Backup) writes a zip whose first entry is
 {"app":"ultima","kind":"full","format":1,"v":1,"created":"2026-12-12T21:00:00.000Z",
  "raw":{"files":[{"path":"/nodes/…","entry":"raw/files/nodes/…","size":123,"crc32":"…"}],
         "queue":[{"nid":"…","entry":"raw/queue/….webm","size":123,"crc32":"…"}],
+ "recordings":[{"id":"…","entry":"recordings/….webm","bytes":123,"size":123,"crc32":"…"}],
         "counts":{…}},
  "markdown":{"counts":{…}},"notes":[…]}
 ```
@@ -311,7 +312,31 @@ Export (Settings → Backup) writes a zip whose first entry is
 - `raw/files…` entries are the local files **exactly as stored** (newer-format
   and unreadable files included, byte for byte); pending deletions are counted
   in `counts`, not included, so they stay deleted. `raw/queue/…` holds
-  waiting recordings as real `.webm` files. In a `raw`-only zip the `raw/`
+  waiting recordings as real audio files. Recording import is reader-first
+  (B17, two steps): import accepts real typed entries (`.m4a` for MP4/AAC from
+  Safari, `.webm` for WebM/Opus, also `.ogg`/`.wav`/`.mp3`/`.aac`) in
+  `raw/queue/…`, the fetched-cloud `recordings/…` listed in the manifest's
+  `recordings`, and legacy `/records/…` files, and registers the real type
+  from the bytes first — so a legacy `.webm` entry holding MP4 bytes imports
+  as `audio/mp4` and a true WebM stays `audio/webm`. Export naming is still
+  step 1: entries keep the legacy `.webm` names (bytes preserved exactly),
+  because published #310 refuses a `.m4a` archive whole and an export must
+  stay importable on rollback. That includes a typed recording already stored
+  as `/records/<id>.m4a` (the current recorder never creates one, but the entry
+  can pre-exist): export and saved snapshots list it under the legacy
+  `/records/<id>.webm` name — content byte-for-byte — with the original path in
+  the manifest file entry's `origPath` (snapshot: the top-level `renamed` map),
+  which older readers ignore and this reader uses to recover the real id and
+  type. If that legacy name is already taken by another copy of the same
+  recording, there is no fallback `/records` name older readers can bind to the
+  same id (they derive the id from the name, so `/records/<id>-2.webm` would
+  bind to a different note); that copy instead travels in `raw/queue/…` (a
+  snapshot: its `queue` list), where older readers already take the id from the
+  manifest `nid`, with `origPath` and the real `mime` recorded alongside for
+  this reader. Queue manifest entries generally carry that `mime`, so a type
+  the bytes alone do not declare survives the legacy `.webm` entry name. Step 2 — export
+  entries carrying the real extension — is enabled only after this reader is
+  live in a published release. In a `raw`-only zip the `raw/`
   prefix is dropped and `files`/`queue`/`counts` also sit at the top level.
 - `markdown/…` is a readable copy (index/tags/deleted pages, media and
   on-device recordings as real files); it is not importable. Cloud-only audio
