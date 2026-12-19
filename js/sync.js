@@ -198,6 +198,11 @@
       });
     }
     await store.setMeta('cursor.' + id, null);
+    delete pullProof[id];
+    var rotation = await store.getMeta('backup.rotation');
+    if (rotation && Array.isArray(rotation.targets) && rotation.targets.some(function (r) { return r.provider === id; })) {
+      await store.setMeta('backup.rotation', null); // leave all old copies; a new target set needs a new snapshot
+    }
     await store.setMeta('sig.' + id, null);
     await store.setMeta('account.' + id, null);
     await store.setMeta('guard.' + id, null);
@@ -359,6 +364,72 @@
     }
   };
 
+  // A successful pull is per tab and per exact current sign-in, never persisted with a token.
+  var pullProof = {};
+  function currentSignIn(id) {
+    try { return localStorage.getItem('ultima.' + id + '.token'); } catch (e) { return null; }
+  }
+  function targetsStillSignedIn(expected) {
+    var active = U.session.active();
+    return !U.session.changing && expected.length === active.length && expected.every(function (target) {
+      var current = active.find(function (R) { return R.id === target.provider; });
+      var proof = current && pullProof[current.id];
+      return proof && currentSignIn(current.id) === proof.session && current.auth.fresh && current.auth.fresh() && U.guard.compareIdentity(target.account, currentIdentity(current)) === 'ok';
+    });
+  }
+
+  async function snapshotTargets(now) {
+    var active = U.session.active(), targets = [];
+    if (!active.length || U.session.changing || (await loadGuards()).length) return null;
+    for (var R of active) {
+      var proof = pullProof[R.id], account = currentIdentity(R);
+      if (!proof || !Number.isFinite(proof.at) || now < proof.at || now - proof.at > 5 * 60 * 1000 ||
+          U.guard.compareIdentity(proof.account, account) !== 'ok') return null;
+      targets.push({ provider: R.id, account: account });
+    }
+    return targetsStillSignedIn(targets) ? targets : null;
+  }
+
+  S.captureBackup = function (path, key, makeBody) {
+    if (!navigator.locks || !navigator.locks.request) return Promise.resolve(null);
+    return withSyncLock(async function () {
+      var targets = await snapshotTargets(Date.now());
+      if (!targets) return null;
+      var saved = await store.captureBackup(key, function (snapshot) {
+        if (!targetsStillSignedIn(targets) || snapshot.files.some(function (r) { return r.path.toLowerCase() === path.toLowerCase(); })) return null;
+        var content = makeBody(snapshot);
+        if (!content) return null;
+        return { record: finishRecord({ path: path, content: content, v: 1, revs: {}, sv: {}, deleted: false }), marker: { path: path, targets: targets } };
+      });
+      if (saved) { S.soon(); scheduleCounts(); }
+      return saved;
+    });
+  };
+
+  // Same account and current remote revisions must acknowledge the new snapshot before pruning.
+  S.rotateBackups = function (key, enabled, chooseOld) {
+    if (!enabled() || !navigator.locks || !navigator.locks.request) return Promise.resolve(false);
+    return withSyncLock(async function () {
+      var waiting = await store.getMeta(key), targets = await snapshotTargets(Date.now());
+      if (!waiting || !targets || !Array.isArray(waiting.targets) || waiting.targets.length !== targets.length || !targetsStillSignedIn(waiting.targets)) return false;
+      function confirmed(r) {
+        return r && !r.deleted && !r.dirty && !r.conflict && targets.every(function (target) {
+          return r.revs[target.provider] && synced(r, target.provider);
+        });
+      }
+      if (!confirmed(await store.get(waiting.path))) return false;
+      var old = chooseOld(await store.list('/backups/'), waiting.path, confirmed);
+      for (var r of old) {
+        if (!enabled() || !targetsStillSignedIn(targets)) return false;
+        await changeFile(r.path, function (current, latest) {
+          if (enabled() && current === r.content && confirmed(latest) && targetsStillSignedIn(targets)) return null;
+        });
+      }
+      await store.setMeta(key, null);
+      return true;
+    });
+  };
+
   /* ============ Cycle ============ */
   S.run = function () {
     if (S.running) return S.running;
@@ -387,8 +458,16 @@
         await S.activeSet();
         var rs = U.session.active();
         for (var i = 0; i < rs.length; i++) {
-          try { await pull(rs[i]); }
-          catch (e) {
+          try {
+            var beforePull = currentIdentity(rs[i]), session = currentSignIn(rs[i].id);
+            delete pullProof[rs[i].id];
+            await pull(rs[i]);
+            var afterPull = currentIdentity(rs[i]);
+            if (session && session === currentSignIn(rs[i].id) && U.guard.compareIdentity(beforePull, afterPull) === 'ok') {
+              pullProof[rs[i].id] = { at: Date.now(), account: afterPull, session: session };
+            }
+          } catch (e) {
+            delete pullProof[rs[i].id];
             failed[rs[i].id] = 1;                       /* a paused store is not pushed either */
             if (e.kind !== 'guard') {  /* A guard pause is a decision waiting, not a sync failure. */
               rememberProvider(problems, rs[i], e);
@@ -419,6 +498,7 @@
     clearTimeout(S.timer);
     clearTimeout(countTimer);
     audioCountVersion++;
+    pullProof = {};
     S.asked = {};
     S.askedGuard = {};
     setStatus({ phase: 'idle', lastOk: null, error: null, kind: null, store: null, waiting: 0, conflicts: 0, guards: [], audioWaiting: 0, providerErrors: [], fileErrors: [] });

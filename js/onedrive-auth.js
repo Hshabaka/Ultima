@@ -85,6 +85,7 @@
   }
 
   U.odAuth = {
+    fresh: function () { var t = jget(TK); return !!(t && t.access && Number.isFinite(t.exp) && Date.now() < t.exp); },
     signedIn: function () { return !!jget(TK); },
     token: access,
     /* Not a provider-supplied expiry or a promise the sign-in will last. Never use this to block access. */

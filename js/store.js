@@ -207,7 +207,34 @@
     });
   }
 
+  // Write a new backup and its upload marker together with the validated snapshot read.
+  async function captureBackup(key, prepare) {
+    var db = await open();
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction(['files', 'queue', 'meta'], 'readwrite');
+      var files = tx.objectStore('files'), queue = tx.objectStore('queue'), meta = tx.objectStore('meta');
+      var fs = files.getAll(), qs = queue.getAll(), marker = meta.get(key);
+      var left = 3, result = null, failure = null;
+      function filled() {
+        if (--left) return;
+        try {
+          if (marker.result && marker.result.v) return;
+          var next = prepare({ files: fs.result.map(norm), queue: qs.result });
+          if (!next) return;
+          next.record.key = keyOf(next.record.path);
+          files.add(next.record);
+          meta.put({ k: key, v: next.marker });
+          result = next.record.path;
+        } catch (e) { failure = e; tx.abort(); }
+      }
+      fs.onsuccess = qs.onsuccess = marker.onsuccess = filled;
+      tx.oncomplete = function () { resolve(result); };
+      tx.onabort = function () { reject(failure || tx.error || new Error('Could not save snapshot')); };
+    });
+  }
+
   U.store = {
+    captureBackup: captureBackup,
     get: function (path) { return run('files', 'readonly', function (s) { return s.get(keyOf(path)); }).then(norm); },
     put: function (rec) {
       if (!rec || !rec.path) return Promise.reject(new Error('path required'));
