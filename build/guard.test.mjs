@@ -296,3 +296,29 @@ test('A14: auth, network and limit errors stop queuing uploads to that provider'
     assert.equal(U.sync.status.kind,kind);
   }
 });
+
+test('A15: an unresolved OneDrive conflict does not prevent conditional upload to Dropbox', async () => {
+  const item=rec('shared',{v:2,dirty:true,revs:{dbx:'dbx-old',od:'od-old'},sv:{dbx:1,od:1},conflict:{od:{rev:'od-newer'}}});
+  const {U,R,files,calls}=makeSync({records:[item],api:{upload:async (path,text,rev)=>{
+    assert.equal(rev,'dbx-old'); assert.equal(text,item.content); return {rev:'dbx-ack'};
+  }}});
+  const attempts=[];
+  const od={id:'od',name:'OneDrive',auth:{signedIn:()=>true,identity:()=>({id:'one-drive-demo'})},api:{
+    list:async()=>({entries:[],cursor:'od-delta',full:false}),
+    upload:async(...x)=>{ attempts.push(x); return {rev:'wrong'}; }
+  }};
+  U.session.active=()=>[od,R];
+  await U.sync.run();
+  assert.deepEqual(calls.upload,[item.path]);
+  assert.deepEqual(attempts,[]);
+  assert.equal(files.get(item.path).sv.dbx,2);
+  assert.equal(files.get(item.path).revs.dbx,'dbx-ack');
+  assert.equal(files.get(item.path).sv.od,1);
+  assert.equal(files.get(item.path).revs.od,'od-old');
+  assert.deepEqual(files.get(item.path).conflict,{od:{rev:'od-newer'}});
+  assert.ok(files.get(item.path).dirty);
+  assert.equal(U.sync.status.conflicts,1);
+  await U.sync.run();
+  assert.deepEqual(calls.upload,[item.path],'the healthy acknowledgement is retained');
+  assert.deepEqual(attempts,[],'no later automatic retry touches the conflicted provider');
+});
