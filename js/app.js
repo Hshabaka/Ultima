@@ -688,6 +688,22 @@
       await U.audio.idle();
       var state = await U.store.logoutState();
       for (;;) {
+        if (state.imported) {
+          var backupChoice = await U.modal.ask('Download imported recordings before logging out?',
+            state.imported + (state.imported === 1 ? ' imported recording copy is' : ' imported recording copies are') +
+              ' only on this device. Logging out removes these copies. Download keeps you signed in so you can check the ZIP first.',
+            [{ label: 'Stay logged in', value: 'stay' }, { label: 'Download and stay logged in', value: 'download', primary: true },
+             { label: 'Log out without downloading copies', value: 'out' }], 'stay');
+          if (backupChoice === 'download') {
+            try { await U.backup.downloadImportedAudio(); }
+            catch (e) {
+              await U.modal.ask('Download failed', String(e && e.message || e) + ' You are still signed in.',
+                [{ label: 'OK', value: true, primary: true }], true);
+            }
+            return;
+          }
+          if (backupChoice !== 'out') return;
+        }
         if (state.edits || state.recordings) {
           var answer = await U.modal.ask('Log out',
             'Waiting to sync: ' + state.edits + ' edit(s) and ' + state.recordings + ' recording(s). Logging out removes the local copies.',

@@ -237,6 +237,80 @@ try {
     console.log('A02 local: stale title and file-set changes refused (including while sync lock held), transaction failure rolled back, new explicit confirmation passed, recovery ZIP reopened.');
     await ctx.close();
   }
+  /* Archive audio can be recovered independently, never published over the live recording. */
+  {
+    const ctx = await makeContext(), page = await boot(ctx);
+    const archive = await page.evaluate(async () => {
+      const U = window.Ultima, old = 'data:audio/webm;base64,AQID', newer = 'data:audio/webm;base64,BAUG';
+      localStorage.setItem('ultima.dbx.token', JSON.stringify({ access: 'synthetic', exp: Date.now() + 3600000 }));
+      localStorage.setItem('ultima.dbx.account', JSON.stringify({ email: 'dropbox@example.test' }));
+      await U.tree.patch('a05-note', { title: 'Live note', a: { dur: 3 } });
+      await U.store.addQueue({ nid: 'a05-note', data: newer });
+      await U.data.save('/nodes/a05-existing.json', '{"v":1,"id":"a05-existing","title":"Other live note","order":1}');
+      window.audioStates = { od: 'data:audio/webm;base64,BgcI', dbx: 'data:audio/webm;base64,BgcI' };
+      window.audioWrites = [];
+      window.interruptDropbox = true;
+      for (const id of ['od', 'dbx']) {
+        const api = U.session.get(id).api;
+        api.meta = async () => ({ rev: 'seen' });
+        api.download = async () => ({ text: window.audioStates[id] });
+        api.upload = async (path, data, rev) => {
+          if (id === 'dbx' && window.interruptDropbox) throw Object.assign(new Error('Synthetic offline'), { kind: 'network' });
+          if (!rev) throw Object.assign(new Error('Already exists'), { kind: 'conflict' });
+          window.audioWrites.push([id, path, data]); window.audioStates[id] = data; return { rev: 'new' };
+        };
+      }
+      const raw = U.backup.build('raw', {
+        files: [{ path: '/nodes/a05-archive.json', content: '{"v":1,"id":"a05-archive","title":"Archived text","order":2}' }],
+        queue: [{ nid: 'a05-note', data: old }]
+      }, new Date(), { recordings: [{ id: 'a05-note', bytes: new Uint8Array([2, 3, 4]) }] });
+      const corrupt = U.zip.read(raw.bytes).map(({ name, data }) => ({ name, data }));
+      corrupt.find(x => x.name === 'recordings/a05-note.webm').data = new Uint8Array([1, 1]);
+      return { ok: [...raw.bytes], bad: [...U.zip.write(corrupt)] };
+    });
+    const setZip = bytes => page.locator('input[aria-label="Choose an Ultima export zip"]').setInputFiles({
+      name: 'synthetic-recordings.zip', mimeType: 'application/zip', buffer: Buffer.from(bytes)
+    });
+    await openSettings(page, 'Backup');
+    await setZip(archive.bad);
+    if (await page.evaluate(() => Boolean(window.Ultima.data.importedAudio))) {
+      await page.getByRole('heading', { name: 'Import stopped' }).waitFor();
+      assert.equal(await read(page, '/nodes/a05-archive.json'), null);
+      assert.deepEqual(await page.evaluate(() => window.Ultima.data.importedAudio()), []);
+      await page.getByRole('button', { name: 'OK', exact: true }).click();
+      await setZip(archive.ok);
+    } // the baseline accepts bad legacy metadata; exercise its upload behavior below
+    await page.getByRole('button', { name: 'Merge (safe)' }).click();
+    await page.getByRole('heading', { name: 'Import done' }).waitFor();
+    const audio = await page.evaluate(async () => {
+      const U = window.Ultima;
+      await U.audio.idle(); await U.audio.flush();
+      const pending = (await U.store.queueAll()).map(x => x.data);
+      window.interruptDropbox = false;
+      await U.audio.flush();
+      return { pending, cloud: window.audioStates, writes: window.audioWrites };
+    });
+    const newest = 'data:audio/webm;base64,BAUG';
+    assert.deepEqual(audio.cloud, { od: newest, dbx: newest }, 'old backup audio cannot overwrite the live recording, including after retry');
+    assert.deepEqual(audio.pending, [newest]);
+    assert.ok(audio.writes.every(([, , data]) => data === newest));
+    assert.equal((await read(page, '/nodes/a05-archive.json')).title, 'Archived text');
+    await page.getByRole('button', { name: 'OK', exact: true }).click();
+    const reopen = await boot(ctx);
+    await openSettings(reopen, 'Backup');
+    const local = await reopen.evaluate(() => window.Ultima.data.importedAudio());
+    assert.deepEqual(local.map(x => x.data).sort(), ['data:audio/webm;base64,AQID', 'data:audio/webm;base64,AgME']);
+    const download = reopen.waitForEvent('download');
+    await reopen.getByRole('button', { name: 'Download imported recordings' }).click();
+    const data = await download;
+    const { readFile } = await import('node:fs/promises');
+    const bytes = Array.from(await readFile(await data.path()));
+    const downloaded = await reopen.evaluate(buf => window.Ultima.backup.parseImport(new Uint8Array(buf)).queue, bytes);
+    assert.deepEqual(downloaded.map(x => x.data).sort(), local.map(x => x.data).sort());
+    if (shots) await reopen.screenshot({ path: shots + '/ultima-a05-separate-recordings.png' });
+    console.log('A05 local: corrupt archive refused before writes; both mock clouds keep the newest recording through interruption and retry; two older copies separately downloaded after reopening.');
+    await ctx.close();
+  }
   /* Two definition editors use field identities. A stale outline editor preserves another field. */
   {
     const ctx = await makeContext(), first = await boot(ctx);

@@ -178,28 +178,61 @@
     });
   }
 
+  function collectImportedAudio(current, waiting, audio) {
+    var kept = current ? current.slice() : [], added = 0, same = 0;
+    audio.forEach(function (item) {
+      var exists = kept.some(equal) || waiting.some(equal);
+      function equal(x) { return x.nid === item.nid && x.data === item.data; }
+      if (exists) same++;
+      else { kept.push({ nid: item.nid, data: item.data }); added++; }
+    });
+    return { copies: kept, added: added, same: same };
+  }
+
+  /* Import copies never enter the live upload queue. Keeping them in a separate
+     store key also prevents an older already-open client from uploading them. */
+  async function keepImportedAudio(audio) {
+    var db = await open();
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction(['queue', 'meta'], 'readwrite'), meta = tx.objectStore('meta');
+      var old = meta.get('imported.audio'), queue = tx.objectStore('queue').getAll(), remaining = 2, result, failure;
+      function ready() {
+        if (--remaining) return;
+        try {
+          result = collectImportedAudio(old.result && old.result.v, queue.result, audio);
+          if (result.added) meta.put({ k: 'imported.audio', v: result.copies, rev: ((old.result && old.result.rev) || 0) + 1 });
+        } catch (e) { failure = e; tx.abort(); }
+      }
+      old.onsuccess = queue.onsuccess = ready;
+      tx.oncomplete = function () { resolve(result); };
+      tx.onabort = function () { reject(failure || tx.error || new Error('Recording copies could not be preserved')); };
+    });
+  }
+
   /* Read the exact library to replace, validate, and commit the recovery point and
      all file/queue changes in one shared IndexedDB transaction. */
   async function commitReplace(update) {
     var db = await open();
     return new Promise(function (resolve, reject) {
       var tx = db.transaction(['files', 'queue', 'meta'], 'readwrite');
-      var files = tx.objectStore('files'), queue = tx.objectStore('queue');
-      var listed = files.getAll(), waiting = queue.getAll(), remaining = 2, result, failure;
+      var files = tx.objectStore('files'), queue = tx.objectStore('queue'), meta = tx.objectStore('meta');
+      var listed = files.getAll(), waiting = queue.getAll(), audio = meta.get('imported.audio'), remaining = 3, result, failure;
       function ready() {
         if (--remaining) return;
         try {
           var out = update({ files: listed.result.map(norm), queue: waiting.result });
-          tx.objectStore('meta').put({ k: 'replace.recovery', v: out.recovery });
+          meta.put({ k: 'replace.recovery', v: out.recovery });
           out.files.forEach(function (write) {
             if (write.record === null) files.delete(keyOf(write.path));
             else { write.record.key = keyOf(write.path); files.put(write.record); }
           });
-          out.queue.forEach(function (item) { queue.add(item); });
+          var copies = collectImportedAudio(audio.result && audio.result.v, waiting.result, out.audio);
+          if (copies.added) meta.put({ k: 'imported.audio', v: copies.copies, rev: ((audio.result && audio.result.rev) || 0) + 1 });
           result = out.result;
+          result.queueAdded = copies.added; result.queueSame = copies.same;
         } catch (e) { failure = e; tx.abort(); }
       }
-      listed.onsuccess = waiting.onsuccess = ready;
+      listed.onsuccess = waiting.onsuccess = audio.onsuccess = ready;
       tx.oncomplete = function () { resolve(result); };
       tx.onabort = function () { reject(failure || tx.error || new Error('Replace transaction aborted')); };
     });
@@ -214,11 +247,13 @@
       var tx = db.transaction(names, clear ? 'readwrite' : 'readonly');
       var files = tx.objectStore('files').openCursor();
       var queue = tx.objectStore('queue').getAllKeys();
-      var edits = [], state, remaining = 2;
+      var archive = tx.objectStore('meta').get('imported.audio');
+      var edits = [], state, remaining = 3;
       function done() {
         if (--remaining) return;
-        var key = JSON.stringify([edits, queue.result]);
-        state = { edits: edits.length, recordings: queue.result.length, key: key, cleared: clear && key === reviewed };
+        var local = archive.result, imported = local ? local.v.length : 0;
+        var key = JSON.stringify([edits, queue.result, imported, local && local.rev]);
+        state = { edits: edits.length, recordings: queue.result.length, imported: imported, key: key, cleared: clear && key === reviewed };
         if (state.cleared) names.forEach(function (name) { tx.objectStore(name).clear(); });
       }
       files.onsuccess = function () {
@@ -228,7 +263,7 @@
         if (r.dirty) edits.push([c.key, r.v, r.deleted]);
         c.continue();
       };
-      queue.onsuccess = done;
+      queue.onsuccess = archive.onsuccess = done;
       tx.oncomplete = function () { resolve(state); };
       tx.onabort = function () { reject(tx.error || new Error('Storage check failed')); };
     });
@@ -284,6 +319,7 @@
     reviewTagBatch: reviewTagBatch,
     createTaggedPair: createTaggedPair,
     commitReplace: commitReplace,
+    keepImportedAudio: keepImportedAudio,
     logoutState: logoutState,
     dirty: pendingFiles,
     counts: function () {
