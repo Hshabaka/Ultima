@@ -204,7 +204,7 @@ body:has(#view>.gwrap) #bbar {bottom:calc(14px + env(safe-area-inset-bottom));}
   .tintin,.ipbody {padding-inline:12px;}
   .ititlerow {gap:4px;}
   .ititlerow>.backbtn {width:34px;height:36px;}
-  .vtab {min-height:38px;padding-inline:8px;}
+  .vtab {min-height:44px;padding-inline:8px;}
   .vtab.hasx {padding-inline-end:34px;}
 }
 

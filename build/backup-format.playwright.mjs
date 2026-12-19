@@ -34,12 +34,28 @@ try {
     entries[0] = { name: entries[0].name, data: new TextEncoder().encode(JSON.stringify(man)) };
     const legacy = Object.fromEntries(U.backup.parseImport(U.zip.write(entries)).queue.map(q => [q.nid, q.data]));
     const mime = d => d.slice(5, d.indexOf(';'));
+    /* B17 rework #9: n1.webm + n1.m4a beside a separate note n1-2 — the AAC
+       copy must travel in the queue under nid n1, never as /records/n1-2.webm,
+       which published readers bind to the separate note. */
+    const clash = U.backup.build('full',
+      { files: [{ path: '/nodes/n1.json', content: JSON.stringify({ v: 1, id: 'n1', parent: null, title: 'n1', a: { dur: 3 } }) },
+                { path: '/nodes/n1-2.json', content: JSON.stringify({ v: 1, id: 'n1-2', parent: null, title: 'separate' }) },
+                { path: '/records/n1.webm', content: du('audio/webm', webm) },
+                { path: '/records/n1.m4a', content: du('audio/mp4', mp4) }],
+        queue: [] },
+      new Date(2026, 11, 19));
+    const clashQueue = U.backup.parseImport(clash.bytes).queue
+      .map(q => q.nid + ':' + mime(q.data)).sort();
     return {
       names,
       renamed: built.manifest.raw.files.filter(f => f.origPath).map(f => f.origPath + ' -> ' + f.path),
       manifest: built.manifest.recordings.map(r => r.entry),
       imported: Object.fromEntries(Object.entries(imported).map(([k, v]) => [k, mime(v)])),
       typed: Object.fromEntries(Object.entries(legacy).map(([k, v]) => [k, mime(v)])),
+      clashNames: U.zip.read(clash.bytes).map(e => e.name),
+      clashQueue,
+      clashManifestQueue: clash.manifest.raw.queue,
+      clashManifestFiles: clash.manifest.raw.files.map(f => f.path),
       canPlayMp4: document.createElement('audio').canPlayType('audio/mp4'),
     };
   });
@@ -53,6 +69,13 @@ try {
   assert.deepEqual(out.manifest, ['recordings/cloudm4a.webm', 'recordings/cloudwebm.webm']);
   assert.deepEqual(out.imported, { old1: 'audio/mp4', waitm4a: 'audio/mp4', waitwebm: 'audio/webm', cloudm4a: 'audio/mp4', cloudwebm: 'audio/webm' });
   assert.deepEqual(out.typed, out.imported, 'real .m4a entries import as audio/mp4; legacy .webm names typed by bytes');
+  assert.ok(!out.clashManifestFiles.includes('/records/n1-2.webm'), 'no fallback name binding to note n1-2');
+  assert.ok(!out.clashNames.includes('markdown/records/n1-2.webm'), 'markdown copy not named like note n1-2');
+  assert.deepEqual(out.clashQueue, ['n1:audio/mp4', 'n1:audio/webm'], 'both copies bind to n1, real types kept');
+  assert.equal(out.clashManifestQueue.length, 1);
+  assert.equal(out.clashManifestQueue[0].nid, 'n1');
+  assert.equal(out.clashManifestQueue[0].origPath, '/records/n1.m4a');
+  assert.equal(out.clashManifestQueue[0].mime, 'audio/mp4');
   console.log('B17 archive format browser proof passed; canPlayType(audio/mp4)=', JSON.stringify(out.canPlayMp4));
 } finally {
   await browser.close();

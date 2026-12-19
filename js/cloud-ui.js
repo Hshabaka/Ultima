@@ -76,10 +76,23 @@
     return a && typeof a.email === 'string' && a.email ? a.email.trim().toLowerCase() : '';
   }
   function cacheKey(item, email) { return new URL('./__device-files/' + item.provider + '/' + idPart(email) + '/' + idPart(item.id), location.href).href; }
+  function headerItem(r) {
+    try { return valid(JSON.parse(decodeURIComponent(r.headers.get('X-Ultima-File')))); } catch (e) { return null; }
+  }
+  /* A preserved differing copy is listed with its exact device key. The key
+     is honoured only inside this account's own download area. */
+  function exactKey(item, who) {
+    if (!item || typeof item.deviceKey !== 'string') return null;
+    try {
+      var prefix = '/__device-files/' + item.provider + '/' + idPart(who) + '/';
+      if (new URL(item.deviceKey).pathname.indexOf(prefix) !== -1) return item.deviceKey;
+    } catch (e) { /* not a usable key */ }
+    return null;
+  }
   async function lookup(item) {
     var who = account(item.provider);
     if (!who || !('caches' in window) || !(await caches.has(CACHE))) return null;
-    return (await caches.open(CACHE)).match(cacheKey(item, who));
+    return (await caches.open(CACHE)).match(exactKey(item, who) || cacheKey(item, who));
   }
   function serial(fn) { var next = tail.then(fn, fn); tail = next.catch(function () {}); return next; }
   async function cacheFile(item) {
@@ -98,8 +111,10 @@
   function delLocal(item) {
     var who = account(item.provider);
     return serial(async function () {
-      if (who && 'caches' in window && await caches.has(CACHE)) return (await caches.open(CACHE)).delete(cacheKey(item, who));
-      return false;
+      if (!who || !('caches' in window) || !(await caches.has(CACHE))) return false;
+      /* Deleting a preserved row removes only that exact copy. */
+      var key = exactKey(item, who) || cacheKey(item, who);
+      return (await caches.open(CACHE)).delete(key);
     });
   }
   function clearDevice(provider) {
@@ -116,11 +131,20 @@
     if (!('caches' in window) || !(await caches.has(CACHE))) return rows;
     var c = await caches.open(CACHE), keys = await c.keys();
     for (var i = 0; i < keys.length; i++) {
-      var r = await c.match(keys[i]), item;
-      try { item = valid(JSON.parse(decodeURIComponent(r.headers.get('X-Ultima-File')))); } catch (e) { continue; }
-      if (item && account(item.provider) && cacheKey(item, account(item.provider)) === keys[i].url) rows.push(item);
+      var r = await c.match(keys[i]), item = headerItem(r);
+      if (!item) continue;
+      var who = account(item.provider);
+      if (!who) continue;
+      item.size = (await r.blob()).size;   /* true bytes held, whatever an older header claimed */
+      /* Canonical copies and preserved differing copies alike belong to this
+         account's download area; a preserved copy keeps its old name and
+         version in the list and carries its exact key for deletion. */
+      var prefix = '/__device-files/' + item.provider + '/' + idPart(who) + '/';
+      if (new URL(keys[i].url).pathname.indexOf(prefix) === -1) continue;
+      if (cacheKey(item, who) !== keys[i].url) item.deviceKey = keys[i].url;
+      rows.push(item);
     }
-    return rows.sort(function (a, b) { return a.name.localeCompare(b.name); });
+    return rows.sort(function (a, b) { return a.name.localeCompare(b.name) || a.rev.localeCompare(b.rev); });
   }
   /* Types a tab can show safely. Anything that could run script (HTML, SVG, ...) downloads instead. */
   var OPENABLE = /^(?:image\/(?!svg\+xml)[\w.+-]+|video\/[\w.+-]+|audio\/[\w.+-]+|application\/pdf|text\/plain)$/i;
@@ -141,12 +165,45 @@
   /* Viewable types open in the app's own viewer page, which renders the blob at the full window size on
      every browser and is kept on the device by the service worker, so a downloaded copy also opens
      with no connection. Anything that could run script (HTML, SVG, ...) still downloads instead. */
-  async function openFile(item) {
+  /* Open a downloaded copy exactly as held on this device: its own bytes,
+     under its exact stored name and version. Never substitutes current
+     cloud bytes, so a preserved differing copy opens as itself. */
+  function openDownload(item) { return openFile(item, true); }
+  async function openFile(item, localOnly) {
     /* Reserve the tab on the click, before the browser loses the user gesture during fetch. */
     var win = null;
     try { win = window.open('', '_blank'); } catch (e) { /* popup blocked */ }
     try {
-      var r = await lookup(item), d = r ? { item: item, blob: await r.blob() } : await U.cloudFiles.download(item);
+      var r = await lookup(item), d = null;
+      if (r) {
+        var held = headerItem(r);
+        if (localOnly) {
+          if (!held || !same(held, item)) { var gone = new Error('This downloaded copy is no longer on this device.'); gone.kind = 'notfound'; throw gone; }
+          d = { item: held, blob: await r.blob() };
+        } else if (held && same(held, item) && held.rev === item.rev) {
+          d = { item: item, blob: await r.blob() };
+        }
+        /* else: the device copy is an older version than the link claims.
+           It must not be served as the current version: fetch the current
+           cloud bytes below and refresh the device copy to match. */
+      }
+      if (!d) {
+        if (localOnly) { var missing = new Error('This downloaded copy is no longer on this device.'); missing.kind = 'notfound'; throw missing; }
+        d = await U.cloudFiles.download(item);
+        if (r) {
+          /* A device copy existed but was stale: refresh it (best effort --
+             the file still opens if the refresh cannot be stored). A
+             preserved differing copy under its own key is untouched. */
+          try {
+            var who = account(item.provider), started = epoch;
+            if (who) await serial(async function () {
+              if (started !== epoch || account(item.provider) !== who) return;
+              var c = await caches.open(CACHE);
+              await c.put(cacheKey(d.item, who), new Response(d.blob, { headers: { 'X-Ultima-File': encodeURIComponent(JSON.stringify(d.item)), 'Content-Type': d.blob.type || 'application/octet-stream' } }));
+            });
+          } catch (e) { /* opening the current bytes matters more */ }
+        }
+      }
       var type = fileType(d.item.name, d.blob.type), preview = OPENABLE.test(type);
       if (preview && (!win || win.closed)) {
         var e = new Error('Allow pop-ups for Ultima to open the file viewer.'); e.kind = 'viewer'; throw e;
@@ -294,21 +351,109 @@
       var current = parse(text);
       if (current && same(current.item, oldItem)) { current.item = newItem; return U.format.encode(current); }
     }).catch(function (e) { refused.push({ status: 'rejected', reason: e }); });
-    if (refused.length) throw refused[0].reason;
-    var local = await lookup(oldItem);
-    if (local) {
-      var who = account(oldItem.provider);
-      await serial(async function () {
-        var c = await caches.open(CACHE);
-        await c.put(cacheKey(newItem, who), new Response(await local.blob(), { headers: { 'X-Ultima-File': encodeURIComponent(JSON.stringify(newItem)), 'Content-Type': local.headers.get('Content-Type') || 'application/octet-stream' } }));
-      });
-    }
+    /* The device download follows even when a stored reference refused its
+       relink: throwing first left the old-name copy stale (and any duplicate
+       copy beside it) with no way to clean it up by retrying. Migrate first,
+       then report the refusal; a retry redoes all of this idempotently.
+       Differing copies are preserved by migrateDownload and reported to the
+       dialog either way, so a refusal never hides them. */
+    var localError = null, preserved = [];
+    try { preserved = await migrateDownload(oldItem, newItem); } catch (e) { localError = e; }
+    var failure = refused.length ? refused[0].reason : localError;
+    if (failure) { failure.preservedCopies = preserved; throw failure; }
+    return preserved;
+  }
+  /* Move this device's download to the renamed reference. Another copy of
+     the same file held for this account is deleted ONLY when it is a proven
+     duplicate of the kept copy: identical version (rev and recorded size)
+     and identical bytes (same length and SHA-256). A differing copy may hold
+     the newest contents, so it is preserved untouched -- key, old name,
+     version and bytes -- and returned for a precise warning in the dialog;
+     it stays listed under Downloaded on this device, where it can be
+     deleted explicitly. This holds on relink refusal too: migrateDownload
+     runs before the refusal is reported and never deletes a differing copy.
+     Retry is idempotent: the canonical copy is rewritten in place, proven
+     duplicates stay gone, differing copies stay preserved. */
+  async function migrateDownload(oldItem, newItem) {
+    var who = account(oldItem.provider);
+    if (!who || !('caches' in window) || !(await caches.has(CACHE))) return [];
+    return serial(async function () {
+      var c = await caches.open(CACHE), target = cacheKey(newItem, who);
+      var prefix = '/__device-files/' + oldItem.provider + '/' + idPart(who) + '/';
+      var keys = await c.keys(), mine = [], kept = null;
+      for (var i = 0; i < keys.length; i++) {
+        if (new URL(keys[i].url).pathname.indexOf(prefix) === -1) continue;
+        var r = await c.match(keys[i]), held = null;
+        try { held = valid(JSON.parse(decodeURIComponent(r.headers.get('X-Ultima-File')))); } catch (e) { /* unreadable header: not provably this file, leave it */ }
+        if (!held || !same(held, oldItem)) continue;
+        var copy = { key: keys[i], held: held, response: r };
+        mine.push(copy);
+        if (keys[i].url === target) kept = copy;
+        else if (!kept) kept = copy;
+      }
+      if (!mine.length) return [];
+      var keptBlob = await kept.response.blob(), keptHash = null;
+      async function hash(blob) {
+        var digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
+        return Array.from(digest).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+      }
+      /* Proven duplicate of the kept copy, or it stays. Any doubt -- version,
+         recorded size, byte length, hash, or a hash that cannot be computed
+         -- preserves the copy. */
+      async function provenDuplicate(copy, blob) {
+        if (copy.held.rev !== kept.held.rev || copy.held.size !== kept.held.size || blob.size !== keptBlob.size) return false;
+        try {
+          if (keptHash === null) keptHash = await hash(keptBlob);
+          return (await hash(blob)) === keptHash;
+        } catch (e) { return false; }
+      }
+      /* Honest local record: the name follows the rename, but the version
+         and size stay the true ones of the bytes actually held. Relabelling
+         old bytes with the new cloud version made the normal opener serve
+         them as current. The opener refreshes a stale copy instead. */
+      var keptItem = { provider: newItem.provider, id: newItem.id, name: newItem.name, rev: kept.held.rev, size: keptBlob.size };
+      await c.put(target, new Response(keptBlob, { headers: { 'X-Ultima-File': encodeURIComponent(JSON.stringify(keptItem)), 'Content-Type': kept.response.headers.get('Content-Type') || 'application/octet-stream' } }));
+      var preserved = [];
+      preserved.kept = keptItem;
+      for (var j = 0; j < mine.length; j++) {
+        var other = mine[j];
+        if (other === kept) {
+          /* The kept copy moved to the canonical key: its original key now
+             holds identical bytes already written above, so removing it
+             loses nothing. */
+          if (other.key.url !== target) await c.delete(other.key);
+          continue;
+        }
+        var blob = await other.response.blob();
+        if (await provenDuplicate(other, blob)) await c.delete(other.key);
+        else preserved.push({ name: other.held.name, rev: other.held.rev, size: blob.size });
+      }
+      return preserved;
+    });
+  }
+  /* Precise warning for preserved differing copies: which copies, which
+     version, how many bytes, that they were NOT deleted, and where they
+     stay. Never a vague "some copies remain". */
+  function preservedWarning(preserved) {
+    if (!preserved || !preserved.length) return '';
+    var list = preserved.map(function (p) { return p.name + ', version ' + p.rev + ', ' + p.size + ' bytes'; }).join('; ');
+    var one = preserved.length === 1;
+    var keptNote = preserved.kept ? ' The copy kept on this device is ' + preserved.kept.name + ', version ' +
+      preserved.kept.rev + ', ' + preserved.kept.size + ' bytes; it was not relabelled as the new cloud version,' +
+      ' and opening the file fetches the current cloud version instead of serving those older bytes as new.' : '';
+    return preserved.length + ' other downloaded ' + (one ? 'copy' : 'copies') + ' of this file on this device ' +
+      (one ? 'differs' : 'differ') + ' from the copy that was kept (' + list + ') and ' + (one ? 'was' : 'were') +
+      ' NOT deleted. ' + (one ? 'It may' : 'They may') + ' hold different or newer contents. ' +
+      (one ? 'It stays' : 'They stay') + ' listed in Downloaded on this device under ' + (one ? 'its' : 'their') +
+      ' old name and version; open ' + (one ? 'it' : 'them') + ' there to check ' + (one ? 'its' : 'their') +
+      ' exact contents, and delete ' + (one ? 'it' : 'them') +
+      ' yourself only if not needed. Renaming or retrying will not remove ' + (one ? 'it' : 'them') + '.' + keptNote;
   }
   /* Rename dialog: a wide field for the name and a narrow one beside it for the extension. The
      extension stays as it is unless it is edited on purpose. -> fresh reference or null */
   function renameAsk(item) {
     return new Promise(function (resolve) {
-      var body = el('div'), done = false;
+      var body = el('div'), done = false, pending = null, warned = false;
       function finish(v) { if (done) return; done = true; resolve(v || null); }
       body.appendChild(el('p', 'The file is renamed in ' + names[item.provider] + ' too, and every link to it follows. The extension stays unless you change it.', 'cl-current'));
       var parts = U.cloudFiles.splitName(item.name);
@@ -325,19 +470,51 @@
       var cancel = button('Cancel', 'ubtn'); cancel.onclick = function () { U.modal.close(); };
       var save = button('Rename', 'ubtn pri');
       save.onclick = function () {
+        if (warned) { U.modal.close(); return; }   /* warning shown: this button is Close */
         var base = input.value.trim(), suffix = ext.value.trim().replace(/^\.+/, '').replace(/\s+/g, '');
         if (!base) { msg.textContent = 'Enter a file name.'; msg.hidden = false; return; }
+        var target = suffix ? base + '.' + suffix : base;
         save.disabled = true; cancel.disabled = true; msg.hidden = true;
-        U.cloudFiles.rename(item, suffix ? base + '.' + suffix : base).then(async function (fresh) {
-          await relink(item, fresh);
-          finish(fresh); U.modal.close();
-        }).catch(function (e) {
+        /* Once the cloud rename has landed, `pending` holds the fresh
+           reference: a relink failure is then a partial failure, and Retry
+           in this same dialog only redoes the relink (idempotent; proven
+           duplicates stay cleaned, differing copies stay preserved) instead
+           of renaming again from the stale reference. Editing the name after
+           a partial failure renames from the fresh reference to the new
+           target. A preserved differing copy is warned about precisely in
+           this dialog and never silently closed over. */
+        (async function () {
+          if (!pending || pending.name !== target) pending = await U.cloudFiles.rename(pending || item, target);
+          var preserved = await relink(item, pending);
+          if (preserved && preserved.length) {
+            warned = true;
+            save.disabled = false; cancel.disabled = false;
+            input.disabled = true; ext.disabled = true;
+            save.textContent = 'Close';
+            msg.textContent = 'Renamed in ' + names[item.provider] + '. ' + preservedWarning(preserved);
+            msg.hidden = false;
+            return;
+          }
+          finish(pending); U.modal.close();
+        })().catch(function (e) {
           save.disabled = false; cancel.disabled = false;
-          msg.textContent = reason(e, 'Could not rename this file. Try again.'); msg.hidden = false;
+          if (pending) {
+            save.textContent = 'Retry';
+            /* The cloud rename did happen, so a stored-file refusal must not
+               claim "Nothing was changed": scope it to the stored link. */
+            var detail = reason(e, '').replace('Nothing was changed.', 'That stored link was left unchanged.');
+            msg.textContent = 'Renamed in ' + names[item.provider] + ', but updating its links and download did not finish. Press Retry to finish. ' + detail +
+              (e && e.preservedCopies && e.preservedCopies.length ? ' ' + preservedWarning(e.preservedCopies) : '');
+          } else {
+            msg.textContent = reason(e, 'Could not rename this file. Try again.');
+          }
+          msg.hidden = false;
         });
       };
       bar.appendChild(cancel); bar.appendChild(save); body.appendChild(bar);
-      U.modal.open('Rename file', body, { cls: 'cloud-panel', onClose: function () { finish(null); } });
+      /* Closing after a partial failure still reports the renamed reference,
+         so the row follows the cloud instead of showing the old name. */
+      U.modal.open('Rename file', body, { cls: 'cloud-panel', onClose: function () { finish(pending); } });
       input.focus(); input.select();
     });
   }
@@ -390,19 +567,23 @@
     badge.setAttribute('role', 'img');
     stat.appendChild(badge); stat.appendChild(rn);
     w.appendChild(dl); w.appendChild(stat); var local = false;
-    function show(isLocal) {
-      local = isLocal; dl.hidden = local;
+    function show(state) {
+      local = state === 'current'; dl.hidden = local;
       stat.classList.toggle('local', local);
-      var text = local ? 'On this device' : 'Cloud only';
+      var text = local ? 'On this device' : state === 'older' ? 'Older version on this device' : 'Cloud only';
       stat.title = text; badge.setAttribute('aria-label', text);
-      badge.replaceChildren(branded(local ? 'pc' : 'cloud'));
+      badge.replaceChildren(branded(state === 'cloud' ? 'cloud' : 'pc'));
     }
-    show(false);
-    lookup(item).then(function (r) { show(!!r); }).catch(function () {});
+    show('cloud');
+    lookup(item).then(async function (r) {
+      if (!r) { show('cloud'); return; }
+      var held = headerItem(r);
+      show(held && same(held, item) && held.rev === item.rev ? 'current' : 'older');
+    }).catch(function () {});
     dl.onclick = function () {
       return busy(dl, async function () {
         w.classList.add('cl-dling');
-        try { await cacheFile(item); show(true); } catch (e) { show(false); throw e; }
+        try { await cacheFile(item); show('current'); } catch (e) { show('cloud'); throw e; }
         finally { w.classList.remove('cl-dling'); }
       }, 'Download did not finish', 'Could not save this download. Check your connection and device space.');
     };
@@ -424,5 +605,5 @@
     };
     return w;
   }
-  U.cloudUI = { choose: choose, line: line, icon: branded, valid: valid, names: names, downloads: downloads, delLocal: delLocal, clear: clearDevice, remember: remember, forget: forget, deleteScope: deleteScope };
+  U.cloudUI = { choose: choose, line: line, icon: branded, valid: valid, names: names, downloads: downloads, delLocal: delLocal, clear: clearDevice, remember: remember, forget: forget, deleteScope: deleteScope, openDownload: openDownload };
 })();

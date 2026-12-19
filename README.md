@@ -25,6 +25,12 @@ One page app. Live at https://hshabaka.github.io/Ultima/
   copy for 5 days in Settings > Delete > Recovered. Only `.json` files are synced, text only.
   Voice audio is not synced: it goes straight to the cloud.
 
+## Reminders
+
+- Reminder times follow the device's local date and time, not a fixed instant shared across devices. A date with no time uses 09:00 local.
+- Monthly repeats keep the original day when possible and use the last day of shorter months. A completed task stays complete; it only resumes reminding if unchecked.
+- An open app checks at local midnight and when it regains focus. For a reminder that became due earlier today, opening or returning to the app can show it. Device notification permission is required. A browser or phone can suspend an open app in the background. Delivery while suspended is not guaranteed. The app does not schedule new reminders while fully closed, and missed reminders from earlier days do not replay as notifications.
+
 ## Files
 
 - `index.html` - the page shell (header, menu root, modal root, view root)
@@ -65,11 +71,13 @@ One page app. Live at https://hshabaka.github.io/Ultima/
 - `js/app.js` - header, menu, Settings, sync timer, wave ring
 - `js/pwa.js` - offline registration and the update notice
 - `sw.js` - offline storage and update delivery
-- `build/files.py` - writes `files.json` (every served file plus a version)
+- `build/release_manifest.py` - writes `files.json` from `build/published-files.json`
+- `build/pages-artifact.py` - assembles the approved Pages files and verifies their hashes and size limits
+- `build/files.py` - historical evidence only; not the current release generator
 
 ## Rules
 
-- Before every publish: `python3 build/files.py`
+- Before every publish: `python3 build/release_manifest.py`
 - Keep local files byte-identical to what gets published (the editor may add a trailing newline).
 - No personal data, notes or tokens in this repository.
 - Only the store API hosts (Dropbox, Microsoft) and the exact public GitHub path for the

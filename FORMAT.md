@@ -324,10 +324,17 @@ Export (Settings → Backup) writes a zip whose first entry is
   stay importable on rollback. That includes a typed recording already stored
   as `/records/<id>.m4a` (the current recorder never creates one, but the entry
   can pre-exist): export and saved snapshots list it under the legacy
-  `/records/<id>.webm` name — content byte-for-byte, a `-2`/`-3` suffix if that
-  name is taken — with the original path in the manifest file entry's
-  `origPath` (snapshot: the top-level `renamed` map), which older readers
-  ignore and this reader uses to recover the real id and type. Step 2 — export
+  `/records/<id>.webm` name — content byte-for-byte — with the original path in
+  the manifest file entry's `origPath` (snapshot: the top-level `renamed` map),
+  which older readers ignore and this reader uses to recover the real id and
+  type. If that legacy name is already taken by another copy of the same
+  recording, there is no fallback `/records` name older readers can bind to the
+  same id (they derive the id from the name, so `/records/<id>-2.webm` would
+  bind to a different note); that copy instead travels in `raw/queue/…` (a
+  snapshot: its `queue` list), where older readers already take the id from the
+  manifest `nid`, with `origPath` and the real `mime` recorded alongside for
+  this reader. Queue manifest entries generally carry that `mime`, so a type
+  the bytes alone do not declare survives the legacy `.webm` entry name. Step 2 — export
   entries carrying the real extension — is enabled only after this reader is
   live in a published release. In a `raw`-only zip the `raw/`
   prefix is dropped and `files`/`queue`/`counts` also sit at the top level.

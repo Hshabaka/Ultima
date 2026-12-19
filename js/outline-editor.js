@@ -496,9 +496,12 @@
       return m;
     });
   }
+  function mediaRecord(id, m) {
+    return { path: '/media/' + id + '.json', content: U.format.encode({ id: id, name: m.name, mime: m.mime, data: m.data }) };
+  }
   async function saveMedia(m) {
-    var id = U.tree.rid();
-    await U.data.save('/media/' + id + '.json', U.format.encode({ id: id, name: m.name, mime: m.mime, data: m.data }));
+    var id = U.tree.rid(), record = mediaRecord(id, m);
+    await U.data.save(record.path, record.content);
     return id;
   }
 
@@ -535,7 +538,22 @@
   /* Failed saves are kept per lane. Unrelated saves can go on; later changes to the
      same record wait, so retrying an older edit cannot overwrite a newer one. */
   var queue = Promise.resolve(), failures = new Map(), unsavedSplitText = new Map();
+  var quotaLeaveGuard = false, quotaRejected = new WeakSet();
+  function warnBeforeLeavingQuota(e) {
+    e.preventDefault();
+    e.returnValue = true;
+  }
+  function syncQuotaLeaveGuard() {
+    var needed = Array.from(failures.values()).some(function (lane) {
+      return lane.jobs.some(function (job) { return quotaRejected.has(job); });
+    });
+    if (needed === quotaLeaveGuard) return;
+    quotaLeaveGuard = needed;
+    if (needed) window.addEventListener('beforeunload', warnBeforeLeavingQuota);
+    else window.removeEventListener('beforeunload', warnBeforeLeavingQuota);
+  }
   function saveMsg() {
+    syncQuotaLeaveGuard();
     var m = document.getElementById('savemsg');
     if (!failures.size) { if (m) m.remove(); return; }
     if (!m) {
@@ -544,32 +562,75 @@
       m.setAttribute('role', 'status');
       document.body.appendChild(m);
     }
-    var count = 0, ready = false, note = '';
-    failures.forEach(function (lane) { count += lane.jobs.length; ready = ready || !lane.running; if (lane.note) note = lane.note; });
+    var count = 0, ready = false, note = '', reviewing = false;
+    failures.forEach(function (lane) {
+      count += lane.jobs.length;
+      reviewing = reviewing || lane.reviewing;
+      ready = ready || (!lane.running && !lane.review);
+      if (lane.note) note = lane.note;
+    });
+    m.hidden = !!reviewing;
+    if (reviewing) return;
     m.textContent = '';
-    /* A newer-format refusal explains itself; anything else is the plain count. */
-    m.appendChild(U.el('span', note || count + (count === 1 ? ' change not saved.' : ' changes not saved.')));
+    m.appendChild(U.el('span', note || (quotaLeaveGuard ? 'Browser storage is full. Stay on this tab, copy your changes or free space and retry.' : count + (count === 1 ? ' change not saved.' : ' changes not saved.'))));
     if (ready) {
       var b = U.el('button', 'Retry');
       b.type = 'button';
       b.addEventListener('click', function () {
         failures.forEach(function (lane, key) {
-          if (!lane.running) {
-            lane.running = true;
-            append(async function () {
-              try {
-                while (lane.jobs.length && await trySave(lane.jobs[0])) lane.jobs.shift();
-                if (!lane.jobs.length) { failures.delete(key);
-                  if (!failures.size && !document.activeElement?.matches('input, textarea, [contenteditable=true]')) U.refresh();
-                }
-              } finally { lane.running = false; saveMsg(); }
-            });
-          }
+          if (!lane.running && !lane.review) restartLane(key, lane);
         });
         saveMsg();
       });
       m.appendChild(b);
     }
+    failures.forEach(function (lane, key) {
+      if (lane.running || !lane.review) return;
+      var btn = U.el('button', 'Review title');
+      btn.type = 'button';
+      btn.onclick = async function () {
+        lane.running = lane.reviewing = true; saveMsg();
+        var resume;
+        try { resume = await lane.review(); }
+        catch (e) { lane.note = 'Could not check the saved title. Try Review title again.'; }
+        lane.running = lane.reviewing = false;
+        if (!resume) { saveMsg(); return; }
+        if (resume === 'cancel') {
+          var dropped = lane.jobs.shift().inlineField;
+          if (dropped !== undefined) lane.jobs = lane.jobs.filter(function (job) { return job.inlineField !== dropped; });
+        }
+        lane.review = null;
+        restartLane(key, lane);
+        saveMsg();
+      };
+      m.appendChild(btn);
+      var review = lane.review;
+      if (review.auto && !review.offered) setTimeout(function () {
+        if (lane.review !== review || lane.running || review.offered || U.session.changing || U.modal.isOpen() || !review.auto()) return;
+        review.offered = true;
+        btn.click();
+      }, 0);
+    });
+  }
+
+  function recordLaneError(lane, job) {
+    var err = lastSaveError;
+    lane.note = err && (err.kind === 'format' || err.kind === 'inline-field-state') ? err.message : '';
+    lane.review = err && err.review;
+    if (err && err.name === 'QuotaExceededError') quotaRejected.add(job);
+  }
+  function restartLane(key, lane) {
+    lane.running = true;
+    append(async function () {
+      try {
+        while (lane.jobs.length) {
+          if (!await trySave(lane.jobs[0])) { recordLaneError(lane, lane.jobs[0]); return; }
+          lane.jobs.shift();
+        }
+        failures.delete(key);
+        if (!failures.size && !document.activeElement?.matches('input, textarea, [contenteditable=true]')) U.refresh();
+      } finally { lane.running = false; saveMsg(); }
+    });
   }
 
   function append(fn) {
@@ -584,7 +645,7 @@
       catch (e) {
         console.error(e);
         lastSaveError = e;
-        if (e && e.kind === 'format') return false;   /* retrying cannot help until the app is updated */
+        if (e && (e.kind === 'format' || e.kind === 'inline-field-state')) return false;   /* wait for the user to review */
       }
       if (i < 3) await new Promise(function (r) { setTimeout(r, 800 * i); });
     }
@@ -595,18 +656,74 @@
       var lane = failures.get(key);
       /* A fresh date edit is an explicit retry. Drain in order so an older
          failed edit cannot run after the newer one or affect a different page. */
-      if (lane && retryPending && !lane.running) {
+      if (lane && retryPending && !lane.running && !lane.review) {
         while (lane.jobs.length && await trySave(lane.jobs[0])) lane.jobs.shift();
+        if (lane.jobs.length) recordLaneError(lane, lane.jobs[0]);
         if (!lane.jobs.length) { failures.delete(key); saveMsg(); lane = null; }
       }
       if (!lane && await trySave(fn)) return true;
-      if (!lane) { lane = { jobs: [], running: false }; failures.set(key, lane); }
-      if (lastSaveError && lastSaveError.kind === 'format') lane.note = lastSaveError.message;
+      if (!lane) { lane = { jobs: [], running: false }; recordLaneError(lane, fn); failures.set(key, lane); }
       lane.jobs.push(fn);
       saveMsg();
       return false;
     });
   }
+  /* Title writes compare against the editor's displayed baseline within the
+     same transaction as the write. Normal actions on other fields stay in
+     their own save lane. Consecutive edits from this editor can follow its
+     own confirmed title write without treating it as another tab's change. */
+  function titleAccountSnapshot() {
+    if (!U.session.signedIn()) return null;
+    return JSON.stringify(U.session.active().map(function (r) {
+      var who = r.auth.identity && r.auth.identity();
+      return [r.id, who && (who.id || who.email) || localStorage.getItem('ultima.' + r.id + '.token')];
+    }).sort());
+  }
+  function saveDirectTitle(state, id, original, pending, onResolved, visible) {
+    var prior = state.tail;
+    if (prior && prior.pending === pending) return prior.promise;
+    if (!prior && original === pending) return Promise.resolve(true);
+    var credentials = titleAccountSnapshot(), job = state.tail = { pending: pending }, reviewed;
+    function finish(value, committed) {
+      job.committed = committed;
+      if (state.tail === job) state.tail = null;
+      onResolved(value, pending);
+    }
+    async function review() {
+      if (titleAccountSnapshot() !== credentials) { finish(original, false); return 'cancel'; }
+      var current = (await U.tree.load()).get(id), present = !!current;
+      var choice = [{ label: 'Cancel and reopen', value: 'cancel' }];
+      if (present) choice.push({ label: 'Keep saved title', value: 'keep', primary: true });
+      var detail = present ? 'Saved title: ' + (current.title || '(untitled)') + '\nYour pending title: ' + (pending || '(untitled)') : 'This line is no longer available.';
+      var answer = await U.modal.ask('Review title', detail, choice, 'cancel', 'inline-field-review reference-title-review');
+      if (!answer) return;
+      if (answer === 'keep' && present) {
+        var again = await U.modal.ask('Apply your pending title?', detail, [
+          { label: 'Keep saved title', value: 'cancel' }, { label: 'Apply pending title', value: 'apply', primary: true }
+        ], 'cancel', 'inline-field-review reference-title-review');
+        if (again === 'apply') { reviewed = current.title; return 'retry'; }
+      }
+      var latest = titleAccountSnapshot() === credentials && (await U.tree.load()).get(id);
+      finish(latest ? latest.title : original, false);
+      return 'cancel';
+    }
+    review.auto = visible;
+    job.promise = saveTask(state, async function () {
+      if (!credentials || titleAccountSnapshot() !== credentials) throw inlineStateError('The account changed. Reopen the line to edit the title.', review);
+      var from = reviewed !== undefined ? reviewed : prior && prior.committed ? prior.pending : original;
+      var saved = await U.tree.change(id, function (latest) {
+        if (titleAccountSnapshot() !== credentials) throw inlineStateError('The account changed. Reopen the line to edit the title.', review);
+        // A soft-deleted line still exists; saving its title must not restore it.
+        if (latest.title === pending) return;
+        if (latest.title !== from) throw inlineStateError('The title changed in another tab. Your title was not saved.', review);
+        return { title: pending };
+      });
+      if (!saved) throw inlineStateError('This line is no longer available.', review);
+      finish(saved.title, true);
+    });
+    return job.promise;
+  }
+
   async function flushAndCheck() {
     flushCurrent();
     var last;
@@ -633,12 +750,34 @@
     }, id);
   };
 
+  P.savePlainTitle = function (id) {
+    var n = this.nodes[id], me = this;
+    if (!n) return;
+    // A locally created draft may not have finished its first write yet.
+    if (n._new || n._storedTitle === undefined) return this.save(id, ['title']);
+    var state = n._directTitle || (n._directTitle = {});
+    return saveDirectTitle(state, id, n._storedTitle, n.title, function (saved, pending) {
+      n._storedTitle = saved;
+      if (n.title !== pending) return;
+      n.title = saved;
+      unsavedSplitText.delete(n);
+      var ta = me.taOf(id);
+      if (ta && ta.value === pending && ta.value !== saved) {
+        ta.value = saved;
+        ta.parentNode.setAttribute('data-v', saved + ' ');
+      }
+    }, function () { return me.host.isConnected && U.outline.current === me; });
+  };
+
   P.flush = function (id) {
+    /* A still-open tag menu holds provisional text. Keep the timer entry
+       until a tag is chosen or the literal text is left in the editor. */
+    if (this.menu && this.menu.kind === 'hash' && this.menu.id === id && this.nodes[id] && !this.nodes[id]._new) return;
     if (this.timers[id]) {
       clearTimeout(this.timers[id]);
       delete this.timers[id];
       var n = this.nodes[id];
-      if (n && !n._pendingBlock && !(this.menu && this.menu.kind === 'slash' && this.menu.id === id) && (n.title !== '' || !n._new)) this.save(id, ['title']);
+      if (n && !n._pendingBlock && !(this.menu && this.menu.kind === 'slash' && this.menu.id === id) && (n.title !== '' || !n._new)) this.savePlainTitle(id);
     }
   };
   P.flushAll = function () { for (var id in this.timers) this.flush(id); };
@@ -962,6 +1101,7 @@
       ta.dataset.id = n.id;
       ta.placeholder = n.a ? 'Untitled' : HINT;
       ta.setAttribute('aria-label', 'Line');
+      ta.dir = 'auto';
       ta.spellcheck = false;
       this.bindText(ta, grow, item);
       grow.appendChild(ta);
@@ -1330,13 +1470,14 @@
     } else this.openMenu(ch === '/' ? 'slash' : 'hash', n.id, ta, i, q);
   };
 
-  P.closeMenu = function () {
+  P.closeMenu = function (switchingOrChoosing) {
     var m = this.menu;
     this.menu = null;
     if (!m) return;
     if (m.releaseLayer) { m.releaseLayer(); m.releaseLayer = null; }   /* B22 */
     if (m.control) m.control.setAttribute('aria-expanded', 'false');
     if (m.el) m.el.remove();
+    if (m.kind === 'hash' && !switchingOrChoosing) this.flush(m.id);
   };
 
   P.menuItems = function () {
@@ -1354,7 +1495,7 @@
   };
 
   P.openMenu = function (kind, id, ta, start, query, anchor) {
-    this.closeMenu();
+    this.closeMenu(true);
     this.menu = { kind: kind, id: id, ta: ta, start: start, query: query, index: 0, el: null, anchor: anchor || null };
     this.renderMenu();
     if (this.menu) {
@@ -1491,7 +1632,11 @@
       this.connect();
       return;
     }
-    if (hadTrigger && !fromBar) this.save(id, ['title']);
+    if (hadTrigger && !fromBar) {
+      clearTimeout(this.timers[id]); delete this.timers[id];
+      if (n._new) this.save(id, ['title']);
+      else if (n.title !== n._storedTitle) this.saveBlockChoice(n, null);
+    }
     var ta = this.taOf(id);
     if (ta && ta.value !== n.title) {
       ta.value = n.title;
@@ -1506,8 +1651,15 @@
     var m = this.menu;
     var id = m.id, kind = m.kind;
     var n = this.stripTrigger();
-    this.closeMenu();
+    this.closeMenu(true);
     if (kind === 'hash') {
+      clearTimeout(this.timers[id]); delete this.timers[id];
+      if (!n._new && n._storedTitle !== undefined) {
+        var tag = this.defs[it.id];
+        if (it.create) this.applyImmediateChoice(n, { verb: 'create tag', createTag: m.query.trim() });
+        else if (tag) this.applyImmediateChoice(n, { verb: 'add tag', tag: tag.id });
+        return;
+      }
       this.save(id, ['title']);
       var def;
       if (it.create) {
@@ -1532,11 +1684,31 @@
     this.finishBlock(id, true);
     if (it.field) {
       this.markPlain(n);   /* a field item lands on this line: the line becomes plain, its dot opens no page */
-      n.fl = (n.fl || []).concat([{ id: U.tree.rid(), name: '', type: it.id, value: '' }]);
-      this.save(id, ['title', 'fl', 'plain']);
+      var field = { id: U.tree.rid(), name: '', type: it.id, value: '' };
+      n.fl = (n.fl || []).concat([field]);
+      clearTimeout(this.timers[id]); delete this.timers[id];
+      if (n._new) this.save(id, ['title', 'fl', 'plain']);
+      else this.appendInlineField(n, field);
       this.redrawRow(id);
       var inp = this.host.querySelector('.oitem[data-id="' + id + '"] .inlinefields .fn');
       if (inp) inp.focus();
+      return;
+    }
+    var writing = { h: 'h', c: 'c', bl: 'ul', ol: 'ol' };
+    if (!n._new && n._storedTitle !== undefined && (writing[it.id] || it.id === 'cb')) {
+      var isCheckbox = it.id === 'cb', mode = writing[it.id];
+      var selected = isCheckbox ? (n.cb ? 0 : 1) : (n.t === mode ? '' : mode);
+      this.applyImmediateChoice(n, {
+        verb: (selected ? 'apply ' : 'remove ') + it.label,
+        change: function (current) {
+          /* The menu edits one kind of styling, not a snapshot of both. */
+          var type = isCheckbox ? current.t : selected, checkbox = isCheckbox ? selected : current.cb;
+          var patch = isCheckbox ? { cb: checkbox } : { t: type };
+          if (type || checkbox) patch.plain = true;
+          else if (!(current.fl || []).length) patch.plain = false;
+          return patch;
+        }
+      });
       return;
     }
     switch (it.id) {
@@ -1562,10 +1734,13 @@
     this.bg(function () { return U.tags.tag(nodeId, def.id); }, nodeId);
   };
 
-  /* Make a special line (reference, image) in place when the line is empty, else right after it. */
+  /* Make a special line in place when the line is empty, else right after it. */
+  P.specialLineIsEmpty = function (n) {
+    return !n.title.trim() && !n.t && !n.cb && !n.a && !(n.fl || []).length && !this.tagsOf(n.id).length && !this.kids(n.id).length;
+  };
   P.special_at = function (id, fields) {
     var n = this.nodes[id], target = n;
-    if (n.title.trim() !== '' || n.t || n.cb || n.a || (n.fl || []).length || this.tagsOf(id).length || this.kids(id).length) {
+    if (!this.specialLineIsEmpty(n)) {
       if (n._hadTrigger || n._new) this.save(id, ['title']);
       target = this.newNode(n.parent, id, '', n._homeBlock ? { _homeBlock: true } : null);
     }
@@ -1586,8 +1761,11 @@
       done: function (a) {
         t.a = { dur: a.dur };
         me.markPlain(t);
+        var editedTitle = t.title !== t._storedTitle, isNew = t._new;
+        clearTimeout(me.timers[id]); delete me.timers[id];
         me.finishBlock(id, true);
-        var saved = me.save(t.id, ['title', 'a', 'plain']);
+        var saved = me.save(t.id, isNew ? ['title', 'a', 'plain'] : ['a', 'plain']);
+        if (!isNew && editedTitle) me.saveBlockChoice(t, null, true);
         if (me.host.isConnected) me.redrawRow(t.id);
         me.hideSavedHomeBlock(t);
         return saved;
@@ -1600,6 +1778,112 @@
     });
   };
 
+  /* A picker removes a slash trigger, not an existing title. The shared
+     review is for a genuine typed title, never for an untouched snapshot. */
+  P.applyImmediateChoice = function (n, action) {
+    clearTimeout(this.timers[n.id]); delete this.timers[n.id];
+    return this.saveBlockChoice(n, action);
+  };
+
+  P.saveBlockChoice = function (n, block, recordingSaved) {
+    var me = this, original = n._storedTitle, title = n.title, editTitle = title !== original;
+    var reviewed, target, savedTitle, styling, createdTag;
+    var immediate = block && block.verb;
+    async function review() {
+      var current = (await U.tree.load()).get(n.id), available = current && !current.deleted;
+      var choices = [{ label: 'Cancel and reopen', value: 'cancel' }];
+      if (available) choices.push({ label: block ? 'Keep saved title and ' + (immediate || 'add ' + block.label) : 'Keep saved title', value: 'keep', primary: true });
+      var detail = available ? 'Saved title: ' + (current.title || '(untitled)') + '\nYour pending title: ' + (title || '(untitled)') : 'This line is no longer available.';
+      if (block && block.createTag && available) detail += '\nTag to create: ' + block.createTag;
+      if (recordingSaved && available) detail += '\nYour recording is already saved on this line.';
+      var answer = await U.modal.ask(block && !immediate ? 'Review title before adding ' + block.label : 'Review title', detail, choices, null, 'inline-field-review reference-title-review');
+      if (answer === 'keep') { reviewed = current.title; return 'retry'; }
+      if (answer === 'cancel') {
+        if (target && target._new) delete me.nodes[target.id];
+        if (available && n.title === title) n.title = n._storedTitle = current.title;
+        if (me.host.isConnected) me.redrawRow(n.id);
+        return 'cancel';
+      }
+    }
+    return this.bg(async function () {
+      function checked(latest) {
+        if (!latest || latest.deleted) throw inlineStateError('This line is no longer available.', review);
+        var conflict = reviewed !== undefined ? latest.title !== reviewed : editTitle && latest.title !== original && latest.title !== title;
+        if (conflict) throw inlineStateError('The title changed in another tab. ' + (immediate ? 'Your choice was not applied.' : block ? 'The ' + block.label + ' was not added.' : 'Your title was not saved.'), review);
+        styling = immediate && block.change ? block.change(latest) : null;
+        var changes = Object.assign({}, styling);
+        if (reviewed === undefined && editTitle && latest.title !== title) changes.title = title;
+        if (Object.keys(changes).length) return changes;
+      }
+      var saved;
+      if (immediate && block.createTag) {
+        if (!createdTag) {
+          var known = await U.tags.list(), name = block.createTag;
+          createdTag = U.tags.build({ name: name, color: ['#34a46c', '#d6455b', '#e5603b', '#e0a526', '#3fbf9a', '#a35bdc', '#d65bb0'][known.length % 7], task: name.toLowerCase() === 'task' }, known);
+        }
+        saved = await U.tags.createOnLine(n.id, createdTag, checked);
+        me.defs[createdTag.id] = createdTag;
+        if (!me.defList.some(function (def) { return def.id === createdTag.id; })) me.defList.push(createdTag);
+        me.tdata[n.id] = await U.tags.dataOf(n.id);
+      } else saved = await U.tree.change(n.id, checked);
+      if (!saved) throw inlineStateError('This line is no longer available.', review);
+      savedTitle = saved.title;
+      if (styling) Object.assign(n, { t:saved.t, cb:saved.cb, plain:saved.plain });
+      if (immediate && block.tag) {
+        await U.tags.tag(n.id, block.tag);
+        me.tdata[n.id] = await U.tags.dataOf(n.id);
+      }
+      if (block && !immediate) {
+        if (!target) target = me.newNode(n.parent, n.id, '', n._homeBlock ? { _homeBlock: true } : null);
+        var patch = Object.assign({ title: '', parent: target.parent, order: target.order, tab: target.tab, plain: true }, block.fields);
+        if (block.media) await U.data.save(block.media.path, block.media.content);
+        await U.tree.patch(target.id, patch);
+        Object.assign(target, patch);
+        delete target._new;
+      }
+      if (n.title === title) n.title = n._storedTitle = savedTitle;
+    }, n.id).then(async function (saved) {
+      if (!saved || !me.host.isConnected) return;
+      if (immediate) { me.draw({ id:n.id, pos:n.title.length }); return; }
+      await me.hideSavedHomeBlock(n);
+      if (target) await me.hideSavedHomeBlock(target);
+      me.draw();
+    });
+  };
+
+  P.savePickedBlock = async function (n, block) {
+    var id = n.id;
+    clearTimeout(this.timers[id]); delete this.timers[id];
+    if (!n._new) {
+      this.finishBlock(id, true);
+      if (!this.specialLineIsEmpty(n)) { await this.saveBlockChoice(n, block); return; }
+      var me = this, shown = { id: id, title: n.title, parent: n.parent, order: n.order, tab: n.tab || '' };
+      var converted = false;
+      await this.bg(async function () {
+        try { await U.tree.convertEmptyBlock(shown, block); }
+        catch (e) {
+          if (e.kind !== 'block-line-changed') throw e;
+          if (me.host.isConnected) U.modal.ask(block.label.charAt(0).toUpperCase() + block.label.slice(1) + ' not added', e.message, [
+            { label: 'OK', value: true, primary: true }
+          ], true).then(function () { if (me.host.isConnected) U.refresh(); });
+          return;
+        }
+        converted = true;
+        Object.assign(n, block.fields); me.markPlain(n);
+      }, id);
+      if (converted && this.host.isConnected) this.draw();
+      return;
+    }
+    if (block.media) await U.data.save(block.media.path, block.media.content);
+    var t = this.special_at(id, block.fields);
+    this.finishBlock(id, true);
+    this.markPlain(t);
+    this.save(t.id, ['title', 't', 'ref', 'img', 'cloud', 'parent', 'order', 'plain']);
+    await this.hideSavedHomeBlock(n);
+    if (n !== t) await this.hideSavedHomeBlock(t);
+    this.draw();
+  };
+
   P.doRef = async function (id) {
     var n = this.nodes[id];
     if (!n) return;
@@ -1607,15 +1891,11 @@
     var tabs = await U.home.load();
     if (!this.host.isConnected) { this.finishBlock(id, false); return; }
     var pick = await pickPage(this.tree, id, { home: true, tabs: tabs, pagesOnly: true, groupsOnly: true, nofocus: true });
-    if (!pick || !this.nodes[id]) { this.finishBlock(id, false); return; }
-    var t = this.special_at(id, { t: 'ref', ref: pick });
-    this.finishBlock(id, true);
-    this.markPlain(t);
-    this.save(t.id, ['title', 't', 'ref', 'parent', 'order', 'plain']);
-    await this.hideSavedHomeBlock(n);
-    if (n !== t) await this.hideSavedHomeBlock(t);
-    this.draw();
+    if (this.nodes[id] !== n) return;
+    if (!pick) { this.finishBlock(id, false); return; }
+    await this.savePickedBlock(n, { label: 'reference', fields: {t: 'ref', ref: pick} });
   };
+
   P.doFile = function (id) {
     var me = this, n = this.nodes[id];
     if (!n) return;
@@ -1630,15 +1910,9 @@
       if (!f) { me.finishBlock(id, false); return; }
       try {
         var m = await readMedia(f);
-        if (!me.nodes[id]) return;
-        var mid = await saveMedia(m);
-        var t = me.special_at(id, { t: 'img', img: mid, title: m.name });
-        me.markPlain(t);
-        me.finishBlock(id, true);
-        me.save(t.id, ['title', 't', 'img', 'parent', 'order', 'plain']);
-        await me.hideSavedHomeBlock(n);
-        if (n !== t) await me.hideSavedHomeBlock(t);
-        me.draw();
+        if (me.nodes[id] !== n) return;
+        var mid = U.tree.rid();
+        await me.savePickedBlock(n, { label: 'file', fields: { t: 'img', img: mid, title: m.name }, media: mediaRecord(mid, m) });
       } catch (e) {
         if (e.code === 'MEDIA_TOO_BIG') await U.modal.ask('File too big', e.message, [{ label: 'OK', value: 'ok', primary: true }], 'ok');
         me.finishBlock(id, false);
@@ -1653,13 +1927,8 @@
     if (!n) return;
     n._pendingBlock = true;
     var value = await U.cloudUI.choose(provider);
-    if (!value || !this.host.isConnected || !this.nodes[id] || this.nodes[id].deleted) { this.finishBlock(id, false); return; }
-    var t = this.special_at(id, { t: 'cloud', cloud: value, title: value.name });
-    this.markPlain(t); this.finishBlock(id, true);
-    await this.save(t.id, ['title', 't', 'cloud', 'parent', 'order', 'plain']);
-    await this.hideSavedHomeBlock(n);
-    if (n !== t) await this.hideSavedHomeBlock(t);
-    this.draw();
+    if (!value || !this.host.isConnected || this.nodes[id] !== n || n.deleted) { this.finishBlock(id, false); return; }
+    await this.savePickedBlock(n, { label: 'cloud link', fields: { t: 'cloud', cloud: value, title: value.name } });
   };
 
   /* ---------- keyboard ---------- */
@@ -1678,12 +1947,14 @@
         me.host.insertBefore(status, me.host.firstChild);
       }
     }
+    function unresolvedTitle() { return n._directTitle && (n._directTitle.tail || failures.has(n._directTitle)); }
+    if (unresolvedTitle()) { say('The line was not split. Finish saving or reviewing the title first.'); return; }
     try { tokens = credentialSnapshot(); } catch (e) { say('The line was not split. Check that you are signed in.'); return; }
     clearTimeout(this.timers[id]); delete this.timers[id];
     n._splitting = true; ta.readOnly = true; say('');
     append(async function () {
       try {
-        if (failures.has(id) || n._storedTitle === undefined || credentialSnapshot() !== tokens) throw new Error('Previous edit not saved');
+        if (unresolvedTitle() || failures.has(id) || n._storedTitle === undefined || credentialSnapshot() !== tokens) throw new Error('Previous edit not saved');
         if (Object.keys(source).some(function (key) { return n[key] !== source[key]; })) throw new Error('Line moved');
         var siblings = me.kids(n.parent), index = siblings.findIndex(function (s) { return s.id === id; });
         var next = siblings[index + 1], order = next ? (n.order + next.order) / 2 : n.order + 1;
@@ -1718,7 +1989,7 @@
       if (n._homeBlock && !n._fromBar && matchMedia('(hover:hover) and (pointer:fine)').matches && addbar.parked) {
         n.title = ta.value;
         this.flush(id);
-        this.save(id, ['title']);
+        this.savePlainTitle(id);
         addbar.inp.focus({ preventScroll: true });
         this.hideSavedHomeBlock(n);
         return;
@@ -1727,7 +1998,7 @@
       if (after && !n._new) { this.splitStoredLine(n, ta, before, after); return; }
       n.title = before;
       this.flush(id);
-      this.save(id, ['title']);
+      this.savePlainTitle(id);
       var kids = this.kids(id);
       var nn;
       if (kids.length && fold(id) < 2 && after === '' && pos === ta.value.length) nn = this.newNode(id, null, '');
@@ -1781,7 +2052,7 @@
     if (!n) return;
     var ids = [];
     (function walk(x) { ids.push(x); me.kids(x).forEach(function (k) { walk(k.id); }); })(id);
-    var dt = Date.now();
+    var trash = U.tree.trashPatch();
     ids.forEach(function (x) {
       var m = me.nodes[x];
       if (!m) return;
@@ -1789,7 +2060,7 @@
       m.deleted = true;
       /* Its tags, fields and image stay stored (hidden) until it is deleted for good from the Recycle Bin. */
       if (me.tdata[x]) delete me.tdata[x];
-      if (!isNew) me.bg(function () { return U.tree.patch(x, { deleted: true, dt: dt }); }, x);
+      if (!isNew) me.bg(function () { return U.tree.patch(x, trash); }, x);
       delete me.timers[x];
     });
     if (this.sel === id) this.sel = null;
@@ -1985,7 +2256,11 @@
      (each page used to add its own, and they were never removed). */
   function flushCurrent() { var o = U.outline && U.outline.current; if (o) o.flushAll(); }
   document.addEventListener('visibilitychange', function () { if (document.hidden) flushCurrent(); });
-  addEventListener('pagehide', flushCurrent);
+  addEventListener('pagehide', function () {
+    var o = U.outline && U.outline.current;
+    if (o && o.menu && o.menu.kind === 'hash') o.closeMenu();
+    flushCurrent();
+  });
 
   /* A tag field with data, edited in place on the line. */
   P.tagEditor = function (n, row) {
@@ -2023,6 +2298,63 @@
     return r;
   };
 
+  P.appendInlineField = function (n, field) {
+    var initialTitle = n._storedTitle, title = n.title, editTitle = title !== initialTitle;
+    var entry = structuredClone(field), reviewedTitle;
+    var me = this;
+    async function review() {
+      var current = (await U.tree.load()).get(n.id);
+      var latest = current && !current.deleted;
+      var choices = latest ? [
+        { label: 'Cancel and reopen', value: 'cancel' },
+        { label: 'Keep saved title and add field', value: 'keep', primary: true }
+      ] : [{ label: 'Cancel and reopen', value: 'cancel', primary: true }];
+      var detail = latest ? 'Saved title: ' + (current.title || '(untitled)') + '\nYour pending title: ' + (title || '(untitled)') : 'This line is no longer available.';
+      var choice = await U.modal.ask('Review title before adding field', detail, choices, null, 'inline-field-review');
+      if (choice === 'keep') { reviewedTitle = current.title; return 'retry'; }
+      if (choice === 'cancel') {
+        n.fl = n.fl.filter(function (f) { return f.id !== entry.id; });
+        if (latest && n.title === title) n.title = n._storedTitle = current.title;
+        if (me.host.isConnected) me.redrawRow(n.id);
+        return 'cancel';
+      }
+    }
+    async function add() {
+      var saved = await U.tree.change(n.id, function (latest) {
+        if (latest.deleted) throw inlineStateError('This line is no longer available.', review);
+        if (latest.fl.some(function (f) { return f.id === entry.id; })) return;
+        var conflict = reviewedTitle !== undefined ? latest.title !== reviewedTitle :
+          editTitle && latest.title !== initialTitle && latest.title !== title;
+        if (conflict) throw inlineStateError('The title changed in another tab. The new field was not saved.', review);
+        return { title: reviewedTitle === undefined && editTitle ? title : undefined, fl: latest.fl.concat([entry]), plain: true };
+      });
+      if (!saved) throw inlineStateError('This line is no longer available.', review);
+      if (editTitle) n._storedTitle = saved.title;
+    }
+    add.inlineField = field.id;
+    return this.bg(add, n.id);
+  };
+
+  function inlineStateError(message, review) {
+    var err = new Error(message); err.kind = 'inline-field-state'; err.review = review; return err;
+  }
+
+  P.saveInlineField = function (n, fid, type, edit) {
+    if (n._new) return this.save(n.id, ['fl']);
+    // Save only the edited property of the current field. A stale outline
+    // must not replace other fields, or recreate a removed field or page.
+    async function update() {
+      var saved = await U.tree.change(n.id, function (latest) {
+        var found = !latest.deleted && latest.fl.some(function (f) { return f.id === fid && f.type === type; });
+        if (!found) throw inlineStateError('This field is no longer available.');
+        return { fl: latest.fl.map(function (f) { return f.id === fid && f.type === type ? Object.assign({}, f, edit) : f; }) };
+      });
+      if (!saved) throw inlineStateError('This field is no longer available.');
+    }
+    update.inlineField = fid;
+    return this.bg(update, n.id);
+  };
+
   P.inlineEditor = function (n, fid) {
     var me = this, f = n.fl.filter(function (x) { return x.id === fid; })[0];
     var row = el('div', null, 'ofrow edit');
@@ -2040,7 +2372,7 @@
     fn.value = f.name;
     fn.placeholder = 'Name';
     fn.setAttribute('aria-label', 'Field name');
-    fn.addEventListener('change', function () { f.name = fn.value.trim(); me.save(n.id, ['fl']); });
+    fn.addEventListener('change', function () { f.name = fn.value.trim(); me.saveInlineField(n, fid, f.type, { name: f.name }); });
     /* The label hugs its text pixel-exact (measured by the shared mirror span, not guessed), so the
        bar sits one space after it. The row is detached while it is built, so the first measure runs after it lands. */
     var fitName = function () { if (filled) fn.style.width = measureFn(fn.value || '') + 4 + 'px'; };
@@ -2063,7 +2395,7 @@
       ta.addEventListener('input', grow);
       ta.addEventListener('change', function () {
         f.value = ta.value;
-        me.save(n.id, ['fl']);
+        me.saveInlineField(n, fid, f.type, { value: f.value });
         if ((f.value.trim() !== '') !== filled) me.redrawRow(n.id);
       });
       v.appendChild(ta);
@@ -2077,7 +2409,7 @@
       inp.setAttribute('aria-label', 'Field value');
       inp.addEventListener('change', function () {
         f.value = f.type === 'number' && inp.value !== '' ? +inp.value : inp.value;
-        me.save(n.id, ['fl']);
+        me.saveInlineField(n, fid, f.type, { value: f.value });
         var now = f.value != null && String(f.value).trim() !== '';
         if (f.type === 'date' || now !== filled) me.redrawRow(n.id);
       });
@@ -2304,6 +2636,7 @@
     current: null,
     connectRows: connectRows,
     saveTask: saveTask,
+    saveDirectTitle: saveDirectTitle,
     flushAndCheck: flushAndCheck,
     addbar: addbar,
     tool: tool,

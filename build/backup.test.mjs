@@ -558,3 +558,136 @@ test('B17 rework #8: pre-existing raw .m4a entry cannot poison the export for pu
   assert.equal(snap.files['/records/old1.webm'], dataUrl('audio/mp4', mp4), 'snapshot content byte-for-byte');
   assert.equal(snap.renamed['/records/old1.webm'], '/records/old1.m4a', 'snapshot records the original path');
 });
+
+test('B17 rework #9: typed copy beside a stored .webm binds to its own note on published readers, not a -2 note', async () => {
+  const { U } = makeApp();
+  const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypM4A '), Buffer.from([8, 8, 8])]);
+  const webm = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 5, 5]);
+  /* Simulated published reader (#310/#313/#317 js/backup.js parseImport): raw
+     /records/<id>.webm files bind to the id in the name with content verbatim,
+     queue/recordings entries bind to the manifest nid/id as audio/webm, typed
+     names and unlisted entries reject the whole archive. Extra manifest fields
+     (origPath, mime) are ignored, as there. */
+  function strictPublished(bytes) {
+    const entries = U.zip.read(bytes), byName = Object.fromEntries(entries.map(e => [e.name, e]));
+    const man = JSON.parse(new TextDecoder().decode(byName['ultima-export.json'].data));
+    const raw = man.kind === 'full' ? man.raw : man, prefix = man.kind === 'full' ? 'raw/' : '';
+    const used = new Set(['ultima-export.json']), files = [], queue = [];
+    for (const f of raw.files) {
+      if (!((/\.json$/i.test(f.path) && !/^\/cloud files(?:\/|$)/i.test(f.path)) ||
+            /^\/records\/[\w-]+\.webm$/i.test(f.path)) || f.path[0] !== '/' || f.path.includes('..'))
+        throw new Error('will not restore: ' + f.path);
+      if (f.entry !== prefix + 'files' + f.path || !byName[f.entry]) throw new Error('manifest mismatch: ' + f.path);
+      used.add(f.entry);
+      const content = new TextDecoder().decode(byName[f.entry].data);
+      const legacy = /^\/records\/([\w-]+)\.webm$/i.exec(f.path);
+      if (legacy) queue.push({ nid: legacy[1], data: content }); else files.push({ path: f.path, content });
+    }
+    for (const q of raw.queue) {
+      if (!/^[\w-]+$/.test(q.nid || '') || !q.entry.startsWith(prefix + 'queue/') || !/\.webm$/i.test(q.entry))
+        throw new Error('waiting recording will not restore');
+      if (!byName[q.entry]) throw new Error('corrupt waiting recording');
+      used.add(q.entry);
+      queue.push({ nid: q.nid, data: 'data:audio/webm;base64,' + Buffer.from(byName[q.entry].data).toString('base64') });
+    }
+    for (const r of man.recordings || []) {
+      if (!/^[\w-]+$/.test(r.id || '') || r.entry !== 'recordings/' + r.id + '.webm')
+        throw new Error('recording will not restore');
+      used.add(r.entry);
+      queue.push({ nid: r.id, data: 'data:audio/webm;base64,' + Buffer.from(byName[r.entry].data).toString('base64') });
+    }
+    for (const e of entries) {
+      if (used.has(e.name) || (man.kind === 'full' && e.name.startsWith('markdown/'))) continue;
+      throw new Error('unlisted file: ' + e.name);
+    }
+    return { files, queue };
+  }
+  const bytesOf = d => Buffer.from(d.split(',')[1], 'base64');
+  /* The returned scenario: both copies of n1's recording, plus a separate
+     note whose id is exactly the old fallback name. */
+  const stored = { files: [
+      { path: '/nodes/n1.json', content: J({ v: 1, id: 'n1', parent: null, title: 'n1', a: { dur: 3 } }) },
+      { path: '/nodes/n1-2.json', content: J({ v: 1, id: 'n1-2', parent: null, title: 'separate note' }) },
+      { path: '/records/n1.webm', content: dataUrl('audio/webm', webm) },
+      { path: '/records/n1.m4a', content: dataUrl('audio/mp4', mp4) }],
+    queue: [] };
+
+  for (const kind of ['raw', 'full']) {
+    const built = U.backup.build(kind, stored, new Date(2026, 11, 19));
+    const raw = kind === 'full' ? built.manifest.raw : built.manifest;
+    assert.ok(!raw.files.some(f => f.path === '/records/n1-2.webm'),
+      kind + ': no fallback /records name a published reader reads as note n1-2');
+    const carried = raw.queue.find(q => q.origPath === '/records/n1.m4a');
+    assert.ok(carried, kind + ': AAC copy travels in the queue section');
+    assert.equal(carried.nid, 'n1', kind + ': queue manifest carries the real id');
+    assert.equal(carried.mime, 'audio/mp4', kind + ': queue manifest carries the real type');
+    assert.match(carried.entry, /queue\/n1(?:-\d+)?\.webm$/, kind + ': entry name published readers accept');
+    /* Rollback: published reader binds both copies to n1, none to n1-2. */
+    const pub = strictPublished(built.bytes);
+    assert.ok(pub.files.some(f => f.path === '/nodes/n1-2.json'), kind + ': separate note imports');
+    assert.deepEqual(pub.queue.map(q => q.nid).sort(), ['n1', 'n1'], kind + ': published binds both copies to n1');
+    assert.ok(pub.queue.some(q => bytesOf(q.data).equals(mp4)), kind + ': AAC bytes exact on published');
+    assert.ok(pub.queue.some(q => bytesOf(q.data).equals(webm)), kind + ': WebM bytes exact on published');
+    /* Candidate: same binding, with the real MIME recovered. */
+    const cand = U.backup.parseImport(built.bytes);
+    assert.deepEqual([...cand.queue.map(q => q.nid)].sort(), ['n1', 'n1'], kind + ': candidate binds both copies to n1');
+    const aac = cand.queue.find(q => bytesOf(q.data).equals(mp4));
+    assert.ok(aac.data.startsWith('data:audio/mp4;'), kind + ': candidate keeps real MIME');
+    assert.ok(cand.queue.some(q => q.data.startsWith('data:audio/webm;') && bytesOf(q.data).equals(webm)),
+      kind + ': candidate keeps the WebM copy typed');
+    if (kind === 'full') {
+      const names = U.zip.read(built.bytes).map(e => e.name);
+      assert.ok(!names.includes('markdown/records/n1-2.webm'), 'markdown copy is not named like note n1-2');
+      assert.ok(names.some(n => /^markdown\/records\/n1\.(?:m4a|webm)-2\.webm$/.test(n)), 'markdown second copy visibly belongs to n1: ' + names.join(','));
+    }
+  }
+
+  /* Before: the pre-fix fallback archive (/records/n1-2.webm + origPath) is
+     exactly what published readers misbind to the separate note. */
+  const before = U.backup.build('raw', stored, new Date(2026, 11, 19));
+  const entries = U.zip.read(before.bytes).filter(e => !e.name.startsWith('queue/'))
+    .map(e => ({ name: e.name, data: e.data }));
+  const man = JSON.parse(new TextDecoder().decode(entries[0].data));
+  const aacMeta = man.queue.find(q => q.origPath === '/records/n1.m4a');
+  man.queue = man.queue.filter(q => q !== aacMeta);
+  man.files.push({ path: '/records/n1-2.webm', entry: 'files/records/n1-2.webm',
+    size: Buffer.byteLength(dataUrl('audio/mp4', mp4)),
+    crc32: U.zip.crc32(new TextEncoder().encode(dataUrl('audio/mp4', mp4))).toString(16).padStart(8, '0'),
+    origPath: '/records/n1.m4a' });
+  entries[0] = { name: entries[0].name, data: new TextEncoder().encode(J(man)) };
+  entries.push({ name: 'files/records/n1-2.webm', data: new TextEncoder().encode(dataUrl('audio/mp4', mp4)) });
+  const beforeBytes = U.zip.write(entries);
+  assert.equal(strictPublished(beforeBytes).queue.find(q => bytesOf(q.data).equals(mp4)).nid, 'n1-2',
+    'pre-fix fallback name misbinds the AAC copy to note n1-2 on published readers');
+  assert.equal(U.backup.parseImport(beforeBytes).queue.find(q => bytesOf(q.data).equals(mp4)).nid, 'n1',
+    'candidate already recovered n1 from origPath in that archive');
+
+  /* A declared type the bytes do not announce survives the queue carriage. */
+  const ogg = U.backup.build('raw', { files: [
+      { path: '/records/dup.webm', content: dataUrl('audio/webm', webm) },
+      { path: '/records/dup.ogg', content: dataUrl('audio/ogg', [1, 2, 3]) }], queue: [] }, new Date(2026, 11, 19));
+  assert.deepEqual(strictPublished(ogg.bytes).queue.map(q => q.nid).sort(), ['dup', 'dup']);
+  assert.ok(U.backup.parseImport(ogg.bytes).queue.some(q => q.nid === 'dup' && q.data === dataUrl('audio/ogg', [1, 2, 3])),
+    'candidate keeps declared ogg type and exact bytes');
+
+  /* Two typed copies and no stored .webm: the first takes the legacy name,
+     the second the queue; neither invents a -2 note. */
+  const twoTyped = U.backup.build('raw', { files: [
+      { path: '/records/t1.m4a', content: dataUrl('audio/mp4', mp4) },
+      { path: '/records/t1.ogg', content: dataUrl('audio/ogg', [4, 5]) }], queue: [] }, new Date(2026, 11, 19));
+  assert.deepEqual(strictPublished(twoTyped.bytes).queue.map(q => q.nid).sort(), ['t1', 't1']);
+  assert.deepEqual([...U.backup.parseImport(twoTyped.bytes).queue.map(q => q.data.slice(5, q.data.indexOf(';')))].sort(),
+    ['audio/mp4', 'audio/ogg']);
+
+  /* Saved snapshots: the colliding copy goes in the snapshot queue by nid,
+     never under a -2 file key; a lone typed copy still renames as before. */
+  const app = makeApp({ records: [node('n1', { title: 'n1', a: { dur: 3 } }), node('n1-2', { title: 'separate' }),
+    rec('/records/n1.webm', dataUrl('audio/webm', webm)),
+    rec('/records/n1.m4a', dataUrl('audio/mp4', mp4))], queue: [] });
+  const snapName = await app.U.backup.snapshotNow(new Date(2026, 11, 19, 14, 0));
+  const snap = JSON.parse(app.files.get(snapName.toLowerCase()).content);
+  assert.ok(!('/records/n1-2.webm' in snap.files), 'snapshot holds no fallback file key');
+  assert.equal(snap.files['/records/n1.webm'], dataUrl('audio/webm', webm), 'stored .webm key unchanged');
+  assert.deepEqual(snap.queue, [{ nid: 'n1', data: dataUrl('audio/mp4', mp4) }],
+    'snapshot queue carries the AAC copy under its real id and type');
+});

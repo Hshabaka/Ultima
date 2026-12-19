@@ -16,7 +16,7 @@ const du = (mime, text) => 'data:' + mime + ';base64,' + Buffer.from(text, 'bina
 const MP4 = '\x00\x00\x00\x18ftypM4A \x00\x00\x00\x00M4A mp42AAC-BYTES';
 
 function makeAudio() {
-  const state = { queue: [], stores: [], blobs: [], writes: 0 };
+  const state = { queue: [], stores: [], blobs: [], writes: 0, listeners: [] };
   const Ultima = {
     store: { queueAll: async () => state.queue },
     session: { changing: false, signedIn: () => true, active: () => state.stores },
@@ -26,8 +26,13 @@ function makeAudio() {
     },
   };
   const sandbox = {
-    window: { Ultima },
-    document: { querySelectorAll: () => [] },
+    /* Current main (#317) audio.js registers window/document listeners at load
+       (online/pagehide/freeze/visibilitychange clear local proofs); the harness
+       must provide them and verify the registration, not just stub silently. */
+    window: { Ultima, addEventListener: (type, fn) => state.listeners.push(['window', type, typeof fn]) },
+    document: { querySelectorAll: () => [], visibilityState: 'visible',
+      addEventListener: (type, fn) => state.listeners.push(['document', type, typeof fn]) },
+    navigator: { onLine: true },
     Blob,
     URL: { createObjectURL: blob => { state.blobs.push(blob); return 'blob:fake-' + state.blobs.length; } },
     atob: s => Buffer.from(s, 'base64').toString('binary'),
@@ -35,6 +40,10 @@ function makeAudio() {
   };
   sandbox.window.crypto = undefined;
   runInNewContext(source, sandbox);
+  assert.deepEqual(state.listeners, [
+    ['window', 'online', 'function'], ['window', 'pagehide', 'function'],
+    ['document', 'freeze', 'function'], ['document', 'visibilitychange', 'function'],
+  ], 'audio.js registers its load-time window/document listeners');
   const store = (id, copy) => ({
     id,
     api: {

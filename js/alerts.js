@@ -152,14 +152,22 @@
   function schedule(list) {
     timers.forEach(clearTimeout); timers = [];
     var now = Date.now(), sod = new Date(); sod.setHours(0, 0, 0, 0);
+    var checkNextDay = false;
     list.forEach(function (r) {
       if (!r.p.rem && !r.p.rep) return;
       var at = fireTime(r);
+      if (r.p.rep || at > now) checkNextDay = true;
       if (at < sod.getTime()) return;
       if (at <= now) { notify(r); return; }
       if (at - now > 86400000) return;
       timers.push(setTimeout(function () { refresh(); }, at - now + 500));
     });
+    // A page left open must recheck distant reminders when their local day
+    // arrives. One midnight timer is enough, including 23- and 25-hour days.
+    if (checkNextDay) {
+      var midnight = new Date(sod); midnight.setHours(24, 0, 0, 0);
+      timers.push(setTimeout(refresh, Math.max(500, midnight.getTime() - now + 500)));
+    }
   }
 
   function draw() {
@@ -335,7 +343,7 @@
   btn.addEventListener('click', function () { if (panel) close(); else open(); });
   document.addEventListener('mousedown', function (e) { if (panel && !panel.contains(e.target) && !btn.contains(e.target)) close(); });
   document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
-  window.addEventListener('focus', updatePermission);
+  window.addEventListener('focus', function () { updatePermission(); if (!document.hidden) refresh(); });
   window.addEventListener('hashchange', function () { close(); later(); });
   /* Recompute on data changes: every sync redraw and edit save routes through U.refresh or U.alerts.refresh,
      and schedule() sets a timer at each reminder's own fire time. No minute poll. */

@@ -344,6 +344,7 @@
     title.value = node.title;
     title.placeholder = 'Untitled';
     title.setAttribute('aria-label', 'Page title');
+    title.dir = 'auto';
     var grow = el('div', null, 'agrow titlegrow');
     grow.setAttribute('data-v', node.title + ' ');
     if (defs.some(function (d) { return d.task; })) {
@@ -362,9 +363,15 @@
     }
     title.addEventListener('input', function () { grow.setAttribute('data-v', title.value + ' '); });
     title.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); title.blur(); } });
+    var titleState = {};
     title.addEventListener('change', function () {
       var v = title.value.replace(/\n/g, ' ').trim();
-      if (v !== node.title) { node.title = v; patchPage({ title: v }); }
+      U.outline.saveDirectTitle(titleState, node.id, node.title, v, function (saved, pending) {
+        node.title = saved;
+        if (title.value.replace(/\n/g, ' ').trim() !== pending) return;
+        title.value = saved;
+        grow.setAttribute('data-v', saved + ' ');
+      }, function () { return title.isConnected; });
     });
     grow.appendChild(title);
     trow.appendChild(grow);

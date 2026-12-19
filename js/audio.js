@@ -8,6 +8,18 @@
   'use strict';
   var U = window.Ultima, store = U.store;
   var errs = {}, pend = {}, busy = null, again = false;
+  // An older open app can offer a queue entry without clearing its tag.
+  // Trust fresh provenance only within this foreground offline period.
+  var localProofs = new Map(), offlineEpoch = 0;
+  function clearLocalProofs() { offlineEpoch++; localProofs.clear(); }
+  window.addEventListener('online', clearLocalProofs);
+  window.addEventListener('pagehide', clearLocalProofs);
+  document.addEventListener('freeze', clearLocalProofs);
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState !== 'visible') clearLocalProofs();
+  });
+  function canProveLocal() { return navigator.onLine === false && document.visibilityState === 'visible'; }
+
 
   function path(id) { return '/records/' + id + '.webm'; }
   function same(a, b) {
@@ -57,6 +69,15 @@
 
   function waiting() { return store.queueAll().then(function (a) { return a.filter(function (x) { return x.nid; }); }); }
 
+  function withRecording(id, fn) {
+    return navigator.locks && navigator.locks.request ? navigator.locks.request('ultima.audio.' + id, fn) : fn();
+  }
+  async function purgeWaiting(id) {
+    var jobs = await store.listMeta('purge.');
+    return jobs.some(function (job) { return job.ids.indexOf(id) >= 0; });
+  }
+
+
   async function moveOld() {
     var old = (await store.list('/records/')).filter(function (r) { return /\.webm$/i.test(r.path) && !r.deleted && r.content; });
     for (var i = 0; i < old.length; i++) {
@@ -86,17 +107,26 @@
 
   /* One round: move old audio into the waiting list, upload everything that waits.  */
   async function round() {
+    if (navigator.onLine === false) return;
     if (await moveOld()) await recountWaiting();
     var items = await waiting(), rs = liveStores();
     items.forEach(function (x) { pend[x.nid] = 1; });
     for (var i = 0; i < items.length; i++) {
-      var it = items[i], ok = rs.length > 0 && !anyPaused();
-      errs[it.nid] = rs.length ? '' : 'Not in the cloud. Connect Dropbox or OneDrive in Settings.';
-      for (var j = 0; j < rs.length; j++) {
-        try { await put(rs[j], it.nid, it.data); }
-        catch (e) { ok = false; errs[it.nid] = 'Not uploaded yet: ' + (e.kind === 'network' ? 'no connection' : e.message) + '. Kept on this phone.'; }
-      }
-      if (ok) { await store.queueRemove(it.id); delete errs[it.nid]; delete pend[it.nid]; }
+      var item = items[i];
+      await withRecording(item.nid, async function () {
+        if (await purgeWaiting(item.nid)) return;
+        // The same queue entry may have been finished in another browser tab.
+        var it = await store.queueGet(item.id);
+        if (!it || it.nid !== item.nid) return;
+        if (rs.length && !await store.markRecordingOffered(it.id, it.nid)) return;
+        var ok = rs.length > 0 && !anyPaused();
+        errs[it.nid] = rs.length ? '' : 'Not in the cloud. Connect Dropbox or OneDrive in Settings.';
+        for (var j = 0; j < rs.length; j++) {
+          try { await put(rs[j], it.nid, it.data); }
+          catch (e) { ok = false; errs[it.nid] = 'Not uploaded yet: ' + (e.kind === 'network' ? 'no connection' : e.message) + '. Kept on this phone.'; }
+        }
+        if (ok) { await store.queueRemove(it.id); delete errs[it.nid]; delete pend[it.nid]; }
+      });
     }
   }
 
@@ -176,11 +206,36 @@
 
   var A = U.audio = {
     /* Keep the audio on the device and return at once; the upload and check run in the background. */
-    save: async function (id, data) {
-      await store.addQueue({ nid: id, data: data });
+    save: async function (id, data, fresh) {
+      await withRecording(id, async function () {
+        var entry = { nid: id, data: data }, epoch = offlineEpoch;
+        if (fresh && canProveLocal() && navigator.locks && navigator.locks.request &&
+          !await store.get(U.tree.path(id)) && !await store.get(path(id)) && !(await waiting()).some(function (row) { return row.nid === id; })) entry.neverOffered = 1;
+        var key = await store.addQueue(entry);
+        if (entry.neverOffered && canProveLocal() && epoch === offlineEpoch) localProofs.set(id, key);
+      });
       pend[id] = 1;
       await recountWaiting();
       A.flush();
+    },
+
+    // Only this foreground offline period can prove that older clients
+    // did not offer the bytes; a persisted tag alone is never evidence.
+    withRestoreProof: function (ids, action) {
+      var ordered = ids.slice().sort();
+      function next(index) {
+        if (index !== ordered.length) return withRecording(ordered[index], function () { return next(index + 1); });
+        return waiting().then(function (queue) {
+          var proof = new Set();
+          if (canProveLocal()) ordered.forEach(function (id) {
+            var rows = queue.filter(function (row) { return row.nid === id; });
+            if (rows.length === 1 && rows[0].neverOffered === 1 && rows[0].id === localProofs.get(id) && rows[0].data) proof.add(id);
+          });
+          var epoch = offlineEpoch;
+          return action(proof, function () { return epoch === offlineEpoch && canProveLocal(); });
+        });
+      }
+      return next(0);
     },
 
     fail: function (id, msg) { errs[id] = msg; },
@@ -229,23 +284,46 @@
         { type: sniffMime(r.data) || declaredMime(r.data) || 'audio/webm' }));
     },
 
-    /* Delete from the cloud and the waiting list (the caller already hides it on screen and runs this in the background).
-       Resolves false when a store could not be reached: a copy that was still waiting on this device is put back, so nothing is lost. */
-    remove: async function (id) {
-      if (busy) await busy;                                /* let a running upload finish first, so it cannot bring the file back */
-      var q = (await waiting()).filter(function (x) { return x.nid === id; });
-      for (var i = 0; i < q.length; i++) await store.queueRemove(q[i].id);
-      var rs = liveStores(), ok = !anyPaused();
-      for (var j = 0; j < rs.length; j++) {
-        try { await rs[j].api.remove(path(id), null); }
-        catch (e) { if (e.kind !== 'notfound') ok = false; }
-      }
-      if (!ok) {
-        for (var k = 0; k < q.length; k++) await store.addQueue({ nid: id, data: q[k].data });
-        if (q.length) pend[id] = 1;
-      } else { delete errs[id]; delete pend[id]; }
-      await recountWaiting();
-      return ok;
+    /* A03 only: bind permanent deletion to the reviewed cloud revisions and
+       waiting copies. The ordinary recording removal and upload paths stay as-is. */
+    reviewPurge: async function (id, providers, verifyAccounts) {
+      return withRecording(id, async function () {
+        if (await store.get(path(id))) throw new Error('This recording is still in older on-device storage. Migrate it before permanent deletion.');
+        var expected = [];
+        for (var provider of providers) {
+          await verifyAccounts();
+          var R = U.session.get(provider), m = await R.api.meta(path(id));
+          if (m && !m.rev) throw new Error('Could not verify the recording version.');
+          expected.push({ provider: provider, rev: m ? m.rev : null });
+        }
+        await verifyAccounts();
+        var queue = (await waiting()).filter(function (row) { return row.nid === id; }).map(function (row) { return row.id; }).sort();
+        return { id: id, stores: expected, queue: queue };
+      });
+    },
+    removeReviewedPurge: function (review, verifyAccounts) {
+      return withRecording(review.id, async function () {
+        var queue = (await waiting()).filter(function (row) { return row.nid === review.id; }).map(function (row) { return row.id; }).sort();
+        if (JSON.stringify(queue) !== JSON.stringify(review.queue) && queue.length) throw new Error('The waiting recording changed. It was kept on this device.');
+        var active = [];
+        for (var expected of review.stores) {
+          await verifyAccounts();
+          var R = U.session.get(expected.provider), m = await R.api.meta(path(review.id));
+          if (!m) continue;  // idempotent retry: an already absent copy is not a deletion request
+          if (!expected.rev || m.rev !== expected.rev) throw new Error('A newer recording was kept. Review the cloud copy before continuing.');
+          active.push({ store: R, rev: expected.rev });
+        }
+        for (var item of active) {
+          await verifyAccounts();
+          try { await item.store.api.remove(path(review.id), item.rev); }
+          catch (e) { if (e.kind !== 'notfound') throw e; }
+          if (await item.store.api.meta(path(review.id))) throw new Error('The recording deletion is not confirmed.');
+        }
+        await verifyAccounts();
+        await store.removeReviewedQueue(review.id, queue);
+        delete errs[review.id]; delete pend[review.id];
+        await recountWaiting();
+      });
     }
   };
 })();

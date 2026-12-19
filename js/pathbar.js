@@ -74,6 +74,7 @@
         b = sin;
       } else {
         b = el(p.go ? 'a' : 'span', p.t, current ? 'pseg pcur' : 'pseg');
+        b.dir = 'auto';
         if (p.go) {
           b.href = p.go === 'home' ? location.pathname + location.search : '#/' + p.go;
           b.addEventListener('click', function (e) {

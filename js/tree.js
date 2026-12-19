@@ -34,6 +34,13 @@
 
   function nodePath(id) { return DIR + id + '.json'; }
 
+  /* A single opaque id is copied into every member newly sent to Trash.
+     Older clients preserve the unknown JSON field; it is not a format bump. */
+  function trashPatch() {
+    return { deleted: true, dt: Date.now(), trashGroup: rid() };
+  }
+
+
   /* Parse one stored record into a node. Returns { node, problem } (only one is set). */
   function parse(rec) {
     var n;
@@ -302,6 +309,8 @@
       n = p ? p.node : { id: id, parent: null, title: '', order: 0, deleted: false, cb: 0, t: '', ref: '', url: '', img: '', fl: [], tab: '', _x: {} };
       var patch = edit(n);
       if (!patch) return;
+      if (patch.deleted === false) delete n._x.trashGroup;
+      else if (patch.deleted === true && /^[A-Za-z0-9_-]{12}$/.test(patch.trashGroup || '')) n._x.trashGroup = patch.trashGroup;
       ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'deleted', 'lk', 'dt', 'a', 'cloud', 'plain', 'tab', 'tk'].forEach(function (k) {
         if (patch[k] !== undefined) n[k] = patch[k];
       });
@@ -315,6 +324,7 @@
     DIR: DIR,
     rid: rid,
     path: nodePath,
+    trashPatch: trashPatch,
     load: load,
     cleanLegacyAudio: cleanLegacyAudio,
     parse: parse,          // one stored record -> { node } or { problem }; encode is its inverse
@@ -372,17 +382,39 @@
     /* Change only the selected fields in one device-store transaction. */
     patch: function (id, patch) { return changeNode(id, function () { return patch; }, true); },
 
+    /* Reuse an existing blank row only if it still has no content. Read its
+       own bytes, tag data and children in the same IndexedDB transaction. */
+    convertEmptyBlock: function (shown, block) {
+      function changed() { var e = new Error('This line changed. Reopen it before choosing the ' + block.label + ' again.'); e.kind = 'block-line-changed'; return e; }
+      return U.data.changeEmptyBlock(shown.id, function (text, record, related) {
+        var parsed = text == null ? null : parse({path: nodePath(shown.id), content: text}), n = parsed && parsed.node;
+        var tags = related.tags && !related.tags.deleted ? U.tags.parseData(related.tags) : null;
+        if (!n || n.deleted || n.title !== shown.title || n.title.trim() || n.t || n.cb || n.a || n.url || n.img || n.cloud || n.ref || n.fl.length ||
+            n.parent !== shown.parent || n.order !== shown.order || n.tab !== shown.tab || tags && (tags._bad || tags.tags.length)) throw changed();
+        var children = related.nodes.some(function (row) {
+          if (row.deleted || row.path === record.path) return false;
+          var child;
+          try { child = JSON.parse(row.content); } catch (e) { return false; }
+          return child && !child.deleted && child.parent != null && String(child.parent) === shown.id;
+        });
+        if (children) throw changed();
+        Object.assign(n, block.fields, { plain: true });
+        return encodeNode(n);
+      }, block.media);
+    },
+
     /* For edits derived from another screen, verify their precondition against the current node. */
     change: function (id, edit) { return changeNode(id, edit, false); },
 
     /* Soft delete id and everything under it. Returns how many nodes were marked,
        so the caller can ask "delete N items?" first via count(). */
     remove: async function (id) {
-      var t = await load(), ids = t.subtree(id), dt = Date.now();
+      var t = await load(), ids = t.subtree(id);
       if (ids.length > REMOVE_LIMIT) {
         var e = new Error(removeLimitMessage()); e.kind = 'soft-delete-limit'; throw e;
       }
-      for (var i = 0; i < ids.length; i++) await U.tree.patch(ids[i], { deleted: true, dt: dt });
+      var trash = trashPatch();
+      for (var i = 0; i < ids.length; i++) await U.tree.patch(ids[i], trash);
       return ids.length;
     },
 

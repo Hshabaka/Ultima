@@ -13,7 +13,7 @@ jobs:
       - name: unit tests
         run: node --test build/*.test.mjs
       - name: files.json is current
-        run: python3 build/files.py --check
+        run: python3 build/release_manifest.py --check
       - name: every served file exists, is not empty and JS parses
         run: |
           set -e
@@ -48,6 +48,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -60,8 +63,10 @@ jobs:
           set -euo pipefail
           TESTS="$RUNNER_TEMP/ultima-tests"
           mkdir -p "$TESTS/build" "$TESTS/shots"
-          cp build/{ui,data-safety,onedrive-countdown,review-followups,search-regression,repair-ui-only,mobile-home,datetime,graph-a11y,tag-create,item-date-save,startup-shell,signin-firstpaint,cloud-preview,record-outline,modal-focus,quota-conflict,compact-home-render,pdf-viewer,precache-offline,outline-numbering,audio-waiting,multi-provider-status,upload-progress,per-provider-conflict,a13-provider-progress,a09-merge-deletion,a11-snapshot-roundtrip,attachment-size,a08-dbx-pages,a07-disconnect,tree-delete-limit,escape-top-layer,b22-repeat-native}.playwright.mjs "$TESTS/build/"
+          cp build/{ui,data-safety,onedrive-countdown,review-followups,search-regression,repair-ui-only,mobile-home,datetime,graph-a11y,tag-create,item-date-save,startup-shell,signin-firstpaint,cloud-preview,record-outline,modal-focus,quota-conflict,compact-home-render,pdf-viewer,precache-offline,outline-numbering,audio-waiting,multi-provider-status,upload-progress,per-provider-conflict,a13-provider-progress,a09-merge-deletion,a11-snapshot-roundtrip,attachment-size,a08-dbx-pages,a07-disconnect,tree-delete-limit,escape-top-layer,b22-repeat-native,b06-reminder,e10-fields-two-tabs,e10-append-field,cloud-rename,b14-graph-actual-offline,e10-reference-safety,e10-block-title-safety,e10-immediate-style-safety,e10-direct-title-safety,e10-remaining-menu-safety,c16-accessibility,cache-cleanup,cache-no-lock,a03-shared-marker,a03-transport,a03-proven-local-audio,a03-mixed-old-audio-offer,a03-record-ui-offline,a04-only-after-e10,b16-bin-transport,e08-quota-reload-warning}.playwright.mjs "$TESTS/build/"
           cp build/e08-split-{guards,indexeddb-quota}.mjs "$TESTS/build/"
+          mkdir -p "$TESTS/build/fixtures"
+          cp build/fixtures/c09-public-310-preclaim.js "$TESTS/build/fixtures/"
           python3 -m http.server 8901 --bind 127.0.0.1 > "$TESTS/http.log" 2>&1 &
           SERVER=$!
           trap 'kill "$SERVER"' EXIT
@@ -84,10 +89,34 @@ jobs:
           CHROME_BIN=/usr/bin/google-chrome node "$TESTS/build/modal-focus.playwright.mjs"
           CHROME_BIN=/usr/bin/google-chrome node "$TESTS/build/escape-top-layer.playwright.mjs"
           CHROME_BIN=/usr/bin/google-chrome node "$TESTS/build/b22-repeat-native.playwright.mjs"
+          node "$TESTS/build/b06-reminder.playwright.mjs"
+          node "$TESTS/build/e10-fields-two-tabs.playwright.mjs"
+          node "$TESTS/build/e10-append-field.playwright.mjs"
+          WIDTH=390 node "$TESTS/build/e10-append-field.playwright.mjs"
+          CHROME_BIN=/usr/bin/google-chrome node "$TESTS/build/cloud-rename.playwright.mjs"
+          node "$TESTS/build/b14-graph-actual-offline.playwright.mjs"
+          node "$TESTS/build/e10-reference-safety.playwright.mjs"
+          node "$TESTS/build/e10-block-title-safety.playwright.mjs"
+          node "$TESTS/build/e10-immediate-style-safety.playwright.mjs"
+          node "$TESTS/build/e10-direct-title-safety.playwright.mjs"
+          node "$TESTS/build/e10-remaining-menu-safety.playwright.mjs"
+          node "$TESTS/build/c16-accessibility.playwright.mjs"
           node "$TESTS/build/quota-conflict.playwright.mjs"
           node "$TESTS/build/compact-home-render.playwright.mjs"
           node "$TESTS/build/pdf-viewer.playwright.mjs"
           node "$TESTS/build/precache-offline.playwright.mjs"
+          node "$TESTS/build/cache-cleanup.playwright.mjs"
+          node "$TESTS/build/cache-no-lock.playwright.mjs"
+          mkdir -p "$RUNNER_TEMP/ultima-restore-compat-310"
+          git archive f028a7d265123b56e81c7805fb4fa2cc05da23bb | tar xf - -C "$RUNNER_TEMP/ultima-restore-compat-310"
+          PREVIOUS_TREE="$RUNNER_TEMP/ultima-restore-compat-310" FROZEN=1 node "$TESTS/build/a03-mixed-old-audio-offer.playwright.mjs"
+          node "$TESTS/build/a03-record-ui-offline.playwright.mjs"
+          node "$TESTS/build/a03-proven-local-audio.playwright.mjs"
+          node "$TESTS/build/a03-shared-marker.playwright.mjs"
+          node "$TESTS/build/a03-transport.playwright.mjs"
+          A04_PREVIOUS_BUILD="$RUNNER_TEMP/ultima-restore-compat-310" node "$TESTS/build/a04-only-after-e10.playwright.mjs"
+          node "$TESTS/build/b16-bin-transport.playwright.mjs"
+          node "$TESTS/build/e08-quota-reload-warning.playwright.mjs"
           node "$TESTS/build/e08-split-guards.mjs"
           CHECK_RETRY=1 node "$TESTS/build/e08-split-indexeddb-quota.mjs"
           REJECT_FIRST=1 CHECK_RETRY=1 node "$TESTS/build/e08-split-indexeddb-quota.mjs"

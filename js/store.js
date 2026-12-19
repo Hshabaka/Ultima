@@ -94,19 +94,31 @@
     });
   }
 
-  /* Keep the read, merge and write in one transaction, including across tabs. */
-  async function mutateFile(path, update) {
+  /* Keep the read, merge and write in one transaction, including across tabs.
+     An attachment converting an existing blank row commits its bytes with the row. */
+  async function mutateFile(path, update, blockTagsPath, addedMedia) {
     var db = await open(), key = keyOf(path);
     return new Promise(function (resolve, reject) {
       var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
       var req = files.get(key), next, fail;
-      req.onsuccess = function () {
-        try {
-          next = update(norm(req.result));
-          if (next === null) files.delete(key);
-          else if (next !== undefined) { next.key = key; files.put(next); }
-        } catch (e) { fail = e; tx.abort(); }
+      var related = blockTagsPath && {
+        tags: files.get(keyOf(blockTagsPath)),
+        nodes: files.getAll(IDBKeyRange.bound('/nodes/', '/nodes/\uffff'))
       };
+      var left = related ? 3 : 1;
+      function ready() {
+        if (--left) return;
+        try {
+          next = update(norm(req.result), related && { tags: norm(related.tags.result), nodes: related.nodes.result.map(norm) });
+          if (next === null) files.delete(key);
+          else if (next !== undefined) {
+            next.key = key; files.put(next);
+            if (addedMedia) { addedMedia.key = keyOf(addedMedia.path); files.add(addedMedia); }
+          }
+        } catch (e) { fail = e; tx.abort(); }
+      }
+      req.onsuccess = ready;
+      if (related) related.tags.onsuccess = related.nodes.onsuccess = ready;
       tx.oncomplete = function () { resolve(next); };
       tx.onabort = function () { reject(fail || tx.error || new Error('File write aborted')); };
     });
@@ -156,6 +168,57 @@
     });
   }
 
+  /* Validate and restore the exact reviewed Bin group in one local transaction. */
+  async function restoreTrash(paths, update) {
+    var db = await open();
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
+      var nodes = files.getAll(IDBKeyRange.bound('/nodes/', '/nodes/\uffff'));
+      var others = paths.filter(function (path) { return !/^\/nodes\//i.test(path); }).map(function (path) { return files.get(keyOf(path)); });
+      var requests = [nodes].concat(others), left = requests.length, error;
+      function ready() {
+        if (--left) return;
+        try {
+          var current = nodes.result.concat(others.map(function (req) { return req.result; }).filter(Boolean)).map(norm);
+          update(current).forEach(function (r) { r.key = keyOf(r.path); files.put(r); });
+        } catch (e) { error = e; tx.abort(); }
+      }
+      requests.forEach(function (req) { req.onsuccess = ready; });
+      tx.oncomplete = function () { resolve(); };
+      tx.onabort = function () { reject(error || tx.error || new Error('Restore stopped. No pages were restored.')); };
+    });
+  }
+
+  /* Stage operation intents in the same transaction that verifies the reviewed
+     file identities. No file is changed by this transaction. */
+  async function stageTrash(paths, update) {
+    var db = await open();
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction(['files', 'queue', 'meta'], 'readwrite'), files = tx.objectStore('files'), meta = tx.objectStore('meta');
+      var nodes = files.getAll(IDBKeyRange.bound('/nodes/', '/nodes/\uffff'));
+      var others = paths.filter(function (path) { return !/^\/nodes\//i.test(path); }).map(function (path) { return files.get(keyOf(path)); });
+      var pending = meta.getAll(IDBKeyRange.bound('purge.', 'purge.\uffff'));
+      var queue = tx.objectStore('queue').openCursor(), keys = [];
+      var requests = [nodes, pending].concat(others), left = requests.length + 1, error;
+      function ready() {
+        if (--left) return;
+        try {
+          var records = nodes.result.concat(others.map(function (req) { return req.result; }).filter(Boolean)).map(norm);
+          var intents = update(records, pending.result.map(function (r) { return r.v; }).filter(Boolean), keys);
+          intents.forEach(function (job) { meta.add({ k: 'purge.' + job.id, v: job }); });
+        } catch (e) { error = e; tx.abort(); }
+      }
+      requests.forEach(function (req) { req.onsuccess = ready; });
+      queue.onsuccess = function () {
+        var row = queue.result;
+        if (!row) { ready(); return; }
+        keys.push([row.value.nid, row.value.id]); row.continue();
+      };
+      tx.oncomplete = resolve;
+      tx.onabort = function () { reject(error || tx.error || new Error('The deletion review could not be saved. Nothing was deleted.')); };
+    });
+  }
+
   /* Create a note and its tag data together, based on this transaction's
      current tag and sibling order. add() refuses collisions, including tombstones. */
   async function createTaggedPair(tagPath, build) {
@@ -175,6 +238,61 @@
       def.onsuccess = siblings.onsuccess = ready;
       tx.oncomplete = function () { resolve(); };
       tx.onabort = function () { reject(error || tx.error || new Error('Neither file was saved.')); };
+    });
+  }
+
+  /* Create a definition and apply it to an existing line. The current
+     title and tag data are checked in the transaction that writes them. */
+  async function addLineTag(nodePath, dataPath, edit) {
+    var db = await open();
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
+      var node = files.get(keyOf(nodePath)), tagData = files.get(keyOf(dataPath)), left = 2, error;
+      function ready() {
+        if (--left) return;
+        try {
+          var changes = edit(norm(node.result), norm(tagData.result));
+          changes.slice(0, 2).forEach(function (r) { if (r) { r.key = keyOf(r.path); files.put(r); } });
+          var def = changes[2]; def.key = keyOf(def.path); files.add(def);
+        } catch (e) { error = e; tx.abort(); }
+      }
+      node.onsuccess = tagData.onsuccess = ready;
+      tx.oncomplete = function () { resolve(); };
+      tx.onabort = function () { reject(error || tx.error || new Error('The tag was not created.')); };
+    });
+  }
+
+  // Commit ambiguity before an upload is offered; an interrupted request must
+  // never be mistaken for proof that the bytes stayed on this device.
+  async function markRecordingOffered(id, nid) {
+    var db = await open();
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction('queue', 'readwrite'), q = tx.objectStore('queue'), req = q.get(id), found = false;
+      req.onsuccess = function () {
+        var entry = req.result;
+        if (!entry || entry.nid !== nid) return;
+        found = true;
+        if (entry.neverOffered) { delete entry.neverOffered; q.put(entry); }
+      };
+      tx.oncomplete = function () { resolve(found); };
+      tx.onabort = function () { reject(tx.error || new Error('Could not record the attempted upload')); };
+    });
+  }
+
+  async function removeReviewedQueue(nid, ids) {
+    var db = await open();
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction('queue', 'readwrite'), queue = tx.objectStore('queue');
+      var req = queue.getAll(), error;
+      req.onsuccess = function () {
+        try {
+          var current = req.result.filter(function (r) { return r.nid === nid; }).map(function (r) { return r.id; }).sort();
+          if (JSON.stringify(current) !== JSON.stringify(ids)) throw new Error('The waiting recording changed. It was kept on this device.');
+          current.forEach(function (id) { queue.delete(id); });
+        } catch (e) { error = e; tx.abort(); }
+      };
+      tx.oncomplete = resolve;
+      tx.onabort = function () { reject(error || tx.error || new Error('The waiting recording was not removed.')); };
     });
   }
 
@@ -317,7 +435,10 @@
     mutateFile: mutateFile,
     splitLine: splitLine,
     reviewTagBatch: reviewTagBatch,
+    restoreTrash: restoreTrash,
+    stageTrash: stageTrash,
     createTaggedPair: createTaggedPair,
+    addLineTag: addLineTag,
     commitReplace: commitReplace,
     keepImportedAudio: keepImportedAudio,
     logoutState: logoutState,
@@ -331,10 +452,18 @@
     getMeta: function (k) {
       return run('meta', 'readonly', function (s) { return s.get(k); }).then(function (r) { return r ? r.v : undefined; });
     },
+    listMeta: function (prefix) {
+      return run('meta', 'readonly', function (s) { return s.getAll(IDBKeyRange.bound(prefix, prefix + '\uffff')); })
+        .then(function (rows) { return rows.map(function (r) { return r.v; }).filter(Boolean); });
+    },
     setMeta: function (k, v) { return run('meta', 'readwrite', function (s) { return s.put({ k: k, v: v }); }); },
+    removeMeta: function (k) { return run('meta', 'readwrite', function (s) { return s.delete(k); }); },
     addQueue: function (item) { return run('queue', 'readwrite', function (s) { return s.add(item); }); },
     queueAll: function () { return run('queue', 'readonly', function (s) { return s.getAll(); }); },
     queueCount: function () { return run('queue', 'readonly', function (s) { return s.count(); }); },
+    removeReviewedQueue: removeReviewedQueue,
+    queueGet: function (id) { return run('queue', 'readonly', function (s) { return s.get(id); }); },
+    markRecordingOffered: markRecordingOffered,
     queueRemove: function (id) { return run('queue', 'readwrite', function (s) { return s.delete(id); }); },
     /* Forget everything on this device (used by log out). */
     clear: function () {

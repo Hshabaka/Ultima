@@ -270,12 +270,12 @@
     return (isSynced(path) && !/^\/cloud files(?:\/|$)/i.test(path)) || /^\/records\/[\w-]+\.webm$/i.test(path);
   }
 
-  async function changeFile(path, edit, raw, allow) {
+  async function changeFile(path, edit, raw, allow, blockTagsPath, addedMedia) {
     if (raw ? !isRestorable(path) : !isSynced(path)) throw new Error('only .json files are synced');
-    var result = await store.mutateFile(path, function (r) {
+    var result = await store.mutateFile(path, function (r, related) {
       if (allow && !allow(r)) return;
       if (!U.session.signedIn()) throw new Error('Sign in before editing');
-      var next = edit(r && !r.deleted ? r.content : null, r);
+      var next = edit(r && !r.deleted ? r.content : null, r, related);
       if (next === undefined || (next === null && (!r || r.deleted))) return;
       /* Never downgrade, checked against the freshest record in this transaction:
          a newer-format file refuses edits, deletes and older restores alike. */
@@ -286,7 +286,7 @@
       if (next !== null) r.content = next;
       r.v = (r.v || 0) + 1;
       return finishRecord(r);
-    });
+    }, blockTagsPath, addedMedia);
     if (result !== undefined) { S.soon(); scheduleCounts(); }
     return result;
   }
@@ -316,6 +316,24 @@
         U.format.assertWritable(f.path, null, f.text);
         return finishRecord({ path: f.path, content: f.text, revs: {}, sv: {}, pulled: null, v: 1, deleted: false });
       });
+    });
+    S.soon(); scheduleCounts();
+  }
+
+  async function addLineTag(id, tagId, edit) {
+    if (!/^[\w-]+$/.test(id) || !/^[\w-]+$/.test(tagId)) throw new Error('Invalid tag or line');
+    var nodePath = U.tree.path(id), dataPath = U.tags.tpath(id), defPath = U.tags.path(tagId);
+    function write(path, rec, text) {
+      if (text === undefined) return;
+      U.format.assertWritable(path, rec && !rec.deleted ? rec.content : null, text);
+      rec = rec || { path: path, revs: {}, sv: {}, pulled: null, v: 0 };
+      rec.content = text; rec.deleted = false; rec.v = (rec.v || 0) + 1;
+      return finishRecord(rec);
+    }
+    await store.addLineTag(nodePath, dataPath, function (node, tagData) {
+      if (!U.session.signedIn()) throw new Error('Sign in before editing');
+      var result = edit(node, tagData);
+      return [write(nodePath, node, result.node), write(dataPath, tagData, result.tags), write(defPath, null, result.def)];
     });
     S.soon(); scheduleCounts();
   }
@@ -429,6 +447,14 @@
     read: function (path) { return store.get(path).then(function (r) { return r && !r.deleted ? r.content : null; }); },
     list: function (prefix) { return store.list(prefix).then(function (a) { return a.filter(function (r) { return !r.deleted; }); }); },
     change: changeFile,
+    changeEmptyBlock: function (id, editor, media) {
+      if (!/^[\w-]+$/.test(id) || media && !/^\/media\/[\w-]+\.json$/.test(media.path)) throw new Error('Invalid block');
+      if (media) {
+        U.format.assertWritable(media.path, null, media.content);
+        media = finishRecord({ path: media.path, content: media.content, revs: {}, sv: {}, pulled: null, v: 1, deleted: false });
+      }
+      return changeFile(U.tree.path(id), editor, false, null, U.tags.tpath(id), media);
+    },
     maintainNode: async function (path, update, stillHere) {
       if (!/^\/nodes\/[\w-]+\.json$/i.test(path)) throw new Error('Invalid maintenance path');
       var postponed = false;
@@ -439,10 +465,54 @@
       return !postponed;
     },
     createTaggedPair: createTaggedPair,
+    addLineTag: addLineTag,
     splitLine: splitLine,
     applyReviewedTagEdit: applyReviewedTagEdit,
     save: function (path, text) { return changeFile(path, function () { return text; }); },
+    restoreReviewedTrash: async function (root, ids, dt, parent, expected, stillHere) {
+      await store.restoreTrash(expected.map(function (f) { return f.path; }), function (current) {
+        function changed() { throw new Error('Deleted page data changed. Review it again. No pages were restored.'); }
+        if (!U.session.signedIn() || U.session.changing || !stillHere()) changed();
+        var byPath = new Map(), names = new Set(ids);
+        current.forEach(function (r) {
+          byPath.set(r.path.toLowerCase(), r);
+          if (!r.deleted && r.path.indexOf(U.tree.DIR) === 0) {
+            var n = U.tree.parse(r).node;
+            if (n && n.deleted && n.dt === dt && names.has(n.parent) && !names.has(n.id)) changed();
+          }
+        });
+        expected.forEach(function (f) {
+          var r = byPath.get(f.path.toLowerCase());
+          if ((r && (r.v || 0)) !== f.version || (r && !r.deleted ? r.content : null) !== f.content || r && r.conflict && Object.keys(r.conflict).length) changed();
+        });
+        return ids.map(function (id) {
+          var path = U.tree.path(id), r = byPath.get(path.toLowerCase());
+          var n = r && U.tree.parse(r).node;
+          if (!n || !n.deleted || n.dt !== dt) changed();
+          n.deleted = false; n.dt = 0; delete n._x.trashGroup;
+          if (id === root) {
+            var up = parent && byPath.get(U.tree.path(parent).toLowerCase());
+            var active = up && !up.deleted && U.tree.parse(up).node;
+            n.parent = active && !active.deleted ? parent : null;
+          }
+          var text = U.tree.encode(n);
+          U.format.assertWritable(path, r.content, text);
+          r.content = text; r.v = (r.v || 0) + 1;
+          return finishRecord(r);
+        });
+      });
+      S.soon(); scheduleCounts();
+    },
     remove: async function (path) { await changeFile(path, function () { return null; }); },
+    removeReviewed: async function (path, version) {
+      await changeFile(path, function (text, r) {
+        if (text === null) return;   // already absent or waiting for remote deletion
+        if ((r.v || 0) !== version || (r.conflict && Object.keys(r.conflict).length)) {
+          throw new Error('A file changed during permanent deletion. Nothing more was removed.');
+        }
+        return null;
+      });
+    },
     /* Everything on this device, as stored: every file record (pending deletions flagged
        deleted) and the voice-audio waiting list. Read-only and sign-in-free, so export and
        the signed-out read-only view work when a provider sign-in is down (backup.js).
