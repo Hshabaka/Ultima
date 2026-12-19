@@ -14,12 +14,17 @@
 // (heartbeat, refreshed per batch) so another worker's cleanup never deletes it
 // mid-load however long it takes, and the pointer commit + cleanup run under a
 // cross-worker lock after re-checking the pointer, so an older install that
-// finishes late cannot replace a confirmed current release.
+// finishes late cannot replace a confirmed current release. Upgrading from the
+// live pre-claim worker is covered too: that worker holds no claim and writes
+// the pointer unconditionally, so a staging cache this worker cannot classify
+// (never a known committed release, no claim) may be it still loading and is
+// preserved for a 24h first-sight grace before it counts as orphaned.
 // When a download replaced an older version, every open page hears { type: 'update-ready', v }
 // and shows a notice. Nothing is posted on the first install.
 'use strict';
 var PREFIX = 'ult-release-v2-', META = 'ult-release-pointer-v2';
 var CLAIM = 'ult-installing-', CLAIM_TTL = 5 * 60 * 1000;
+var UNCLASSIFIED_GRACE = 24 * 60 * 60 * 1000;
 var LEGACY = /^ultima-[a-f0-9]{10}$/;
 var refreshing = null, currentName = null;
 
@@ -91,10 +96,38 @@ function withCommitLock(fn) {
    touched; a staging cache with a live install claim is still being
    populated by another worker and survives however old it is (only a
    claim whose heartbeat has stopped for CLAIM_TTL is orphaned, and
-   its claim cache is pruned with it); and an unclaimed staging cache
-   started after this install survives this round, to be removed by a
-   later publish if orphaned. Release caches whose name does not
-   parse are left alone rather than guessed at. */
+   its claim cache is pruned with it); an unclaimed staging cache
+   started after this install survives this round; and an
+   unclassified release cache — never recorded as a committed
+   current/rollback in the cleanup ledger kept in the pointer cache,
+   and holding no claim — survives for UNCLASSIFIED_GRACE from first
+   sight. That last case is the upgrade path: the live pre-claim
+   worker holds no claim and writes the pointer unconditionally, so
+   deleting its still-loading staging cache would leave its pointer
+   naming a missing cache; preserving it lets it finish complete,
+   after which the next check reconverges to the newest manifest
+   with it as rollback. A known superseded release and a
+   stopped-heartbeat staging cache are classified and deleted at
+   once, and an unclassified cache still unclassified after the
+   grace is deleted by that publish, so nothing accumulates beyond
+   the grace window. An unreadable ledger, or a ledger write that
+   fails, only ever delays deletion (first sight restarts), never
+   the reverse. Release caches whose name does not parse are left
+   alone rather than guessed at. */
+async function readLedger() {
+  try {
+    var hit = await (await caches.open(META)).match(url('__cleanup-ledger__'));
+    if (!hit) return { known: [], seen: {} };
+    var parsed = JSON.parse(await hit.text());
+    if (!parsed || !Array.isArray(parsed.known) || !parsed.seen || typeof parsed.seen !== 'object') {
+      throw new Error('Invalid cleanup ledger');
+    }
+    return {
+      known: parsed.known.filter(function (k) { return typeof k === 'string'; }),
+      seen: parsed.seen
+    };
+  } catch (e) { return { known: [], seen: {} }; }
+}
 async function cleanup(name, previousName, started) {
   var keep = [META, name], rollback = null;
   if (previousName && previousName !== name && previousName.startsWith(PREFIX)
@@ -111,7 +144,8 @@ async function cleanup(name, previousName, started) {
     }
   }
   if (rollback) keep.push(rollback);
-  var loading = [], staleClaims = [];
+  var ledger = await readLedger();
+  var loading = [], staleClaims = [], staleTargets = [];
   for (var j = 0; j < keys.length; j++) {
     if (!keys[j].startsWith(CLAIM)) continue;
     var target = keys[j].slice(CLAIM.length), heartbeat = null;
@@ -126,16 +160,44 @@ async function cleanup(name, previousName, started) {
     if (heartbeat === null || !(Date.now() - heartbeat > CLAIM_TTL)) {
       loading.push(target);
       keep.push(keys[j]);
-    } else staleClaims.push(keys[j]);
+    } else { staleClaims.push(keys[j]); staleTargets.push(target); }
   }
-  var doomed = keys.filter(function (k) {
-    if (keep.includes(k) || loading.includes(k)) return false;
-    if (LEGACY.test(k)) return true;
-    if (!k.startsWith(PREFIX)) return false;
+  var now = Date.now(), seen = {}, doomed = [];
+  for (var m = 0; m < keys.length; m++) {
+    var k = keys[m];
+    if (keep.includes(k) || loading.includes(k)) continue;
+    if (LEGACY.test(k)) { doomed.push(k); continue; }
+    if (!k.startsWith(PREFIX)) continue;
     var parts = k.split('-'), timestamp = Number(parts[4]);
-    return /^[a-f0-9]{10}$/.test(parts[3] || '') && timestamp > 0 && timestamp <= started;
-  });
+    if (!/^[a-f0-9]{10}$/.test(parts[3] || '') || !(timestamp > 0) || timestamp > started) continue;
+    if (staleTargets.includes(k) || ledger.known.includes(k)) { doomed.push(k); continue; }
+    /* Unclassified: possibly a pre-claim worker still loading.
+       Preserve through the grace from first sight (clamped against
+       clock skew); delete only once the grace has expired. */
+    var first = Number(ledger.seen[k]);
+    if (!(first > 0) || first > now) first = now;
+    if (now - first > UNCLASSIFIED_GRACE) doomed.push(k);
+    else seen[k] = first;
+  }
   await Promise.allSettled(doomed.concat(staleClaims).map(function (k) { return caches.delete(k); }));
+  /* Record this round's classification, pruned to caches that still
+     exist: current + rollback are known committed (so superseding
+     them later deletes at once), a known cache whose deletion failed
+     stays known for the next round, and graced unclassified caches
+     keep their first-sight time. Best-effort: failure only restarts
+     first sight next round, which preserves longer, never less. */
+  try {
+    var known = [name];
+    if (rollback && rollback.startsWith(PREFIX)) known.push(rollback);
+    for (var n = 0; n < ledger.known.length; n++) {
+      if (!known.includes(ledger.known[n]) && await caches.has(ledger.known[n])) known.push(ledger.known[n]);
+    }
+    for (var graced in seen) {
+      if (!await caches.has(graced)) delete seen[graced];
+    }
+    await (await caches.open(META)).put(url('__cleanup-ledger__'),
+      new Response(JSON.stringify({ known: known, seen: seen })));
+  } catch (e) { /* preservation above already happened this round */ }
 }
 
 function refresh() {

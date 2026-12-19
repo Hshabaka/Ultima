@@ -5,7 +5,15 @@
    asset; the new worker then installs v3 to completion. v3's cleanup must
    not delete the still-loading v2 staging cache, and when the old worker
    finally finishes it must not replace the confirmed v3 pointer (least
-   of all with a pointer to a deleted cache). Synthetic contents only. */
+   of all with a pointer to a deleted cache).
+   C09 rework #2 (upgrade, second scenario in a fresh context): the live
+   pre-claim worker (faithful miniature below: no claim, unconditional
+   pointer write) stalls loading v2; a newly published worker running
+   the real sw.js then installs v3 for the same scope. Its cleanup must
+   preserve the unclassified v2 staging cache, so when the old worker
+   finishes and writes its pointer, that pointer names a complete cache
+   that exists; the next check then reconverges to v3 with v2 as
+   rollback. Synthetic contents only. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { chromium } from 'playwright';
@@ -139,4 +147,163 @@ try {
   }, v3Name);
   assert.equal(served, '3333333333:js/app.js', 'v3 cache holds the complete v3 bytes');
   console.log('PASS multi-worker: v3 cleanup spared still-loading v2 staging; late v2 finish did not replace confirmed v3 pointer; final caches v3+v1 only.');
+  /* ---- Scenario 2: upgrade from the live pre-claim worker ---- */
+  const oldWorker = `
+'use strict';
+var PREFIX = 'ult-release-v2-', META = 'ult-release-pointer-v2';
+function url(p) { return new URL(p, self.registration.scope).href; }
+async function refreshOnce() {
+  var list = await (await fetch(url('files.json'), { cache: 'no-store' })).json();
+  var pointer = await caches.open(META), key = url('__current-release__');
+  var previous = await pointer.match(key), previousName = previous && await previous.text();
+  if (previousName && previousName.startsWith(PREFIX + list.v + '-') && await caches.has(previousName)) return;
+  var old = await caches.keys();
+  var name = PREFIX + list.v + '-' + Date.now() + '-' + crypto.randomUUID();
+  var cache = await caches.open(name);
+  try {
+    await Promise.all(list.files.map(async function (f) {
+      var r = await fetch(url(f), { cache: 'reload' });
+      if (!r.ok) throw new Error(f + ' ' + r.status);
+      await cache.put(url(f), r);
+    }));
+    await pointer.put(key, new Response(name));
+  } catch (e) { await caches.delete(name); throw e; }
+  var older = old.filter(function (k) {
+    var timestamp = k.startsWith(PREFIX) && Number(k.split('-')[4]);
+    return k !== previousName && timestamp && Date.now() - timestamp > 86400000;
+  });
+  await Promise.allSettled(older.map(function (k) { return caches.delete(k); }));
+}
+self.addEventListener('install', function (e) {
+  e.waitUntil(refreshOnce().catch(function () {}).then(function () { return self.skipWaiting(); }));
+});
+self.addEventListener('activate', function (e) { e.waitUntil(self.clients.claim()); });
+self.addEventListener('message', function (e) {
+  if (e.data === 'check') e.waitUntil(refreshOnce().catch(function () {}));
+});
+`;
+  const up = { version: '1111111111', gate: null, gateHit: false, releaseGate: null };
+  const ctx2 = await browser.newContext();
+  await ctx2.route('**/*', async route => {
+    const u = new URL(route.request().url());
+    if (u.origin !== base.origin || !u.pathname.startsWith(base.pathname)) return route.abort();
+    const rel = u.pathname.slice(base.pathname.length);
+    if (rel === 'c09-harness.html') {
+      return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>c09 synthetic upgrade</title>' });
+    }
+    const m = rel.match(/^(w1)\/(.*)$/);
+    if (!m) return route.abort();
+    const [, , rest] = m, v = up.version;
+    if (rest === 'sw.js' || rest === 'sw2.js') {
+      return route.fulfill({
+        contentType: 'text/javascript', headers: { 'cache-control': 'no-store' },
+        body: rest === 'sw.js' ? oldWorker : worker + '\n/* upgraded publish */'
+      });
+    }
+    if (rest === 'files.json') return route.fulfill({ contentType: 'application/json', body: manifest(v) });
+    const path = rest === '' ? './' : rest;
+    if (!files.includes(path)) return route.fulfill({ status: 404, body: 'nope' });
+    if (v === '2222222222' && path === 'js/app.js' && up.gate) {
+      up.gateHit = true;
+      await up.gate;
+    }
+    return route.fulfill({ contentType: 'text/plain', body: `${v}:${path}` });
+  });
+  const page2 = await ctx2.newPage();
+  await page2.goto(new URL('c09-harness.html', base).href);
+  const state2 = () => page2.evaluate(async () => {
+    const keys = await caches.keys();
+    let pointer = null;
+    if (await caches.has('ult-release-pointer-v2')) {
+      const meta = await caches.open('ult-release-pointer-v2');
+      const key = (await meta.keys()).find(r => r.url.endsWith('/__current-release__'));
+      const hit = key && await meta.match(key);
+      pointer = hit && await hit.text();
+    }
+    return { keys, pointer, pointerExists: pointer ? await caches.has(pointer) : false };
+  });
+  const waitFor2 = async (what, fn, timeout = 15000) => {
+    const deadline = Date.now() + timeout;
+    for (;;) {
+      const s = await state2();
+      if (fn(s)) return s;
+      if (Date.now() > deadline) assert.fail(`upgrade: timed out waiting for ${what}; state=${JSON.stringify(s)}`);
+      await new Promise(r => setTimeout(r, 100));
+    }
+  };
+
+  /* Pre-claim worker confirms v1, then stalls loading v2 (no claim). */
+  await page2.evaluate(async () => {
+    await navigator.serviceWorker.register('w1/sw.js', { scope: 'w1/' });
+  });
+  const upV1 = await waitFor2('v1 pointer', s => s.pointer?.startsWith('ult-release-v2-1111111111-') && s.pointerExists);
+  const upV1Name = upV1.pointer;
+  up.gate = new Promise(r => { up.releaseGate = r; });
+  up.version = '2222222222';
+  await page2.evaluate(async () => {
+    const reg = await navigator.serviceWorker.getRegistration('w1/');
+    (reg.active || reg.waiting || reg.installing).postMessage('check');
+  });
+  const upLoading = await waitFor2('old v2 staging cache', s =>
+    s.keys.some(k => k.startsWith('ult-release-v2-2222222222-')));
+  const upV2Name = upLoading.keys.find(k => k.startsWith('ult-release-v2-2222222222-'));
+  for (let i = 0; i < 100 && !up.gateHit; i++) await new Promise(r => setTimeout(r, 100));
+  assert.ok(up.gateHit, 'upgrade: old worker v2 install is genuinely stalled');
+  assert.deepEqual(upLoading.keys.filter(k => k.startsWith('ult-installing-')), [],
+    'upgrade: pre-claim worker holds no install claim');
+
+  /* A newly published worker (real sw.js, same scope) installs v3 to
+     completion while the old worker is still loading v2. */
+  up.version = '3333333333';
+  await page2.evaluate(async () => {
+    await navigator.serviceWorker.register('w1/sw2.js', { scope: 'w1/' });
+  });
+  const upV3 = await waitFor2('v3 pointer', s => s.pointer?.startsWith('ult-release-v2-3333333333-') && s.pointerExists);
+  const upV3Name = upV3.pointer;
+  await page2.waitForFunction(async () => {
+    const reg = await navigator.serviceWorker.getRegistration('w1/');
+    return reg && reg.active && !reg.installing && !reg.waiting;
+  }, null, { timeout: 15000 });
+  const upAfterCleanup = await state2();
+  assert.equal(upAfterCleanup.pointer, upV3Name, 'upgrade: pointer is the confirmed v3');
+  assert.ok(upAfterCleanup.keys.includes(upV2Name),
+    `upgrade: v3 cleanup must preserve unclassified old-worker v2 staging ${upV2Name}; keys=${upAfterCleanup.keys}`);
+  assert.ok(upAfterCleanup.keys.includes(upV1Name), 'upgrade: v1 rollback cache kept');
+
+  /* Release the old worker: its unconditional pointer write may move
+     the pointer back to v2, but never to a missing cache. */
+  up.releaseGate();
+  const upSettled = await waitFor2('old worker late finish', s => s.pointer === upV2Name);
+  await new Promise(r => setTimeout(r, 500));
+  const upFinal = await state2();
+  assert.equal(upFinal.pointer, upV2Name,
+    `upgrade: old worker pointer write landed on its staging cache (settled=${JSON.stringify(upSettled)})`);
+  assert.ok(upFinal.pointerExists, 'upgrade: pointer target cache exists (not dangling)');
+  const upServed = await page2.evaluate(async name => {
+    const cache = await caches.open(name);
+    const hit = await cache.match(new URL('w1/js/app.js', location.href));
+    return hit && await hit.text();
+  }, upV2Name);
+  assert.equal(upServed, '2222222222:js/app.js', 'upgrade: v2 cache holds the complete v2 bytes');
+
+  /* Next check reconverges to the newest manifest: fresh v3 current,
+     v2 rollback, known v1/old v3 deleted, no claims left. */
+  await page2.evaluate(async () => {
+    const reg = await navigator.serviceWorker.getRegistration('w1/');
+    (reg.active || reg.waiting || reg.installing).postMessage('check');
+  });
+  const upReconverged = await waitFor2('reconverged v3 pointer', s =>
+    s.pointer?.startsWith('ult-release-v2-3333333333-') && s.pointer !== upV3Name && s.pointerExists);
+  await new Promise(r => setTimeout(r, 500));
+  const upEnd = await state2();
+  assert.equal(upEnd.pointer, upReconverged.pointer, 'upgrade: reconverged pointer stable');
+  assert.ok(upEnd.pointerExists, 'upgrade: reconverged pointer target exists');
+  assert.deepEqual(
+    upEnd.keys.filter(k => k.startsWith('ult-release-v2-')).sort(),
+    [upV2Name, upReconverged.pointer].sort(),
+    'upgrade: exactly current v3 + rollback v2 release caches remain');
+  assert.deepEqual(upEnd.keys.filter(k => k.startsWith('ult-installing-')), [],
+    'upgrade: no install claim caches left behind');
+  console.log('PASS upgrade: v3 cleanup preserved unclassified pre-claim v2 staging; old pointer write landed on a complete existing cache; reconverged to v3+v2 only.');
+  await ctx2.close();
 } finally { await browser.close(); }
