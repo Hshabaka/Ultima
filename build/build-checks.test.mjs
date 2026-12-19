@@ -15,31 +15,40 @@ import { checkCss, checkHtml, checkManifest, runChecks } from './build-checks.mj
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-// A real (tiny, solid) PNG of the requested size, generated in-test so the
-// manifest fixture carries no copied assets.
-function pngBytes(width, height) {
-  const crcTable = Array.from({ length: 256 }, (_, n) => {
-    let c = n;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    return c >>> 0;
-  });
-  const chunk = (type, data) => {
-    const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
-    let crc = 0xffffffff;
-    for (const b of body) crc = crcTable[(crc ^ b) & 0xff] ^ (crc >>> 8);
-    const out = Buffer.alloc(4 + body.length + 4);
-    out.writeUInt32BE(data.length, 0);
-    body.copy(out, 4);
-    out.writeUInt32BE((crc ^ 0xffffffff) >>> 0, 4 + body.length);
-    return out;
-  };
+// One PNG chunk with correct length and CRC, so broken-sample variants
+// below can be malformed in exactly one way at a time.
+const pngCrcTable = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+function pngChunk(type, data) {
+  const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+  let crc = 0xffffffff;
+  for (const b of body) crc = pngCrcTable[(crc ^ b) & 0xff] ^ (crc >>> 8);
+  const out = Buffer.alloc(4 + body.length + 4);
+  out.writeUInt32BE(data.length, 0);
+  body.copy(out, 4);
+  out.writeUInt32BE((crc ^ 0xffffffff) >>> 0, 4 + body.length);
+  return out;
+}
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+function pngIhdr(width, height) {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4);
   ihdr[8] = 8; ihdr[9] = 6; // 8-bit RGBA
+  return ihdr;
+}
+
+// A real (tiny, solid) PNG of the requested size, generated in-test so the
+// manifest fixture carries no copied assets.
+function pngBytes(width, height) {
   const raw = Buffer.alloc(height * (1 + width * 4));
   return Buffer.concat([
-    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-    chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0)),
+    PNG_SIGNATURE,
+    pngChunk('IHDR', pngIhdr(width, height)),
+    pngChunk('IDAT', deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0)),
   ]);
 }
 const pngDataUri = (width, height) =>
@@ -225,6 +234,43 @@ test('C19: a truncated PNG icon fails with a [manifest] message', () => {
     name: 'S', start_url: './', scope: './', display: 'standalone',
     icons: [{ src: pngDataUri(512, 512), sizes: '512x512', type: 'image/png' }],
   })), []);
+});
+
+test('C19: a PNG with a truncated IDAT stream but valid chunk CRCs fails with a [manifest] message', () => {
+  // Patterned pixels, so the zlib stream is long enough to truncate
+  // meaningfully. The broken variants keep valid chunk lengths, CRCs and
+  // IEND — only the IDAT payload is wrong — so chunk framing alone would
+  // pass them; the IDAT stream itself must be inflated and measured.
+  const raw = Buffer.alloc(512 * (1 + 512 * 4));
+  for (let i = 0; i < raw.length; i++) raw[i] = i % 251;
+  const compressed = deflateSync(raw);
+  const iconManifest = bytes => JSON.stringify({
+    name: 'S', start_url: './', scope: './', display: 'standalone',
+    icons: [{ src: 'data:image/png;base64,' + bytes.toString('base64'),
+      sizes: '512x512', type: 'image/png' }],
+  });
+  const assemble = idatChunks => Buffer.concat([
+    PNG_SIGNATURE, pngChunk('IHDR', pngIhdr(512, 512)),
+    ...idatChunks.map(data => pngChunk('IDAT', data)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+  const variants = {
+    // zlib stream cut in half: inflate never reaches the stream end.
+    'truncated IDAT stream, valid CRC': assemble([compressed.subarray(0, compressed.length >> 1)]),
+    // Complete zlib stream, but far fewer pixels than the IHDR declares.
+    'IDAT inflates to the wrong raw size': assemble([deflateSync(Buffer.alloc(100))]),
+  };
+  for (const [name, bytes] of Object.entries(variants)) {
+    const errors = checkManifest('x.webmanifest', iconManifest(bytes));
+    assert.ok(errors.some(e => e.startsWith('[manifest]') && /does not decode to a complete PNG/.test(e)),
+      `${name}: expected a [manifest] truncated-PNG error, got: ${errors.join(' | ')}`);
+  }
+  // The same pixels as one IDAT, and split across two IDAT chunks (the
+  // stream is the concatenation), both still pass.
+  const half = compressed.length >> 1;
+  assert.deepEqual(checkManifest('x.webmanifest', iconManifest(assemble([compressed]))), []);
+  assert.deepEqual(checkManifest('x.webmanifest',
+    iconManifest(assemble([compressed.subarray(0, half), compressed.subarray(half)]))), []);
 });
 
 test('C19: checkers name the category for other structural breaks', () => {

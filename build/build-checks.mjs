@@ -5,8 +5,8 @@
 //              entry in files.json, plus every shipped *.html)
 //   [css]      structure of the shipped CSS files
 //   [manifest] structure of the shipped web app manifest, including that
-//              data-URI PNG icons really are complete PNGs (not truncated)
-//              of the declared size
+//              data-URI PNG icons really are complete PNGs (not truncated,
+//              IDAT zlib stream included) of the declared size
 //   [size]     a size snapshot of every file in the actual Pages artifact
 //              (raw + gzip bytes) for tracking; it fails only when an
 //              artifact file is missing or empty, never on growth (there
@@ -40,7 +40,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { gzipSync } from 'node:zlib';
+import { gzipSync, inflateSync } from 'node:zlib';
 
 const lineOf = (text, index) => text.slice(0, index).split('\n').length;
 
@@ -304,15 +304,52 @@ const crc32 = bytes => {
   return (crc ^ 0xffffffff) >>> 0;
 };
 
+// Channels per PNG color type, and the bit depths each type allows.
+const PNG_CHANNELS = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
+const PNG_BIT_DEPTHS = {
+  0: [1, 2, 4, 8, 16], 2: [8, 16], 3: [1, 2, 4, 8], 4: [8, 16], 6: [8, 16],
+};
+// Far beyond any manifest icon's raw pixels; only a decompression-bomb
+// guard for the inflate below, not a size budget on the shipped files.
+const PNG_MAX_RAW_BYTES = 256 * 1024 * 1024;
+
+// Raw (inflated) IDAT size a PNG of this IHDR must decode to: one filter
+// byte plus the packed pixels per row, summed over the Adam7 passes when
+// interlaced. Null when the IHDR fields are not a valid PNG combination.
+function pngRawSize({ width, height, bitDepth, colorType, compression, filter, interlace }) {
+  const channels = PNG_CHANNELS[colorType];
+  if (!channels || !PNG_BIT_DEPTHS[colorType].includes(bitDepth)) return null;
+  if (compression !== 0 || filter !== 0 || (interlace !== 0 && interlace !== 1)) return null;
+  const bitsPerPixel = channels * bitDepth;
+  // [xStart, yStart, xStep, yStep] per pass; non-interlaced is one pass.
+  const passes = interlace
+    ? [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4],
+       [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]]
+    : [[0, 0, 1, 1]];
+  let total = 0;
+  for (const [xStart, yStart, xStep, yStep] of passes) {
+    if (width <= xStart || height <= yStart) continue;
+    const passWidth = Math.ceil((width - xStart) / xStep);
+    const passHeight = Math.ceil((height - yStart) / yStep);
+    total += passHeight * (1 + Math.ceil(passWidth * bitsPerPixel / 8));
+  }
+  return total;
+}
+
 // Width/height of a complete PNG, or null when the bytes are not one.
 // The whole chunk stream is walked — IHDR first, at least one IDAT, IEND
 // last with nothing after it, every chunk fully inside the buffer with a
 // matching CRC — so a truncated icon (header-only, cut mid-IDAT, missing
-// IEND) is rejected instead of passing on its header alone.
+// IEND) is rejected instead of passing on its header alone. Chunk framing
+// alone is not enough, though: a PNG whose IDAT payload is a truncated
+// zlib stream can still carry valid chunk lengths, CRCs and IEND, so the
+// concatenated IDAT data must also inflate cleanly (stream end reached,
+// Adler-32 verified by zlib) to exactly the raw size the IHDR implies.
 function pngSize(bytes) {
   const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
   if (bytes.length < 8 || sig.some((b, i) => bytes[i] !== b)) return null;
-  let offset = 8, size = null, seenIdat = false, seenIend = false;
+  let offset = 8, size = null, ihdr = null, seenIend = false;
+  const idat = [];
   while (offset < bytes.length) {
     if (bytes.length - offset < 8) return null; // no room for length + type
     const length = bytes.readUInt32BE(offset);
@@ -325,10 +362,16 @@ function pngSize(bytes) {
       return null;
     if (size === null) {
       if (type !== 'IHDR' || length !== 13) return null;
-      size = { width: bytes.readUInt32BE(dataStart), height: bytes.readUInt32BE(dataStart + 4) };
+      ihdr = {
+        width: bytes.readUInt32BE(dataStart), height: bytes.readUInt32BE(dataStart + 4),
+        bitDepth: bytes[dataStart + 8], colorType: bytes[dataStart + 9],
+        compression: bytes[dataStart + 10], filter: bytes[dataStart + 11],
+        interlace: bytes[dataStart + 12],
+      };
+      size = { width: ihdr.width, height: ihdr.height };
       if (!size.width || !size.height) return null;
     } else if (type === 'IHDR') return null;
-    if (type === 'IDAT') seenIdat = true;
+    if (type === 'IDAT') idat.push(bytes.subarray(dataStart, dataEnd));
     offset = dataEnd + 4;
     if (type === 'IEND') {
       if (length !== 0) return null;
@@ -336,7 +379,17 @@ function pngSize(bytes) {
       break;
     }
   }
-  if (!size || !seenIdat || !seenIend || offset !== bytes.length) return null;
+  if (!size || !idat.length || !seenIend || offset !== bytes.length) return null;
+  const rawSize = pngRawSize(ihdr);
+  if (rawSize === null || rawSize > PNG_MAX_RAW_BYTES) return null;
+  let raw;
+  try {
+    // maxOutputLength caps expansion at the expected size: a stream that
+    // inflates past it (or never reaches its end, as a truncated IDAT
+    // does) throws instead of returning partial pixels.
+    raw = inflateSync(Buffer.concat(idat), { maxOutputLength: rawSize });
+  } catch { return null; }
+  if (raw.length !== rawSize) return null;
   return size;
 }
 
