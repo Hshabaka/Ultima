@@ -217,6 +217,7 @@
     if (seq !== U._renderSeq) return;
     if (window.ResizeObserver) { headObserver = new ResizeObserver(syncHeadSpace); headObserver.observe(row); }
     var openMenu = null;    /* which filter drop list is open: 'status' | 'due' | 'source' */
+    var releaseMenuLayer = null;   /* B22: Escape stack entry while a filter list is open */
     var folded = new Set();
     var byId, visibleGroups, ctx;
     var shownCount = 100;   /* rows drawn at once; Show more adds another page (search caps at 100 too) */
@@ -307,6 +308,10 @@
     }
 
     function drawBar() {
+      if (openMenu && !releaseMenuLayer) {
+        releaseMenuLayer = U.layers.push(function () { openMenu = null; draw(); },
+          { isOpen: function () { return !!openMenu && wrap.isConnected; } });
+      } else if (!openMenu && releaseMenuLayer) { releaseMenuLayer(); releaseMenuLayer = null; }
       drawPresets();
       bar.textContent = '';
       var activeAnchor = null;
@@ -514,7 +519,7 @@
       syncHeadSpace();
       U.select.place();
     }
-    /* Close the filters on an outside tap or Escape. Shared selection handles the action bar. */
+    /* Close the filters on an outside tap; Escape goes through the layer stack (B22). */
     renderAbort = typeof AbortController !== 'undefined' ? new AbortController() : null;
     var sig = renderAbort ? { signal: renderAbort.signal } : undefined;
     document.addEventListener('click', function (e) {
@@ -524,10 +529,6 @@
       if (t && !t.isConnected) return;   /* a redraw detached it: the tap was inside, not outside */
       if (t && t.closest && t.closest('.tkbar, .tkmenu, .selbar, .seldot')) return;
       openMenu = null; draw();
-    }, sig);
-    document.addEventListener('keydown', function (e) {
-      if (!wrap.isConnected || e.key !== 'Escape') return;
-      if (openMenu) { openMenu = null; draw(); }
     }, sig);
     window.addEventListener('resize', syncHeadSpace, sig);
     inlineFilters.addEventListener('change', function () {

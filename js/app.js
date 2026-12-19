@@ -68,6 +68,11 @@
 
   var btn = document.getElementById('signin');
   var pop = document.getElementById('pop');
+  var releasePopLayer = null;   /* B22: Escape stack entry while the popover is open */
+  function closePop() {
+    if (releasePopLayer) { releasePopLayer(); releasePopLayer = null; }
+    pop.hidden = true;
+  }
 
   /* ============ Theme ============ */
   var root = document.documentElement;
@@ -576,7 +581,7 @@
     bar.appendChild(tb);
     if (withSettings) {
       var gb = ibtn('Settings', U.fields.svg('gear'));
-      gb.onclick = function () { pop.hidden = true; openSettings(); };
+      gb.onclick = function () { closePop(); openSettings(); };
       bar.appendChild(gb);
     }
     return bar;
@@ -613,6 +618,7 @@
         pop.appendChild(c);
       });
     }
+    if (pop.hidden) releasePopLayer = U.layers.push(closePop, { isOpen: function () { return !pop.hidden; } });
     pop.hidden = false;
     updateOneDrive();
   }
@@ -664,7 +670,7 @@
     if (U.session.changing) return;
     U.session.changing = true;
     stopWatcher();
-    pop.hidden = true;
+    closePop();
     try {
       var rootView = document.getElementById('view');
       var active = document.activeElement;
@@ -761,14 +767,13 @@
   /* ============ Menu events ============ */
   btn.addEventListener('click', function (e) {
     e.stopPropagation();
-    if (pop.hidden) openPop(); else pop.hidden = true;
+    if (pop.hidden) openPop(); else closePop();
   });
-  document.addEventListener('click', function (e) { if (!pop.contains(e.target)) pop.hidden = true; });
+  document.addEventListener('click', function (e) { if (!pop.contains(e.target)) closePop(); });
   document.getElementById('tagsbtn').addEventListener('click', function () { U.go('tags'); });
   document.getElementById('homebtn').addEventListener('click', function () { U.go('home'); });
   document.getElementById('graphbtn').addEventListener('click', function () { U.go('graph'); });
   document.getElementById('searchbtn').addEventListener('click', function () { U.go('search'); });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') pop.hidden = true; });
 
   /* ============ Pull to refresh (touch, at the top of the view) ============
      The page itself never scrolls (main#view is the only scroller), so the browser's own

@@ -8,6 +8,7 @@
   'use strict';
   var U = window.Ultima, el = U.el;
   var sel = Object.create(null), taskView = null, busy = false, anchor = null;   /* anchor: the line the bar sits under (the last one tapped) */
+  var releaseLayer = null;   /* B22: Escape stack entry while lines are selected */
   var bar = el('div', null, 'selbar');
   bar.id = 'selbar';
   bar.setAttribute('role', 'toolbar');
@@ -275,6 +276,12 @@
 
   /* The dots in view follow the selection without redrawing the page. */
   function paint() {
+    if (count() && !releaseLayer) {
+      releaseLayer = U.layers.push(clear, {
+        isOpen: function () { return count() > 0; },
+        canDismiss: function () { return !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || ''); }
+      });
+    } else if (!count() && releaseLayer) { releaseLayer(); releaseLayer = null; }
     Array.prototype.forEach.call(document.querySelectorAll('.oline > .seldot'), function (d) {
       var on = !!sel[d.dataset.id];
       d.classList.toggle('on', on);
@@ -320,5 +327,4 @@
     if (t && t.closest && t.closest('.oitem, .seldot, .selbar, #bbar, #hbar, #sets, #pop, button, a, input, textarea, select, [contenteditable=true]')) return;
     clear();
   });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && count() && !/^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '')) clear(); });
 })();
