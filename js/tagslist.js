@@ -6,15 +6,19 @@
 
   async function render(box) {
     var wrap = el('div', null, 'home tagshome');
-    var tags = await U.tags.list();
+    var data = await Promise.all([U.tags.list(true), U.data.list(U.tags.TDIR)]);
+    var tags = data[0], affected = new Set();
     /* One pass over the tagdata counts every tag (used() per tag would scan all of it once per tag). */
-    var counts = {};
-    (await U.data.list(U.tags.TDIR)).forEach(function (r) {
+    var counts = Object.create(null);
+    data[1].forEach(function (r) {
       if (r.deleted) return;
-      U.tags.parseData(r).tags.forEach(function (t) { counts[t] = (counts[t] || 0) + 1; });
+      var saved = U.tags.parseData(r);
+      saved.tags.forEach(function (t) { counts[t] = (counts[t] || 0) + 1; affected.add(t); });
+      Object.keys(saved.values).forEach(function (t) { affected.add(t); });
     });
     var grid = el('div', null, 'tag-grid');
     tags.forEach(function (d) {
+      if (d.deleted) return;
       var row = el('button', null, 'hrow');
       row.type = 'button';
       var dw = el('span', null, 'gdotw');
@@ -26,6 +30,15 @@
       grid.appendChild(row);
     });
     wrap.appendChild(grid);
+    tags.forEach(function (d) {
+      if (!d.deleted || !affected.has(d.id)) return;
+      var retry = el('button', 'Finish cleanup: ' + d.name, 'dangerbtn');
+      retry.type = 'button';
+      retry.addEventListener('click', async function () {
+        if (await U.tags.confirmRemoval(d.id)) U.refresh();
+      });
+      wrap.appendChild(retry);
+    });
     var add = el('button', null, 'newitem');
     add.append(U.fields.svg('plus'), el('span', 'New tag'));
     add.type = 'button';

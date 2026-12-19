@@ -553,14 +553,7 @@
     del.appendChild(icon('trash'));
     del.appendChild(el('span', 'Delete tag'));
     del.addEventListener('click', async function () {
-      var n = await U.tags.used(def0.id);
-      var answer = await U.modal.ask('Delete tag',
-        '"' + def0.name + '" is used by ' + n + (n === 1 ? ' item' : ' items') + '. The pages stay; only the tag comes off.',
-        [{ label: 'Cancel', value: 'cancel', primary: true }, { label: 'Delete tag', value: 'del' }], 'cancel');
-      if (answer !== 'del') return;
-      if (!await U.outline.flushAndCheck()) return;
-      try { await U.tags.remove(def0.id); U.go('home'); }
-      catch (e) { await U.modal.ask('Could not finish deleting this tag', 'Check whether the tag is still visible before trying again.', [{ label: 'OK', value: true }], true); U.refresh(); }
+      if (await U.tags.confirmRemoval(def0.id)) U.go('home');
     });
     host.appendChild(del);
   }
