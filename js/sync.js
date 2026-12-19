@@ -601,7 +601,7 @@
      only a provider-wide error stops queuing more work there. */
   var PARALLEL = 4;
   async function push(rs, failed, problems, fileErrors) {
-    var recs = (await store.dirty()).filter(function (r) { return r.dirty && !r.conflict; });   /* a file in conflict waits; the others go on */
+    var recs = (await store.dirty()).filter(function (r) { return r.dirty; });
     var err = null, stopped = null;
     for (var j = 0; j < rs.length; j++) {
       var R = rs[j], next = 0;
@@ -630,7 +630,9 @@
   async function pushOne(R, path) {
     var id = R.id, r;
     await store.mutateFile(path, function (cur) {
-      if (!cur || cur.conflict || synced(cur, id)) return;
+      /* A conflict stays unresolved for its own provider. Other healthy
+         providers can receive this version with their own revision guard. */
+      if (!cur || (cur.conflict && cur.conflict[id]) || synced(cur, id)) return;
       r = cur;
       if (!cur.deleted && !cur.revs[id]) { cur.uploading = id; return cur; }
     });
