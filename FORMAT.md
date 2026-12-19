@@ -296,8 +296,8 @@ Export (Settings → Backup) writes a zip whose first entry is
 ```json
 {"app":"ultima","kind":"full","format":1,"v":1,"created":"2026-12-12T21:00:00.000Z",
  "raw":{"files":[{"path":"/nodes/…","entry":"raw/files/nodes/…","size":123,"crc32":"…"}],
-        "queue":[{"nid":"…","entry":"raw/queue/….m4a","size":123,"crc32":"…"}],
- "recordings":[{"id":"…","entry":"recordings/….m4a","bytes":123,"size":123,"crc32":"…"}],
+        "queue":[{"nid":"…","entry":"raw/queue/….webm","size":123,"crc32":"…"}],
+ "recordings":[{"id":"…","entry":"recordings/….webm","bytes":123,"size":123,"crc32":"…"}],
         "counts":{…}},
  "markdown":{"counts":{…}},"notes":[…]}
 ```
@@ -312,14 +312,18 @@ Export (Settings → Backup) writes a zip whose first entry is
 - `raw/files…` entries are the local files **exactly as stored** (newer-format
   and unreadable files included, byte for byte); pending deletions are counted
   in `counts`, not included, so they stay deleted. `raw/queue/…` holds
-  waiting recordings as real audio files. Recording entries (`raw/queue/…`,
-  `markdown/records/…`, and the fetched-cloud `recordings/…` listed in the
-  manifest's `recordings`) carry the recording's real extension, decided by
-  its bytes first: MP4/AAC (Safari) is `.m4a`, WebM/Opus is `.webm` (also
-  `.ogg`/`.wav`/`.mp3`/`.aac`). Import registers the real type from the bytes,
-  so a legacy `.webm` entry holding MP4 bytes imports as `audio/mp4` and a
-  true WebM stays `audio/webm`; an older Ultima that only accepts `.webm`
-  entries refuses a `.m4a` archive whole. In a `raw`-only zip the `raw/`
+  waiting recordings as real audio files. Recording import is reader-first
+  (B17, two steps): import accepts real typed entries (`.m4a` for MP4/AAC from
+  Safari, `.webm` for WebM/Opus, also `.ogg`/`.wav`/`.mp3`/`.aac`) in
+  `raw/queue/…`, the fetched-cloud `recordings/…` listed in the manifest's
+  `recordings`, and legacy `/records/…` files, and registers the real type
+  from the bytes first — so a legacy `.webm` entry holding MP4 bytes imports
+  as `audio/mp4` and a true WebM stays `audio/webm`. Export naming is still
+  step 1: entries keep the legacy `.webm` names (bytes preserved exactly),
+  because published #310 refuses a `.m4a` archive whole and an export must
+  stay importable on rollback. Step 2 — export entries carrying the real
+  extension — is enabled only after this reader is live in a published
+  release. In a `raw`-only zip the `raw/`
   prefix is dropped and `files`/`queue`/`counts` also sit at the top level.
 - `markdown/…` is a readable copy (index/tags/deleted pages, media and
   on-device recordings as real files); it is not importable. Cloud-only audio

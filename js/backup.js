@@ -42,10 +42,17 @@
     catch (e) { return null; }
   }
   /* A recording's real format, from its bytes first: Safari records MP4/AAC, which older
-     exports wrote under a .webm name and import then registered as audio/webm. The archive
-     entry now carries the real extension (.m4a stays .m4a) and import registers the real
-     type, including for legacy .webm entries whose bytes are MP4. Unknown bytes keep the
-     declared type when it is a known audio type, else the historical .webm default. */
+     exports wrote under a .webm name and import then registered as audio/webm. Import
+     registers the real type, including for legacy .webm entries whose bytes are MP4 and
+     for real .m4a entries. Unknown bytes keep the declared type when it is a known audio
+     type, else the historical .webm default.
+     Reader-first, two steps (B17): published #310 rejects a whole archive whose queue
+     entry is not .webm or whose recordings entry is not recordings/<id>.webm, so step 1
+     (this code) only widens the reader and keeps export naming at the legacy .webm names
+     #310 imports — an export made here still rolls back. Step 2, only after this reader
+     is live in a published release, flips EXPORT_TYPED_EXTENSIONS so export entries carry
+     the real extension (.m4a stays .m4a); until then the bytes are preserved exactly and
+     this reader recovers the real type from them on import. */
   function sniffAudio(b) {
     function tag(at, s) {
       if (b.length < at + s.length) return false;
@@ -70,6 +77,10 @@
   }
   function audioData(bytes, declared) {
     return 'data:' + audioFormat(bytes, declared).mime + ';base64,' + b64encode(bytes);
+  }
+  var EXPORT_TYPED_EXTENSIONS = false;   /* step 2 gate: see the reader-first note above */
+  function exportExt(bytes, declared) {
+    return EXPORT_TYPED_EXTENSIONS ? audioFormat(bytes, declared).ext : 'webm';
   }
   function hex(n) { return ('0000000' + n.toString(16)).slice(-8); }
   function stamp(d) {
@@ -114,7 +125,7 @@
     c.queue.forEach(function (q) {
       var d = dataUrl(q.data);
       if (!d) return;                       /* not audio bytes we can carry; counted below */
-      var ext = audioFormat(d.bytes, d.mime).ext;
+      var ext = exportExt(d.bytes, d.mime);
       var base = 'queue/' + safeName(q.nid, 'recording'), name = base + '.' + ext, n = 2;
       while (used[name]) name = base + '-' + n++ + '.' + ext;
       used[name] = 1;
@@ -160,7 +171,7 @@
       } else if (/^\/cloud-links\//i.test(f.path)) {
         var cl = parseJson(f.content);
         out.cloudLinks.push(cl && cl.item ? cl.item : { name: f.path });
-      } else if (!/^\/records\/[\w-]+\.webm$/i.test(f.path)) {
+      } else if (!/^\/records\/[\w-]+\.(?:webm|m4a|ogg|wav|mp3|aac)$/i.test(f.path)) {
         out.other.push(f.path);
       }
     });
@@ -255,7 +266,7 @@
     /* recordings that are on this device: waiting queue + legacy /records files */
     var recEntry = {}, recUsed = {};
     function addRecording(nid, bytes, mime) {
-      var ext = audioFormat(bytes, mime).ext;
+      var ext = exportExt(bytes, mime);
       var base = 'records/' + safeName(nid, 'recording'), name = base + '.' + ext, k = 2;
       while (recUsed[name]) name = base + '-' + k++ + '.' + ext;
       recUsed[name] = 1;
@@ -265,7 +276,7 @@
     }
     p.queue.forEach(function (q) { var d = dataUrl(q.data); if (d) addRecording(q.nid, d.bytes, d.mime); });
     collect(snapshot).files.forEach(function (f) {
-      var m = /^\/records\/([\w-]+)\.webm$/i.exec(f.path);
+      var m = /^\/records\/([\w-]+)\.(?:webm|m4a|ogg|wav|mp3|aac)$/i.exec(f.path);
       if (m) { var d = dataUrl(f.content); if (d) addRecording(m[1], d.bytes, d.mime); }
     });
 
@@ -456,8 +467,8 @@
       'Voice audio already uploaded and cloud files live in Dropbox/OneDrive only and are not in this zip; recordings still waiting on the device are under queue/.'
     ];
     if (extra && extra.recordings && extra.recordings.length) {
-      manifest.recordings = extra.recordings.map(function (r) { return { id: r.id, entry: 'recordings/' + r.id + '.' + audioFormat(r.bytes, r.mime).ext, bytes: r.bytes.length, size: r.bytes.length, crc32: hex(U.zip.crc32(r.bytes)) }; });
-      extra.recordings.forEach(function (r) { entries.push({ name: 'recordings/' + r.id + '.' + audioFormat(r.bytes, r.mime).ext, data: r.bytes }); });
+      manifest.recordings = extra.recordings.map(function (r) { return { id: r.id, entry: 'recordings/' + r.id + '.' + exportExt(r.bytes, r.mime), bytes: r.bytes.length, size: r.bytes.length, crc32: hex(U.zip.crc32(r.bytes)) }; });
+      extra.recordings.forEach(function (r) { entries.push({ name: 'recordings/' + r.id + '.' + exportExt(r.bytes, r.mime), data: r.bytes }); });
       manifest.notes.push('recordings/ holds the uploaded voice audio fetched from your cloud for this export.');
     }
     entries.unshift({ name: MANIFEST, data: enc.encode(JSON.stringify(manifest, null, 1) + '\n') });
@@ -468,7 +479,7 @@
   /* ---------- import: validate first, touch nothing until it all checks out ---------- */
   function restorablePath(path) {
     return typeof path === 'string' &&
-      ((/\.json$/i.test(path) && !/^\/cloud files(?:\/|$)/i.test(path)) || /^\/records\/[\w-]+\.webm$/i.test(path)) &&
+      ((/\.json$/i.test(path) && !/^\/cloud files(?:\/|$)/i.test(path)) || /^\/records\/[\w-]+\.(?:webm|m4a|ogg|wav|mp3|aac)$/i.test(path)) &&
       path.charAt(0) === '/' && path.indexOf('..') < 0 && path.indexOf('\\') < 0 && path.indexOf('\0') < 0;
   }
 
@@ -514,7 +525,7 @@
       try { content = dec.decode(e.data); }
       catch (x) { throw new Error('A file in this export is not readable text (' + f.path + '). Nothing was imported.'); }
       if (/\.json$/i.test(f.path) && parseJson(content) === null && content.trim() !== 'null') unreadable++;
-      var legacy = /^\/records\/([\w-]+)\.webm$/i.exec(f.path);
+      var legacy = /^\/records\/([\w-]+)\.(?:webm|m4a|ogg|wav|mp3|aac)$/i.exec(f.path);
       if (legacy) {
         var ld = dataUrl(content);
         if (!ld) throw new Error('A legacy recording is not readable. Nothing was imported.');

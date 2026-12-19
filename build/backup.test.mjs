@@ -352,10 +352,56 @@ test('recording manifest binds size and checksum; legacy ZIP integrity still acc
   assert.equal(U.backup.parseImport(U.zip.write(entries)).queue.length, 1);
 });
 
-test('B17: archive export/import preserve the real recording format (m4a stays m4a)', () => {
+test('B17 step 1: reader accepts real m4a, export stays importable by published #310', () => {
   const { U } = makeApp();
   const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypM4A '), Buffer.from([1, 2, 3])]);
   const webm = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 9, 9]);
+  /* Simulated published-#310 reader (f028a7d js/backup.js parseImport): queue entries
+     must end .webm, recordings entries must be exactly recordings/<id>.webm, raw file
+     paths must be .json or /records/<id>.webm, and any entry the manifest does not
+     list (outside markdown/ in a full export) rejects the whole archive. */
+  function strict310(bytes) {
+    const entries = U.zip.read(bytes), byName = Object.fromEntries(entries.map(e => [e.name, e]));
+    const man = JSON.parse(new TextDecoder().decode(byName['ultima-export.json'].data));
+    assert.equal(man.app, 'ultima'); assert.equal(man.format, 1);
+    assert.ok(man.kind === 'raw' || man.kind === 'full', 'restorable kind');
+    const raw = man.kind === 'full' ? man.raw : man, prefix = man.kind === 'full' ? 'raw/' : '';
+    const used = new Set(['ultima-export.json']), queue = [];
+    for (const f of raw.files) {
+      if (!((/\.json$/i.test(f.path) && !/^\/cloud files(?:\/|$)/i.test(f.path)) ||
+            /^\/records\/[\w-]+\.webm$/i.test(f.path)) || f.path[0] !== '/' || f.path.includes('..'))
+        throw new Error('will not restore: ' + f.path);
+      if (f.entry !== prefix + 'files' + f.path || !byName[f.entry]) throw new Error('manifest mismatch: ' + f.path);
+      used.add(f.entry);
+    }
+    for (const q of raw.queue) {
+      if (!/^[\w-]+$/.test(q.nid || '') || !q.entry.startsWith(prefix + 'queue/') || !/\.webm$/i.test(q.entry))
+        throw new Error('waiting recording will not restore');
+      if (!byName[q.entry]) throw new Error('corrupt waiting recording');
+      used.add(q.entry); queue.push({ nid: q.nid, data: 'data:audio/webm;base64,' + Buffer.from(byName[q.entry].data).toString('base64') });
+    }
+    for (const r of man.recordings || []) {
+      if (!/^[\w-]+$/.test(r.id || '') || r.entry !== 'recordings/' + r.id + '.webm')
+        throw new Error('recording will not restore');
+      if (!byName[r.entry]) throw new Error('corrupt recording');
+      used.add(r.entry); queue.push({ nid: r.id, data: 'data:audio/webm;base64,' + Buffer.from(byName[r.entry].data).toString('base64') });
+    }
+    for (const e of entries) {
+      if (used.has(e.name)) continue;
+      if (man.kind === 'full' && e.name.startsWith('markdown/')) continue;
+      throw new Error('unlisted file: ' + e.name);
+    }
+    return queue;
+  }
+  const rename = (built, from, to) => {
+    const entries = U.zip.read(built.bytes).map(e => ({ name: e.name.replace(from, to), data: e.data }));
+    const man = JSON.parse(new TextDecoder().decode(entries[0].data));
+    man.raw.queue.forEach(q => { q.entry = q.entry.replace(from, to); });
+    (man.recordings || []).forEach(r => { r.entry = r.entry.replace(from, to); });
+    entries[0] = { name: entries[0].name, data: new TextEncoder().encode(J(man)) };
+    return U.zip.write(entries);
+  };
+
   /* cloud recordings + waiting queue (declared mp4, mislabelled webm, true webm) */
   const built = U.backup.build('full',
     { files: [{ path: '/nodes/n1.json', content: J({ v: 1, id: 'n1', parent: null, title: 'n1', a: { dur: 3 } }) }],
@@ -364,31 +410,41 @@ test('B17: archive export/import preserve the real recording format (m4a stays m
               { nid: 'waitwebm', data: dataUrl('audio/webm', webm) }] },
     new Date(2026, 11, 19),
     { recordings: [{ id: 'cloudm4a', bytes: new Uint8Array(mp4) }, { id: 'cloudwebm', bytes: new Uint8Array(webm) }] });
+
+  /* Step 1 export naming is gated to the legacy .webm names #310 accepts, everywhere. */
   const names = U.zip.read(built.bytes).map(e => e.name);
-  for (const name of ['recordings/cloudm4a.m4a', 'recordings/cloudwebm.webm',
-      'raw/queue/waitm4a.m4a', 'raw/queue/waitmis.m4a', 'raw/queue/waitwebm.webm',
-      'markdown/records/waitm4a.m4a']) assert.ok(names.includes(name), name);
+  for (const name of ['recordings/cloudm4a.webm', 'recordings/cloudwebm.webm',
+      'raw/queue/waitm4a.webm', 'raw/queue/waitmis.webm', 'raw/queue/waitwebm.webm',
+      'markdown/records/waitm4a.webm']) assert.ok(names.includes(name), name);
+  assert.ok(!names.some(n => /\.(m4a|ogg|wav|mp3|aac)$/i.test(n)), 'no entry #310 rejects: ' + names.join(','));
   assert.deepEqual([...built.manifest.recordings.map(r => r.entry)],
-    ['recordings/cloudm4a.m4a', 'recordings/cloudwebm.webm']);
-  const imported = U.backup.parseImport(built.bytes);
-  const byId = Object.fromEntries(imported.queue.map(q => [q.nid, q.data]));
+    ['recordings/cloudm4a.webm', 'recordings/cloudwebm.webm']);
+  /* Rollback: the candidate archive imports under the #310-strict reader, no whole-archive rejection. */
+  assert.equal(strict310(built.bytes).length, 5);
+  /* Raw-only export (incl. the recovery/imported-audio builds) is likewise #310-safe. */
+  const rawBuilt = U.backup.build('raw',
+    { files: [], queue: [{ nid: 'waitm4a', data: dataUrl('audio/mp4', mp4) }] }, new Date(2026, 11, 19));
+  assert.equal(strict310(rawBuilt.bytes).length, 1);
+
+  /* Candidate import of its own (legacy-named) export registers the real type from bytes. */
+  const byId = Object.fromEntries(U.backup.parseImport(built.bytes).queue.map(q => [q.nid, q.data]));
   for (const id of ['cloudm4a', 'waitm4a', 'waitmis']) assert.ok(byId[id].startsWith('data:audio/mp4;'), id);
   for (const id of ['cloudwebm', 'waitwebm']) assert.ok(byId[id].startsWith('data:audio/webm;'), id);
   assert.deepEqual(Buffer.from(byId.cloudm4a.split(',')[1], 'base64'), mp4, 'bytes unchanged');
 
-  /* legacy archive: .webm entries holding MP4 bytes, plus a true WebM, still import typed by bytes */
-  const entries = U.zip.read(built.bytes).map(e => ({ name: e.name.replace(/\.m4a$/, '.webm'), data: e.data }));
-  const man = JSON.parse(new TextDecoder().decode(entries[0].data));
-  man.raw.queue.forEach(q => { q.entry = q.entry.replace(/\.m4a$/, '.webm'); });
-  man.recordings.forEach(r => { r.entry = r.entry.replace(/\.m4a$/, '.webm'); });
-  entries[0] = { name: entries[0].name, data: new TextEncoder().encode(J(man)) };
-  const legacy = Object.fromEntries(U.backup.parseImport(U.zip.write(entries)).queue.map(q => [q.nid, q.data]));
-  assert.ok(legacy.cloudm4a.startsWith('data:audio/mp4;'), 'legacy .webm MP4 bytes register as audio/mp4');
-  assert.ok(legacy.waitmis.startsWith('data:audio/mp4;'));
-  assert.ok(legacy.cloudwebm.startsWith('data:audio/webm;'), 'legacy true WebM stays audio/webm');
+  /* A real-.m4a archive (what rework #6 emitted / step 2 will emit): candidate imports
+     it as audio/mp4; the #310 reader rejects it whole — exactly why export stays gated. */
+  const m4aArchive = rename(built, /\.webm$/, '.m4a');
+  const m4aById = Object.fromEntries(U.backup.parseImport(m4aArchive).queue.map(q => [q.nid, q.data]));
+  for (const id of ['cloudm4a', 'waitm4a', 'waitmis']) assert.ok(m4aById[id].startsWith('data:audio/mp4;'), id);
+  assert.throws(() => strict310(m4aArchive), /will not restore/, 'simulation reproduces the #310 rejection');
 
-  /* legacy /records/<id>.webm file content mislabelled the same way */
+  /* Legacy /records/<id>.webm file content mislabelled the same way, and a typed
+     /records/<id>.m4a file, both import typed by their bytes. */
   const old = U.backup.build('raw',
     { files: [{ path: '/records/leg1.webm', content: dataUrl('audio/webm', mp4) }], queue: [] }, new Date(2026, 11, 19));
   assert.ok(U.backup.parseImport(old.bytes).queue[0].data.startsWith('data:audio/mp4;'));
+  const typed = U.backup.build('raw',
+    { files: [{ path: '/records/leg2.m4a', content: dataUrl('audio/mp4', mp4) }], queue: [] }, new Date(2026, 11, 19));
+  assert.ok(U.backup.parseImport(typed.bytes).queue[0].data.startsWith('data:audio/mp4;'));
 });
