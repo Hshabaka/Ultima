@@ -41,6 +41,87 @@
     try { return { mime: m[1] || 'application/octet-stream', bytes: b64decode(m[3].replace(/\s/g, '')) }; }
     catch (e) { return null; }
   }
+  /* A recording's real format, from its bytes first: Safari records MP4/AAC, which older
+     exports wrote under a .webm name and import then registered as audio/webm. Import
+     registers the real type, including for legacy .webm entries whose bytes are MP4 and
+     for real .m4a entries. Unknown bytes keep the declared type when it is a known audio
+     type, else the historical .webm default.
+     Reader-first, two steps (B17): published #310 rejects a whole archive whose queue
+     entry is not .webm or whose recordings entry is not recordings/<id>.webm, so step 1
+     (this code) only widens the reader and keeps export naming at the legacy .webm names
+     #310 imports — an export made here still rolls back. Step 2, only after this reader
+     is live in a published release, flips EXPORT_TYPED_EXTENSIONS so export entries carry
+     the real extension (.m4a stays .m4a); until then the bytes are preserved exactly and
+     this reader recovers the real type from them on import. */
+  function sniffAudio(b) {
+    function tag(at, s) {
+      if (b.length < at + s.length) return false;
+      for (var i = 0; i < s.length; i++) if (b[at + i] !== s.charCodeAt(i)) return false;
+      return true;
+    }
+    if (tag(4, 'ftyp')) return 'audio/mp4';
+    if (b.length >= 4 && b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return 'audio/webm';
+    if (tag(0, 'OggS')) return 'audio/ogg';
+    if (tag(0, 'RIFF') && tag(8, 'WAVE')) return 'audio/wav';
+    if (b.length >= 2 && b[0] === 0xff && (b[1] & 0xf6) === 0xf0) return 'audio/aac';
+    if (tag(0, 'ID3') || (b.length >= 2 && b[0] === 0xff && (b[1] & 0xe6) === 0xe2)) return 'audio/mpeg';
+    return '';
+  }
+  var AUDIO_EXT = { 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/webm': 'webm', 'audio/ogg': 'ogg',
+    'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/mpeg': 'mp3', 'audio/aac': 'aac' };
+  var EXT_MIME = { m4a: 'audio/mp4', webm: 'audio/webm', ogg: 'audio/ogg', wav: 'audio/wav', mp3: 'audio/mpeg', aac: 'audio/aac' };
+  function audioFormat(bytes, declared) {
+    var mime = sniffAudio(bytes) || String(declared || '').toLowerCase().split(';')[0].trim();
+    if (!AUDIO_EXT[mime]) mime = 'audio/webm';
+    return { mime: mime, ext: AUDIO_EXT[mime] };
+  }
+  function audioData(bytes, declared) {
+    return 'data:' + audioFormat(bytes, declared).mime + ';base64,' + b64encode(bytes);
+  }
+  var EXPORT_TYPED_EXTENSIONS = false;   /* step 2 gate: see the reader-first note above */
+  function exportExt(bytes, declared) {
+    return EXPORT_TYPED_EXTENSIONS ? audioFormat(bytes, declared).ext : 'webm';
+  }
+  /* A stored legacy recording whose name carries a typed extension (/records/<id>.m4a
+     and friends). The current recorder never creates one, but such an entry can already
+     exist, and carrying it into an export as-is makes published #310/#313/#317 refuse
+     the whole archive — ordinary notes included — because their reader only restores
+     /records/<id>.webm and derives the note id from that name. So export/backup
+     serialization renames a lone typed recording to the legacy .webm name (content
+     byte-for-byte, so the declared type survives even there) and records the original
+     path as origPath, which published readers ignore and this reader uses to attribute
+     the recording to its real id/type. When that legacy name is already taken (a stored
+     /records/<id>.webm, or an earlier typed copy renamed onto it) there is no second
+     /records name a published reader can bind to the same id: a -2 fallback name is
+     itself a note id there, so /records/n1.m4a beside /records/n1.webm would bind the
+     AAC copy to a separate note n1-2 on rollback. Those copies therefore travel in the
+     queue section instead, the one place published readers already take the note id
+     from the manifest (queue nid) rather than from a file name; the manifest entry
+     also carries origPath and the real mime, which published readers ignore and this
+     reader uses to keep the exact id/bytes/type. Stored data itself is never renamed. */
+  function typedRecord(path) {
+    var m = /^\/records\/([\w-]+)\.([A-Za-z0-9]+)$/i.exec(String(path || ''));
+    if (!m) return null;
+    var ext = m[2].toLowerCase();
+    return ext === 'webm' || ext === 'json' ? null : { id: m[1], ext: ext };
+  }
+  /* files -> { renamed: {storedPath: exportedPath}, queued: [{path, id, ext}] }:
+     typed recordings that fit the legacy name, and the rest, which must travel
+     as queue entries carrying their id explicitly (see above). */
+  function exportRecordPaths(files) {
+    var reserved = {}, renamed = {}, queued = [], seen = {};
+    files.forEach(function (f) { if (!typedRecord(f.path)) reserved[f.path.toLowerCase()] = 1; });
+    files.forEach(function (f) {
+      var rec = typedRecord(f.path);
+      if (!rec || seen[f.path]) return;
+      seen[f.path] = 1;
+      var path = '/records/' + rec.id + '.webm';
+      if (reserved[path.toLowerCase()]) { queued.push({ path: f.path, id: rec.id, ext: rec.ext }); return; }
+      reserved[path.toLowerCase()] = 1;
+      renamed[f.path] = path;
+    });
+    return { renamed: renamed, queued: queued };
+  }
   function hex(n) { return ('0000000' + n.toString(16)).slice(-8); }
   function stamp(d) {
     function p(n) { return ('0' + n).slice(-2); }
@@ -75,24 +156,53 @@
   }
 
   function rawPart(snapshot) {
-    var c = collect(snapshot), entries = [], files = [], queue = [], used = {};
+    var c = collect(snapshot), entries = [], files = [], queue = [], used = {}, waiting = 0;
+    var plan = exportRecordPaths(c.files), renamed = plan.renamed, queuedPaths = {};
+    plan.queued.forEach(function (q) { queuedPaths[q.path] = q; });
     c.files.forEach(function (f) {
-      var data = enc.encode(f.content), name = 'files' + f.path;
+      if (queuedPaths[f.path]) return;     /* travels as a queue entry below, id explicit */
+      var path = renamed[f.path] || f.path;
+      var data = enc.encode(f.content), name = 'files' + path;
       entries.push({ name: name, data: data });
-      files.push({ path: f.path, entry: name, size: data.length, crc32: hex(U.zip.crc32(data)) });
+      var meta = { path: path, entry: name, size: data.length, crc32: hex(U.zip.crc32(data)) };
+      if (renamed[f.path]) meta.origPath = f.path;
+      files.push(meta);
     });
+    function addQueue(nid, bytes, mime, origPath) {
+      var ext = exportExt(bytes, mime);
+      var base = 'queue/' + safeName(nid, 'recording'), name = base + '.' + ext, n = 2;
+      while (used[name]) name = base + '-' + n++ + '.' + ext;
+      used[name] = 1;
+      entries.push({ name: name, data: bytes });
+      /* mime: the real type, for this reader when the bytes alone do not say it
+         (the entry name stays the legacy .webm published readers accept, and
+         they ignore the extra field). origPath likewise, for a typed stored
+         recording carried here because its legacy name was taken. */
+      var meta = { nid: nid, entry: name, size: bytes.length, crc32: hex(U.zip.crc32(bytes)),
+        mime: audioFormat(bytes, mime).mime };
+      if (origPath) meta.origPath = origPath;
+      queue.push(meta);
+    }
     c.queue.forEach(function (q) {
       var d = dataUrl(q.data);
       if (!d) return;                       /* not audio bytes we can carry; counted below */
-      var base = 'queue/' + safeName(q.nid, 'recording'), name = base + '.webm', n = 2;
-      while (used[name]) name = base + '-' + n++ + '.webm';
-      used[name] = 1;
-      entries.push({ name: name, data: d.bytes });
-      queue.push({ nid: q.nid, entry: name, size: d.bytes.length, crc32: hex(U.zip.crc32(d.bytes)) });
+      waiting++;
+      addQueue(q.nid, d.bytes, d.mime);
+    });
+    plan.queued.forEach(function (q) {
+      var content = '';
+      c.files.forEach(function (f) { if (f.path === q.path) content = f.content; });
+      var d = dataUrl(content);
+      /* Unreadable content keeps its exact bytes as the entry body rather than
+         poisoning the archive or binding to a fallback name; the declared type
+         falls back to the stored extension. */
+      var declared = d && AUDIO_EXT[String(d.mime).toLowerCase().split(';')[0].trim()] ? d.mime
+        : EXT_MIME[q.ext] || (d && d.mime);
+      addQueue(q.id, d ? d.bytes : enc.encode(content), declared, q.path);
     });
     return {
       entries: entries, files: files, queue: queue,
-      counts: { files: files.length, queue: queue.length, queueUnreadable: c.queue.length - queue.length,
+      counts: { files: files.length, queue: queue.length, queueUnreadable: c.queue.length - waiting,
         pendingDeletes: c.pendingDeletes, conflicts: c.conflicts, unsynced: c.dirty }
     };
   }
@@ -129,7 +239,7 @@
       } else if (/^\/cloud-links\//i.test(f.path)) {
         var cl = parseJson(f.content);
         out.cloudLinks.push(cl && cl.item ? cl.item : { name: f.path });
-      } else if (!/^\/records\/[\w-]+\.webm$/i.test(f.path)) {
+      } else if (!/^\/records\/[\w-]+\.(?:webm|m4a|ogg|wav|mp3|aac)$/i.test(f.path)) {
         out.other.push(f.path);
       }
     });
@@ -223,18 +333,22 @@
     });
     /* recordings that are on this device: waiting queue + legacy /records files */
     var recEntry = {}, recUsed = {};
-    function addRecording(nid, bytes) {
-      var base = 'records/' + safeName(nid, 'recording'), name = base + '.webm', k = 2;
-      while (recUsed[name]) name = base + '-' + k++ + '.webm';
+    function addRecording(nid, bytes, mime) {
+      var ext = exportExt(bytes, mime);
+      var base = 'records/' + safeName(nid, 'recording'), name = base + '.' + ext, k = 2;
+      /* A second copy of the same note must not be named like another note
+         (records/n1-2.webm reads as note n1-2's recording); the dotted real
+         extension keeps it visibly a copy of nid. */
+      while (recUsed[name]) name = base + '.' + audioFormat(bytes, mime).ext + '-' + k++ + '.' + ext;
       recUsed[name] = 1;
       entries.push({ name: name, data: bytes });
       if (!recEntry[nid]) recEntry[nid] = name;
       stats.recordings++;
     }
-    p.queue.forEach(function (q) { var d = dataUrl(q.data); if (d) addRecording(q.nid, d.bytes); });
+    p.queue.forEach(function (q) { var d = dataUrl(q.data); if (d) addRecording(q.nid, d.bytes, d.mime); });
     collect(snapshot).files.forEach(function (f) {
-      var m = /^\/records\/([\w-]+)\.webm$/i.exec(f.path);
-      if (m) { var d = dataUrl(f.content); if (d) addRecording(m[1], d.bytes); }
+      var m = /^\/records\/([\w-]+)\.(?:webm|m4a|ogg|wav|mp3|aac)$/i.exec(f.path);
+      if (m) { var d = dataUrl(f.content); if (d) addRecording(m[1], d.bytes, d.mime); }
     });
 
     function nodeLine(n) {
@@ -419,13 +533,13 @@
       entries = entries.concat(prefixed(md.entries, mp));
     }
     manifest.notes = [
-      'Raw files are the local files exactly as stored (nodes, tags, tagdata, home tabs, media, cloud links).',
+      'Raw files are the local files exactly as stored (nodes, tags, tagdata, home tabs, media, cloud links); a stored typed recording (/records/<id>.m4a) is listed under the legacy .webm name with origPath, content unchanged, so older Ultima can import this zip — or, when that name is already taken by another copy of the same recording, under queue/ with its note id in the manifest, never under a fallback name that older Ultima would read as a different note.',
       'Sign-in tokens, sync revs, cursors and account bindings are not exported.',
       'Voice audio already uploaded and cloud files live in Dropbox/OneDrive only and are not in this zip; recordings still waiting on the device are under queue/.'
     ];
     if (extra && extra.recordings && extra.recordings.length) {
-      manifest.recordings = extra.recordings.map(function (r) { return { id: r.id, entry: 'recordings/' + r.id + '.webm', bytes: r.bytes.length, size: r.bytes.length, crc32: hex(U.zip.crc32(r.bytes)) }; });
-      extra.recordings.forEach(function (r) { entries.push({ name: 'recordings/' + r.id + '.webm', data: r.bytes }); });
+      manifest.recordings = extra.recordings.map(function (r) { return { id: r.id, entry: 'recordings/' + r.id + '.' + exportExt(r.bytes, r.mime), bytes: r.bytes.length, size: r.bytes.length, crc32: hex(U.zip.crc32(r.bytes)) }; });
+      extra.recordings.forEach(function (r) { entries.push({ name: 'recordings/' + r.id + '.' + exportExt(r.bytes, r.mime), data: r.bytes }); });
       manifest.notes.push('recordings/ holds the uploaded voice audio fetched from your cloud for this export.');
     }
     entries.unshift({ name: MANIFEST, data: enc.encode(JSON.stringify(manifest, null, 1) + '\n') });
@@ -436,7 +550,7 @@
   /* ---------- import: validate first, touch nothing until it all checks out ---------- */
   function restorablePath(path) {
     return typeof path === 'string' &&
-      ((/\.json$/i.test(path) && !/^\/cloud files(?:\/|$)/i.test(path)) || /^\/records\/[\w-]+\.webm$/i.test(path)) &&
+      ((/\.json$/i.test(path) && !/^\/cloud files(?:\/|$)/i.test(path)) || /^\/records\/[\w-]+\.(?:webm|m4a|ogg|wav|mp3|aac)$/i.test(path)) &&
       path.charAt(0) === '/' && path.indexOf('..') < 0 && path.indexOf('\\') < 0 && path.indexOf('\0') < 0;
   }
 
@@ -482,28 +596,48 @@
       try { content = dec.decode(e.data); }
       catch (x) { throw new Error('A file in this export is not readable text (' + f.path + '). Nothing was imported.'); }
       if (/\.json$/i.test(f.path) && parseJson(content) === null && content.trim() !== 'null') unreadable++;
-      var legacy = /^\/records\/([\w-]+)\.webm$/i.exec(f.path);
+      var legacy = /^\/records\/([\w-]+)\.(?:webm|m4a|ogg|wav|mp3|aac)$/i.exec(f.path);
       if (legacy) {
-        if (!dataUrl(content)) throw new Error('A legacy recording is not readable. Nothing was imported.');
-        queue.push({ nid: legacy[1], data: content });
+        var ld = dataUrl(content);
+        if (!ld) throw new Error('A legacy recording is not readable. Nothing was imported.');
+        /* origPath: a typed stored recording exported under the legacy .webm name
+           (see exportRecordPaths); recover its real id, and its extension as the
+           declared type when the content itself declares nothing usable. */
+        var orig = typedRecord(f.origPath);
+        var declared = AUDIO_EXT[String(ld.mime).toLowerCase().split(';')[0].trim()] ? ld.mime
+          : (orig && EXT_MIME[orig.ext]) || ld.mime;
+        queue.push({ nid: orig ? orig.id : legacy[1], data: audioData(ld.bytes, declared) });
       } else files.push({ path: f.path, content: content });
     });
     raw.queue.forEach(function (q) {
       if (!q || !/^[\w-]+$/.test(q.nid || '') || typeof q.entry !== 'string' ||
-          q.entry.indexOf(prefix + 'queue/') !== 0 || !/\.webm$/i.test(q.entry)) {
+          q.entry.indexOf(prefix + 'queue/') !== 0 || !/\.(?:webm|m4a|ogg|wav|mp3|aac)$/i.test(q.entry)) {
+        throw new Error('The export lists a waiting recording Ultima will not restore. Nothing was imported.');
+      }
+      /* origPath: a typed stored recording carried in the queue because its
+         legacy /records name was taken (see exportRecordPaths); it must agree
+         with the manifest nid published readers bind by. */
+      var qOrig = q.origPath === undefined ? null : typedRecord(q.origPath);
+      if (q.origPath !== undefined && (!qOrig || qOrig.id !== q.nid)) {
         throw new Error('The export lists a waiting recording Ultima will not restore. Nothing was imported.');
       }
       var e = byName[q.entry];
       if (!e || e.size !== q.size || hex(e.crc) !== q.crc32) throw new Error('The export is corrupt or incomplete (a waiting recording). Nothing was imported.');
       used[q.entry] = 1;
       total += e.size;
-      queue.push({ nid: q.nid, data: 'data:audio/webm;base64,' + b64encode(e.data) });
+      /* mime: the real type recorded at export, for bytes that do not declare
+         it themselves; older exports have none and fall back to the entry name. */
+      var qMime = typeof q.mime === 'string' ? q.mime.toLowerCase().split(';')[0].trim() : '';
+      var qDeclared = AUDIO_EXT[qMime] ? qMime
+        : (qOrig && EXT_MIME[qOrig.ext]) || EXT_MIME[q.entry.split('.').pop().toLowerCase()];
+      queue.push({ nid: q.nid, data: audioData(e.data, qDeclared) });
     });
     /* Old exports have only bytes in the manifest; zip.read already verified
        their embedded CRC. New ones must also agree with the manifest checksum. */
     var recorded = new Set();
     (Array.isArray(manifest.recordings) ? manifest.recordings : []).forEach(function (r) {
-      if (!r || !/^[\w-]+$/.test(r.id || '') || r.entry !== 'recordings/' + r.id + '.webm' || recorded.has(r.id)) {
+      if (!r || !/^[\w-]+$/.test(r.id || '') || recorded.has(r.id) ||
+          !new RegExp('^recordings/' + r.id + '\\.(?:webm|m4a|ogg|wav|mp3|aac)$', 'i').test(r.entry || '')) {
         throw new Error('The export lists a recording Ultima will not restore. Nothing was imported.');
       }
       var e = byName[r.entry], legacy = r.size === undefined && r.crc32 === undefined;
@@ -514,7 +648,7 @@
       recorded.add(r.id);
       used[r.entry] = 1;
       total += e.size;
-      var data = 'data:audio/webm;base64,' + b64encode(e.data);
+      var data = audioData(e.data, EXT_MIME[r.entry.split('.').pop().toLowerCase()]);
       if (!queue.some(function (q) { return q.nid === r.id && q.data === data; })) queue.push({ nid: r.id, data: data });
     });
     if (total > 512 * 1024 * 1024) throw new Error('This export is too large to import safely. Nothing was imported.');
@@ -629,7 +763,7 @@
         for (var i = 0; i < ids.length; i++) {
           var data = await U.audio.fetchData(ids[i]);
           var du = data && dataUrl(data);
-          if (du) { recs.push({ id: ids[i], bytes: du.bytes }); fetched++; } else missed++;
+          if (du) { recs.push({ id: ids[i], bytes: du.bytes, mime: du.mime }); fetched++; } else missed++;
         }
         extra = { recordings: recs };
       }
@@ -779,7 +913,11 @@
     }
     var files = Object.keys(raw.files).map(function (path) {
       if (!restorablePath(path) || /^\/backups\//i.test(path) || typeof raw.files[path] !== 'string') throw new Error('This snapshot contains an unrecognized file.');
-      return { path: path, content: raw.files[path] };
+      /* renamed: typed stored recordings held under the legacy .webm name so the
+         published reader can restore the snapshot too (see exportRecordPaths);
+         hand the original path back to the export builder, which re-derives it. */
+      var orig = raw.renamed && typeof raw.renamed === 'object' ? raw.renamed[path] : null;
+      return { path: typedRecord(orig) ? orig : path, content: raw.files[path] };
     });
     if (raw.queue.some(function (q) { return !q || !/^[\w-]+$/.test(q.nid || '') || !dataUrl(q.data); })) {
       throw new Error('This snapshot has an unreadable recording.');
@@ -806,10 +944,29 @@
     now = now || new Date();
     var path = snapshotName(now);
     function buildSnapshot(snapshot) {
-      var c = collect(snapshot), files = Object.create(null);
+      var c = collect(snapshot), files = Object.create(null), renamed = Object.create(null);
       if (automatic && (autoMode() === 'off' || !c.files.length || c.dirty || c.conflicts || c.pendingDeletes || c.queue.length)) return null;
-      c.files.forEach(function (f) { files[f.path] = f.content; });
-      return JSON.stringify({ app: 'ultima', kind: 'snapshot', v: FORMAT, created: now.toISOString(), files: files, queue: c.queue });
+      var plan = exportRecordPaths(c.files), queuedPaths = {};
+      plan.queued.forEach(function (q) { queuedPaths[q.path] = q; });
+      c.files.forEach(function (f) {
+        if (queuedPaths[f.path]) return;   /* travels in the snapshot queue, id explicit */
+        files[plan.renamed[f.path] || f.path] = f.content;
+        if (plan.renamed[f.path]) renamed[plan.renamed[f.path]] = f.path;
+      });
+      /* A typed recording whose legacy name is taken goes in the snapshot queue
+         ({nid, data}, the shape published readers already restore by nid), never
+         under a -2 file key they would bind to a different note. Content that is
+         not a data URL keeps its exact bytes inside one typed by its extension. */
+      var queue = c.queue.slice();
+      plan.queued.forEach(function (q) {
+        var content = '';
+        c.files.forEach(function (f) { if (f.path === q.path) content = f.content; });
+        queue.push({ nid: q.id, data: dataUrl(content) ? content
+          : 'data:' + (EXT_MIME[q.ext] || 'audio/webm') + ';base64,' + b64encode(enc.encode(content)) });
+      });
+      var snap = { app: 'ultima', kind: 'snapshot', v: FORMAT, created: now.toISOString(), files: files, queue: queue };
+      if (Object.keys(renamed).length) snap.renamed = renamed;
+      return JSON.stringify(snap);
     }
     if (automatic) path = await U.sync.captureBackup(path, SNAP_PENDING, buildSnapshot);
     else if (!await U.data.read(path)) await U.data.save(path, buildSnapshot(await U.data.snapshot()));

@@ -130,6 +130,80 @@
     }
   }
 
+  /* ---- Playback/export copy choice (read-only) ----
+     Nothing below writes, deletes, uploads, or touches the waiting list;
+     save/put/round/remove above and below are exactly as published.
+     A waiting copy is this device's newest recording of the line (queue
+     order is arrival order, so the last waiting copy wins over an older
+     duplicate and over the cloud). Otherwise every live store's copy is
+     read: identical copies are interchangeable, differing copies are
+     ordered by the store's modified time and the newest is authoritative.
+     Differing copies that cannot be ordered (equal or missing modified
+     times) are a conflict: neither is played or exported, the conflict is
+     surfaced in note(id), and both copies are left exactly where they are. */
+  var CONFLICT = 'Two different copies of this recording exist and neither is newer, so neither was played or exported. Nothing was deleted.';
+
+  /* The real type from the bytes: a recording made where MediaRecorder
+     gives MP4/AAC (Safari) is stored under the live .webm name and read
+     back labelled WebM, which some browsers then refuse to play. */
+  function sniffMime(data) {
+    var b;
+    try { b = U.blob.toBytes(data); } catch (e) { return ''; }
+    function tag(at, s) {
+      if (b.length < at + s.length) return false;
+      for (var i = 0; i < s.length; i++) if (b[at + i] !== s.charCodeAt(i)) return false;
+      return true;
+    }
+    if (tag(4, 'ftyp')) return 'audio/mp4';
+    if (b.length >= 4 && b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3) return 'audio/webm';
+    if (tag(0, 'OggS')) return 'audio/ogg';
+    if (tag(0, 'RIFF') && tag(8, 'WAVE')) return 'audio/wav';
+    if (tag(0, 'ID3') || (b.length >= 2 && b[0] === 0xff && (b[1] & 0xe6) === 0xe2)) return 'audio/mpeg';
+    return '';
+  }
+  function declaredMime(data) {
+    var m = /^data:([^;,]*)/.exec(String(data || ''));
+    return m && m[1] ? m[1].toLowerCase() : '';
+  }
+  /* The copy as a data URL typed by its bytes, so an export never inherits
+     the .webm label for MP4 bytes; already-correct data is returned as-is. */
+  function typedData(data) {
+    var mime = sniffMime(data);
+    if (!mime || mime === declaredMime(data)) return data;
+    return 'data:' + mime + ';base64,' + String(data).slice(String(data).indexOf(',') + 1);
+  }
+
+  /* -> { data } | { conflict: true } | { why } */
+  async function readCopy(id) {
+    var w = (await waiting()).filter(function (x) { return x.nid === id && x.data; });
+    if (w.length) return { data: w[w.length - 1].data };
+    var rs = liveStores();
+    if (!rs.length) return { why: 'Connect Dropbox or OneDrive to play it.' };
+    var found = [], offline = false, failed = false;
+    for (var i = 0; i < rs.length; i++) {
+      try {
+        var d = await rs[i].api.download(path(id));
+        if (d && d.text) found.push({ data: d.text, modified: Date.parse(d.modified || '') });
+      } catch (e) {
+        if (e.kind === 'network') offline = true;
+        else if (e.kind !== 'notfound') failed = true;
+      }
+    }
+    if (!found.length) {
+      return { why: offline ? 'No connection. The audio is in your cloud.'
+        : failed ? 'Could not load the audio.' : 'The audio is not in your cloud.' };
+    }
+    var differ = found.some(function (f) { return !same(f.data, found[0].data); });
+    if (!differ) return { data: found[0].data };
+    var timed = found.filter(function (f) { return isFinite(f.modified); });
+    if (timed.length === found.length) {
+      var newest = Math.max.apply(null, found.map(function (f) { return f.modified; }));
+      var top = found.filter(function (f) { return f.modified === newest; });
+      if (top.every(function (f) { return same(f.data, top[0].data); })) return { data: top[0].data };
+    }
+    return { conflict: true };
+  }
+
   var A = U.audio = {
     /* Keep the audio on the device and return at once; the upload and check run in the background. */
     save: async function (id, data, fresh) {
@@ -166,16 +240,15 @@
 
     fail: function (id, msg) { errs[id] = msg; },
 
-    /* The recording as a data URL (waiting copy first, else the cloud), or null.
-       Used by Backup's include-recordings export; never deletes anything. */
+    /* The recording as a data URL (authoritative copy, typed by its bytes), or null.
+       Used by Backup's include-recordings export; never deletes anything.
+       A conflict returns null (the export counts it missed) and says why in note(id). */
     fetchData: async function (id) {
-      var w = (await waiting()).filter(function (x) { return x.nid === id; })[0];
-      if (w && w.data) return w.data;
-      var rs = liveStores();
-      for (var i = 0; i < rs.length; i++) {
-        try { return (await rs[i].api.download(path(id))).text; } catch (e) { /* try the next store */ }
-      }
-      return null;
+      var r = await readCopy(id);
+      if (r.conflict) { errs[id] = CONFLICT; return null; }
+      if (!r.data) return null;
+      if (errs[id] === CONFLICT) delete errs[id];
+      return typedData(r.data);
     },
 
     /* The one-line message for audio that is not in the cloud yet ('' when there is nothing to say). */
@@ -200,20 +273,15 @@
       return busy;
     },
 
-    /* A blob URL of the audio, or null with a reason in note(id). */
+    /* A blob URL of the authoritative copy, typed by its bytes, or null
+       with a reason (including a copy conflict) in note(id). */
     url: async function (id) {
-      var w = (await waiting()).filter(function (x) { return x.nid === id; })[0];
-      var data = w && w.data;
-      if (!data) {
-        var rs = liveStores(), why = rs.length ? 'Could not load the audio.' : 'Connect Dropbox or OneDrive to play it.';
-        for (var i = 0; i < rs.length && !data; i++) {
-          try { data = (await rs[i].api.download(path(id))).text; }
-          catch (e) { why = e.kind === 'network' ? 'No connection. The audio is in your cloud.' : e.kind === 'notfound' ? 'The audio is not in your cloud.' : 'Could not load the audio.'; }
-        }
-        if (!data) { errs[id] = why; return null; }
-      }
+      var r = await readCopy(id);
+      if (r.conflict) { errs[id] = CONFLICT; return null; }
+      if (!r.data) { errs[id] = r.why; return null; }
       delete errs[id];
-      return URL.createObjectURL(new Blob([U.blob.toBytes(data)], { type: 'audio/webm' }));
+      return URL.createObjectURL(new Blob([U.blob.toBytes(r.data)],
+        { type: sniffMime(r.data) || declaredMime(r.data) || 'audio/webm' }));
     },
 
     /* A03 only: bind permanent deletion to the reviewed cloud revisions and
