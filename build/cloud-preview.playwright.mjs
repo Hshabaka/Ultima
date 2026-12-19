@@ -7,6 +7,7 @@
    Run from the repo with Playwright installed: node build/cloud-preview.playwright.mjs */
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 
 const base = new URL(process.env.BASE || 'http://127.0.0.1:8901/');
 if (!base.pathname.endsWith('/')) base.pathname += '/';
@@ -32,6 +33,20 @@ const PDF = Buffer.from([
   '%%EOF'
 ].join('\n'));
 
+const TEXT = '<notes> & stock count: 2\nمرحبا café 日本語\n';
+const TOO_LARGE = 'a'.repeat(1024 * 1024 + 1);
+const INVALID_UTF8 = [0x66, 0x6f, 0x80, 0x6f];
+const GIF = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+const WEBM = 'GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAIZEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHYTbuMU6uEElTDZ1OsggElTbuMU6uEHFO7a1OsggID7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsirXsYMPQkBNgI1MYXZmNjIuMTIuMTAzV0GNTGF2ZjYyLjEyLjEwM0SJiEB/QAAAAAAAFlSua8iuAQAAAAAAAD/XgQFzxYjqO0wtHEVuQJyBACK1nIN1bmSIgQCGhVZfVlA4g4EBI+ODhA7msoDgkLCBELqBEJqBAlWwhFW5gQESVMNn/HNzoGPAgGfImkWjh0VOQ09ERVJEh41MYXZmNjIuMTIuMTAzc3PWY8CLY8WI6jtMLRxFbkBnyKFFo4dFTkNPREVSRIeUTGF2YzYyLjI4LjEwMyBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjAwLjUwMDAwMDAwMAAfQ7Z12OeBAKO8gQAAgLACAJ0BKhAAEAAARwiFhYiFhIgCAgJ1qgP4Agz9KAD+/00S//xYV/FhX8WFf/FhX/z8zu3F/OYAo5WBAPoAsQEABRCsABgAGFgv9AAIAAAcU7trkbuPs4EAt4r3gQHxggGm8IED';
+function wav() {
+  const out = Buffer.alloc(2044);
+  out.write('RIFF', 0); out.writeUInt32LE(out.length - 8, 4);
+  out.write('WAVEfmt ', 8); out.writeUInt32LE(16, 16); out.writeUInt16LE(1, 20); out.writeUInt16LE(1, 22);
+  out.writeUInt32LE(8000, 24); out.writeUInt32LE(16000, 28); out.writeUInt16LE(2, 32); out.writeUInt16LE(16, 34);
+  out.write('data', 36); out.writeUInt32LE(out.length - 44, 40);
+  return out.toString('base64');
+}
+
 const harness = `<!doctype html><html><head><meta charset="utf-8"><title>B15 harness</title></head><body>
 <script>
   window.__created = []; window.__revoked = [];
@@ -51,9 +66,15 @@ const harness = `<!doctype html><html><head><meta charset="utf-8"><title>B15 har
     modal: { open: function () {}, close: function () {}, ask: function () { return Promise.resolve(true); } },
     cloudFiles: {
       download: function (item) {
-        var blob = item.name.endsWith('.pdf')
-          ? new Blob([pdfBytes], { type: 'application/pdf' })
-          : new Blob(['synthetic download bytes'], { type: 'application/octet-stream' });
+        var blob;
+        if (item.name === 'notes.txt') blob = new Blob([${JSON.stringify(TEXT)}], { type: 'text/plain' });
+        else if (item.name === 'long.txt') blob = new Blob(['a'.repeat(${TOO_LARGE.length})], { type: 'text/plain' });
+        else if (item.name === 'legacy.txt') blob = new Blob([new Uint8Array(${JSON.stringify(INVALID_UTF8)})], { type: 'text/plain' });
+        else if (item.name === 'image.gif') blob = new Blob([Uint8Array.from(atob('${GIF}'), c => c.charCodeAt(0))], { type: 'image/gif' });
+        else if (item.name === 'tone.wav') blob = new Blob([Uint8Array.from(atob('${wav()}'), c => c.charCodeAt(0))], { type: 'audio/wav' });
+        else if (item.name === 'clip.webm') blob = new Blob([Uint8Array.from(atob('${WEBM}'), c => c.charCodeAt(0))], { type: 'video/webm' });
+        else if (item.name.endsWith('.pdf')) blob = new Blob([pdfBytes], { type: 'application/pdf' });
+        else blob = new Blob(['synthetic download bytes'], { type: 'application/octet-stream' });
         return Promise.resolve({ item: item, blob: blob });
       }
     }
@@ -63,10 +84,14 @@ const harness = `<!doctype html><html><head><meta charset="utf-8"><title>B15 har
 <script>
   document.body.appendChild(Ultima.cloudUI.line({ provider: 'od', id: 'dummy-pdf', rev: 'r1', name: 'dummy.pdf', size: ${PDF.length} }));
   document.body.appendChild(Ultima.cloudUI.line({ provider: 'od', id: 'dummy-bin', rev: 'r1', name: 'dummy.bin', size: 24 }));
+  ['notes.txt', 'long.txt', 'legacy.txt', 'image.gif', 'tone.wav', 'clip.webm'].forEach(function (name, i) {
+    document.body.appendChild(Ultima.cloudUI.line({ provider: 'od', id: 'example-' + i, rev: 'r1', name: name, size: 10 }));
+  });
 </script>
 </body></html>`;
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || "/usr/bin/google-chrome" });
+let offlineBrowser;
 try {
   const ctx = await browser.newContext({ acceptDownloads: true, serviceWorkers: "block" });
   await ctx.route('**/*', route => {
@@ -158,7 +183,100 @@ try {
   assert.ok((await page.evaluate(() => window.__revoked.slice())).includes(dlUrl), 'download link revoked after 30s as before');
   console.log('ok: download unchanged (file delivered, link revoked after 30s)');
 
-  console.log('B15 cloud-preview: all checks passed');
+  async function open(name) {
+    const [popup] = await Promise.all([ctx.waitForEvent('page'), page.getByRole('button', { name: 'Open ' + name }).click()]);
+    await popup.waitForURL('**/viewer.html?*', { waitUntil: 'domcontentloaded' });
+    return popup;
+  }
+
+  const notes = await open('notes.txt');
+  const text = notes.locator('pre.textview');
+  await text.waitFor({ state: 'visible' });
+  assert.equal(await text.textContent(), TEXT);
+  assert.equal(await text.locator('*').count(), 0, 'text is visible as characters, not document nodes');
+  assert.equal(notes.frames().length, 1, 'text preview does not open a frame');
+  assert.equal(await notes.title(), 'notes.txt');
+  if (process.env.SHOTS) await notes.screenshot({ path: process.env.SHOTS + '/d08-inert-text.png' });
+  await notes.close();
+
+  for (const [name, expected] of [['long.txt', Buffer.from(TOO_LARGE)], ['legacy.txt', Buffer.from(INVALID_UTF8)]]) {
+    const fallback = await open(name);
+    const link = fallback.getByRole('link', { name: 'Download ' + name });
+    await link.waitFor({ state: 'visible' });
+    assert.equal(await fallback.locator('pre.textview').count(), 0, 'out-of-scope text not rendered');
+    assert.equal(fallback.frames().length, 1);
+    if (process.env.SHOTS && name === 'long.txt') {
+      await fallback.setViewportSize({width:390,height:844});
+      await fallback.screenshot({ path: process.env.SHOTS + '/d08-download-fallback.png' });
+    }
+    const [saved] = await Promise.all([fallback.waitForEvent('download'), link.click()]);
+    assert.equal(saved.suggestedFilename(), name);
+    assert.deepEqual(await readFile(await saved.path()), expected);
+    await fallback.close();
+  }
+  console.log('ok: text is literal and frame-free; large and non-UTF-8 text download byte-for-byte');
+
+  const image = await open('image.gif');
+  await image.waitForFunction(() => document.querySelector('img')?.naturalWidth === 1);
+  await image.close();
+  const tone = await open('tone.wav');
+  await tone.waitForFunction(() => document.querySelector('audio')?.duration === 0.125);
+  await tone.close();
+  const clip = await open('clip.webm');
+  await clip.waitForFunction(() => document.querySelector('video')?.videoWidth === 16);
+  await clip.close();
+  console.log('ok: ordinary image, audio and video previews still load');
+  // Use the real service worker and real device-cache UI, with an in-memory provider.
+  offlineBrowser = await chromium.launch({ executablePath: process.env.CHROME_BIN || "/usr/bin/google-chrome" });
+  const offlineCtx = await offlineBrowser.newContext({ viewport: { width: 390, height: 844 } });
+  const offlinePage = await offlineCtx.newPage();
+  await offlinePage.goto(base.href);
+  await offlinePage.waitForFunction(async () => {
+    if (!navigator.serviceWorker.controller) return false;
+    const pointer = await caches.open('ult-release-pointer-v2');
+    const selected = await pointer.match(new URL('__current-release__', location.href));
+    if (!selected) return false;
+    const cache = await caches.open(await selected.text());
+    return !!(await cache.match(new URL('viewer.html', location.href)) && await cache.match(new URL('js/viewer.js', location.href)));
+  }, null, { timeout: 30000 });
+  async function mountDeviceCopy(available) {
+    await offlinePage.evaluate(({ text, available }) => {
+      const item = { provider: 'od', id: 'synthetic-offline-notes', rev: 'r1', name: 'device-notes.txt', size: new TextEncoder().encode(text).length };
+      const U = window.Ultima;
+      U.session.get = provider => provider === 'od' ? { auth: { signedIn: () => true, account: () => ({ email: 'fixture@example.invalid' }) } } : null;
+      window.fixtureDownloadCalls = 0;
+      U.cloudFiles.download = async () => {
+        window.fixtureDownloadCalls++;
+        if (!available) throw new Error('Synthetic provider offline');
+        return { item, blob: new Blob([text], { type: 'text/plain' }) };
+      };
+      const root = document.createElement('main');
+      root.style.cssText = 'position:fixed;inset:0;z-index:100000;background:white';
+      root.appendChild(U.cloudUI.line(item));
+      document.body.appendChild(root);
+    }, { text: TEXT, available });
+  }
+  await mountDeviceCopy(true);
+  await offlinePage.getByRole('button', { name: 'Download for offline use' }).click();
+  await offlinePage.getByRole('img', { name: 'On this device' }).waitFor();
+  assert.equal(await offlinePage.evaluate(() => window.fixtureDownloadCalls), 1);
+  await offlinePage.evaluate(() => {
+    window.fixtureDownloadCalls = 0;
+    window.Ultima.cloudFiles.download = async () => { window.fixtureDownloadCalls++; throw new Error('Synthetic provider offline'); };
+  });
+  await offlinePage.getByRole('img', { name: 'On this device' }).waitFor();
+  const [devicePreview] = await Promise.all([offlineCtx.waitForEvent('page'), offlinePage.getByRole('button', { name: 'Open device-notes.txt' }).click()]);
+  await devicePreview.waitForURL('**/viewer.html?*', { waitUntil: 'domcontentloaded' });
+  const deviceText = devicePreview.locator('pre.textview');
+  await deviceText.waitFor({ state: 'visible' });
+  assert.equal(await deviceText.textContent(), TEXT);
+  assert.equal(devicePreview.frames().length, 1);
+  assert.equal(await offlinePage.evaluate(() => window.fixtureDownloadCalls), 0);
+  if (process.env.SHOTS) await devicePreview.screenshot({ path: process.env.SHOTS + '/d08-inert-text-device-copy-mobile.png' });
+  await offlineCtx.close();
+  console.log('ok: the saved device copy reopened without contacting the simulated provider');
+  console.log('B15/D08 cloud-preview: all checks passed');
 } finally {
+  if (offlineBrowser) await offlineBrowser.close();
   await browser.close();
 }
