@@ -152,9 +152,17 @@
     return rec;
   }
 
+  function hasDetached(rec) { return !!(rec.detached && rec.detached.length); }
+
+  /* An older open tab only retains a clean tombstone when uploading is set.
+     Reserve a non-provider marker: no store can treat it as an upload. */
+  var DETACHED_HOLD = 'detached-hold-v1';
   function finishRecord(rec) {
+    if (rec.deleted && hasDetached(rec)) {
+      if (!rec.uploading) rec.uploading = DETACHED_HOLD;
+    } else if (rec.uploading === DETACHED_HOLD) delete rec.uploading;
     settle(rec);
-    return rec.deleted && !rec.dirty && !rec.uploading ? null : rec;
+    return rec.deleted && !rec.dirty && !rec.uploading && !hasDetached(rec) ? null : rec;
   }
 
   /* The connected stores that still hold this file. */
@@ -166,7 +174,7 @@
   /* A store no longer has this file and this device has no edits for it: the delete wins, and goes on to the other stores. */
   function dropHere(id, rec) {
     delete rec.revs[id];
-    if (!holders(rec).length && !rec.uploading) return null;
+    if (!holders(rec).length && !rec.uploading && !hasDetached(rec)) return null;
     rec.deleted = true; rec.v = (rec.v || 0) + 1; rec.sv[id] = rec.v;
     return finishRecord(rec);
   }
@@ -183,15 +191,22 @@
     await recount();
   };
 
-  /* One store was disconnected on this device: forget what it knew about every file.
-     The account binding and any paused guard go too: disconnecting is the explicit way to
-     unbind, so reconnecting (even to another account) binds fresh after the pull guards pass.
-     Local content itself is never touched here. */
+  /* Disconnect resets current provider metadata without forgetting what the
+     former account still held. Only that same, verified identity may resume it. */
   S.forget = async function (id) {
+    var bound = await store.getMeta('account.' + id) || null;
     var all = await store.list('');
     for (var i = 0; i < all.length; i++) {
       await store.mutateFile(all[i].path, function (r) {
         if (!r) return;
+        if (r.revs[id] || r.uploading === id) {
+          var refs = r.detached || [];
+          refs = refs.filter(function (x) {
+            return x.provider !== id || !(U.guard.compareIdentity(x.account, bound) === 'ok' || (!x.account && !bound));
+          });
+          refs.push({ provider: id, account: bound, rev: r.revs[id] || null, sv: r.sv[id], uploading: r.uploading === id });
+          r.detached = refs;
+        }
         delete r.revs[id]; delete r.sv[id]; dropConflict(r, id);
         if (r.uploading === id) delete r.uploading;
         return finishRecord(r);
@@ -209,6 +224,39 @@
     S.asked = {};
     await recount();
   };
+
+  S.pendingFor = async function (id) {
+    var files = (await store.list('')).filter(function (r) { return !synced(r, id); });
+    var deletes = files.filter(function (r) { return r.deleted && (r.revs[id] || r.uploading === id); }).length;
+    var waiting = files.filter(function (r) { return !r.deleted || r.revs[id] || r.uploading === id; });
+    var key = waiting.map(function (r) { return [r.path, r.v, !!r.deleted, r.revs[id], r.uploading]; });
+    key.sort(function (a, b) { return a[0].localeCompare(b[0]); });
+    return { edits: waiting.length - deletes, deletes: deletes, key: JSON.stringify(key) };
+  };
+
+  async function attachFormerStore(id, identity, all) {
+    if (!U.guard.knownIdentity(identity)) return;
+    function matching(x) { return x.provider === id && U.guard.compareIdentity(x.account, identity) === 'ok'; }
+    for (var i = 0; i < all.length; i++) {
+      if (!hasDetached(all[i]) || !all[i].detached.some(matching)) continue;
+      var updated = await store.mutateFile(all[i].path, function (r) {
+        if (!r || !hasDetached(r)) return;
+        var match = r.detached.find(matching);
+        if (!match) return;
+        if (!r.revs[id]) {
+          if (match.rev) r.revs[id] = match.rev;
+          if (match.sv !== undefined) r.sv[id] = match.sv;
+          else delete r.sv[id];
+          if (!r.revs[id] && match.uploading && (!r.uploading || r.uploading === DETACHED_HOLD)) r.uploading = id;
+        }
+        r.detached = r.detached.filter(function (x) { return x !== match; });
+        if (!r.detached.length) delete r.detached;
+        return finishRecord(r);
+      });
+      if (updated === null) all.splice(i--, 1);
+      else if (updated) all[i] = updated;
+    }
+  }
 
   /* ============ Data API: what views use to read and write content ============ */
   /* Paths are relative to the app folder, one folder per page, one small JSON file per item:
@@ -232,7 +280,7 @@
       /* Never downgrade, checked against the freshest record in this transaction:
          a newer-format file refuses edits, deletes and older restores alike. */
       U.format.assertWritable(path, r && !r.deleted ? r.content : null, next);
-      if (next === null && !r.uploading && !Object.values(r.revs).some(Boolean)) return null;
+      if (next === null && !r.uploading && !Object.values(r.revs).some(Boolean) && !hasDetached(r)) return null;
       r = r || { path: path, revs: {}, sv: {}, pulled: null, v: 0 };
       r.deleted = next === null;
       if (next !== null) r.content = next;
@@ -630,6 +678,7 @@
       await recount();
     }
     var local = await store.list(''), byKey = {};
+    await attachFormerStore(id, ident.current, local);
     local.forEach(function (r) { byKey[r.key] = r; });
     var known = local.filter(function (r) { return !r.deleted && r.revs[id]; });
     /* A full listing is forced when deletions were approved (so exactly the approved set is
