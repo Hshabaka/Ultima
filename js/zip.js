@@ -92,8 +92,8 @@
 
   function bad(msg) { throw new Error(msg); }
 
-  /* bytes: Uint8Array -> [{ name, data, crc, size }]. Throws on anything it cannot verify. */
-  function read(bytes) {
+  /* Read header metadata without touching entry contents. */
+  function inspect(bytes) {
     if (!bytes || bytes.length < 22) bad('This file is not a zip archive.');
     var v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     /* End of central directory: scan back over the longest possible comment. */
@@ -142,14 +142,29 @@
       }
       var dataAt = localAt + 30 + lNameLen + lExtraLen;
       if (dataAt + size > cdStart) bad('This zip archive is truncated (' + name + ').');
-      var data = bytes.slice(dataAt, dataAt + size);
-      if (crc32(data) !== crc) bad('This zip archive is corrupt (checksum mismatch for ' + name + ').');
-      out.push({ name: name, data: data, crc: crc, size: size });
+      out.push({ name: name, start: dataAt, crc: crc, size: size });
       at += 46 + nameLen + extraLen + commentLen;
     }
     if (at !== eocd) bad('This zip archive is corrupt (directory size mismatch).');
-    return out;
+    var verified = new Set();
+    function data(entry) {
+      var view = bytes.subarray(entry.start, entry.start + entry.size);
+      if (!verified.has(entry)) {
+        if (crc32(view) !== entry.crc) bad('This zip archive is corrupt (checksum mismatch for ' + entry.name + ').');
+        verified.add(entry);
+      }
+      return view;
+    }
+    return { entries: out, data: data };
   }
 
-  U.zip = { crc32: crc32, write: write, read: read };
+  /* Preserve the ordinary reader's copied entries and full checksum validation. */
+  function read(bytes) {
+    var directory = inspect(bytes);
+    return directory.entries.map(function (e) {
+      return { name: e.name, data: directory.data(e).slice(), crc: e.crc, size: e.size };
+    });
+  }
+
+  U.zip = { crc32: crc32, write: write, read: read, inspect: inspect };
 })();

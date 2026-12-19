@@ -556,13 +556,14 @@
 
   /* bytes -> { manifest, files: [{path, content}], queue: [{nid, data}], warnings: [] }
      Throws a plain-language Error for a foreign, corrupt, or newer export. */
+  var IMPORT_BYTES = 512 * 1024 * 1024;
   function parseImport(bytes) {
-    var entries = U.zip.read(bytes), byName = {};
+    var archive = U.zip.inspect(bytes), entries = archive.entries, byName = {};
     entries.forEach(function (e) { byName[e.name] = e; });
     var manEntry = byName[MANIFEST];
     if (!manEntry) throw new Error('This zip has no ' + MANIFEST + ', so it is not an Ultima export. Nothing was imported.');
-    var manifest;
-    try { manifest = JSON.parse(dec.decode(manEntry.data)); }
+    var manifest, manifestBytes = archive.data(manEntry);
+    try { manifest = JSON.parse(dec.decode(manifestBytes)); }
     catch (e) { throw new Error('The export manifest in this zip is unreadable. Nothing was imported.'); }
     if (!manifest || manifest.app !== 'ultima') throw new Error('This zip is not an Ultima export. Nothing was imported.');
     if (manifest.format !== FORMAT || U.format.version(manifest) > FORMAT) {
@@ -578,6 +579,22 @@
       throw new Error('The export manifest is incomplete. Nothing was imported.');
     }
     if (raw.files.length > 100000) throw new Error('This export has too many files to import safely. Nothing was imported.');
+    var recordings = Array.isArray(manifest.recordings) ? manifest.recordings : [];
+    /* Count the same entries as the existing import limit, including repeated
+       queue references but excluding the manifest and full export's Markdown.
+       Only the manifest was read so far. Entry sizes come from ZIP headers,
+       and the original per-entry validation and size check still run below. */
+    var projected = 0;
+    function countEntry(ref) {
+      var entry = ref && typeof ref.entry === 'string' && byName[ref.entry];
+      if (entry && typeof entry.size === 'number') projected += entry.size;
+      if (projected > IMPORT_BYTES) throw new Error('This export is too large to import safely. Nothing was imported.');
+    }
+    raw.files.forEach(countEntry);
+    raw.queue.forEach(countEntry);
+    recordings.forEach(countEntry);
+    /* Keep checking all CRCs, including Markdown, without copying its bytes. */
+    entries.forEach(function (entry) { archive.data(entry); });
     var prefix = manifest.kind === 'full' ? 'raw/' : '';
     var used = {}, files = [], queue = [], warnings = [], total = 0, unreadable = 0;
     used[MANIFEST] = 1;
@@ -593,7 +610,7 @@
       used[f.entry] = 1;
       total += e.size;
       var content;
-      try { content = dec.decode(e.data); }
+      try { content = dec.decode(archive.data(e)); }
       catch (x) { throw new Error('A file in this export is not readable text (' + f.path + '). Nothing was imported.'); }
       if (/\.json$/i.test(f.path) && parseJson(content) === null && content.trim() !== 'null') unreadable++;
       var legacy = /^\/records\/([\w-]+)\.(?:webm|m4a|ogg|wav|mp3|aac)$/i.exec(f.path);
@@ -630,12 +647,12 @@
       var qMime = typeof q.mime === 'string' ? q.mime.toLowerCase().split(';')[0].trim() : '';
       var qDeclared = AUDIO_EXT[qMime] ? qMime
         : (qOrig && EXT_MIME[qOrig.ext]) || EXT_MIME[q.entry.split('.').pop().toLowerCase()];
-      queue.push({ nid: q.nid, data: audioData(e.data, qDeclared) });
+      queue.push({ nid: q.nid, data: audioData(archive.data(e), qDeclared) });
     });
     /* Old exports have only bytes in the manifest; zip.read already verified
        their embedded CRC. New ones must also agree with the manifest checksum. */
     var recorded = new Set();
-    (Array.isArray(manifest.recordings) ? manifest.recordings : []).forEach(function (r) {
+    recordings.forEach(function (r) {
       if (!r || !/^[\w-]+$/.test(r.id || '') || recorded.has(r.id) ||
           !new RegExp('^recordings/' + r.id + '\\.(?:webm|m4a|ogg|wav|mp3|aac)$', 'i').test(r.entry || '')) {
         throw new Error('The export lists a recording Ultima will not restore. Nothing was imported.');
@@ -648,10 +665,10 @@
       recorded.add(r.id);
       used[r.entry] = 1;
       total += e.size;
-      var data = audioData(e.data, EXT_MIME[r.entry.split('.').pop().toLowerCase()]);
+      var data = audioData(archive.data(e), EXT_MIME[r.entry.split('.').pop().toLowerCase()]);
       if (!queue.some(function (q) { return q.nid === r.id && q.data === data; })) queue.push({ nid: r.id, data: data });
     });
-    if (total > 512 * 1024 * 1024) throw new Error('This export is too large to import safely. Nothing was imported.');
+    if (total > IMPORT_BYTES) throw new Error('This export is too large to import safely. Nothing was imported.');
     entries.forEach(function (e) {
       if (used[e.name]) return;
       if (manifest.kind === 'full' && e.name.indexOf('markdown/') === 0) return;   /* the readable half rides along */
