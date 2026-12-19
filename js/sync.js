@@ -270,7 +270,7 @@
     return (isSynced(path) && !/^\/cloud files(?:\/|$)/i.test(path)) || /^\/records\/[\w-]+\.webm$/i.test(path);
   }
 
-  async function changeFile(path, edit, raw, allow, blockTagsPath, addedMedia) {
+  async function changeFile(path, edit, raw, allow, blockTagsPath, addedMedia, outlineDraft) {
     if (raw ? !isRestorable(path) : !isSynced(path)) throw new Error('only .json files are synced');
     var result = await store.mutateFile(path, function (r, related) {
       if (allow && !allow(r)) return;
@@ -286,7 +286,7 @@
       if (next !== null) r.content = next;
       r.v = (r.v || 0) + 1;
       return finishRecord(r);
-    }, blockTagsPath, addedMedia);
+    }, blockTagsPath, addedMedia, outlineDraft);
     if (result !== undefined) { S.soon(); scheduleCounts(); }
     return result;
   }

@@ -32,6 +32,8 @@
   };
 
   var dbPromise = null;
+  var draftPrefix = 'outline.recovery.';
+  function draftKeys() { return IDBKeyRange.bound(draftPrefix, draftPrefix + '\uffff'); }
 
   function open() {
     if (dbPromise) return dbPromise;
@@ -96,28 +98,34 @@
 
   /* Keep the read, merge and write in one transaction, including across tabs.
      An attachment converting an existing blank row commits its bytes with the row. */
-  async function mutateFile(path, update, blockTagsPath, addedMedia) {
+  async function mutateFile(path, update, blockTagsPath, addedMedia, draft) {
     var db = await open(), key = keyOf(path);
     return new Promise(function (resolve, reject) {
-      var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
-      var req = files.get(key), next, fail;
+      var tx = draft ? db.transaction(['files', 'meta'], 'readwrite', { durability: 'strict' }) : db.transaction('files', 'readwrite');
+      var files = tx.objectStore('files'), req = files.get(key), next, fail;
+      var meta = draft && tx.objectStore('meta'), recovery = meta && meta.get(draftPrefix + draft.key);
       var related = blockTagsPath && {
         tags: files.get(keyOf(blockTagsPath)),
         nodes: files.getAll(IDBKeyRange.bound('/nodes/', '/nodes/\uffff'))
       };
-      var left = related ? 3 : 1;
+      var left = (related ? 3 : 1) + (recovery ? 1 : 0);
       function ready() {
         if (--left) return;
         try {
+          if (recovery && (tx.durability !== 'strict' || !draft.check(recovery.result && recovery.result.v))) {
+            throw new Error('The recovery copy changed or is no longer available.');
+          }
           next = update(norm(req.result), related && { tags: norm(related.tags.result), nodes: related.nodes.result.map(norm) });
           if (next === null) files.delete(key);
           else if (next !== undefined) {
             next.key = key; files.put(next);
             if (addedMedia) { addedMedia.key = keyOf(addedMedia.path); files.add(addedMedia); }
           }
+          if (recovery) meta.delete(recovery.result.k);
         } catch (e) { fail = e; tx.abort(); }
       }
       req.onsuccess = ready;
+      if (recovery) recovery.onsuccess = ready;
       if (related) related.tags.onsuccess = related.nodes.onsuccess = ready;
       tx.oncomplete = function () { resolve(next); };
       tx.onabort = function () { reject(fail || tx.error || new Error('File write aborted')); };
@@ -356,6 +364,26 @@
     });
   }
 
+  /* Drafts never enter files, sync, or backups. Report durability only after a
+     strict transaction completes. Check the current account inside the transaction. */
+  async function editOutlineDrafts(edit, strict, scan) {
+    var db = await open();
+    return new Promise(function (resolve, reject) {
+      var tx = strict ? db.transaction('meta', 'readwrite', { durability: 'strict' }) : db.transaction('meta', 'readwrite');
+      var meta = tx.objectStore('meta'), result, fail;
+      function runEdit(rows) {
+        try {
+          if (strict && tx.durability !== 'strict') throw new Error('Strict recovery storage is unavailable.');
+          result = edit(meta, rows);
+        } catch (e) { fail = e; tx.abort(); }
+      }
+      if (scan) { var req = meta.getAll(draftKeys()); req.onsuccess = function () { runEdit(req.result); }; }
+      else { var barrier = meta.get(draftPrefix); barrier.onsuccess = function () { runEdit(); }; }
+      tx.oncomplete = function () { resolve(result); };
+      tx.onabort = function () { reject(fail || tx.error || new Error('Recovery storage write aborted.')); };
+    });
+  }
+
   /* Count and, if asked, clear in the same transaction. Recheck the exact set reviewed
      before discarding; a new edit (including in another tab) must be reviewed again. */
   async function logoutState(reviewed) {
@@ -366,12 +394,13 @@
       var files = tx.objectStore('files').openCursor();
       var queue = tx.objectStore('queue').getAllKeys();
       var archive = tx.objectStore('meta').get('imported.audio');
-      var edits = [], state, remaining = 3;
+      var drafts = tx.objectStore('meta').getAllKeys(draftKeys());
+      var edits = [], state, remaining = 4;
       function done() {
         if (--remaining) return;
         var local = archive.result, imported = local ? local.v.length : 0;
-        var key = JSON.stringify([edits, queue.result, imported, local && local.rev]);
-        state = { edits: edits.length, recordings: queue.result.length, imported: imported, key: key, cleared: clear && key === reviewed };
+        var key = JSON.stringify([edits, queue.result, imported, local && local.rev, drafts.result]);
+        state = { edits: edits.length, recordings: queue.result.length, imported: imported, drafts: drafts.result.length, key: key, cleared: clear && key === reviewed };
         if (state.cleared) names.forEach(function (name) { tx.objectStore(name).clear(); });
       }
       files.onsuccess = function () {
@@ -381,7 +410,7 @@
         if (r.dirty) edits.push([c.key, r.v, r.deleted]);
         c.continue();
       };
-      queue.onsuccess = archive.onsuccess = done;
+      queue.onsuccess = archive.onsuccess = drafts.onsuccess = done;
       tx.oncomplete = function () { resolve(state); };
       tx.onabort = function () { reject(tx.error || new Error('Storage check failed')); };
     });
@@ -442,6 +471,24 @@
     commitImport: commitImport,
     keepImportedAudio: keepImportedAudio,
     logoutState: logoutState,
+    readOutlineDrafts: function () {
+      return run('meta', 'readonly', function (s) { return s.getAll(draftKeys()); }).then(function (rows) {
+        return rows.map(function (row) { return row.v; });
+      });
+    },
+    keepOutlineDraft: function (draft, allowed) {
+      return editOutlineDrafts(function (meta) {
+        if (!allowed()) throw new Error('The signed-in account changed.');
+        meta.add({ k: draftPrefix + draft.key, v: draft });
+      }, true, false);
+    },
+    removeOutlineDrafts: function (shouldRemove, strict) {
+      return editOutlineDrafts(function (meta, rows) {
+        var count = 0;
+        rows.forEach(function (row) { if (shouldRemove(row.v)) { meta.delete(row.k); count++; } });
+        return count;
+      }, strict, true);
+    },
     dirty: pendingFiles,
     counts: function () {
       return pendingFiles().then(function (files) {
