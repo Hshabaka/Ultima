@@ -524,14 +524,16 @@
 
   /* What importing would do to this device, for the choice dialog. */
   function planImport(imported, snapshot) {
-    var local = {}, c = collect(snapshot);
+    var local = {}, tombstones = new Set(), c = collect(snapshot);
     c.files.forEach(function (f) { local[f.path.toLowerCase()] = f; });
-    var plan = { add: [], same: [], differ: [], localOnly: [], blocked: [], queueAdd: 0, queueSame: 0 };
+    (snapshot.files || []).forEach(function (f) { if (f.deleted) tombstones.add(f.path.toLowerCase()); });
+    var plan = { add: [], same: [], differ: [], localOnly: [], pendingDeletes: [], blocked: [], queueAdd: 0, queueSame: 0 };
     var incoming = {};
     imported.files.forEach(function (f) {
       var key = f.path.toLowerCase();
       incoming[key] = 1;
-      if (!local[key]) plan.add.push(f.path);
+      if (tombstones.has(key)) plan.pendingDeletes.push(f.path);
+      else if (!local[key]) plan.add.push(f.path);
       else if (local[key].content === f.content) plan.same.push(f.path);
       else {
         plan.differ.push(f.path);
@@ -557,10 +559,13 @@
   /* Apply a validated import through the data API. mode 'merge' (default, safe) or
      'replace' (also removes plan.localOnly). Returns outcome counts. */
   async function applyImport(imported, mode, api, plan) {
-    var report = { added: 0, same: 0, kept: 0, replaced: 0, removed: 0, queueAdded: 0, queueSame: 0 };
+    var report = { added: 0, same: 0, kept: 0, replaced: 0, removed: 0, pendingDelete: 0, queueAdded: 0, queueSame: 0 };
+    // A delete shown on the preview stays skipped even if the provider confirms it before Merge.
+    var reviewed = new Set((plan && plan.pendingDeletes || []).map(function (path) { return path.toLowerCase(); }));
     for (var i = 0; i < imported.files.length; i++) {
       var f = imported.files[i];
-      report[await api.restore(f.path, f.content, mode)]++;
+      if (mode === 'merge' && reviewed.has(f.path.toLowerCase())) report.pendingDelete++;
+      else report[await api.restore(f.path, f.content, mode)]++;
     }
     if (mode === 'replace' && plan) {
       for (var j = 0; j < plan.localOnly.length; j++) {
@@ -628,7 +633,7 @@
   function countText(plan, imported) {
     return imported.files.length + ' files in the export: ' + plan.add.length + ' new here, ' +
       plan.same.length + ' already identical, ' + plan.differ.length + ' different from this device, ' +
-      plan.localOnly.length + ' only on this device' +
+      plan.localOnly.length + ' only on this device, ' + plan.pendingDeletes.length + ' pending deletion(s)' +
       (imported.queue.length ? ', ' + imported.queue.length + ' waiting recording(s)' : '') + '.';
   }
 
@@ -649,8 +654,8 @@
       warn += '\nA store is paused and will not receive the import until you review it in Settings.';
     }
     var choice = await U.modal.ask('Import export',
-      countText(plan, imported) + warn + '\n\nMerge adds the new files and keeps this device\'s version of different files. ' +
-      'Replace overwrites different files and deletes the ones only on this device. Imported files then sync like edits.',
+      countText(plan, imported) + warn + '\n\nMerge adds new files, keeps different local files and skips pending deletions. ' +
+      'Replace overwrites different files, deletes the ones only on this device and can restore pending deletions. Imported files then sync like edits.',
       [{ label: 'Merge (safe)', value: 'merge', primary: true },
        { label: 'Replace…', value: 'replace' },
        { label: 'Cancel', value: 'cancel' }], 'cancel');
@@ -667,6 +672,7 @@
       var sure = await U.modal.ask('Replace this device\'s copy?',
         plan.differ.length + ' file(s) will be overwritten and ' + plan.localOnly.length +
         ' file(s) only on this device will be deleted. Those deletions sync to your connected stores. ' +
+        (plan.pendingDeletes.length ? plan.pendingDeletes.length + ' file(s) with pending deletions will be restored. ' : '') +
         'Waiting recordings on this device are kept. This cannot be undone — export first if unsure.',
         [{ label: 'Cancel', value: 'cancel', primary: true },
          { label: 'Replace', value: 'replace' }], 'cancel');
@@ -678,7 +684,7 @@
       U.refresh();
       await U.modal.ask('Import done',
         report.added + ' added, ' + report.same + ' already identical, ' +
-        (choice === 'merge' ? report.kept + ' kept as they were on this device' :
+        (choice === 'merge' ? report.kept + ' kept as they were on this device, ' + report.pendingDelete + ' pending deletion(s) skipped' :
           report.replaced + ' overwritten, ' + report.removed + ' deleted') +
         (imported.queue.length ? ', ' + report.queueAdded + ' waiting recording(s) restored' : '') +
         '. Imported files sync like edits.',

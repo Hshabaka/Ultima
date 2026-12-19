@@ -250,6 +250,24 @@ test('merge keeps different local files; replace overwrites and deletes local-on
   assert.ok(!only || only.deleted, 'replace deletes the local-only file (tombstone syncs the deletion)');
 });
 
+test('Merge keeps a reviewed tombstone even after it is acknowledged; Replace stays explicit', async () => {
+  const sourceRecord = node('gone', { title: 'Old export' });
+  const erased = { ...sourceRecord, deleted: true, dirty: true, revs: { od: 'old' } };
+  const app = makeApp({ records: [erased] });
+  const imported = { files: [{path: sourceRecord.path, content: sourceRecord.content}], queue: [] };
+  const plan = app.U.backup.planImport(imported, await app.U.data.snapshot());
+  assert.deepEqual([...plan.pendingDeletes], [sourceRecord.path]);
+  assert.deepEqual([...plan.add], []);
+  app.files.delete(sourceRecord.path); // provider confirms an already-reviewed pending deletion
+  assert.equal((await app.U.backup.applyImport(imported, 'merge', app.U.data, plan)).pendingDelete, 1);
+  assert.equal(app.files.has(sourceRecord.path), false);
+  app.files.set(sourceRecord.path, erased);
+  assert.equal(await app.U.data.restore(sourceRecord.path, sourceRecord.content, 'merge'), 'pendingDelete');
+  assert.equal(app.files.get(sourceRecord.path).deleted, true);
+  assert.equal((await app.U.backup.applyImport(imported, 'replace', app.U.data, plan)).added, 1);
+  assert.equal(app.files.get(sourceRecord.path).deleted, false);
+});
+
 test('signed out: snapshot (read/export) works, restore (import/edit) refuses', async () => {
   const fx = fixture();
   const out = makeApp({ ...fx, signedIn: false });
