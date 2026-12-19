@@ -378,17 +378,6 @@
       });
       (bar.parentNode === hbarEl && activeAnchor ? activeAnchor : menuSlot).appendChild(menu);
     }
-    async function patchSource(fresh, it, patch) {
-      var prev = fresh.get(it.id);
-      if (it.captureOnly && (patch.parent || patch.tab !== 'tasks')) patch.cb = 1;
-      await U.tree.change(it.id, function (live) {
-        if (live.deleted || live.parent !== prev.parent || live.tab !== prev.tab || live.order !== prev.order) {
-          throw new Error('The line changed. Open Tasks again and retry.');
-        }
-        if (patch.cb && live.cb) delete patch.cb;
-        return patch;
-      });
-    }
     function rankUpdates(ids, dir) {
       var updates = [];
       visibleGroups.forEach(function (rows) { updates = updates.concat(rankStep(rows, ids, dir)); });
@@ -400,21 +389,14 @@
       draw: reload,
       removeLine: function (id) { return U.tree.remove(id); },
       addTag: function (id, def) { return U.tags.tag(id, def.id); },
-      moveTo: async function (ids, pick) {
-        var fresh = await U.tree.load(), dest = pick === '__home' || pick.indexOf('__tab:') === 0 ? null : pick;
-        var tab = !dest && pick.indexOf('__tab:') === 0 ? pick.slice(6) : '';
-        if (tab === 'nd') tab = '';
-        if (dest && (!fresh.visible(dest) || fresh.path(dest).some(function (id) { return ids.indexOf(id) >= 0; }))) {
-          throw new Error('That destination is no longer available.');
-        }
-        var rows = fresh.children(dest).filter(function (r) { return dest || (r.tab || '') === tab; });
-        var order = rows.length ? rows[rows.length - 1].order + 1 : 0;
-        for (var i = 0; i < ids.length; i++) {
-          var it = byId.get(ids[i]);
-          if (!it || !fresh.visible(it.id)) continue;
-          await patchSource(fresh, it, { parent: dest, tab: tab, order: order++ });
-        }
-        await reload();
+      moveTo: async function (expected, dest, tab, stillHere) {
+        var batch = expected.map(function (e) {
+          var it = byId.get(e.id);
+          if (!it) throw new Error('The selected tasks changed. Open Move again. No selected lines moved.');
+          return Object.assign({}, e, { capture: it.captureOnly });
+        });
+        await U.data.moveSelectedNodes(batch, dest, stillHere, tab, true);
+        if (stillHere()) await reload();
       },
       arrow: async function (name, ids) {
         if (name !== 'up' && name !== 'down') return;

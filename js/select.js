@@ -160,14 +160,19 @@
     var tabs = U.home && U.home.load ? await U.home.load() : [];
     var pick = await U.outline.pickPage(o.tree, null, { block: c.ids, home: true, tabs: tabs, pagesOnly: true, nofocus: true, move: true, selectPick: o.hub });
     if (!pick) return;
-    if (o.hub) { await o.moveTo(c.ids, pick); clear(); return; }
     var tabId = pick.indexOf('__tab:') === 0 ? pick.slice(6) : null;
     var tab = tabId && tabs.find(function (t) { return t.id === tabId; });
     var dest = pick === '__home' || tabId ? null : pick;
-    if (c.ids.some(function (id) { return dest && o.inSubtree(dest, id); })) { note('Not possible', 'A page cannot move into itself or into a page under it.'); return; }
     function stillHere() { return cur() === o && sameSession(); }
+    if (o.hub) {
+      if ((tabId && !tab) || !stillHere()) throw new Error('The selected tasks or destination changed. Open Move again. No selected lines moved.');
+      await o.moveTo(expected, dest, tab, stillHere);
+      if (stillHere()) clear();
+      return;
+    }
+    if (c.ids.some(function (id) { return dest && o.inSubtree(dest, id); })) { note('Not possible', 'A page cannot move into itself or into a page under it.'); return; }
     if ((tabId && !tab) || !stillHere() || !await U.outline.flushAndCheck()) throw new Error('Save pending edits and open Move again. No selected lines moved.');
-    var moved = await U.data.moveOutlineNodes(expected, dest, stillHere, tab);
+    var moved = await U.data.moveSelectedNodes(expected, dest, stillHere, tab);
     if (!stillHere()) return;
     moved.forEach(function (m) {
       var n = o.nodes[m.id]; if (n) { n.parent = m.parent; n.order = m.order; n.tab = m.tab; }

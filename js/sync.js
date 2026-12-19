@@ -469,16 +469,16 @@
     return report;
   }
 
-  /* The Outline picker uses one batch for a page, Home or a named Home tab.
+  /* The Outline and Tasks pickers commit a batch for a page, Home or a Home tab.
      Read current titles and unrelated fields without overwriting them. */
-  async function moveOutlineNodes(expected, dest, stillHere, targetTab) {
+  async function moveSelectedNodes(expected, dest, stillHere, targetTab, taskMove) {
     function changed() {
       var error = new Error('The selected lines or destination changed. Open Move again. No selected lines moved.');
       error.kind = 'move-stale'; throw error;
     }
     if ((dest !== null && !/^[\w-]+$/.test(dest)) || !expected.length || expected.some(function (n) { return !/^[\w-]+$/.test(n.id); })) changed();
     if (targetTab && (dest !== null || !targetTab.id)) changed();
-    var tab = targetTab && (targetTab.id === 'nd' ? '' : targetTab.id);
+    var tab = targetTab && targetTab.id !== 'nd' ? targetTab.id : '';
     var selection = new Set(expected.map(function (n) { return n.id; }));
     if (selection.size !== expected.length || selection.has(dest)) changed();
     var moves = await withSyncLock(function () {
@@ -519,7 +519,8 @@
         }
         var last = null;
         nodes.forEach(function (entry, id) {
-          if (!selection.has(id) && available(entry) && entry.n.parent === dest && (!targetTab || entry.n.tab === tab)) {
+          if ((taskMove || !selection.has(id)) && available(entry) && entry.n.parent === dest &&
+              (dest || !(targetTab || taskMove) || entry.n.tab === tab)) {
             last = last === null ? entry.n.order : Math.max(last, entry.n.order);
           }
         });
@@ -533,12 +534,14 @@
           last = nextOrder;
           var old = entry.r.content, raw = JSON.parse(old);
           raw.parent = dest; raw.order = nextOrder;
-          if (targetTab) { if (tab) raw.tab = tab; else delete raw.tab; }
+          if (targetTab || taskMove) { if (tab) raw.tab = tab; else delete raw.tab; }
+          /* Captures need a checkbox if they leave the Tasks root. Keep one set in another tab. */
+          if (taskMove && e.capture && (dest || tab !== 'tasks') && !entry.n.cb) raw.cb = 1;
           var text = U.format.encode(raw);
           U.format.assertWritable(entry.r.path, old, text);
           entry.r.content = text; entry.r.v = (entry.r.v || 0) + 1;
           records.push(finishRecord(entry.r));
-          result.push({ id: e.id, parent: dest, order: nextOrder, tab: targetTab ? tab : entry.n.tab });
+          result.push({ id: e.id, parent: dest, order: nextOrder, tab: targetTab || taskMove ? tab : entry.n.tab });
         });
         return { records: records, moves: result };
       }, targetTab && U.home.TPATH);
@@ -548,7 +551,7 @@
   }
 
   U.data = {
-    moveOutlineNodes: moveOutlineNodes,
+    moveSelectedNodes: moveSelectedNodes,
     mergeImport: mergeImport,
     replaceScope: replaceScope,
     replaceSession: replaceSession,
