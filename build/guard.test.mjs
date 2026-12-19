@@ -322,3 +322,42 @@ test('A15: an unresolved OneDrive conflict does not prevent conditional upload t
   assert.deepEqual(calls.upload,[item.path],'the healthy acknowledgement is retained');
   assert.deepEqual(attempts,[],'no later automatic retry touches the conflicted provider');
 });
+
+test('Dropbox delta last event wins, respects subtree cuts, and replays after interrupted storage', async () => {
+  const under = i => `/nodes/archive/${i}.json`;
+  const rows = [rec(1), rec(2), rec(3, { key: under(3), path: under(3) }), rec(4, { key: under(4), path: under(4) })];
+  const p1 = rows[0].path, p2 = rows[1].path;
+  const events = [
+    { path: p1, tag: 'file', rev: 'changed-before-delete' },
+    { path: p2, tag: 'deleted', folder: true },
+    { path: under(3), tag: 'file', rev: 'changed-before-folder-delete' },
+    { path: '/nodes/archive', tag: 'deleted', folder: true },
+    { path: '/nodes/1.JSON', tag: 'deleted', folder: true },
+    { path: under(4), tag: 'file', rev: 'recreated-child' },
+    { path: p2, tag: 'file', rev: 'recreated-file' }
+  ];
+  const cursors = [], reads = [];
+  const fx = makeSync({ records: rows, meta: { 'cursor.dbx': 'start', active: 'dbx', 'account.dbx': { id: 'acct-a' } }, api: {
+    list: async c => { cursors.push(c); return { entries: events, cursor: 'done', full: false }; },
+    download: async p => {
+      reads.push(p); return { rev: events.findLast(e => e.path === p && e.rev).rev, text: JSON.stringify({ v: 1, title: `New ${p}` }) };
+    }
+  } });
+  const { U, metas, files } = fx;
+  const original = U.store.mutateFile;
+  let interrupt = true;
+  U.store.mutateFile = async (path, update) => {
+    if (interrupt && path === p1) throw new Error('Synthetic store interruption');
+    return original(path, update);
+  };
+  await U.sync.run();
+  assert.equal(metas.get('cursor.dbx'), 'start', 'cursor stays put on unsuccessful local commit');
+  interrupt = false;
+  await U.sync.run();
+  assert.deepEqual(cursors, ['start', 'start']);
+  assert.equal(metas.get('cursor.dbx'), 'done');
+  assert.ok(!files.has(p1) && !files.has(under(3)), 'the later file and subtree deletions win');
+  assert.deepEqual(reads.sort(), [p2, under(4)].sort(), 'only final live versions needed to download');
+  assert.equal(files.get(p2).revs.dbx, 'recreated-file');
+  assert.equal(files.get(under(4)).revs.dbx, 'recreated-child');
+});

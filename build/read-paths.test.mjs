@@ -125,3 +125,26 @@ test('late parents and newest local fields survive legacy recording cleanup', as
     assert.equal(writes, 1, 'a completed migration does not rewrite the same file again');
   }
 });
+
+test('Dropbox preserves ordering across pages and refuses a truncated continuation', async () => {
+  const requested = [];
+  const Ultima = { session: { add() {} }, dbxAuth: { token: async () => 'synthetic' } };
+  const same = '/nodes/note.json', recreated = '/nodes/again.json';
+  let failNext = true;
+  runInNewContext(script('dropbox'), { window: { Ultima }, URL, fetch: async (_url, opts) => {
+    const { cursor } = JSON.parse(opts.body); requested.push(cursor);
+    if (cursor === 'start') return json({ cursor: 'next', has_more: true, entries: [
+      { '.tag': 'file', path_lower: same, rev: 'new' }, { '.tag': 'deleted', path_lower: recreated }
+    ] });
+    if (failNext) return new Response('temporary', { status: 500 });
+    return json({ cursor: 'done', has_more: false, entries: [
+      { '.tag': 'deleted', path_lower: same }, { '.tag': 'file', path_lower: recreated, rev: 'reborn' }
+    ] });
+  } });
+  await assert.rejects(Ultima.dbx.list('start'), /Dropbox error 500/);
+  failNext = false;
+  const out = await Ultima.dbx.list('start');
+  assert.deepEqual(requested, ['start', 'next', 'start', 'next']);
+  assert.equal(out.cursor, 'done');
+  assert.deepEqual(Array.from(out.entries, e => [e.tag, e.path]), [['file', same], ['deleted', recreated], ['deleted', same], ['file', recreated]]);
+});
