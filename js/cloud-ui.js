@@ -93,10 +93,22 @@
      disagrees with the bytes held, or it claims the link's version at a
      different size. An unmarked copy whose size agrees cannot be told
      apart from a correct older download, so it is not marked. Comparing
-     with the cloud is an optional user step (the Download button), never
-     a side effect of opening; offline, a distinguishably uncertain copy
-     opens as held with a notice that its version is uncertain, never
-     claimed as current. Nothing is deleted on suspicion alone. */
+     with the cloud is an optional user step, never a side effect of
+     opening; offline, a distinguishably uncertain copy opens as held with
+     a notice that its version is uncertain, never claimed as current.
+     Nothing is deleted on suspicion alone.
+     B14 rework#5 (Hossam's decision): that optional comparison is
+     READ-ONLY. Pressing it is not consent to replace anything: when any
+     copy of the file is already on this device -- the main copy, a
+     preserved copy, or an entry at the main key that cannot be
+     identified -- the cloud bytes are fetched only to report whether
+     they are the same, different, or of uncertain version. No local
+     copy is overwritten, moved, replaced or deleted, and no new copy is
+     stored. Replacing an existing copy is out of scope entirely. The
+     only storing path left is a genuine first download: no copy of the
+     file on this device at all and the main key empty, rechecked after
+     the fetch so a copy that appeared meanwhile is compared, never
+     overwritten. */
   function headerRecord(r) {
     try {
       var j = JSON.parse(decodeURIComponent(r.headers.get('X-Ultima-File'))), item = valid(j);
@@ -112,30 +124,63 @@
     var digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
     return Array.from(digest).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
   }
-  /* Explicit user download only (never a normal open): before it overwrites
-     the canonical copy, keep an untrusted
-     (unmarked or size-mismatched) existing copy whose bytes differ from the
-     fresh ones: its true version is unknown, so it may be the newest
-     contents. It moves to a content-named preserved key, still listed in
-     Downloaded on this device. Identical bytes need no second copy, and a
-     verified older copy is known-old, so it is replaced as before. */
-  async function preserveUntrusted(c, item, who, freshBlob) {
-    var key = cacheKey(item, who), r = await c.match(key);
-    if (!r) return false;
-    var rec = headerRecord(r);
-    if (!rec || !same(rec.item, item)) return false;
-    var heldBlob = await r.blob();
-    if (rec.verified && rec.item.size === heldBlob.size) return false;
-    if (heldBlob.size === freshBlob.size) {
-      try { if ((await hashBlob(heldBlob)) === (await hashBlob(freshBlob))) return false; } catch (e) { /* cannot prove identical: preserve */ }
+  /* Every copy of this file held for this account, plus whether the main
+     key is occupied by anything at all (even an entry whose header cannot
+     be read or names a different file: those bytes exist and must not be
+     overwritten either). Read-only: this never puts or deletes. */
+  async function deviceCopies(c, item, who) {
+    var prefix = '/__device-files/' + item.provider + '/' + idPart(who) + '/', mainKey = cacheKey(item, who);
+    var keys = await c.keys(), copies = [], mainOccupied = false;
+    for (var i = 0; i < keys.length; i++) {
+      if (keys[i].url === mainKey) mainOccupied = true;
+      if (new URL(keys[i].url).pathname.indexOf(prefix) === -1) continue;
+      var r = await c.match(keys[i]), rec = r && headerRecord(r);
+      if (!rec || !same(rec.item, item)) continue;
+      copies.push({ key: keys[i].url, item: rec.item, verified: rec.verified, response: r });   /* bytes read lazily: only compare needs them all */
     }
-    var suffix;
-    try { suffix = (await hashBlob(heldBlob)).slice(0, 16); }
-    catch (e) { suffix = Array.from(crypto.getRandomValues(new Uint8Array(8))).map(function (b) { return b.toString(16).padStart(2, '0'); }).join(''); }
-    await c.put(key + '-preserved-' + suffix, new Response(heldBlob, {
-      headers: { 'X-Ultima-File': encodeHeader({ provider: rec.item.provider, id: rec.item.id, name: rec.item.name, rev: rec.item.rev, size: heldBlob.size }, false), 'Content-Type': r.headers.get('Content-Type') || 'application/octet-stream' }
-    }));
-    return true;
+    copies.sort(function (a, b) { return (a.key === mainKey ? 0 : 1) - (b.key === mainKey ? 0 : 1) || a.key.localeCompare(b.key); });
+    return { copies: copies, mainOccupied: mainOccupied, mainKey: mainKey };
+  }
+  /* Read-only comparison of the copies already held against freshly fetched
+     cloud bytes. Reports, per copy, same bytes / different bytes / version
+     uncertain (the stored label cannot be trusted, or identity of the
+     bytes could not be proven). Touches nothing on this device. */
+  async function compareCopies(held, cloud) {
+    var lines = [], outcomes = [], cloudHash = null;
+    for (var i = 0; i < held.copies.length; i++) {
+      var copy = held.copies[i], outcome;
+      copy.blob = await copy.response.blob();
+      if (copy.blob.size !== cloud.blob.size) outcome = 'different';
+      else {
+        try {
+          if (cloudHash === null) cloudHash = await hashBlob(cloud.blob);
+          outcome = (await hashBlob(copy.blob)) === cloudHash ? 'same' : 'different';
+        } catch (e) { outcome = 'uncertain'; }
+      }
+      /* Only a copy distinguishable as uncertain-version is called that:
+         its recorded size disagrees with the bytes held, or it claims the
+         cloud version at a different size. A merely unmarked copy whose
+         size agrees is not branded uncertain. */
+      var labelUncertain = copy.item.size !== copy.blob.size || (copy.item.rev === cloud.item.rev && copy.blob.size !== cloud.item.size);
+      outcomes.push(outcome);
+      lines.push(copy.item.name + ', version ' + copy.item.rev + ', ' + copy.blob.size + ' bytes: ' +
+        (outcome === 'same' ? 'identical bytes to the cloud version' :
+         outcome === 'different' ? 'different bytes from the cloud version' :
+         'could not be proven the same as the cloud version, so its version is uncertain') +
+        (labelUncertain && outcome !== 'uncertain' ? '; its stored label does not match the bytes held, so its version label is uncertain' : '') + '.');
+    }
+    if (!held.copies.length) {
+      outcomes.push('uncertain');
+      lines.push('An entry already occupies the main copy slot on this device but cannot be identified as this file, so its version is uncertain.');
+    }
+    var outcome = outcomes.indexOf('different') !== -1 ? 'different' : outcomes.indexOf('uncertain') !== -1 ? 'uncertain' : 'same';
+    return {
+      mode: 'compared', outcome: outcome,
+      message: 'Compared with the cloud version (' + cloud.item.name + ', version ' + cloud.item.rev + ', ' + cloud.blob.size + ' bytes), read-only. ' +
+        lines.join(' ') +
+        ' Nothing on this device was overwritten, moved, replaced or deleted, and the cloud copy was not stored. ' +
+        'Comparing is not a replacement: replacing an existing copy is not done here.'
+    };
   }
   /* A preserved differing copy is listed with its exact device key. The key
      is honoured only inside this account's own download area. */
@@ -153,18 +198,27 @@
     return (await caches.open(CACHE)).match(exactKey(item, who) || cacheKey(item, who));
   }
   function serial(fn) { var next = tail.then(fn, fn); tail = next.catch(function () {}); return next; }
+  /* The optional cloud step. If any copy of this file is already on this
+     device (or the main key is occupied by anything), this is a read-only
+     comparison only: fetch the cloud bytes, report same / different /
+     version uncertain, and store, move, replace and delete nothing.
+     Pressing the button is never consent to replace an existing copy.
+     Storing happens only for a genuine first download -- no copy held
+     and the main key empty -- and that is rechecked inside the serial
+     section after the fetch, so a copy that appeared while fetching is
+     compared against, never overwritten. */
   async function cacheFile(item) {
     var started = epoch, who = account(item.provider);
     if (!('caches' in window)) throw new Error('No device cache');
-    if (!who) { var e = new Error('Connect ' + names[item.provider] + ' to download this file for offline use.'); e.kind = 'auth'; throw e; }
+    if (!who) { var e = new Error('Connect ' + names[item.provider] + ' to compare with or download this file.'); e.kind = 'auth'; throw e; }
     var d = await U.cloudFiles.download(item), encoded = encodeHeader(d.item, true);
     return serial(async function () {
       if (started !== epoch || account(item.provider) !== who) throw new Error('Account changed during download');
-      var c = await caches.open(CACHE);
-      await preserveUntrusted(c, item, who, d.blob);
-      await c.put(cacheKey(item, who), new Response(d.blob, { headers: { 'X-Ultima-File': encoded, 'Content-Type': d.blob.type || 'application/octet-stream' } }));
+      var c = await caches.open(CACHE), held = await deviceCopies(c, item, who);
+      if (held.copies.length || held.mainOccupied) return compareCopies(held, d);
+      await c.put(held.mainKey, new Response(d.blob, { headers: { 'X-Ultima-File': encoded, 'Content-Type': d.blob.type || 'application/octet-stream' } }));
       if (U.store && U.store.persist) U.store.persist();
-      return d.item;
+      return { mode: 'downloaded', item: d.item };
     });
   }
   function delLocal(item) {
@@ -250,7 +304,7 @@
              provider downloads, the main key's bytes are unchanged, and
              every old copy stays in place. No auto delete/replace/move,
              and no cloud comparison as a side effect of opening; that
-             comparison is the optional Download-button step. The copy is
+             comparison is the optional Compare-button step, and that comparison is read-only. The copy is
              presented under its own stored name/version/size, never
              relabelled as the link's version. Only a distinguishably
              uncertain copy (size disagrees with its claimed version) or
@@ -268,7 +322,7 @@
               (uncertain ? 'does not match the size of the version it claims, so its version is uncertain' :
                 'is not the version this link points to (' + item.rev + '), so its version is uncertain as the current version') +
               '. It was opened exactly as held and left in place unchanged; it is not claimed to be the current cloud version. ' +
-              'Use the Download for offline use button when you choose to fetch and compare the current cloud version.';
+              'Use the Compare with cloud (read-only) button when you choose to fetch and compare the current cloud version; comparing never replaces the copy on this device.';
           }
         } else if (localOnly) {
           var gone = new Error('This downloaded copy is no longer on this device.'); gone.kind = 'notfound'; throw gone;
@@ -535,7 +589,7 @@
     var keptNote = preserved.kept ? ' The copy kept on this device is ' + preserved.kept.name + ', version ' +
       preserved.kept.rev + (preserved.kept.unverified ? ' (version unverified: its size does not match the version it claims, so its version is uncertain)' : '') +
       ', ' + preserved.kept.size + ' bytes; it was left in place with the same bytes and not relabelled as the new cloud version.' +
-      ' Opening the file does not download or compare against the cloud; use the Download for offline use button when you choose to fetch the current cloud version.' : '';
+      ' Opening the file does not download or compare against the cloud; use the Compare with cloud (read-only) button when you choose to compare against the current cloud version. Comparing never replaces the copy on this device.' : '';
     if (!preserved.length) return 'No other downloaded copy was deleted.' + keptNote;
     var list = preserved.map(function (p) { return p.name + ', version ' + p.rev + (p.unverified ? ' (version unverified)' : '') + ', ' + p.size + ' bytes'; }).join('; ');
     var one = preserved.length === 1;
@@ -667,32 +721,54 @@
     w.appendChild(dl); w.appendChild(stat); var local = false;
     function show(state) {
       local = state === 'current';
-      /* The Download button stays available even when a copy is held: it is
-         the optional, user-chosen step that fetches/compares the current
-         cloud version. Opening never does that unprompted. */
+      /* The button never promises a replacement. With a copy already on
+         this device it is a read-only comparison; only with no copy at
+         all is it a first download for offline use. Until the device
+         check answers, the label promises neither. cacheFile rechecks
+         after fetching either way, so a stale label can never cause an
+         overwrite. Opening never does any of this unprompted. */
       dl.hidden = false;
+      var action = state === 'cloud' ? 'Download for offline use' :
+        state === 'checking' ? 'Compare with cloud or download for offline use' : 'Compare with cloud (read-only)';
+      dl.title = action; dl.setAttribute('aria-label', action);
+      dl.replaceChildren(branded(state === 'cloud' ? 'dl' : 'cloud'));
       stat.classList.toggle('local', local);
-      var text = local ? 'On this device' : state === 'older' ? 'Older version on this device — version uncertain as current; download to compare with the cloud' : state === 'unverified' ? 'Version unverified on this device — its size does not match its version, so its version is uncertain; download to compare with the cloud' : 'Cloud only';
+      var text = local ? 'On this device' :
+        state === 'older' ? 'Older version on this device — version uncertain as current; compare with the cloud (read-only) when you choose' :
+        state === 'unverified' ? 'Version unverified on this device — its size does not match its version, so its version is uncertain; compare with the cloud (read-only) when you choose' :
+        state === 'held-unknown' ? 'A copy is on this device but cannot be identified, so its version is uncertain; compare with the cloud (read-only) when you choose' :
+        state === 'checking' ? 'Checking this device…' : 'Cloud only';
       stat.title = text; badge.setAttribute('aria-label', text);
-      badge.replaceChildren(branded(state === 'cloud' ? 'cloud' : 'pc'));
+      badge.replaceChildren(branded(state === 'cloud' || state === 'checking' ? 'cloud' : 'pc'));
     }
-    show('cloud');
-    lookup(item).then(async function (r) {
-      if (!r) { show('cloud'); return; }
-      var rec = headerRecord(r), held = rec && rec.item;
-      if (!held || !same(held, item) || held.rev !== item.rev) { show('older'); return; }
-      var heldSize = (await r.blob()).size;
+    async function refreshState() {
+      var who = account(item.provider);
+      if (!who || !('caches' in window) || !(await caches.has(CACHE))) { show('cloud'); return; }
+      var held = await deviceCopies(await caches.open(CACHE), item, who);
+      var main = null;
+      held.copies.forEach(function (copy) { if (copy.key === held.mainKey) main = copy; });
+      if (!main) { show(held.copies.length ? 'older' : held.mainOccupied ? 'held-unknown' : 'cloud'); return; }
+      if (main.item.rev !== item.rev) { show('older'); return; }
       /* Only a distinguishably uncertain copy (size disagrees with the
          version it claims) is marked unverified; a merely unmarked copy
          whose size and version agree is not marked. */
-      show(held.size === heldSize && heldSize === item.size ? 'current' : 'unverified');
-    }).catch(function () {});
+      var mainSize = (await main.response.blob()).size;
+      show(main.item.size === mainSize && mainSize === item.size ? 'current' : 'unverified');
+    }
+    show('checking');
+    refreshState().catch(function () {});
     dl.onclick = function () {
       return busy(dl, async function () {
         w.classList.add('cl-dling');
-        try { await cacheFile(item); show('current'); } catch (e) { show('cloud'); throw e; }
+        try {
+          var result = await cacheFile(item);
+          if (result && result.mode === 'compared') {
+            await refreshState().catch(function () {});
+            await warn('Cloud comparison', result.message);
+          } else show('current');
+        } catch (e) { await refreshState().catch(function () {}); throw e; }
         finally { w.classList.remove('cl-dling'); }
-      }, 'Download did not finish', 'Could not save this download. Check your connection and device space.');
+      }, 'Cloud check did not finish', 'Could not fetch the cloud copy to compare or download. Check your connection and device space. Nothing on this device was replaced.');
     };
     open.onclick = function () {
       open.disabled = true;
@@ -707,6 +783,7 @@
         open.setAttribute('aria-label', 'Open ' + fresh.name);
         rn.setAttribute('aria-label', 'Rename ' + fresh.name);
         rn.title = 'Rename ' + fresh.name;
+        await refreshState().catch(function () {});
         if (renamed) await renamed(fresh);
       }, 'Could not rename file', 'Try again.');
     };
