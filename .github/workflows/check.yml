@@ -60,7 +60,7 @@ jobs:
           set -euo pipefail
           TESTS="$RUNNER_TEMP/ultima-tests"
           mkdir -p "$TESTS/build" "$TESTS/shots"
-          cp build/{ui,data-safety,onedrive-countdown,review-followups,search-regression,repair-ui-only,mobile-home,datetime,graph-a11y,tag-create,item-date-save,startup-shell,signin-firstpaint,cloud-preview,record-outline,modal-focus,quota-conflict,compact-home-render,pdf-viewer,precache-offline,outline-numbering,audio-waiting,multi-provider-status,upload-progress,per-provider-conflict,a13-provider-progress}.playwright.mjs "$TESTS/build/"
+          cp build/{ui,data-safety,onedrive-countdown,review-followups,search-regression,repair-ui-only,mobile-home,datetime,graph-a11y,tag-create,item-date-save,startup-shell,signin-firstpaint,cloud-preview,record-outline,modal-focus,quota-conflict,compact-home-render,pdf-viewer,precache-offline,outline-numbering,audio-waiting,multi-provider-status,upload-progress,per-provider-conflict,a13-provider-progress,a09-merge-deletion}.playwright.mjs "$TESTS/build/"
           cp build/e08-split-{guards,indexeddb-quota}.mjs "$TESTS/build/"
           python3 -m http.server 8901 --bind 127.0.0.1 > "$TESTS/http.log" 2>&1 &
           SERVER=$!
@@ -96,3 +96,4 @@ jobs:
           node "$TESTS/build/upload-progress.playwright.mjs"
           node "$TESTS/build/per-provider-conflict.playwright.mjs"
           node "$TESTS/build/a13-provider-progress.playwright.mjs"
+          node "$TESTS/build/a09-merge-deletion.playwright.mjs"
