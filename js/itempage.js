@@ -344,6 +344,7 @@
     title.value = node.title;
     title.placeholder = 'Untitled';
     title.setAttribute('aria-label', 'Page title');
+    title.dir = 'auto';
     var grow = el('div', null, 'agrow titlegrow');
     grow.setAttribute('data-v', node.title + ' ');
     if (defs.some(function (d) { return d.task; })) {

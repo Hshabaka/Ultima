@@ -27,7 +27,7 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 #pop[hidden]{display:none}
 #pop b{display:block;font-weight:600;word-break:break-word}
 #pop span{display:block;color:var(--muted);margin-top:2px;word-break:break-word}
-#pop button{margin-top:12px;width:100%;height:36px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;cursor:pointer}
+#pop button{margin-top:12px;width:100%;height:44px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;cursor:pointer}
 #pop button:first-child{margin-top:0}
 #pop button:hover{background:var(--hov)}
 #pop #msg{color:var(--err);margin:0 0 4px}
@@ -36,7 +36,7 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 #sets .card{width:100%;max-width:420px;max-height:85vh;max-height:85dvh;overflow:auto;box-sizing:border-box;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px var(--shadow);padding:18px}
 #sets .top{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
 #sets h2{margin:0;font-size:18px;font-weight:600}
-#sets .x{width:36px;height:36px;border-radius:50%;border:0;background:transparent;color:var(--ico);font-size:22px;line-height:1;cursor:pointer}
+#sets .x{width:44px;height:44px;border-radius:50%;border:0;background:transparent;color:var(--ico);font-size:22px;line-height:1;cursor:pointer}
 #sets .x:hover{background:var(--hov)}
 #sets .row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:36px;font-size:15px}
 #sets .row input[type=checkbox]{width:20px;height:20px;margin:0;accent-color:#22c55e}
@@ -119,7 +119,7 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 
 /* View tabs; the filter and "..." buttons sit at the right edge of the same row. */
 .vtabs{display:flex;align-items:center;gap:4px;margin:14px 0 12px;border-bottom:1px solid var(--line)}
-.vtab{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 13px;font-size:13.5px;font-family:inherit;color:var(--muted);background:transparent;border:1px solid transparent;border-bottom:0;border-radius:9px 9px 0 0;cursor:pointer}
+.vtab{display:inline-flex;align-items:center;gap:7px;height:34px;min-height:44px;padding:0 13px;font-size:13.5px;font-family:inherit;color:var(--muted);background:transparent;border:1px solid transparent;border-bottom:0;border-radius:9px 9px 0 0;cursor:pointer}
 .vtab svg{width:14px;height:14px}
 .vtab.sel{color:var(--fg);background:var(--bg);border-color:var(--line);position:relative;top:1px}
 .vtab.add{color:var(--muted);font-size:13px}
@@ -403,7 +403,7 @@ body.kbopen #bbar{display:none}
 .backbtn:hover{background:var(--hov)}
 .delpage:hover{color:var(--err)}
 .pchiprow{display:flex;flex-wrap:wrap;gap:6px;padding:6px 2px 0}
-.addtag{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 9px;border-radius:999px;border:1px dashed var(--line);background:transparent;color:var(--muted);font:inherit;font-size:12.5px;cursor:pointer}
+.addtag{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 9px;border-radius:999px;border:1px dashed var(--line);background:transparent;color:var(--muted);font:inherit;font-size:12.5px;cursor:pointer}
 .addtag svg{width:12px;height:12px}
 .ipbody{max-width:760px;margin:0 auto;padding:0 16px 40px}
 .fields{padding:6px 0 10px}
@@ -738,7 +738,7 @@ textarea.vtxtarea{box-sizing:border-box;min-height:28px;padding:4px 6px}
 #pop .av.off{border-color:var(--red)}
 #pop .mbar{display:flex;align-items:center;gap:8px;padding-top:10px;border-top:1px solid var(--line)}
 #pop .mbar:first-child{padding-top:0;border-top:0}
-#pop .ib{margin:0;width:40px;height:40px;padding:0;display:grid;place-items:center;border-radius:50%;color:var(--ico)}
+#pop .ib{margin:0;width:44px;height:44px;padding:0;display:grid;place-items:center;border-radius:50%;color:var(--ico)}
 #pop .ib svg{width:20px;height:20px}
 #pop .mlast{margin:0 auto 0 0;font-size:12.5px;color:var(--muted)}
 #pop .ib.first{margin-left:auto}
@@ -809,18 +809,19 @@ main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 [dir=rtl] #pathbox .pchev{transform:scaleX(-1)}
 #pathbox.open .pseg{flex:none;max-width:70vw}
 #hright{flex:none;display:flex;align-items:center;gap:8px}
-.rbtn,#bbar .rbtn,#hbar .rbtn{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--chipbg);color:var(--fg);box-shadow:var(--chsh)}
+.rbtn,#bbar .rbtn{width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--chipbg);color:var(--fg);box-shadow:var(--chsh)}
 .rbtn:hover{background:var(--act)}
+#hbar .rbtn{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--chipbg);color:var(--fg);box-shadow:var(--chsh)}
 #hbar .rbtn svg,#bbar .rbtn svg{width:20px;height:20px}
 #hbar #signin{border:2px solid var(--red)}
 /* Keep the space but hide the account state until it has actually been read. */
 #hbar #signin[data-starting]{visibility:hidden}
 #hbar #signin.on{border-color:var(--ring)}
 #hbar #signin.sync{border-color:transparent}
-#hbar #spin{inset:-2px;width:36px;height:36px}
+#hbar #spin{inset:-2px;width:44px;height:44px}
 /* OneDrive uses the normal teal ring for time left, and a distinct warning ring near renewal. */
 #hbar #signin.on.od-timed{border-color:transparent}
-#hbar #od-clock-ring{position:absolute;inset:-2px;width:36px;height:36px;display:none;pointer-events:none}
+#hbar #od-clock-ring{position:absolute;inset:-2px;width:44px;height:44px;display:none;pointer-events:none}
 #hbar #od-clock-ring circle{fill:none;stroke-width:2.5;stroke:var(--ring)}
 #hbar #od-clock-ring .track{opacity:.25}
 #hbar #od-clock-ring .remaining{transform:rotate(-90deg);transform-origin:center}
@@ -1298,9 +1299,9 @@ body:has(#hbar>.tkbar) .tkhead{display:none}
 @media (min-width:900px) and (pointer:fine){
   body{--hh:62px;--desktop-rail:1000px;--desktop-inset:20px}
   #hbar #hright{margin-inline-start:auto;gap:10px}
-  #hbar #hright .rbtn{width:42px;height:42px}
+  #hbar #hright .rbtn{width:44px;height:44px}
   #hbar #hright .rbtn svg{width:22px;height:22px}
-  #hbar #hright :is(#spin,#od-clock-ring){width:42px;height:42px}
+  #hbar #hright :is(#spin,#od-clock-ring){width:44px;height:44px}
   :is(#pop,.alp){right:max(var(--desktop-inset),calc((100% - var(--desktop-rail)) / 2 + var(--desktop-inset)))}
   #hbar:has(>.srchfilters) #pathbox{height:38px;padding-inline:10px;background:var(--fbox)}
   #hbar:has(>.srchfilters) .psearch{font-size:15px}
@@ -1359,3 +1360,16 @@ body:has(#hbar>.tkbar) .tkhead{display:none}
   #hbar:has(>.tkbar) .tkcounts-inline{display:none}
   #hbar:has(>.tkbar) .tkcounts-narrow{display:flex;gap:4px}
 }
+
+/* C16: minimum 24px hit areas for the small row controls, without moving any glyph. */
+.bul::after{content:"";position:absolute;inset:0 -1px}
+.arrowbtn{position:relative}
+.arrowbtn::after{content:"";position:absolute;inset:0 -1px}
+.oline .seldot{position:relative}
+.oline .seldot::after{content:"";position:absolute;inset:0 -1px}
+.cbx{position:relative}
+.cbx::after{content:"";position:absolute;inset:-2px}
+.cx{position:relative}
+.cx::after{content:"";position:absolute;inset:-4px}
+.vx::after{content:"";position:absolute;inset:-4px}
+:is(.bul,.cbx,.arrowbtn,.seldot,.cx,.vx):focus-visible{outline:2px solid var(--focus);outline-offset:1px}

@@ -1085,6 +1085,7 @@
       ta.dataset.id = n.id;
       ta.placeholder = n.a ? 'Untitled' : HINT;
       ta.setAttribute('aria-label', 'Line');
+      ta.dir = 'auto';
       ta.spellcheck = false;
       this.bindText(ta, grow, item);
       grow.appendChild(ta);

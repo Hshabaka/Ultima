@@ -159,7 +159,7 @@
     glow(go, def0.color);
     go.addEventListener('click', function () { U.go('p/' + item.node.id); });
     row.appendChild(go);
-    row.appendChild(el('span', item.node.title || 'Untitled', 'ititle' + (item.node.title ? '' : ' dim')));
+    var it = el('span', item.node.title || 'Untitled', 'ititle' + (item.node.title ? '' : ' dim')); it.dir = 'auto'; row.appendChild(it);
     var dsp = dateSpan(def0, item.vals, 'rdate', item.node);
     if (dsp) row.appendChild(dsp);
 
@@ -504,6 +504,7 @@
     name.className = 'nameinput';
     name.value = def0.name;
     name.setAttribute('aria-label', 'Tag name');
+    name.dir = 'auto';
     name.addEventListener('change', function () {
       var v = name.value.trim();
       if (v && v !== def0.name) editTag(def0.id, function (d) { d.name = v; });
@@ -805,7 +806,7 @@
     hash.appendChild(icon('hash', 'thashico'));
     tr.appendChild(hash);
     var tt = el('div', null, 'ttext');
-    tt.appendChild(el('div', def0.name, 'tname'));
+    var tn = el('div', def0.name, 'tname'); tn.dir = 'auto'; tt.appendChild(tn);
     tt.appendChild(el('div', 'Tag definition', 'tsub'));
     tr.appendChild(tt);
     var cr = el('button', null, 'crnew');
@@ -821,8 +822,9 @@
     def0.views.forEach(function (w) {
       var t = el('button', null, 'vtab' + (w.id === view.id ? ' sel' : ''));
       t.type = 'button';
+      t.setAttribute('aria-label', w.name);
       t.appendChild(icon({ calendar: 'date', cards: 'cards', tiles: 'tiles' }[w.type] || 'list'));
-      t.appendChild(el('span', w.name, 'lbl'));
+      var vl = el('span', w.name, 'lbl'); vl.dir = 'auto'; t.appendChild(vl);
       t.addEventListener('click', function () { st.viewId = w.id; U.refresh(); });
       if (w.id === view.id && def0.views.length > 1) {
         t.classList.add('hasx');
@@ -850,6 +852,7 @@
     });
     var av = el('button', null, 'vtab add');
     av.type = 'button';
+    av.setAttribute('aria-label', 'Add view');
     av.appendChild(icon('plus'));
     av.appendChild(el('span', 'Add view', 'lbl keep'));
     av.addEventListener('click', function () { addView(def0); });
