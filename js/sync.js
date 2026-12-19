@@ -469,7 +469,70 @@
     return report;
   }
 
+  /* Only the Outline picker move to an existing page uses this batch. Title and
+     other fields are read from the fresh record; only parent and order change. */
+  async function moveOutlineNodes(expected, dest, stillHere) {
+    function changed() {
+      var error = new Error('The selected lines or destination changed. Open Move again. No selected lines moved.');
+      error.kind = 'move-stale'; throw error;
+    }
+    if (!/^[\w-]+$/.test(dest) || !expected.length || expected.some(function (n) { return !/^[\w-]+$/.test(n.id); })) changed();
+    var selection = new Set(expected.map(function (n) { return n.id; }));
+    if (selection.size !== expected.length || selection.has(dest)) changed();
+    var moves = await withSyncLock(function () {
+      return store.moveOutlineNodes(function (current) {
+        if (!U.session.signedIn() || U.session.changing || !stillHere()) changed();
+        var nodes = new Map();
+        current.forEach(function (r) {
+          if (r.deleted) return;
+          var n = U.tree.parse(r).node;
+          if (n && r.path.toLowerCase() === U.tree.path(n.id).toLowerCase()) nodes.set(n.id, { n: n, r: r });
+        });
+        function available(entry) { return entry && !entry.n.deleted; }
+        function conflicted(entry) { return entry.r.conflict && Object.keys(entry.r.conflict).length; }
+        function verifyChain(id, blockSelection) {
+          var chain = new Set();
+          for (var next = id; next;) {
+            if (chain.has(next) || chain.size >= 1000 || (blockSelection && selection.has(next))) changed();
+            var entry = nodes.get(next);
+            if (!available(entry)) changed();
+            chain.add(next); next = entry.n.parent;
+          }
+        }
+        var to = nodes.get(dest);
+        verifyChain(dest, true);
+        if (conflicted(to) || to.n.fmt > U.format.FMT || !U.outline.isRealPage(to.n)) changed();
+        var last = null;
+        nodes.forEach(function (entry, id) {
+          if (!selection.has(id) && available(entry) && entry.n.parent === dest) {
+            last = last === null ? entry.n.order : Math.max(last, entry.n.order);
+          }
+        });
+        var result = [], records = [];
+        expected.forEach(function (e) {
+          var entry = nodes.get(e.id);
+          if (!available(entry) || conflicted(entry) || (entry.n.parent || null) !== e.parent || entry.n.order !== e.order || entry.n.tab !== e.tab) changed();
+          verifyChain(entry.n.parent, true);
+          var nextOrder = last === null ? 0 : last + 1;
+          if (!Number.isFinite(nextOrder) || (last !== null && nextOrder <= last)) changed();
+          last = nextOrder;
+          var old = entry.r.content, raw = JSON.parse(old);
+          raw.parent = dest; raw.order = nextOrder;
+          var text = U.format.encode(raw);
+          U.format.assertWritable(entry.r.path, old, text);
+          entry.r.content = text; entry.r.v = (entry.r.v || 0) + 1;
+          records.push(finishRecord(entry.r));
+          result.push({ id: e.id, parent: dest, order: nextOrder });
+        });
+        return { records: records, moves: result };
+      });
+    });
+    if (moves.length) { S.soon(); scheduleCounts(); }
+    return moves;
+  }
+
   U.data = {
+    moveOutlineNodes: moveOutlineNodes,
     mergeImport: mergeImport,
     replaceScope: replaceScope,
     replaceSession: replaceSession,
