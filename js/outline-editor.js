@@ -1915,12 +1915,14 @@
         me.host.insertBefore(status, me.host.firstChild);
       }
     }
+    function unresolvedTitle() { return n._directTitle && (n._directTitle.tail || failures.has(n._directTitle)); }
+    if (unresolvedTitle()) { say('The line was not split. Finish saving or reviewing the title first.'); return; }
     try { tokens = credentialSnapshot(); } catch (e) { say('The line was not split. Check that you are signed in.'); return; }
     clearTimeout(this.timers[id]); delete this.timers[id];
     n._splitting = true; ta.readOnly = true; say('');
     append(async function () {
       try {
-        if (failures.has(id) || n._storedTitle === undefined || credentialSnapshot() !== tokens) throw new Error('Previous edit not saved');
+        if (unresolvedTitle() || failures.has(id) || n._storedTitle === undefined || credentialSnapshot() !== tokens) throw new Error('Previous edit not saved');
         if (Object.keys(source).some(function (key) { return n[key] !== source[key]; })) throw new Error('Line moved');
         var siblings = me.kids(n.parent), index = siblings.findIndex(function (s) { return s.id === id; });
         var next = siblings[index + 1], order = next ? (n.order + next.order) / 2 : n.order + 1;
