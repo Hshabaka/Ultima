@@ -738,11 +738,11 @@
   P.save = function (id, fields) {
     var n = this.nodes[id];
     if (!n) return;
-    var patch = {};
-    if (n._new) { fields = ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'a', 'cloud', 'plain', 'tab']; delete n._new; }
+    var patch = {}, firstWrite = !!n._new;
+    if (firstWrite) { fields = ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'a', 'cloud', 'plain', 'tab']; delete n._new; }
     fields.forEach(function (k) { if (n[k] !== undefined) patch[k] = structuredClone(n[k]); });
     return this.bg(async function () {
-      var saved = await U.tree.patch(id, patch);
+      var saved = await (firstWrite ? U.tree.createFromDraft(id, patch) : U.tree.patch(id, patch));
       if (saved && patch.title !== undefined) {
         n._storedTitle = saved.title;
         if (n.title === saved.title) unsavedSplitText.delete(n);
@@ -1837,7 +1837,8 @@
         if (!target) target = me.newNode(n.parent, n.id, '', n._homeBlock ? { _homeBlock: true } : null);
         var patch = Object.assign({ title: '', parent: target.parent, order: target.order, tab: target.tab, plain: true }, block.fields);
         if (block.media) await U.data.save(block.media.path, block.media.content);
-        await U.tree.patch(target.id, patch);
+        if (target._new) await U.tree.createFromDraft(target.id, patch);
+        else await U.tree.patch(target.id, patch);
         Object.assign(target, patch);
         delete target._new;
       }

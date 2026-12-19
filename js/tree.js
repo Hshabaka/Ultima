@@ -300,12 +300,20 @@
     return U.data.save(nodePath(n.id), encodeNode(n));
   }
 
-  async function changeNode(id, edit, create) {
+  async function changeNode(id, edit, intent) {
     var path = nodePath(id), n;
-    await U.data.change(path, function (text) {
+    await U.data.change(path, function (text, record) {
       var p = text !== null ? parse({ path: path, content: text }) : null;
       if (p && p.problem) throw new Error(p.problem);
-      if (!p && !create) return;
+      if (intent === 'create' && record) {
+        var collision = new Error('This new line could not be saved because that page already exists.');
+        collision.kind = 'node-exists'; throw collision;
+      }
+      if (text === null && intent !== 'create') {
+        if (intent !== 'patch') return;
+        var missing = new Error('This page is no longer available. Reopen the list to continue.');
+        missing.kind = 'node-missing'; throw missing;
+      }
       n = p ? p.node : { id: id, parent: null, title: '', order: 0, deleted: false, cb: 0, t: '', ref: '', url: '', img: '', fl: [], tab: '', _x: {} };
       var patch = edit(n);
       if (!patch) return;
@@ -380,7 +388,10 @@
     },
 
     /* Change only the selected fields in one device-store transaction. */
-    patch: function (id, patch) { return changeNode(id, function () { return patch; }, true); },
+    patch: function (id, patch) { return changeNode(id, function () { return patch; }, 'patch'); },
+
+    /* Initial writes only: no existing page or pending deletion can be overwritten. */
+    createFromDraft: function (id, fields) { return changeNode(id, function () { return fields; }, 'create'); },
 
     /* Reuse an existing blank row only if it still has no content. Read its
        own bytes, tag data and children in the same IndexedDB transaction. */
@@ -404,7 +415,7 @@
     },
 
     /* For edits derived from another screen, verify their precondition against the current node. */
-    change: function (id, edit) { return changeNode(id, edit, false); },
+    change: function (id, edit) { return changeNode(id, edit); },
 
     /* Soft delete id and everything under it. Returns how many nodes were marked,
        so the caller can ask "delete N items?" first via count(). */
