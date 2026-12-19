@@ -905,6 +905,16 @@ main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 .tklist{position:relative}
 .tkpath{display:none}
 .oline:has(>.seldot.on) .tkpath{display:inline}
+/* B27 neutral heading: a mixed-date run is "Scheduled" with its count and a
+   hint, a nested row keeps its path (parent name) visible, and a parent with
+   overdue work inside carries the count. */
+.tk-section{display:flex;align-items:baseline;gap:8px}
+.tk-section-count{color:var(--muted);font-weight:400;letter-spacing:0}
+.tk-section-hint{margin-left:auto;color:var(--muted);font-size:11px;font-weight:400;letter-spacing:0;text-transform:none}
+.tkitem.tk-nested .tkpath{display:inline}
+.tkitem.tk-nested .tktextline{white-space:normal;overflow-wrap:anywhere}
+.tkitem.tk-nested .tktextline>.tkpath+.tkdate::before,.tkitem.tk-nested .tktextline>.tkpath+.tkvalue::before{content:" | ";white-space:pre;color:var(--muted)}
+.tkbadge{display:inline-block;margin-top:4px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;color:var(--err);background:color-mix(in srgb,var(--err) 14%,transparent);border:1px solid color-mix(in srgb,var(--err) 40%,transparent)}
 .tkmeta:not(:has(.tkdate,.tkvalue)){margin-top:0}
 .oline:has(>.seldot.on) .tkmeta{display:block;margin-top:2px;white-space:normal;overflow-wrap:anywhere}
 .oline:has(>.seldot.on) .tkmeta .tvicons{margin-left:7px;vertical-align:middle}

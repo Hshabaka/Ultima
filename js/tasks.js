@@ -128,6 +128,77 @@
     return groups;
   }
 
+  function bucketOf(it) { return it.done ? 'done' : it.state; }
+
+  /* B27 neutral heading: the tree, manual order and hierarchy stay exactly as
+     they are; only the section heading stops claiming one date bucket when a
+     shown tree's open dated tasks span more than one (an overdue child under
+     an upcoming parent, say). Such a run is headed "Scheduled" with a
+     "mixed dates" hint; a run whose trees are all pure keeps its accurate
+     heading. An undated open subtask does not by itself make a dated heading
+     false, but a dated descendant under a "No date" root does, and open work
+     under a completed root is not "Completed". Completed descendants never
+     make an open tree mixed. The count is every shown task in the section,
+     nested ones included. An open overdue task also rolls an "N overdue
+     inside" count up to each shown ancestor that is not itself open-overdue,
+     so the Overdue counter is explained in place even when the parent is
+     folded; a parent the filters removed leaves the child alone, exactly as
+     the Overdue filter shows it today. Display only. */
+  function sectionPlan(rows) {
+    var groups = groupsOf(rows), byId = new Map(rows.map(function (r) { return [r.id, r]; }));
+    var labels = { overdue: 'Overdue', today: 'Today', later: 'Upcoming', nodate: 'No date',
+      done: 'Completed', scheduled: 'Scheduled' };
+    function treeOf(root) {
+      var out = [], seen = new Set(), stack = [root];
+      while (stack.length) {
+        var it = stack.pop();
+        if (seen.has(it.id)) continue;
+        seen.add(it.id); out.push(it);
+        (groups.get(it.id) || []).forEach(function (c) { stack.push(c); });
+      }
+      return out;
+    }
+    function mixed(root, nodes) {
+      var dated = new Set(), open = false;
+      nodes.forEach(function (n) {
+        if (n.done) return;
+        open = true;
+        if (n.state !== 'nodate') dated.add(n.state);
+      });
+      if (root.done) return open;
+      if (dated.size > 1) return true;
+      return root.state === 'nodate' && dated.size > 0;
+    }
+    var sections = [], run = null;
+    (groups.get(null) || []).forEach(function (root) {
+      var bucket = bucketOf(root), nodes = treeOf(root);
+      if (!run || run.bucket !== bucket) {
+        run = { bucket: bucket, mixed: false, count: 0, roots: [] };
+        sections.push(run);
+      }
+      if (mixed(root, nodes)) run.mixed = true;
+      run.count += nodes.length;
+      run.roots.push(root);
+    });
+    var merged = [];
+    sections.forEach(function (s) {
+      var key = s.mixed ? 'scheduled' : s.bucket, last = merged[merged.length - 1];
+      if (last && last.key === key) { last.count += s.count; last.roots = last.roots.concat(s.roots); }
+      else merged.push({ key: key, label: labels[key], mixed: key === 'scheduled', count: s.count, roots: s.roots });
+    });
+    var badge = new Map();
+    rows.forEach(function (r) {
+      if (r.done || r.state !== 'overdue') return;
+      var seen = new Set(), p = r.parent ? byId.get(r.parent) : null;
+      while (p && !seen.has(p.id)) {
+        seen.add(p.id);
+        if (p.done || p.state !== 'overdue') badge.set(p.id, (badge.get(p.id) || 0) + 1);
+        p = p.parent ? byId.get(p.parent) : null;
+      }
+    });
+    return { sections: merged, badge: badge };
+  }
+
   /* Move each selected item across one unselected sibling, keeping group order. */
   function rankStep(group, selected, dir) {
     var rows = group.slice(), set = new Set(selected), changed = false;
@@ -219,7 +290,7 @@
     var openMenu = null;    /* which filter drop list is open: 'status' | 'due' | 'source' */
     var releaseMenuLayer = null;   /* B22: Escape stack entry while a filter list is open */
     var folded = new Set();
-    var byId, visibleGroups, ctx;
+    var byId, visibleGroups, plan, ctx;
     var shownCount = 100;   /* rows drawn at once; Show more adds another page (search caps at 100 too) */
 
     async function reload() {
@@ -414,10 +485,11 @@
       connectorObserver.observe(list);
     }
 
-    function renderRow(it, host, state) {
+    function renderRow(it, host, state, nested) {
       if (state.count >= shownCount) return;
       state.count++;
-      var item = el('div', null, 'oitem tkitem'); item.dataset.id = it.id;
+      /* B27: a nested row keeps its path (parent name included) visible. */
+      var item = el('div', null, 'oitem tkitem' + (nested ? ' tk-nested' : '')); item.dataset.id = it.id;
       var row = el('div', null, 'oline');
       var kids = visibleGroups.get(it.id) || [], shut = folded.has(it.id);
       var arrow = el('button', null, 'arrowbtn' + (kids.length ? '' : ' none'));
@@ -471,11 +543,14 @@
         });
         meta.appendChild(icons);
       }
-      main.appendChild(meta); row.appendChild(main); row.appendChild(U.select.dot(it.id));
+      main.appendChild(meta);
+      var overdueInside = plan.badge.get(it.id);
+      if (overdueInside) main.appendChild(el('span', overdueInside + ' overdue inside', 'tkbadge'));
+      row.appendChild(main); row.appendChild(U.select.dot(it.id));
       item.appendChild(row); host.appendChild(item);
       if (kids.length && !shut) {
         var nest = el('div', null, 'ochildren tknest'); item.appendChild(nest);
-        kids.forEach(function (child) { renderRow(child, nest, state); });
+        kids.forEach(function (child) { renderRow(child, nest, state, true); });
       }
     }
     function draw() {
@@ -492,25 +567,25 @@
       var rows = items.filter(shown);
       byId = new Map(items.map(function (it) { return [it.id, it]; }));
       visibleGroups = groupsOf(rows);
+      plan = sectionPlan(rows);
       ctx.tree = tree; ctx.nodes = tree.nodes; ctx.defList = defs;
       note.hidden = rows.length > 0;
       note.textContent = rows.length ? '' : items.length ? 'Nothing matches these filters.'
         : 'No tasks yet. Lines with a checkbox, a task tag or a reminder date gather here.';
       list.textContent = '';
       var state = { count: 0 };
-      /* Label runs in the existing order; never reshuffle manual ranks or separate a child from its parent. */
-      var labels = { overdue: 'Overdue', today: 'Today', later: 'Upcoming', nodate: 'No date', done: 'Completed' };
-      var lastState = '';
-      (visibleGroups.get(null) || []).forEach(function (it) {
+      /* B27: label runs in the existing order; never reshuffle manual ranks
+         or separate a child from its parent. A mixed-date run is headed
+         "Scheduled" instead of claiming one bucket. */
+      plan.sections.forEach(function (s) {
         if (state.count >= shownCount) return;
-        var currentState = it.done ? 'done' : it.state;
-        if (currentState !== lastState) {
-          lastState = currentState;
-          var section = el('h2', labels[currentState], 'tk-section');
-          section.dataset.state = currentState;
-          list.appendChild(section);
-        }
-        renderRow(it, list, state);
+        var section = el('h2', null, 'tk-section');
+        section.dataset.state = s.key;
+        section.appendChild(el('span', s.label));
+        section.appendChild(el('span', String(s.count), 'tk-section-count'));
+        if (s.mixed) section.appendChild(el('span', 'mixed dates', 'tk-section-hint'));
+        list.appendChild(section);
+        s.roots.forEach(function (it) { renderRow(it, list, state); });
       });
       if (state.count === shownCount && rows.length > shownCount) {
         var more = el('button', 'Show more', 'rbtn sm tkmore'); more.type = 'button';
@@ -538,6 +613,6 @@
     placeBar(); draw();
   }
 
-  U.tasksHub = { build: build, buildFrom: buildFrom, leave: leave, groupsOf: groupsOf, rankStep: rankStep, menuToggle: menuToggle };
+  U.tasksHub = { build: build, buildFrom: buildFrom, leave: leave, groupsOf: groupsOf, sectionPlan: sectionPlan, rankStep: rankStep, menuToggle: menuToggle };
   U.register({ id: 'tasks', title: 'Tasks', parent: 'home', render: render });
 })();

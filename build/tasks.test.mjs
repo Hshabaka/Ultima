@@ -109,3 +109,97 @@ test('hub order sorts within a group, after done and due state', () => {
   /* moved tasks keep hub order ahead of never-moved ones; completed still last */
   assert.equal(out.map(x => x.id).join(','), 'moved-early,moved-late,plain-early,done-moved');
 });
+
+/* B27 neutral heading (option A): same tree and order, the heading stops
+   claiming one bucket for a mixed-date tree. Rows are given in the order
+   buildFrom sorts them (done last, then overdue/today/later/nodate). */
+const row = (id, state, extra = {}) => ({ id, parent: null, state, done: false, tk: null, ...extra });
+const planOf = rows => hub().sectionPlan(rows);
+const shape = plan => JSON.parse(JSON.stringify(plan.sections.map(s => [s.key, s.label, s.count, s.roots.map(r => r.id).join(',')])));
+
+test('B27: overdue child under an upcoming parent heads the run Scheduled, tree unchanged', () => {
+  const rows = [
+    row('child', 'overdue', { parent: 'parent' }),
+    row('bill', 'today'),
+    row('parent', 'later'),
+    row('call', 'later')
+  ];
+  const plan = planOf(rows);
+  assert.deepEqual(shape(plan), [
+    ['today', 'Today', 1, 'bill'],
+    ['scheduled', 'Scheduled', 3, 'parent,call']   /* count includes the nested child */
+  ]);
+  assert.equal(plan.sections[1].mixed, true);
+  assert.equal(plan.badge.get('parent'), 1);
+  assert.equal(plan.badge.has('child'), false);
+  /* the child stays nested under its parent, in place */
+  assert.equal(hub().groupsOf(rows).get('parent')[0].id, 'child');
+  assert.equal(hub().groupsOf(rows).get(null).map(r => r.id).join(','), 'bill,parent,call');
+});
+
+test('B27: pure upcoming and pure overdue trees keep their accurate headings, no badge', () => {
+  const rows = [
+    row('o-parent', 'overdue'), row('o-child', 'overdue', { parent: 'o-parent' }),
+    row('u-parent', 'later'), row('u-child', 'later', { parent: 'u-parent' })
+  ];
+  const plan = planOf(rows);
+  assert.deepEqual(shape(plan), [
+    ['overdue', 'Overdue', 2, 'o-parent'],
+    ['later', 'Upcoming', 2, 'u-parent']
+  ]);
+  assert.equal(plan.badge.size, 0);
+});
+
+test('B27: today parent with overdue child, and dated child under a no-date root, are Scheduled', () => {
+  assert.deepEqual(shape(planOf([
+    row('c', 'overdue', { parent: 'p' }), row('p', 'today')
+  ])), [['scheduled', 'Scheduled', 2, 'p']]);
+  assert.deepEqual(shape(planOf([
+    row('p', 'nodate'), row('c', 'later', { parent: 'p' })
+  ])), [['scheduled', 'Scheduled', 2, 'p']]);
+  /* an undated open subtask alone does not make a dated heading false */
+  assert.deepEqual(shape(planOf([
+    row('p', 'later'), row('c', 'nodate', { parent: 'p' })
+  ])), [['later', 'Upcoming', 2, 'p']]);
+});
+
+test('B27: completed descendants never mix an open tree; open work under a completed root is not Completed', () => {
+  const open = planOf([
+    row('p', 'later'), row('c', 'overdue', { parent: 'p', done: true })
+  ]);
+  assert.deepEqual(shape(open), [['later', 'Upcoming', 2, 'p']]);
+  assert.equal(open.badge.size, 0);
+  const doneRoot = planOf([
+    row('c', 'overdue', { parent: 'p' }), row('p', 'later', { done: true })
+  ]);
+  assert.deepEqual(shape(doneRoot), [['scheduled', 'Scheduled', 2, 'p']]);
+  assert.equal(doneRoot.badge.get('p'), 1);
+  assert.deepEqual(shape(planOf([
+    row('p', 'later', { done: true }), row('c', 'today', { parent: 'p', done: true })
+  ])), [['done', 'Completed', 2, 'p']]);
+});
+
+test('B27: overdue badge rolls up to non-overdue ancestors; the Overdue filter view is unchanged', () => {
+  const rows = [
+    row('c1', 'overdue', { parent: 'mid' }), row('c2', 'overdue', { parent: 'mid' }),
+    row('mid', 'today', { parent: 'top' }), row('top', 'later')
+  ];
+  const plan = planOf(rows);
+  assert.equal(plan.badge.get('mid'), 2);
+  assert.equal(plan.badge.get('top'), 2);
+  assert.equal(plan.badge.has('c1'), false);
+  /* Overdue filter: the child alone, Overdue heading, no badge, no parent */
+  const filtered = planOf([row('c1', 'overdue', { parent: 'mid' })]);
+  assert.deepEqual(shape(filtered), [['overdue', 'Overdue', 1, 'c1']]);
+  assert.equal(filtered.badge.size, 0);
+});
+
+test('B27: a nested task carries its parent name in its path', () => {
+  const nodes = [
+    node('parent', { title: 'Renew car license', cb: 1 }),
+    node('child', { title: 'Book inspection appointment', parent: 'parent', cb: 1 })
+  ];
+  const out = hub().buildFrom(treeOf(nodes), [], {}, tabs);
+  const child = out.find(x => x.id === 'child');
+  assert.deepEqual(JSON.parse(JSON.stringify(child.path)), ['Renew car license']);
+});
