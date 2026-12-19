@@ -255,3 +255,44 @@ test('Use-store keeps my losing copy; Use-mine keeps theirs; restore is itself u
   assert.equal(backups[0].kept, 'replaced');
   assert.equal(backups[0].content, b.mine);
 });
+
+test('A14: a single failed upload does not strand five healthy files, and remains pending', async () => {
+  let fail = true;
+  const items = Array.from({length:6}, (_,i)=>rec(i+1,{v:2,dirty:true}));
+  const bad = items[0].path;
+  const {U, files, calls} = makeSync({records:items, api:{upload:async path=>{
+    if (fail && path===bad) throw Object.assign(new Error('Synthetic first-file server error'),{kind:'server'});
+    return {rev:'upload-' + path};
+  }}});
+  await U.sync.run();
+  assert.equal(calls.upload[0],bad);
+  assert.deepEqual(calls.upload.slice().sort(),items.map(x=>x.path).sort());
+  assert.ok(files.get(bad).dirty);
+  for (const x of items.slice(1)) assert.equal(files.get(x.path).dirty,false);
+  assert.equal(U.sync.status.phase,'error');
+  assert.equal(U.sync.status.waiting,1);
+  assert.equal(U.sync.status.fileErrors[0].path,bad);
+  assert.equal(U.sync.status.fileErrors[0].kind,'server');
+  assert.equal(U.sync.status.fileErrors[0].provider,'dbx');
+  fail = false;
+  calls.upload.length = 0;
+  await U.sync.run();
+  assert.deepEqual(calls.upload,[bad]);
+  assert.equal(U.sync.status.waiting,0);
+  assert.equal(U.sync.status.fileErrors.length,0);
+});
+
+test('A14: auth, network and limit errors stop queuing uploads to that provider', async () => {
+  for (const kind of ['auth','network','limit','scope']) {
+    const items = Array.from({length:6},(_,i)=>rec(i+1,{v:2,dirty:true}));
+    const {U,files,calls}=makeSync({records:items,api:{upload:async path=>{
+      if (path===items[0].path) throw Object.assign(new Error('Synthetic provider outage'),{kind});
+      return {rev:'upload-' + path};
+    }}});
+    await U.sync.run();
+    assert.equal(calls.upload.length,4,kind + ' permits only started attempts');
+    assert.ok(files.get(items[4].path).dirty);
+    assert.ok(files.get(items[5].path).dirty);
+    assert.equal(U.sync.status.kind,kind);
+  }
+});
