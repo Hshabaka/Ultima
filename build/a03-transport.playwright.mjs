@@ -84,8 +84,8 @@ try{
    const p=await ctx.newPage();await p.goto(base.href);await p.locator('#signin.on').waitFor();
    await p.evaluate(async id=>{
     const U=Ultima;await U.store.setMeta('account.'+id,{id:'mock-id',email:'sample@example.test'});
-    await U.tree.patch('root',{title:'Disposable audio page',deleted:true,dt:123,a:{dur:1}});
-    await U.tree.patch('child',{title:'Disposable child',parent:'root',deleted:true,dt:123});
+    await U.tree.createFromDraft('root',{title:'Disposable audio page',deleted:true,dt:123,a:{dur:1}});
+    await U.tree.createFromDraft('child',{title:'Disposable child',parent:'root',deleted:true,dt:123});
     for(const id0 of ['root','child'])await U.store.mutateFile('/nodes/'+id0+'.json',r=>{r.revs[id]='base';r.sv[id]=r.v;return r;});
     window.reviewRealRecordingPurge=U.audio.reviewPurge;window.removeRealRecordingPurge=U.audio.removeReviewedPurge;
     U.audio.reviewPurge=async id=>({id});
@@ -124,7 +124,7 @@ try{
   assert.equal(await first.evaluate(async()=>(await Ultima.data.importedAudio()).filter(x=>x.nid==='voice').length),1);
   console.log(`${target}: transport refused an audio version changed at commit, retained the waiting copy, then a fresh reviewed synthetic action removed only its exact revision. Separate backup copy kept.`);
   for(const p of [first,second])await p.evaluate(async()=>{
-    await Ultima.tree.patch('race',{title:'Create-only battle fixture',deleted:true,dt:456,a:{dur:1}});
+    await Ultima.tree.createFromDraft('race',{title:'Create-only battle fixture',deleted:true,dt:456,a:{dur:1}});
     await Ultima.store.mutateFile('/nodes/race.json',r=>{const provider=Ultima.session.active()[0].id;r.revs[provider]='base';return r;});
   });
   barrierOn=true;

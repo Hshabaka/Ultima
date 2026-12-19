@@ -13,7 +13,7 @@ try {
    await p.evaluate(async ({kind,data})=>{const U=Ultima, id='proof';
     if(kind==='legacy-ambiguous')await U.store.addQueue({nid:id,data});
     else if(kind!=='plain-local'){await U.audio.save(id,data,true);await U.audio.idle();}
-    await U.tree.patch(id,{title:'Synthetic playback',a:kind==='plain-local'?null:{dur:1}});await U.tree.remove(id);
+    await U.tree.createFromDraft(id,{title:'Synthetic playback',a:kind==='plain-local'?null:{dur:1}});await U.tree.remove(id);
    },{kind,data});
    if(kind.startsWith('attempted') || kind.startsWith('previously')){
      await c.setOffline(false);

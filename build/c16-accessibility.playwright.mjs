@@ -46,9 +46,9 @@ async function boot(width, height, touch) {
   await page.locator('#signin.on').waitFor();
   await page.evaluate(async () => {
     await Ultima.tags.create({ name: 'Tasks', task: true });
-    await Ultima.tree.patch('c16-task', { title: 'Project', cb: 1 });
-    await Ultima.tree.patch('c16-child', { title: 'مشروع Ultima — خطة 2026', parent: 'c16-task', cb: 1 });
-    await Ultima.tree.patch('c16-grand', { title: 'Call أحمد at 09:30', parent: 'c16-child' });
+    await Ultima.tree.createFromDraft('c16-task', { title: 'Project', cb: 1 });
+    await Ultima.tree.createFromDraft('c16-child', { title: 'مشروع Ultima — خطة 2026', parent: 'c16-task', cb: 1 });
+    await Ultima.tree.createFromDraft('c16-grand', { title: 'Call أحمد at 09:30', parent: 'c16-child' });
   });
   await page.goto(new URL('#/p/c16-task', base).href);
   await page.locator('.oline .cbx').first().waitFor();

@@ -85,7 +85,7 @@ try{
    assert.equal(await p.evaluate(()=>typeof Ultima.audio.remove),'undefined','the unused legacy no-readback deletion helper must not be callable');
    await p.evaluate(async id=>{
     const U=Ultima;await U.store.setMeta('account.'+id,{id:'mock-id',email:'sample@example.test'});
-    await U.tree.patch('voice',{title:'Disposable B16 audio page',deleted:true,dt:123,a:{dur:1}});
+    await U.tree.createFromDraft('voice',{title:'Disposable B16 audio page',deleted:true,dt:123,a:{dur:1}});
     await U.store.mutateFile('/nodes/voice.json',r=>{r.revs[id]='base';r.sv[id]=r.v;return r;});
     U.audio.flush=()=>Promise.resolve();U.runSync=()=>Promise.resolve();
     await U.store.addQueue({nid:'voice',data:'data:audio/webm;base64,AQID'});

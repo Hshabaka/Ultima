@@ -21,7 +21,7 @@ try {
    if(window.failFirst&&path==='/nodes/upload-local-0.json')throw Object.assign(new Error('Synthetic file server failure'),{kind:'server'});
    window.uploaded.push(path);return{rev:'r-'+path};
   };
-  for(let i=0;i<6;i++)await U.tree.patch('upload-local-'+i,{title:'Synthetic '+i});
+  for(let i=0;i<6;i++)await U.tree.createFromDraft('upload-local-'+i,{title:'Synthetic '+i});
  });
  const snapshot=()=>p.evaluate(async()=>{
   const U=Ultima;await U.sync.run();

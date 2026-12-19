@@ -9,7 +9,7 @@ try{
  const a=await c.newPage(),q=await c.newPage(), go=(p,h)=>p.goto(new URL(h,base).href);
  a.setDefaultTimeout(7000);q.setDefaultTimeout(7000);
  await go(a,'');await a.locator('#signin.on').waitFor();
- await a.evaluate(async()=>Ultima.tree.patch('add-note',{title:'Original demo title',fl:[{id:'old',name:'Old field',type:'text',value:'Original value'}]}));
+ await a.evaluate(async()=>Ultima.tree.createFromDraft('add-note',{title:'Original demo title',fl:[{id:'old',name:'Old field',type:'text',value:'Original value'}]}));
  await go(q,'#/h/nd');const row=q.locator('.oitem[data-id="add-note"]');const title=row.getByRole('textbox',{name:'Line',exact:true});assert.equal(await title.inputValue(),'Original demo title');
  await a.evaluate(()=>Ultima.tree.change('add-note',n=>({title:'Later demo title',fl:n.fl.map(f=>({...f,value:'Later field value'}))})));
  assert.equal(await title.inputValue(),'Original demo title');
@@ -19,7 +19,7 @@ try{
  console.log(JSON.stringify(actual));
  assert.deepEqual(actual,process.env.EXPECT_OLD?{title:'Original demo title',first:'Original value',fieldCount:2}:{title:'Later demo title',first:'Later field value',fieldCount:2});
  if(!process.env.EXPECT_OLD){
-  await a.evaluate(async()=>{for(const n of ['append-own','append-overlap','append-cancel'])await Ultima.tree.patch(n,{title:'Starting title',fl:n==='append-cancel'?[{id:'prior',name:'Earlier field',type:'text',value:'Earlier value'}]:[]});});
+  await a.evaluate(async()=>{for(const n of ['append-own','append-overlap','append-cancel'])await Ultima.tree.createFromDraft(n,{title:'Starting title',fl:n==='append-cancel'?[{id:'prior',name:'Earlier field',type:'text',value:'Earlier value'}]:[]});});
   await q.reload();
   const line=id=>q.locator('.oitem[data-id="'+id+'"]').getByRole('textbox',{name:'Line',exact:true});
   await line('append-own').fill('Intended title /');await q.getByRole('option',{name:'Text',exact:true}).click();

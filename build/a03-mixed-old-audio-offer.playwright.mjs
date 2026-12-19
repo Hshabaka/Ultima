@@ -13,7 +13,7 @@ try {
  await n.evaluate(async()=>{window.onlineEvents=0;window.addEventListener('online',()=>window.onlineEvents++);const U=Ultima;window.markerReads=0;for(const id of ['dbx','od']){const R=U.session.get(id);R.auth.identity=()=>({email:id+'@fixture.test'});await U.store.setMeta('account.'+id,{email:id+'@fixture.test'});R.api.meta=async()=>{window.markerReads++;throw Object.assign(new Error('synthetic offline'),{kind:'network'});};}});
  await c.setOffline(true);
  const data='data:audio/webm;base64,YXRl';
- await n.evaluate(async data=>{const U=Ultima;await U.audio.save('a03-old-offer',data,true);await U.audio.idle();await U.tree.patch('a03-old-offer',{title:'Older tab offer',a:{dur:1}});await U.tree.remove('a03-old-offer');},data);
+ await n.evaluate(async data=>{const U=Ultima;await U.audio.save('a03-old-offer',data,true);await U.audio.idle();await U.tree.createFromDraft('a03-old-offer',{title:'Older tab offer',a:{dur:1}});await U.tree.remove('a03-old-offer');},data);
  const read=async()=>n.evaluate(async()=>{const U=Ultima, row=await U.store.get('/nodes/a03-old-offer.json');return {deleted:JSON.parse(row.content).deleted,queue:(await U.store.queueAll()).map(x=>[x.nid,x.neverOffered,x.data])};});
  const holding=await read();assert.deepEqual(holding,{deleted:true,queue:[['a03-old-offer',1,data]]});
  const frozen=process.env.FROZEN==='1', cdp=frozen?await c.newCDPSession(n):null;

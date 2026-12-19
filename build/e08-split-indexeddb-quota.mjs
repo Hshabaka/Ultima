@@ -9,8 +9,8 @@ try {
  await ctx.addInitScript(()=>{localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');localStorage.setItem('ultima.od.token',JSON.stringify({access:'synthetic',exp:Date.now()+3600000}));});
  const p=await ctx.newPage();await p.goto(base.href);await p.locator('#signin.on').waitFor();
  await p.evaluate(async()=>{
-  await Ultima.tree.patch('e08-split-root',{title:'Local split example'});
-  await Ultima.tree.patch('e08-split-row',{title:'Keep both fragments',parent:'e08-split-root',t:'ol',plain:true});
+  await Ultima.tree.createFromDraft('e08-split-root',{title:'Local split example'});
+  await Ultima.tree.createFromDraft('e08-split-row',{title:'Keep both fragments',parent:'e08-split-root',t:'ol',plain:true});
  });
  await p.goto(new URL('#/p/e08-split-root',base).href);
  const line=p.locator('.oitem[data-id="e08-split-row"] textarea');await line.waitFor();

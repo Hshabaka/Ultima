@@ -53,8 +53,8 @@ try {
   await page.goto(base.href);
   await page.locator('#signin.on').waitFor();
   await page.evaluate(async () => {
-    await Ultima.tree.patch('b18-page', { title: 'B18 synthetic page', order: 0 });
-    await Ultima.tree.patch('b18-line', { title: 'Voice note line', parent: 'b18-page', order: 0 });
+    await Ultima.tree.createFromDraft('b18-page', { title: 'B18 synthetic page', order: 0 });
+    await Ultima.tree.createFromDraft('b18-line', { title: 'Voice note line', parent: 'b18-page', order: 0 });
     window.__noReload = 'alive';
   });
   await page.goto(new URL('#/p/b18-page', base).href);

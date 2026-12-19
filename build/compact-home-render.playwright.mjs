@@ -23,8 +23,8 @@ try {
       await go.waitFor();
       await page.evaluate(async () => {
         await Ultima.data.save('/home-tabs.json', JSON.stringify({v:1,tabs:[{id:'nd',name:'Not defined',icon:'hash',order:0},{id:'work',name:'Work',icon:'list',order:1}]}));
-        for (let i = 0; i < 41; i++) await Ultima.tree.patch('c01-default-' + i, { title: 'Default row ' + i, order: i });
-        for (let i = 0; i < 9; i++) await Ultima.tree.patch('c01-work-' + i, { title: 'Work row ' + i, order: i, tab: 'work' });
+        for (let i = 0; i < 41; i++) await Ultima.tree.createFromDraft('c01-default-' + i, { title: 'Default row ' + i, order: i });
+        for (let i = 0; i < 9; i++) await Ultima.tree.createFromDraft('c01-work-' + i, { title: 'Work row ' + i, order: i, tab: 'work' });
       });
       await page.reload();
       await go.waitFor();

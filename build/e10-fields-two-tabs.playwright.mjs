@@ -11,7 +11,7 @@ try {
  await go(a,'');await a.locator('#signin.on').waitFor();
  const defs=await a.evaluate(async()=>{
   const U=Ultima,n='matrix-note';
-  await U.tree.patch(n,{title:'مسودة المشروع v2',fl:[{id:'status',name:'الحالة',type:'text',value:'في الانتظار'},{id:'who',name:'المسؤول',type:'text',value:'غير محدد'}]});
+  await U.tree.createFromDraft(n,{title:'مسودة المشروع v2',fl:[{id:'status',name:'الحالة',type:'text',value:'في الانتظار'},{id:'who',name:'المسؤول',type:'text',value:'غير محدد'}]});
   const d=await U.tags.create({name:'حالة الفريق'}), q=await U.tags.create({name:'مرحلة التسليم'});
   await U.tags.update(d.id,{fields:[{id:'memo',name:'ملاحظة A',type:'text'},{id:'memo2',name:'ملاحظة B',type:'text'}]});
   for(const id of [d.id,q.id])await U.tags.tag(n,id);

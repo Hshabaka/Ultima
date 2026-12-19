@@ -68,11 +68,11 @@ try {
   assert.equal(p.url(),base.href,'downloading does not open or navigate to the HTML');
   await shot('downloads');
   await p.keyboard.press('Escape');
-  await p.evaluate(()=>Ultima.tree.patch('demobin',{title:'Reference source'}));
+  await p.evaluate(()=>Ultima.tree.createFromDraft('demobin',{title:'Reference source'}));
   await p.evaluate(async()=>{
    const U=Ultima,d=await U.tags.create({name:'Follow-up'});
    await U.tags.update(d.id,{fields:[{id:'morning',name:'Morning',type:'date'},{id:'later',name:'Afternoon',type:'date'}]});
-   await U.tree.patch('reminder',{title:'Demo reminders'});await U.tags.tag('reminder',d.id);
+   await U.tree.createFromDraft('reminder',{title:'Demo reminders'});await U.tags.tag('reminder',d.id);
    await U.tags.setValue('reminder',d.id,'morning','2026-12-14T09:00');await U.tags.setValue('reminder',d.id,'morning~r','at');await U.tags.setValue('reminder',d.id,'morning~p','1:day');
    await U.tags.setValue('reminder',d.id,'later','2026-12-14T13:00');await U.tags.setValue('reminder',d.id,'later~r','at');
    await U.alerts.refresh();
@@ -94,7 +94,7 @@ try {
   console.log(`PASS ${width}: Zoom ${width===390?'outside touch':'Escape'} releases the page and keeps 110%.`);
   const home=async(name, include=true)=>p.evaluate(([name,include])=>Ultima.data.save('/home-tabs.json',JSON.stringify({v:1,tabs:[{id:'nd',name:'Not defined',order:0},...(include?[{id:'stable',name,order:1}]:[])]})),[name,include]);
   await home('Work');
-  await p.evaluate(async()=>{await Ultima.tree.patch('stabletask',{title:'Task in selected tab',cb:1,tab:'stable'});await Ultima.tree.patch('other-task',{title:'Task elsewhere',cb:1});});
+  await p.evaluate(async()=>{await Ultima.tree.createFromDraft('stabletask',{title:'Task in selected tab',cb:1,tab:'stable'});await Ultima.tree.createFromDraft('other-task',{title:'Task elsewhere',cb:1});});
   await p.goto(base.href+'#/tasks'); await bt('From: Everywhere').click(); await p.getByRole('option',{name:/^Work/}).click();
   await p.getByText('Task in selected tab',{exact:true}).waitFor(); assert.equal(await p.getByText('Task elsewhere',{exact:true}).count(),0);
   await home('Renamed work');await p.reload();await visible('From: Renamed work');
@@ -104,9 +104,9 @@ try {
   await visible('From: Everywhere');await p.getByText('Task elsewhere',{exact:true}).waitFor();await p.getByText('Task in selected tab',{exact:true}).waitFor();
   console.log(`PASS ${width}: stable Tasks source survives rename; Everywhere and deleted-source fallback match results.`);
   await p.evaluate(async()=>{
-   await Ultima.tree.patch('graphtarget',{title:'Reference target'});
-   await Ultima.tree.patch('reference-demo',{title:'Demo reference',parent:'demobin',t:'ref',ref:'graphtarget'});
-   await Ultima.tree.patch('completed-demo',{title:'Completed demo',cb:2});
+   await Ultima.tree.createFromDraft('graphtarget',{title:'Reference target'});
+   await Ultima.tree.createFromDraft('reference-demo',{title:'Demo reference',parent:'demobin',t:'ref',ref:'graphtarget'});
+   await Ultima.tree.createFromDraft('completed-demo',{title:'Completed demo',cb:2});
    const stroke=CanvasRenderingContext2D.prototype.stroke;
    const clear=CanvasRenderingContext2D.prototype.clearRect;
    window.graphStrokes={parent:0,link:0,tag:0};

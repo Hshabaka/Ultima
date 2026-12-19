@@ -9,8 +9,8 @@ try {
   const a=await ctx.newPage();await a.goto(base.href);
   await a.evaluate(async()=>{
    localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');localStorage.setItem('ultima.od.token',JSON.stringify({access:'synthetic',exp:Date.now()+3600000}));
-   await Ultima.tree.patch('split-guard-parent',{title:'Local example'});
-   await Ultima.tree.patch('split-guard-line',{title:'Original whole title',parent:'split-guard-parent',t:'ol',plain:true});
+   await Ultima.tree.createFromDraft('split-guard-parent',{title:'Local example'});
+   await Ultima.tree.createFromDraft('split-guard-line',{title:'Original whole title',parent:'split-guard-parent',t:'ol',plain:true});
   });
   const url=new URL('#/p/split-guard-parent',base).href;
   await a.goto(url);await a.reload();

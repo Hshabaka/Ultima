@@ -13,7 +13,7 @@ async function exercise([item,verb],scenario){
   for(const p of [add,edit]){p.setDefaultTimeout(8500);p.on('pageerror',e=>errors.push(e.message));}
   const explicit=scenario!=='keep-current', contested=scenario.startsWith('review'), tag=item==='Work fixture';
   await edit.goto(base.href);await edit.locator('#signin.on').waitFor();
-  await edit.evaluate(async()=>{await Ultima.tree.patch('style-fixture',{title:'Earlier demo title',order:1});await Ultima.tags.create({name:'Work fixture'});await Ultima.tags.tag('style-fixture',(await Ultima.tags.create({name:'Retained fixture'})).id);});
+  await edit.evaluate(async()=>{await Ultima.tree.createFromDraft('style-fixture',{title:'Earlier demo title',order:1});await Ultima.tags.create({name:'Work fixture'});await Ultima.tags.tag('style-fixture',(await Ultima.tags.create({name:'Retained fixture'})).id);});
   await add.goto(new URL('#/h/nd',base).href);await edit.goto(new URL('#/p/style-fixture',base).href);
   const title=add.locator('.oitem[data-id="style-fixture"] textarea.ltxt'),pageTitle=edit.getByRole('textbox',{name:'Page title'});
   const read=()=>edit.evaluate(async()=>{const U=Ultima,n=(await U.tree.load()).get('style-fixture'),d=await U.tags.dataOf('style-fixture');return {title:n.title,t:n.t,cb:n.cb,tags:d.tags.length,v:(await U.store.get('/nodes/style-fixture.json')).v};});
@@ -57,7 +57,7 @@ async function literalHash(mode){
   await c.route('**/*',r=>new URL(r.request().url()).origin===base.origin&&r.request().method()==='GET'?r.continue():r.abort());
   await c.addInitScript(()=>{localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.od.token',JSON.stringify({access:'synthetic',exp:Date.now()+3600000}));});
   const p=await c.newPage();p.setDefaultTimeout(8500);await p.goto(base.href);await p.locator('#signin.on').waitFor();
-  await p.evaluate(async()=>{await Ultima.tree.patch('literal-hash',{title:'Before',order:1});await Ultima.tags.create({name:'Existing tag'});});
+  await p.evaluate(async()=>{await Ultima.tree.createFromDraft('literal-hash',{title:'Before',order:1});await Ultima.tags.create({name:'Existing tag'});});
   await p.goto(new URL('#/h/nd',base).href);
   const t=p.locator('.oitem[data-id=literal-hash] textarea.ltxt');await t.fill('Before #nonmatching');await p.getByRole('listbox',{name:'Super tags'}).waitFor();
   if(mode==='Escape')await t.press('Escape');

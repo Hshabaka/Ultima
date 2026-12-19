@@ -19,7 +19,7 @@ try {
    api.list=async()=>({entries:[],cursor:'synthetic-'+id,full:false});
    api.upload=async(path,text,rev)=>{window.writes.push({id,path,rev,title:JSON.parse(text).title});return {rev:id+'-ack'};};
   }
-  const id='a15-synthetic-note';await U.tree.patch(id,{title:'Edited note'});
+  const id='a15-synthetic-note';await U.tree.createFromDraft(id,{title:'Edited note'});
   await U.store.mutateFile('/nodes/'+id+'.json',r=>{
    r.revs={dbx:'dbx-old',od:'od-old'};r.sv={dbx:0,od:0};r.conflict={od:{rev:'od-new'}};r.dirty=true;return r;
   });
