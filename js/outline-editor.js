@@ -675,7 +675,7 @@
     }
     async function review() {
       if (titleAccountSnapshot() !== credentials) { finish(original, false); return 'cancel'; }
-      var current = (await U.tree.load()).get(id), present = current && !current.deleted;
+      var current = (await U.tree.load()).get(id), present = !!current;
       var choice = [{ label: 'Cancel and reopen', value: 'cancel' }];
       if (present) choice.push({ label: 'Keep saved title', value: 'keep', primary: true });
       var detail = present ? 'Saved title: ' + (current.title || '(untitled)') + '\nYour pending title: ' + (pending || '(untitled)') : 'This line is no longer available.';
@@ -688,7 +688,7 @@
         if (again === 'apply') { reviewed = current.title; return 'retry'; }
       }
       var latest = titleAccountSnapshot() === credentials && (await U.tree.load()).get(id);
-      finish(latest && !latest.deleted ? latest.title : original, false);
+      finish(latest ? latest.title : original, false);
       return 'cancel';
     }
     review.auto = visible;
@@ -697,7 +697,7 @@
       var from = reviewed !== undefined ? reviewed : prior && prior.committed ? prior.pending : original;
       var saved = await U.tree.change(id, function (latest) {
         if (titleAccountSnapshot() !== credentials) throw inlineStateError('The account changed. Reopen the line to edit the title.', review);
-        if (latest.deleted) throw inlineStateError('This line is no longer available.', review);
+        // A soft-deleted line still exists; saving its title must not restore it.
         if (latest.title === pending) return;
         if (latest.title !== from) throw inlineStateError('The title changed in another tab. Your title was not saved.', review);
         return { title: pending };
