@@ -7,6 +7,9 @@
 // A release becomes current only when all expected assets match their SHA-256 digests.
 // Assets whose digest is unchanged are copied from the previous release cache (after
 // re-checking that digest), so a one-file release downloads only that file + files.json.
+// After a successful install, cleanup is deterministic: keep the new current cache
+// plus one immediate rollback target, and delete superseded releases, orphan staging
+// caches and excess legacy caches, so repeated publishes cannot accumulate caches.
 // When a download replaced an older version, every open page hears { type: 'update-ready', v }
 // and shows a notice. Nothing is posted on the first install.
 'use strict';
@@ -50,6 +53,45 @@ async function putVerified(cache, path, expected, previous) {
   await cache.put(url(path), response);
 }
 
+/* Deterministic cleanup, run only after the pointer commit above has
+   succeeded (a failed install deletes its own staging cache and cleans
+   up nothing else). Keep the new current cache and exactly one
+   immediate rollback target: the previous release when it still
+   exists, otherwise — during migration, before any v2 rollback
+   exists — the one complete legacy cache current() would serve.
+   Delete every other release/legacy cache, with two exceptions:
+   caches that are not ours (pointer, dismiss-v1, anything unknown)
+   are never touched, and a staging cache started after this install
+   may still be populated by another worker, so it survives this
+   round; a later publish removes it if it was orphaned. Release
+   caches whose name does not parse are left alone rather than
+   guessed at. */
+async function cleanup(name, previousName, started) {
+  var keep = [META, name], rollback = null;
+  if (previousName && previousName !== name && previousName.startsWith(PREFIX)
+      && await caches.has(previousName)) rollback = previousName;
+  var keys = await caches.keys();
+  if (!rollback) {
+    var legacy = keys.filter(function (k) { return LEGACY.test(k); }).reverse();
+    for (var i = 0; i < legacy.length; i++) {
+      var old = await caches.open(legacy[i]);
+      if (await old.match(url('./')) && await old.match(url('index.html')) && await old.match(url('js/app.js'))) {
+        rollback = legacy[i];
+        break;
+      }
+    }
+  }
+  if (rollback) keep.push(rollback);
+  var doomed = keys.filter(function (k) {
+    if (keep.includes(k)) return false;
+    if (LEGACY.test(k)) return true;
+    if (!k.startsWith(PREFIX)) return false;
+    var parts = k.split('-'), timestamp = Number(parts[4]);
+    return /^[a-f0-9]{10}$/.test(parts[3] || '') && timestamp > 0 && timestamp <= started;
+  });
+  await Promise.allSettled(doomed.map(function (k) { return caches.delete(k); }));
+}
+
 function refresh() {
   if (!refreshing) refreshing = refreshOnce().finally(function () { refreshing = null; });
   return refreshing;
@@ -69,7 +111,7 @@ async function refreshOnce() {
      previous release serving. */
   var previousCache = previousName && previousName.startsWith(PREFIX) && await caches.has(previousName)
     ? await caches.open(previousName) : null;
-  var name = release + Date.now() + '-' + crypto.randomUUID();
+  var started = Date.now(), name = release + started + '-' + crypto.randomUUID();
   var cache = await caches.open(name);
   try {
     for (var i = 0; i < list.files.length; i += 8) {
@@ -80,13 +122,7 @@ async function refreshOnce() {
     await pointer.put(key, new Response(name));  /* this is the only commit point */
   } catch (e) { await caches.delete(name); throw e; }
   currentName = name;
-  /* Keep the previous release and remove staging caches older than a day; a different
-     worker may still be populating a newer staging cache. Leave legacy caches untouched. */
-  var older = old.filter(function (k) {
-    var timestamp = k.startsWith(PREFIX) && Number(k.split('-')[4]);
-    return k !== previousName && timestamp && Date.now() - timestamp > 86400000;
-  });
-  await Promise.allSettled(older.map(function (k) { return caches.delete(k); }));
+  await cleanup(name, previousName, started);
   return { v: list.v, replaced: !!previous || old.some(function (k) { return LEGACY.test(k); }) };
 }
 
