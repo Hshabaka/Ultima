@@ -1,5 +1,5 @@
 {
- "v": "9548ad665b",
+ "v": "588ba89c3f",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -80,7 +80,7 @@
   "js/guard.js": "2ec412b9b637a5aff96391e69b3051d3787e76ee523b3d53a4aa50ef0bdd3788",
   "js/home-network-dock.js": "22f54c0175ea1d08bfd6b33f811ebd49eac02581ed6d78ed0160f29a77774a30",
   "js/home-tabs-view.js": "0927efbf3fa24293701fb0aad51064c3646f4f9db2db5ef2073a0cfc5069d552",
-  "js/itempage.js": "3bfe29e035f700d2a9bb5353e9b6e5041202b563ac4f7a89970d48b7287e8357",
+  "js/itempage.js": "b965b6c6d787642a36505f65877e8cfc667dfa222016b87f5aa9aec2e323fa65",
   "js/modal.js": "0a6aa164b546b3ee652e154119fac44e63084aa0cf7d6a39c5d43486f2423d78",
   "js/onedrive-auth.js": "b00202b9d11b47dece7a7219f3815c15e6f9bfe0ada9fff5a1acfbfdfdb88cea",
   "js/onedrive.js": "0735823bc4f1f4e252951dae383fefd1344e80ee25d0287f115d0bd261cb9348",
@@ -99,7 +99,7 @@
   "js/tagslist.js": "6c87ee9cce14f9b13503f4b69ff90d2f1f415025c0b82dcf523813d49a862a95",
   "js/tasks.js": "3aee05e1fca376d8d4695375533c893b18198a4953f88f1e956e7fa91a509de7",
   "js/theme.js": "7872c3136e964be27b9beba584bc9010282452e0afd378ad90b91db985fe74c5",
-  "js/tree.js": "a623e00d5a15fee03cc13871939df45133249ec999c176c09959888b2f0e347d",
+  "js/tree.js": "8ec2b0783d50a5fc5739dc148d118bd82a69c9ad50795ac9c2758d1084170f8f",
   "js/viewer.js": "8bdf2a2e72974785096daac615bdaa5ebeed2e92e651b5e5a7c69a357132c726",
   "js/zip.js": "df20b921d38e23fc8514fd9548cbdfb5c613f4f4f556b6a4ad8113517619bf4b",
   "js/vendor/pdf.min.js": "522ad2c83bc8a0010e7f0cc60d0892b77c8d2bf2c9702dc12288311d94270f42",
