@@ -64,15 +64,16 @@ const rec = (i, extra = {}) => ({
 function makeSync({ records = [], meta = {}, identity = { id: 'acct-a', email: 'a@example.test', name: 'A' }, api = {}, answers = [] } = {}) {
   const files = new Map(records.map(r => [r.key, clone(r)]));
   const metas = new Map(Object.entries(meta).map(([k, v]) => [k, clone(v)]));
-  const calls = { list: 0, download: 0, upload: [], remove: [] };
+  const calls = { list: 0, download: 0, upload: [], remove: [], removeRevs: [] };
+  let online = true;
   const R = {
     id: 'dbx', name: 'Dropbox',
-    auth: { signedIn: () => true, identity: () => identity, account: () => identity },
+    auth: { signedIn: () => online, identity: () => identity, account: () => identity },
     api: {
       list: async cursor => { calls.list++; return api.list ? api.list(cursor) : { entries: [], cursor: 'c1', full: false }; },
       download: async path => { calls.download++; return api.download(path); },
       upload: async (path, text, rev) => { calls.upload.push(path); return api.upload ? api.upload(path, text, rev) : { rev: 'up-' + path }; },
-      remove: async path => { calls.remove.push(path); },
+      remove: async (path, rev) => { calls.remove.push(path); calls.removeRevs.push([path, rev]); },
       meta: async () => null
     }
   };
@@ -95,7 +96,7 @@ function makeSync({ records = [], meta = {}, identity = { id: 'acct-a', email: '
       getMeta: async k => clone(metas.get(k)),
       setMeta: async (k, v) => { metas.set(k, clone(v)); }
     },
-    session: { active: () => [R], get: id => id === 'dbx' ? R : null, signedIn: () => true, changing: false },
+    session: { active: () => online ? [R] : [], get: id => id === 'dbx' ? R : null, signedIn: () => true, changing: false },
     modal: { isOpen: () => false, ask: async () => answers.length ? answers.shift() : 'later' }
   };
   const ctx = {
@@ -107,7 +108,7 @@ function makeSync({ records = [], meta = {}, identity = { id: 'acct-a', email: '
   runInNewContext(script('guard'), ctx);
   runInNewContext(script('sync'), ctx);
   Ultima.runSync = async () => { await Ultima.sync.run(); };
-  return { U: Ultima, files, metas, calls, R };
+  return { U: Ultima, files, metas, calls, R, connect: (value, principal = identity) => { online = value; identity = principal; } };
 }
 
 test('a different account pauses the store before listing; nothing is applied or pushed', async () => {
@@ -360,4 +361,37 @@ test('Dropbox delta last event wins, respects subtree cuts, and replays after in
   assert.deepEqual(reads.sort(), [p2, under(4)].sort(), 'only final live versions needed to download');
   assert.equal(files.get(p2).revs.dbx, 'recreated-file');
   assert.equal(files.get(under(4)).revs.dbx, 'recreated-child');
+});
+
+test('disconnect preserves pending deletes for the same account, including deletes while disconnected', async () => {
+  const own = { id: 'acct-a', email: 'a@example.test' };
+  const other = { id: 'acct-b', email: 'b@example.test' };
+  let storeId = 'acct-a';
+  const fx = makeSync({
+    records: [rec(1, { deleted: true, v: 2, dirty: true }), rec(2), rec(3, { v: 2, dirty: true })],
+    meta: { 'account.dbx': own }, identity: own,
+    api: { list: async () => ({ entries: storeId === 'acct-a' ?
+      [{ path: '/nodes/1.json', rev: 'r1', tag: 'file' }, { path: '/nodes/2.json', rev: 'r2', tag: 'file' }] : [], cursor: 'after', full: false }) }
+  });
+  const { U, files, calls, connect } = fx;
+  if (U.sync.pendingFor) {
+    const count = await U.sync.pendingFor('dbx');
+    assert.deepEqual([count.edits, count.deletes], [1, 1]);
+  }
+  connect(false);
+  await U.sync.forget('dbx');
+  assert.equal(files.get('/nodes/1.json')?.deleted, true, 'the pending deletion must survive disconnect even when no active provider tracks it');
+  await U.data.remove('/nodes/2.json');
+  assert.equal(files.get('/nodes/2.json')?.deleted, true, 'a prior holder still needs confirmation of later deletions');
+  assert.equal(await U.data.read('/nodes/2.json'), null);
+  storeId = 'acct-b'; connect(true, other);
+  await U.sync.run();
+  assert.deepEqual(calls.remove, [], 'never replay a deletion from another account');
+  assert.ok(files.has('/nodes/1.json'));
+  connect(false); await U.sync.forget('dbx');
+  storeId = 'acct-a'; connect(true, own);
+  await U.sync.run();
+  assert.deepEqual(calls.removeRevs.map(x => x.join('|')).sort(), ['/nodes/1.json|r1', '/nodes/2.json|r2']);
+  assert.ok(!files.has('/nodes/1.json') && !files.has('/nodes/2.json'), 'acknowledged tombstones are cleaned up');
+  assert.equal(calls.download, 0, 'no stale deleted page was downloaded again');
 });
