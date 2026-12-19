@@ -10,10 +10,16 @@
 // After a successful install, cleanup is deterministic: keep the new current cache
 // plus one immediate rollback target, and delete superseded releases, orphan staging
 // caches and excess legacy caches, so repeated publishes cannot accumulate caches.
+// Workers coordinate across installs: a loading release claims its staging cache
+// (heartbeat, refreshed per batch) so another worker's cleanup never deletes it
+// mid-load however long it takes, and the pointer commit + cleanup run under a
+// cross-worker lock after re-checking the pointer, so an older install that
+// finishes late cannot replace a confirmed current release.
 // When a download replaced an older version, every open page hears { type: 'update-ready', v }
 // and shows a notice. Nothing is posted on the first install.
 'use strict';
 var PREFIX = 'ult-release-v2-', META = 'ult-release-pointer-v2';
+var CLAIM = 'ult-installing-', CLAIM_TTL = 5 * 60 * 1000;
 var LEGACY = /^ultima-[a-f0-9]{10}$/;
 var refreshing = null, currentName = null;
 
@@ -53,19 +59,42 @@ async function putVerified(cache, path, expected, previous) {
   await cache.put(url(path), response);
 }
 
-/* Deterministic cleanup, run only after the pointer commit above has
+/* A loading install claims its staging cache before creating it and
+   refreshes the heartbeat after every batch, so cleanup in another
+   worker can tell "still loading, however long it takes" apart from
+   "orphaned". The claim is best-effort: if it cannot be written, the
+   commit-time pointer/cache re-check below is the backstop that keeps
+   the pointer from ever naming a missing cache. */
+async function claim(name) {
+  try {
+    var held = await caches.open(CLAIM + name);
+    await held.put(url('__installing__'), new Response(String(Date.now())));
+  } catch (e) { /* commit re-check still protects the pointer */ }
+}
+
+/* Serialize pointer commit + cleanup across workers where Web Locks
+   are available; without them the claim plus the commit re-check
+   still prevent a late older install from replacing the pointer. */
+function withCommitLock(fn) {
+  var locks = self.navigator && self.navigator.locks;
+  return locks && locks.request ? locks.request(META + '-commit', fn) : fn();
+}
+
+/* Deterministic cleanup, run only after the pointer commit below has
    succeeded (a failed install deletes its own staging cache and cleans
    up nothing else). Keep the new current cache and exactly one
    immediate rollback target: the previous release when it still
    exists, otherwise — during migration, before any v2 rollback
    exists — the one complete legacy cache current() would serve.
-   Delete every other release/legacy cache, with two exceptions:
-   caches that are not ours (pointer, dismiss-v1, anything unknown)
-   are never touched, and a staging cache started after this install
-   may still be populated by another worker, so it survives this
-   round; a later publish removes it if it was orphaned. Release
-   caches whose name does not parse are left alone rather than
-   guessed at. */
+   Delete every other release/legacy cache, with exceptions: caches
+   that are not ours (pointer, dismiss-v1, anything unknown) are never
+   touched; a staging cache with a live install claim is still being
+   populated by another worker and survives however old it is (only a
+   claim whose heartbeat has stopped for CLAIM_TTL is orphaned, and
+   its claim cache is pruned with it); and an unclaimed staging cache
+   started after this install survives this round, to be removed by a
+   later publish if orphaned. Release caches whose name does not
+   parse are left alone rather than guessed at. */
 async function cleanup(name, previousName, started) {
   var keep = [META, name], rollback = null;
   if (previousName && previousName !== name && previousName.startsWith(PREFIX)
@@ -82,14 +111,31 @@ async function cleanup(name, previousName, started) {
     }
   }
   if (rollback) keep.push(rollback);
+  var loading = [], staleClaims = [];
+  for (var j = 0; j < keys.length; j++) {
+    if (!keys[j].startsWith(CLAIM)) continue;
+    var target = keys[j].slice(CLAIM.length), heartbeat = null;
+    try {
+      if (await caches.has(keys[j])) {
+        var hit = await (await caches.open(keys[j])).match(url('__installing__'));
+        if (hit) heartbeat = Number(await hit.text());
+      }
+    } catch (e) { heartbeat = null; }
+    /* Missing/unreadable heartbeat: assume a worker is mid-claim and
+       keep both the claim and its staging cache. */
+    if (heartbeat === null || !(Date.now() - heartbeat > CLAIM_TTL)) {
+      loading.push(target);
+      keep.push(keys[j]);
+    } else staleClaims.push(keys[j]);
+  }
   var doomed = keys.filter(function (k) {
-    if (keep.includes(k)) return false;
+    if (keep.includes(k) || loading.includes(k)) return false;
     if (LEGACY.test(k)) return true;
     if (!k.startsWith(PREFIX)) return false;
     var parts = k.split('-'), timestamp = Number(parts[4]);
     return /^[a-f0-9]{10}$/.test(parts[3] || '') && timestamp > 0 && timestamp <= started;
   });
-  await Promise.allSettled(doomed.map(function (k) { return caches.delete(k); }));
+  await Promise.allSettled(doomed.concat(staleClaims).map(function (k) { return caches.delete(k); }));
 }
 
 function refresh() {
@@ -112,18 +158,54 @@ async function refreshOnce() {
   var previousCache = previousName && previousName.startsWith(PREFIX) && await caches.has(previousName)
     ? await caches.open(previousName) : null;
   var started = Date.now(), name = release + started + '-' + crypto.randomUUID();
-  var cache = await caches.open(name);
+  await claim(name);  /* claim before the staging cache exists */
+  var cache;
   try {
+    cache = await caches.open(name);
     for (var i = 0; i < list.files.length; i += 8) {
       var batch = await Promise.allSettled(list.files.slice(i, i + 8).map(function (f) { return putVerified(cache, f, list.sha256[f], previousCache); }));
       var failed = batch.find(function (r) { return r.status === 'rejected'; });
       if (failed) throw failed.reason;
+      await claim(name);  /* heartbeat: still loading, do not clean up */
+    }
+  } catch (e) {
+    await caches.delete(name);
+    await caches.delete(CLAIM + name);
+    throw e;
+  }
+  /* Commit + cleanup are one coordinated step across workers. Inside
+     the lock, re-read the pointer: if another worker confirmed a
+     release while this one was loading, this older install stands
+     down instead of replacing it (the next check installs the newest
+     manifest from that confirmed base). Also verify the staging
+     cache still exists complete, so the pointer can never be set to
+     a cache cleanup already removed. */
+  return withCommitLock(async function () {
+    var confirmed = await pointer.match(key);
+    var confirmedName = confirmed ? await confirmed.text() : null;
+    if (confirmedName !== (previousName || null)) {
+      if (confirmedName && confirmedName.startsWith(PREFIX) && await caches.has(confirmedName)) {
+        currentName = confirmedName;
+      }
+      await caches.delete(name);
+      await caches.delete(CLAIM + name);
+      var parts = (confirmedName || '').split('-');
+      return { v: /^[a-f0-9]{10}$/.test(parts[3] || '') ? parts[3] : list.v, replaced: false };
+    }
+    var complete = await caches.has(name) && (await Promise.all(list.files.map(function (f) {
+      return cache.match(url(f));
+    }))).every(Boolean);
+    if (!complete) {
+      await caches.delete(name);
+      await caches.delete(CLAIM + name);
+      throw new Error('Release staging cache was removed before commit');
     }
     await pointer.put(key, new Response(name));  /* this is the only commit point */
-  } catch (e) { await caches.delete(name); throw e; }
-  currentName = name;
-  await cleanup(name, previousName, started);
-  return { v: list.v, replaced: !!previous || old.some(function (k) { return LEGACY.test(k); }) };
+    currentName = name;
+    await cleanup(name, previousName, started);
+    await caches.delete(CLAIM + name);
+    return { v: list.v, replaced: !!previous || old.some(function (k) { return LEGACY.test(k); }) };
+  });
 }
 
 // Tell every open page that a new version is ready.

@@ -13,8 +13,16 @@ import { createHash, webcrypto } from 'node:crypto';
    caches (e.g. dismiss-v1) are never touched, a staging cache newer
    than this install (possibly still being populated by another
    worker) survives this round and is removed by a later publish if
-   orphaned, and a failed update cleans up nothing. Synthetic
-   contents only; no user data or accounts. */
+   orphaned, and a failed update cleans up nothing.
+   C09 rework (multi-worker): a still-loading install claims its
+   staging cache with a heartbeat, so another worker's cleanup never
+   deletes it however old it is; only a stopped heartbeat is orphaned.
+   Pointer commit + cleanup are coordinated across workers (Web Locks
+   where available, plus a pointer re-check inside), so an older
+   install finishing late cannot replace a confirmed current pointer.
+   The real-browser version of this scenario is
+   build/cache-cleanup.playwright.mjs. Synthetic contents only; no
+   user data or accounts. */
 
 const base = 'https://local.invalid/Ultima/';
 const worker = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
@@ -34,9 +42,19 @@ function harness() {
       return { async match(k) { return map.get(k.url || k)?.clone(); }, async put(k, v) { map.set(k, v.clone()); } };
     }
   };
+  /* Shared cross-worker lock, as navigator.locks behaves in a browser. */
+  let lockTail = Promise.resolve();
+  const locks = {
+    request(name, cb) {
+      const run = lockTail.then(cb, cb);
+      lockTail = run.then(() => {}, () => {});
+      return run;
+    }
+  };
   const h = {
     version: '1111111111', network: true, failPath: null, now: 1700000000000,
-    stores, caches,
+    gate: null, stores, caches,
+    claims: () => [...stores.keys()].filter(k => k.startsWith('ult-installing-')).sort(),
     pointer: async () => stores.get('ult-release-pointer-v2')?.get(base + '__current-release__')?.clone().text(),
     releases: () => [...stores.keys()].filter(k => k.startsWith('ult-release-v2-')).sort(),
     legacy: () => [...stores.keys()].filter(k => /^ultima-[a-f0-9]{10}$/.test(k)).sort(),
@@ -46,12 +64,14 @@ function harness() {
     }
   };
   class FakeDate extends Date { static now() { return h.now; } }
-  function emit() {
+  function emit(ref) {
     const events = new Map();
+    const version = () => (ref ? ref.v : h.version);
     runInNewContext(worker, {
       URL, Uint8Array, Response, caches, crypto: webcrypto, Date: FakeDate,
       self: {
         registration: { scope: base }, location: { origin: new URL(base).origin },
+        navigator: { locks },
         addEventListener: (type, cb) => events.set(type, cb),
         clients: { matchAll: async () => [], claim: async () => {} }, skipWaiting: async () => {}
       },
@@ -59,13 +79,17 @@ function harness() {
         if (!h.network) throw Error('Offline');
         const path = (typeof input === 'string' ? input : input.url).slice(base.length) || './';
         if (path === h.failPath) return new Response('boom', { status: 500 });
+        if (h.gate && path === h.gate.path && version() === h.gate.version) {
+          h.gate.hit = true;
+          await h.gate.promise;
+        }
         if (path === 'files.json') {
           return new Response(JSON.stringify({
-            v: h.version, files,
-            sha256: Object.fromEntries(files.map(f => [f, sha(contentsFor(h.version)[f])]))
+            v: version(), files,
+            sha256: Object.fromEntries(files.map(f => [f, sha(contentsFor(version())[f])]))
           }));
         }
-        return new Response(contentsFor(h.version)[path]);
+        return new Response(contentsFor(version())[path]);
       }
     });
     return {
@@ -176,4 +200,68 @@ test('C09: failed update cleans up nothing; the successful retry does', async ()
   assert.equal(h.stores.has(orphan), false, 'orphan removed after the successful retry');
   assert.deepEqual(h.legacy(), [], 'legacy removed after the successful retry');
   assert.deepEqual(h.releases(), [first, await h.pointer()].sort(), 'current + rollback only');
+});
+
+test('C09 rework: older install still loading survives newer cleanup and cannot replace its pointer', async () => {
+  const h = harness();
+  const oldRef = { v: '1111111111' }, newRef = { v: '3333333333' };
+  const oldWorker = h.emit(oldRef), newWorker = h.emit(newRef);
+
+  h.now += 60000;
+  await oldWorker.check();
+  const v1 = await h.pointer();
+  assert.ok(v1.startsWith('ult-release-v2-1111111111-'));
+
+  /* Old worker starts v2 and stalls mid-download. */
+  let release;
+  h.gate = { path: 'js/app.js', version: '2222222222', hit: false, promise: new Promise(r => { release = r; }) };
+  oldRef.v = '2222222222';
+  h.now += 60000;
+  const lateFinish = oldWorker.check();
+  for (let i = 0; i < 200 && !h.gate.hit; i++) await new Promise(r => setTimeout(r, 5));
+  assert.ok(h.gate.hit, 'v2 install is genuinely stalled');
+  const v2Staging = h.releases().find(k => k.includes('-2222222222-'));
+  assert.ok(v2Staging, 'v2 staging cache exists');
+  assert.deepEqual(h.claims(), ['ult-installing-' + v2Staging], 'still-loading v2 holds an install claim');
+
+  /* New worker installs v3 to completion; its cleanup must spare the
+     claimed v2 staging cache even though it started earlier. */
+  h.now += 60000;
+  await newWorker.check();
+  const v3 = await h.pointer();
+  assert.ok(v3.startsWith('ult-release-v2-3333333333-'), 'pointer confirmed at v3');
+  assert.ok(h.stores.has(v2Staging), 'v3 cleanup did not delete still-loading v2 staging');
+  assert.ok(h.stores.has(v1), 'v1 rollback kept');
+
+  /* The older install finishes late: it stands down, removes its own
+     staging + claim, and the confirmed v3 pointer does not move. */
+  release();
+  await lateFinish;
+  assert.equal(await h.pointer(), v3, 'late v2 finish did not replace confirmed v3 pointer');
+  assert.ok(h.stores.has(v3), 'pointer target cache exists');
+  assert.deepEqual(h.releases(), [v1, v3].sort(), 'exactly current v3 + rollback v1 remain');
+  assert.deepEqual(h.claims(), [], 'no install claims left behind');
+});
+
+test('C09 rework: live claim protects an old staging cache; stopped heartbeat is orphaned and pruned', async () => {
+  const h = harness(), w = h.emit();
+  const loading = 'ult-release-v2-7777777777-' + (h.now - 3600000) + '-loading';
+  h.seed(loading, { './': 'partial' });
+  h.seed('ult-installing-' + loading, { '__installing__': String(h.now) });
+  const orphan = 'ult-release-v2-8888888888-' + (h.now - 3600000) + '-orphan';
+  h.seed(orphan, { './': 'partial' });
+  h.seed('ult-installing-' + orphan, { '__installing__': String(h.now - 3600000) });
+
+  await h.publish(w, '1111111111');
+  assert.ok(h.stores.has(loading), 'claimed staging survives cleanup however old it is');
+  assert.ok(h.stores.has('ult-installing-' + loading), 'live claim kept');
+  assert.equal(h.stores.has(orphan), false, 'stopped-heartbeat staging is orphaned and deleted');
+  assert.equal(h.stores.has('ult-installing-' + orphan), false, 'stale claim pruned with it');
+
+  /* Once that heartbeat also stops, a later publish removes it. */
+  h.now += 10 * 60000;
+  await h.publish(w, '2222222222');
+  assert.equal(h.stores.has(loading), false, 'formerly loading staging removed after heartbeat stopped');
+  assert.deepEqual(h.claims(), [], 'no install claims left behind');
+  assert.equal(h.releases().length, 2, 'current + rollback only');
 });
