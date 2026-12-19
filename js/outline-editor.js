@@ -589,6 +589,12 @@
         saveMsg();
       };
       m.appendChild(btn);
+      var review = lane.review;
+      if (review.auto && !review.offered) setTimeout(function () {
+        if (lane.review !== review || lane.running || review.offered || U.session.changing || U.modal.isOpen() || !review.auto()) return;
+        review.offered = true;
+        btn.click();
+      }, 0);
     });
   }
 
@@ -646,6 +652,62 @@
       return false;
     });
   }
+  /* Title writes compare against the editor's displayed baseline within the
+     same transaction as the write. Normal actions on other fields stay in
+     their own save lane. Consecutive edits from this editor can follow its
+     own confirmed title write without treating it as another tab's change. */
+  function titleAccountSnapshot() {
+    if (!U.session.signedIn()) return null;
+    return JSON.stringify(U.session.active().map(function (r) {
+      var who = r.auth.identity && r.auth.identity();
+      return [r.id, who && (who.id || who.email) || localStorage.getItem('ultima.' + r.id + '.token')];
+    }).sort());
+  }
+  function saveDirectTitle(state, id, original, pending, onResolved, visible) {
+    var prior = state.tail;
+    if (prior && prior.pending === pending) return prior.promise;
+    if (!prior && original === pending) return Promise.resolve(true);
+    var credentials = titleAccountSnapshot(), job = state.tail = { pending: pending }, reviewed;
+    function finish(value, committed) {
+      job.committed = committed;
+      if (state.tail === job) state.tail = null;
+      onResolved(value, pending);
+    }
+    async function review() {
+      if (titleAccountSnapshot() !== credentials) { finish(original, false); return 'cancel'; }
+      var current = (await U.tree.load()).get(id), present = current && !current.deleted;
+      var choice = [{ label: 'Cancel and reopen', value: 'cancel' }];
+      if (present) choice.push({ label: 'Keep saved title', value: 'keep', primary: true });
+      var detail = present ? 'Saved title: ' + (current.title || '(untitled)') + '\nYour pending title: ' + (pending || '(untitled)') : 'This line is no longer available.';
+      var answer = await U.modal.ask('Review title', detail, choice, 'cancel', 'inline-field-review reference-title-review');
+      if (!answer) return;
+      if (answer === 'keep' && present) {
+        var again = await U.modal.ask('Apply your pending title?', detail, [
+          { label: 'Keep saved title', value: 'cancel' }, { label: 'Apply pending title', value: 'apply', primary: true }
+        ], 'cancel', 'inline-field-review reference-title-review');
+        if (again === 'apply') { reviewed = current.title; return 'retry'; }
+      }
+      var latest = titleAccountSnapshot() === credentials && (await U.tree.load()).get(id);
+      finish(latest && !latest.deleted ? latest.title : original, false);
+      return 'cancel';
+    }
+    review.auto = visible;
+    job.promise = saveTask(state, async function () {
+      if (!credentials || titleAccountSnapshot() !== credentials) throw inlineStateError('The account changed. Reopen the line to edit the title.', review);
+      var from = reviewed !== undefined ? reviewed : prior && prior.committed ? prior.pending : original;
+      var saved = await U.tree.change(id, function (latest) {
+        if (titleAccountSnapshot() !== credentials) throw inlineStateError('The account changed. Reopen the line to edit the title.', review);
+        if (latest.deleted) throw inlineStateError('This line is no longer available.', review);
+        if (latest.title === pending) return;
+        if (latest.title !== from) throw inlineStateError('The title changed in another tab. Your title was not saved.', review);
+        return { title: pending };
+      });
+      if (!saved) throw inlineStateError('This line is no longer available.', review);
+      finish(saved.title, true);
+    });
+    return job.promise;
+  }
+
   async function flushAndCheck() {
     flushCurrent();
     var last;
@@ -672,6 +734,25 @@
     }, id);
   };
 
+  P.savePlainTitle = function (id) {
+    var n = this.nodes[id], me = this;
+    if (!n) return;
+    // A locally created draft may not have finished its first write yet.
+    if (n._new || n._storedTitle === undefined) return this.save(id, ['title']);
+    var state = n._directTitle || (n._directTitle = {});
+    return saveDirectTitle(state, id, n._storedTitle, n.title, function (saved, pending) {
+      n._storedTitle = saved;
+      if (n.title !== pending) return;
+      n.title = saved;
+      unsavedSplitText.delete(n);
+      var ta = me.taOf(id);
+      if (ta && ta.value === pending && ta.value !== saved) {
+        ta.value = saved;
+        ta.parentNode.setAttribute('data-v', saved + ' ');
+      }
+    }, function () { return me.host.isConnected && U.outline.current === me; });
+  };
+
   P.flush = function (id) {
     /* A still-open tag menu holds provisional text. Keep the timer entry
        until a tag is chosen or the literal text is left in the editor. */
@@ -680,7 +761,7 @@
       clearTimeout(this.timers[id]);
       delete this.timers[id];
       var n = this.nodes[id];
-      if (n && !n._pendingBlock && !(this.menu && this.menu.kind === 'slash' && this.menu.id === id) && (n.title !== '' || !n._new)) this.save(id, ['title']);
+      if (n && !n._pendingBlock && !(this.menu && this.menu.kind === 'slash' && this.menu.id === id) && (n.title !== '' || !n._new)) this.savePlainTitle(id);
     }
   };
   P.flushAll = function () { for (var id in this.timers) this.flush(id); };
@@ -1874,7 +1955,7 @@
       if (n._homeBlock && !n._fromBar && matchMedia('(hover:hover) and (pointer:fine)').matches && addbar.parked) {
         n.title = ta.value;
         this.flush(id);
-        this.save(id, ['title']);
+        this.savePlainTitle(id);
         addbar.inp.focus({ preventScroll: true });
         this.hideSavedHomeBlock(n);
         return;
@@ -1883,7 +1964,7 @@
       if (after && !n._new) { this.splitStoredLine(n, ta, before, after); return; }
       n.title = before;
       this.flush(id);
-      this.save(id, ['title']);
+      this.savePlainTitle(id);
       var kids = this.kids(id);
       var nn;
       if (kids.length && fold(id) < 2 && after === '' && pos === ta.value.length) nn = this.newNode(id, null, '');
@@ -2521,6 +2602,7 @@
     current: null,
     connectRows: connectRows,
     saveTask: saveTask,
+    saveDirectTitle: saveDirectTitle,
     flushAndCheck: flushAndCheck,
     addbar: addbar,
     tool: tool,
