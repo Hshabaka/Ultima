@@ -1,5 +1,5 @@
 {
- "v": "704be79153",
+ "v": "c05298aae7",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -84,7 +84,7 @@
   "js/modal.js": "a3bb9906660c01d54cc50d641dc14519909d80343c1edf832f9ec0658a36d835",
   "js/onedrive-auth.js": "b00202b9d11b47dece7a7219f3815c15e6f9bfe0ada9fff5a1acfbfdfdb88cea",
   "js/onedrive.js": "0735823bc4f1f4e252951dae383fefd1344e80ee25d0287f115d0bd261cb9348",
-  "js/outline-editor.js": "ef6a449074cf7406e64d5d1c7988306c0b06a677165fa77018f97a83b31bc4a1",
+  "js/outline-editor.js": "ea71f13d6bf236e64302492e2011d3758b929b386bceacc2e813a22fdd577a20",
   "js/pathbar.js": "7d41f8cf9e9e4cca73daca91d5da75cdd76abb519260dc7ad5a86133029fa98b",
   "js/pwa.js": "b408b3091c7a44be7deb2029f13bc228a14f978a7bbe7ca1023467948b597360",
   "js/record.js": "c4b652e5fa5b5d8968898c82e5ffffe73d3a2187a115d697ba3b26416fbed78a",
@@ -99,7 +99,7 @@
   "js/tagslist.js": "6c87ee9cce14f9b13503f4b69ff90d2f1f415025c0b82dcf523813d49a862a95",
   "js/tasks.js": "4923817ba60831ca3ec144ac69bb67663b39bbd3de119c50e488be89fcff2093",
   "js/theme.js": "7872c3136e964be27b9beba584bc9010282452e0afd378ad90b91db985fe74c5",
-  "js/tree.js": "9cab8258918fe68f5a24b6bf73e2a1abf8ce3bb7ee71b1d49e0f6e226686f976",
+  "js/tree.js": "83a1be9faad3085b6dbf6e32f0cf9c6290a754e73d8184ed9b6e6d2ca87271f6",
   "js/viewer.js": "8bdf2a2e72974785096daac615bdaa5ebeed2e92e651b5e5a7c69a357132c726",
   "js/zip.js": "df20b921d38e23fc8514fd9548cbdfb5c613f4f4f556b6a4ad8113517619bf4b",
   "js/vendor/pdf.min.js": "522ad2c83bc8a0010e7f0cc60d0892b77c8d2bf2c9702dc12288311d94270f42",
