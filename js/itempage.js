@@ -396,6 +396,11 @@
     del.appendChild(icon('trash'));
     del.addEventListener('click', async function () {
       var n = await U.tree.count(node.id);
+      if (n > U.tree.removeLimit) {
+        await U.modal.ask('Delete page', U.tree.removeLimitMessage(),
+          [{ label: 'OK', value: 'ok', primary: true }], 'ok');
+        return;
+      }
       var answer = await U.modal.ask('Delete page',
         n > 1 ? 'This page and ' + (n - 1) + ' under it will be deleted.' : 'This page will be deleted.',
         [{ label: 'Cancel', value: 'cancel', primary: true }, { label: 'Delete', value: 'del' }], 'cancel');
@@ -403,7 +408,7 @@
       try {
         await U.tree.remove(node.id);          /* this explicit confirmation is not replayed in a background queue */
       } catch (e) {
-        await U.modal.ask('Delete page', 'The page could not be moved to the Recycle Bin. Try again.',
+        await U.modal.ask('Delete page', e.kind === 'soft-delete-limit' ? e.message : 'The page could not be moved to the Recycle Bin. Try again.',
           [{ label: 'OK', value: 'ok', primary: true }], 'ok');
         return;
       }

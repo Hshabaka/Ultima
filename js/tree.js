@@ -160,19 +160,26 @@
     return out.sort(function (a, b) { return b.dt - a.dt || (a.id < b.id ? -1 : 1); });
   };
 
-  /* How many nodes go away when id is removed: itself plus everything under it. */
-  Tree.prototype.subtreeCount = function (id) {
-    var count = 0, stack = [id], nodes = this.nodes, seen = Object.create(null);
+  /* The exact active pages in a soft-delete group, in the existing write order. */
+  Tree.prototype.subtree = function (id) {
+    var out = [], stack = [id], nodes = this.nodes, seen = Object.create(null);
     while (stack.length) {
       var cur = stack.pop();
       if (seen[cur] || !nodes[cur] || nodes[cur].deleted) continue;
       seen[cur] = 1;
-      count++;
+      out.push(cur);
       var kids = this._kids[cur] || [];
       for (var i = 0; i < kids.length; i++) if (!kids[i].deleted) stack.push(kids[i].id);
     }
-    return count;
+    return out;
   };
+
+  Tree.prototype.subtreeCount = function (id) { return this.subtree(id).length; };
+
+  var REMOVE_LIMIT = 10000;
+  function removeLimitMessage() {
+    return 'This group contains more than 10,000 pages. Nothing was moved to the Recycle Bin. Move smaller groups separately.';
+  }
 
   var legacyAudio = new Set(), legacyScope;
   function storageSession() {
@@ -371,19 +378,17 @@
     /* Soft delete id and everything under it. Returns how many nodes were marked,
        so the caller can ask "delete N items?" first via count(). */
     remove: async function (id) {
-      var t = await load(), done = 0, stack = [id], loops = 0, dt = Date.now();
-      while (stack.length && loops++ < 10000) {
-        var cur = t.get(stack.pop());
-        if (!cur || cur.deleted) continue;
-        cur.deleted = true; cur.dt = dt;
-        await U.tree.patch(cur.id, { deleted: true, dt: dt });
-        done++;
-        t.children(cur.id).forEach(function (c) { stack.push(c.id); });
+      var t = await load(), ids = t.subtree(id), dt = Date.now();
+      if (ids.length > REMOVE_LIMIT) {
+        var e = new Error(removeLimitMessage()); e.kind = 'soft-delete-limit'; throw e;
       }
-      return done;
+      for (var i = 0; i < ids.length; i++) await U.tree.patch(ids[i], { deleted: true, dt: dt });
+      return ids.length;
     },
 
     /* How many nodes remove(id) would mark. Ask first, then remove. */
-    count: async function (id) { var t = await load(); return t.subtreeCount(id); }
+    count: async function (id) { var t = await load(); return t.subtreeCount(id); },
+    removeLimit: REMOVE_LIMIT,
+    removeLimitMessage: removeLimitMessage
   };
 })();
