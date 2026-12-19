@@ -5,7 +5,13 @@
    pointer and surviving entries stay. Then the fetch succeeds: the
    entry is restored from the same version, its SHA-256 matches the
    manifest, the pointer never moved, and offline it serves again.
-   The real sw.js is fetched from BASE; all contents are synthetic. */
+   Then the entry is deleted again and restored through the REAL app
+   path — the real js/pwa.js in a page, an actual offline/online
+   reconnect seconds after the first check (deep inside the 15-minute
+   full-check throttle) — with exactly one manifest fetch, no update
+   notice and the same pointer; rapid flapping after that fetches
+   nothing more. The real sw.js and js/pwa.js are fetched from BASE;
+   all cached contents are synthetic. */
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { createHash } from 'node:crypto';
@@ -22,6 +28,13 @@ const manifest = JSON.stringify({
 });
 const worker = await (await fetch(new URL('sw.js', base))).text();
 assert.ok(worker.includes('ult-release-v2-'), 'fetched the real sw.js from BASE');
+const pwa = await (await fetch(new URL('js/pwa.js', base))).text();
+assert.ok(pwa.includes("'repair'"), 'fetched the real js/pwa.js (with bounded repair) from BASE');
+const harnessHtml = '<!doctype html><title>c10 synthetic</title><script>' +
+  'window.Ultima = { el: (tag, text, cls) => { const e = document.createElement(tag);' +
+  ' if (text) e.textContent = text; if (cls) e.className = cls; return e; },' +
+  ' session: {}, record: { isBusy: () => false }, outline: { flushAndCheck: async () => true } };' +
+  '</scr' + 'ipt><script src="js/pwa.js"></scr' + 'ipt>';
 
 let failCss = false;
 /* Route-level network-down: Playwright route fulfilment would otherwise
@@ -29,6 +42,7 @@ let failCss = false;
    the worker's network fallback fail while cache hits still serve. */
 let networkDown = false;
 const cssRequests = [];
+let manifestRequests = 0;
 const browser = await chromium.launch({
   executablePath: process.env.CHROME_BIN || undefined,
   args: ['--no-sandbox']
@@ -39,8 +53,11 @@ try {
     const u = new URL(route.request().url());
     if (u.origin !== base.origin || !u.pathname.startsWith(base.pathname)) return route.abort();
     const rel = u.pathname.slice(base.pathname.length);
-    if (rel === 'c10-harness.html') {
-      return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>c10 synthetic</title>' });
+    if (rel === 'w1/harness.html') {
+      return route.fulfill({ contentType: 'text/html', body: harnessHtml });
+    }
+    if (rel === 'w1/js/pwa.js') {
+      return route.fulfill({ contentType: 'text/javascript', headers: { 'cache-control': 'no-store' }, body: pwa });
     }
     const m = rel.match(/^w1\/(.*)$/);
     if (!m) return route.abort();
@@ -49,7 +66,10 @@ try {
     if (rest === 'sw.js') {
       return route.fulfill({ contentType: 'text/javascript', headers: { 'cache-control': 'no-store' }, body: worker });
     }
-    if (rest === 'files.json') return route.fulfill({ contentType: 'application/json', body: manifest });
+    if (rest === 'files.json') {
+      manifestRequests++;
+      return route.fulfill({ contentType: 'application/json', body: manifest });
+    }
     const path = rest === '' ? './' : rest;
     if (!files.includes(path)) return route.fulfill({ status: 404, body: 'nope' });
     if (path === 'css/app.css') {
@@ -58,11 +78,10 @@ try {
     }
     return route.fulfill({ contentType: 'text/plain', body: contents[path] });
   });
+  /* The real app path: js/pwa.js registers sw.js and asks for the
+     first full check on load, starting the 15-minute throttle. */
   const page = await ctx.newPage();
-  await page.goto(new URL('c10-harness.html', base).href);
-  await page.evaluate(async () => {
-    window.__reg = await navigator.serviceWorker.register('w1/sw.js', { scope: 'w1/' });
-  });
+  await page.goto(new URL('w1/harness.html', base).href);
 
   const state = () => page.evaluate(async () => {
     const keys = await caches.keys();
@@ -158,6 +177,55 @@ try {
   assert.equal((await scopedFetch('js/app.js')).text, contents['js/app.js']);
   networkDown = false;
 
+  /* Real reconnect inside the throttle window: delete the entry
+     again, go actually offline/online in the browser seconds after
+     the first check, and let js/pwa.js itself ask for the bounded
+     repair. No direct worker message in this part. */
+  await page.evaluate(async name => {
+    const cache = await caches.open(name);
+    const key = (await cache.keys()).find(r => r.url.endsWith('/w1/css/app.css'));
+    await cache.delete(key);
+  }, pointer);
+  assert.deepEqual((await state()).entries, ['./', 'js/app.js']);
+  const manifestBefore = manifestRequests, cssBeforeReconnect = cssRequests.length;
+  await ctx.setOffline(true);
+  await new Promise(r => setTimeout(r, 300));
+  assert.deepEqual((await state()).entries, ['./', 'js/app.js'], 'still missing while offline');
+  await ctx.setOffline(false);
+  const reconnected = await waitFor('reconnect repair restores entry', s2 => s2.entries.length === files.length);
+  assert.equal(reconnected.pointer, pointer, 'reconnect repair did not switch caches');
+  assert.equal(manifestRequests - manifestBefore, 1,
+    'bounded repair fetched files.json exactly once inside the full-check window');
+  assert.equal(cssRequests.length - cssBeforeReconnect, 1,
+    'bounded repair fetched only the missing entry');
+  assert.equal(await page.evaluate(() => document.querySelector('.upd')), null,
+    'no update notice shown for a reconnect repair');
+  const restoredText = await page.evaluate(async name => {
+    const cache = await caches.open(name);
+    const key = (await cache.keys()).find(r => r.url.endsWith('/w1/css/app.css'));
+    return (await cache.match(key)).text();
+  }, pointer);
+  assert.equal(restoredText, contents['css/app.css'], 'reconnect-restored entry is byte-identical');
+  assert.equal(sha(restoredText), sha(contents['css/app.css']));
+
+  /* Rapid flapping right after must not burst: inside the repair
+     interval, further offline/online cycles fetch nothing. */
+  const manifestAfterRepair = manifestRequests, cssAfterRepair = cssRequests.length;
+  for (let i = 0; i < 3; i++) {
+    await ctx.setOffline(true);
+    await new Promise(r => setTimeout(r, 150));
+    await ctx.setOffline(false);
+    await new Promise(r => setTimeout(r, 150));
+  }
+  await new Promise(r => setTimeout(r, 2500));
+  assert.equal(manifestRequests, manifestAfterRepair, 'flapping fetched no extra files.json');
+  assert.equal(cssRequests.length, cssAfterRepair, 'flapping fetched no extra entries');
+  assert.equal((await state()).pointer, pointer, 'pointer still unchanged after flapping');
+  assert.equal(await page.evaluate(() => document.querySelector('.upd')), null,
+    'still no update notice after flapping');
+
   console.log('PASS C10 real Chromium: missing same-version entry broken offline, ' +
-    'failed restore changed nothing, hash-verified restore serves offline, pointer never moved.');
+    'failed restore changed nothing, hash-verified restore serves offline, pointer never moved; ' +
+    'actual offline/online reconnect inside the 15m window restored it via js/pwa.js ' +
+    '(1 manifest + 1 entry fetch, no notice), and flapping fetched nothing more.');
 } finally { await browser.close(); }

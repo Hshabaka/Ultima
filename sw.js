@@ -21,7 +21,9 @@
 // preserved for a 24h first-sight grace before it counts as orphaned.
 // The confirmed current release also heals itself: if one of its entries
 // is missing or no longer matches the manifest digest, the next online
-// check downloads exactly the needed entries from that same version,
+// check (or a bounded 'repair' ask on reconnect, which the page sends
+// even inside the full-check throttle window) downloads exactly the
+// needed entries from that same version,
 // verifies each SHA-256 before storing any of them, and stores them
 // under the commit lock after re-checking the pointer. The pointer
 // never moves for a repair, so a failed or wrong-bytes download changes
@@ -34,7 +36,8 @@ var PREFIX = 'ult-release-v2-', META = 'ult-release-pointer-v2';
 var CLAIM = 'ult-installing-', CLAIM_TTL = 5 * 60 * 1000;
 var UNCLASSIFIED_GRACE = 24 * 60 * 60 * 1000;
 var LEGACY = /^ultima-[a-f0-9]{10}$/;
-var refreshing = null, currentName = null;
+var refreshing = null, repairing = null, lastRepairDone = null, currentName = null;
+var REPAIR_EVERY_MS = 30 * 1000;
 
 function url(p) { return new URL(p, self.registration.scope).href; }
 
@@ -267,6 +270,40 @@ async function repairSameVersion(list, pointer, key, name) {
   return locks ? locks.request(META + '-commit', store) : store();
 }
 
+/* Bounded reconnect repair, separate from the full update check: it
+   fetches only files.json plus any missing/damaged entries, and only
+   when the manifest still names the version already confirmed. A
+   newer manifest is left for the next full check (its throttle is
+   unchanged), nothing is installed here and no notice is posted.
+   Concurrent asks coalesce, a full check already running covers it,
+   and a completed bounded check suppresses repeats for
+   REPAIR_EVERY_MS across pages; a failed one does not, so the next
+   genuine reconnect can retry. A full check does not consume this
+   allowance either: reconnecting right after one may still need to
+   restore an entry deleted since. */
+function repairCheck() {
+  if (refreshing) return refreshing;
+  if (repairing) return repairing;
+  var now = Date.now();
+  if (lastRepairDone !== null && now >= lastRepairDone && now - lastRepairDone < REPAIR_EVERY_MS) {
+    return Promise.resolve();
+  }
+  repairing = repairOnce().then(function () { lastRepairDone = Date.now(); })
+    .finally(function () { repairing = null; });
+  return repairing;
+}
+
+async function repairOnce() {
+  var list = await listing(), release = PREFIX + list.v + '-';
+  var pointer = await caches.open(META), key = url('__current-release__');
+  var previous = await pointer.match(key), previousName = previous && await previous.text();
+  if (!previousName || !previousName.startsWith(release) || !await caches.has(previousName)) {
+    return;  /* first install or newer version: the full check owns it */
+  }
+  var serving = await repairSameVersion(list, pointer, key, previousName);
+  if (serving && serving.startsWith(PREFIX) && await caches.has(serving)) currentName = serving;
+}
+
 function refresh() {
   if (!refreshing) refreshing = refreshOnce().finally(function () { refreshing = null; });
   return refreshing;
@@ -351,6 +388,7 @@ async function tell(v) {
 }
 
 async function check() {
+  if (repairing) await repairing.catch(function () {});  /* never overlap a repair */
   var r = await refresh();
   if (r.replaced) await tell(r.v);
 }
@@ -388,6 +426,7 @@ self.addEventListener('activate', function (e) {
 });
 self.addEventListener('message', function (e) {
   if (e.data === 'check') e.waitUntil(check().catch(function () {}));
+  if (e.data === 'repair') e.waitUntil(repairCheck().catch(function () {}));
 });
 
 self.addEventListener('notificationclick', function (e) {

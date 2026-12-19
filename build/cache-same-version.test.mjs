@@ -49,7 +49,7 @@ function harness() {
   const h = {
     version: '1111111111', contents: contentsFor('1111111111'),
     network: true, failPath: null, corruptPath: null, onFetch: null,
-    requests: [], stores, caches,
+    requests: [], told: [], stores, caches,
     pointer: async () => stores.get('ult-release-pointer-v2')?.get(base + '__current-release__')?.clone().text(),
     releases: () => [...stores.keys()].filter(k => k.startsWith('ult-release-v2-')).sort(),
     entry: async (cacheName, path) => {
@@ -65,7 +65,10 @@ function harness() {
         registration: { scope: base }, location: { origin: new URL(base).origin },
         navigator: { locks },
         addEventListener: (type, cb) => events.set(type, cb),
-        clients: { matchAll: async () => [], claim: async () => {} }, skipWaiting: async () => {}
+        clients: {
+          matchAll: async () => [{ postMessage: m => h.told.push(m) }],
+          claim: async () => {}
+        }, skipWaiting: async () => {}
       },
       async fetch(input) {
         if (!h.network) throw Error('Offline');
@@ -85,6 +88,8 @@ function harness() {
     return {
       check: () => new Promise((resolve, reject) =>
         events.get('message')({ data: 'check', waitUntil: p => p.then(resolve, reject) })),
+      repair: () => new Promise((resolve, reject) =>
+        events.get('message')({ data: 'repair', waitUntil: p => p.then(resolve, reject) })),
       request: (path, mode) => new Promise((resolve, reject) =>
         events.get('fetch')({ request: { method: 'GET', url: base + path, mode }, respondWith: p => p.then(resolve, reject) }))
     };
@@ -230,5 +235,61 @@ test('C10: a complete same-version cache downloads only files.json', async () =>
   h.requests = [];
   await w.check();
   assert.deepEqual(h.requests, ['files.json']);
+  assert.equal(await h.pointer(), current);
+});
+
+test('C10 rework: bounded repair ask restores same version, repeats are suppressed, no notice', async () => {
+  const h = harness();
+  const { w, current } = await h.installTwo();
+  h.stores.get(current).delete(base + 'css/app.css');
+  h.requests = [];
+  h.told = [];
+  await w.repair();
+  assert.deepEqual(h.requests, ['files.json', 'css/app.css'],
+    'bounded repair downloads only files.json + the missing entry');
+  assert.equal(await h.entry(current, 'css/app.css'), '2222222222:css/app.css');
+  assert.equal(await h.pointer(), current, 'pointer unchanged');
+  assert.deepEqual(h.told, [], 'repair never posts update-ready');
+
+  /* An immediate repeat (another tab, another flap) fetches nothing:
+     the worker suppresses completed bounded checks for 30s. */
+  h.requests = [];
+  await w.repair();
+  assert.deepEqual(h.requests, [], 'repeat repair inside the interval is suppressed in the worker');
+});
+
+test('C10 rework: bounded repair stands down for a newer version; full check installs it', async () => {
+  const h = harness();
+  const { w, current } = await h.installTwo();
+  h.version = '3333333333';
+  h.contents = contentsFor('3333333333');
+  h.requests = [];
+  h.told = [];
+  await w.repair();
+  assert.deepEqual(h.requests, ['files.json'], 'repair fetched only the manifest, no assets');
+  assert.equal(await h.pointer(), current, 'repair did not install the newer version');
+  assert.deepEqual(h.told, [], 'no update notice from repair');
+  await w.check();
+  assert.ok((await h.pointer()).startsWith('ult-release-v2-3333333333-'),
+    'full check still installs the newer version');
+  assert.equal(h.told.length, 1);
+  assert.equal(h.told[0].type, 'update-ready');
+  assert.equal(h.told[0].v, '3333333333');
+});
+
+test('C10 rework: a failed bounded repair does not consume the allowance; retry restores', async () => {
+  const h = harness();
+  const { w, current } = await h.installTwo();
+  h.stores.get(current).delete(base + 'css/app.css');
+  h.failPath = 'css/app.css';
+  await w.repair();
+  assert.equal(await h.entry(current, 'css/app.css'), null, 'failed repair stored nothing');
+  assert.equal(await h.pointer(), current);
+  h.failPath = null;
+  h.requests = [];
+  await w.repair();
+  assert.deepEqual(h.requests, ['files.json', 'css/app.css'],
+    'next reconnect retries immediately after a failure');
+  assert.equal(await h.entry(current, 'css/app.css'), '2222222222:css/app.css');
   assert.equal(await h.pointer(), current);
 });
