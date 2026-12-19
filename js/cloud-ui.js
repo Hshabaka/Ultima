@@ -86,11 +86,17 @@
        - same size and same version with no marker is UNVERIFIABLE: a
          mis-tagged copy and a correctly downloaded older copy look
          identical, and no hash of the true version was ever stored.
-     So an unmarked copy is never silently trusted as the current version:
-     it is labelled version-unverified, re-checked against the cloud on
-     open/re-download, and preserved (not overwritten) when its bytes turn
-     out to differ. Offline it still opens as itself from Downloaded on
-     this device; nothing is deleted on suspicion alone. */
+     Hossam's decision (B14 rework#4): opening a file never downloads from
+     the provider, replaces the device copy, or moves an old copy. Old
+     copies stay in place with the same bytes. Only a copy that can be
+     DISTINGUISHED as uncertain-version is marked: its recorded size
+     disagrees with the bytes held, or it claims the link's version at a
+     different size. An unmarked copy whose size agrees cannot be told
+     apart from a correct older download, so it is not marked. Comparing
+     with the cloud is an optional user step (the Download button), never
+     a side effect of opening; offline, a distinguishably uncertain copy
+     opens as held with a notice that its version is uncertain, never
+     claimed as current. Nothing is deleted on suspicion alone. */
   function headerRecord(r) {
     try {
       var j = JSON.parse(decodeURIComponent(r.headers.get('X-Ultima-File'))), item = valid(j);
@@ -106,7 +112,8 @@
     var digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
     return Array.from(digest).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
   }
-  /* Before a download overwrites the canonical copy, keep an untrusted
+  /* Explicit user download only (never a normal open): before it overwrites
+     the canonical copy, keep an untrusted
      (unmarked or size-mismatched) existing copy whose bytes differ from the
      fresh ones: its true version is unknown, so it may be the newest
      contents. It moves to a content-named preserved key, still listed in
@@ -188,13 +195,14 @@
       var who = account(item.provider);
       if (!who) continue;
       var heldSize = (await r.blob()).size;
-      /* Legacy mis-tag check, as far as it can honestly go: a header size
-         that disagrees with the bytes held proves the version label is
-         untrustworthy; no verified marker means it cannot be proven either
-         way. Both are shown as version-unverified, never as fact. */
+      /* Mark only the copy that can be distinguished as uncertain-version:
+         a header size that disagrees with the bytes held proves the label
+         cannot be trusted. A merely unmarked copy whose size agrees is
+         indistinguishable from a correct older download and is not
+         marked; every unmarked copy must not be branded unverified. */
       item.sizeMismatch = item.size !== heldSize;
       item.verified = rec.verified && !item.sizeMismatch;
-      item.unverified = !item.verified;
+      item.unverified = item.sizeMismatch;
       item.size = heldSize;   /* true bytes held, whatever an older header claimed */
       /* Canonical copies and preserved differing copies alike belong to this
          account's download area; a preserved copy keeps its old name and
@@ -234,59 +242,47 @@
     var win = null;
     try { win = window.open('', '_blank'); } catch (e) { /* popup blocked */ }
     try {
-      var r = await lookup(item), d = null, untrustedLocal = null;
+      var r = await lookup(item), d = null, notice = null;
       if (r) {
         var rec = headerRecord(r), held = rec && rec.item, heldBlob = held ? await r.blob() : null;
-        if (localOnly) {
-          if (!held || !same(held, item)) { var gone = new Error('This downloaded copy is no longer on this device.'); gone.kind = 'notfound'; throw gone; }
-          d = { item: held, blob: heldBlob };
-        } else if (held && same(held, item) && held.rev === item.rev && rec.verified && held.size === heldBlob.size && heldBlob.size === item.size) {
-          d = { item: item, blob: heldBlob };
-        } else if (held && same(held, item) && held.rev === item.rev) {
-          /* Same version claimed, but not proven: either a legacy copy with
-             no verified marker (possibly mis-tagged old bytes, possibly a
-             correct older download -- indistinguishable at the same size),
-             or a size mismatch, which proves the label wrong. Re-check
-             against the cloud below instead of serving it as current. */
-          untrustedLocal = { item: held, blob: heldBlob, sizeAgrees: held.size === heldBlob.size && heldBlob.size === item.size };
+        if (held && same(held, item)) {
+          /* Normal open serves the device copy exactly as held: zero
+             provider downloads, the main key's bytes are unchanged, and
+             every old copy stays in place. No auto delete/replace/move,
+             and no cloud comparison as a side effect of opening; that
+             comparison is the optional Download-button step. The copy is
+             presented under its own stored name/version/size, never
+             relabelled as the link's version. Only a distinguishably
+             uncertain copy (size disagrees with its claimed version) or
+             one whose version differs from the link gets a notice saying
+             its version is uncertain / not proven current -- offline
+             included, instead of claiming it is current. A merely
+             unmarked copy whose size and version agree is
+             indistinguishable from a correct download and is not marked. */
+          d = { item: { provider: held.provider, id: held.id, name: held.name, rev: held.rev, size: heldBlob.size }, blob: heldBlob };
+          var uncertain = held.size !== heldBlob.size || (held.rev === item.rev && heldBlob.size !== item.size);
+          if (!localOnly && (uncertain || held.rev !== item.rev)) {
+            var offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+            notice = (offline ? 'You are offline, so no cloud check was done. ' : 'No cloud check was done. ') +
+              'The copy on this device (' + held.name + ', version ' + held.rev + ', ' + heldBlob.size + ' bytes) ' +
+              (uncertain ? 'does not match the size of the version it claims, so its version is uncertain' :
+                'is not the version this link points to (' + item.rev + '), so its version is uncertain as the current version') +
+              '. It was opened exactly as held and left in place unchanged; it is not claimed to be the current cloud version. ' +
+              'Use the Download for offline use button when you choose to fetch and compare the current cloud version.';
+          }
+        } else if (localOnly) {
+          var gone = new Error('This downloaded copy is no longer on this device.'); gone.kind = 'notfound'; throw gone;
         }
-        /* else: the device copy is an older version than the link claims.
-           It must not be served as the current version: fetch the current
-           cloud bytes below and refresh the device copy to match. */
+        /* An unreadable or different file's copy is left in place untouched;
+           the download below does not write over it. */
       }
       if (!d) {
         if (localOnly) { var missing = new Error('This downloaded copy is no longer on this device.'); missing.kind = 'notfound'; throw missing; }
-        try {
-          d = await U.cloudFiles.download(item);
-        } catch (e) {
-          /* Offline with an unverifiable-but-size-agreeing legacy copy: open
-             the bytes held rather than nothing; they are labelled
-             version-unverified in Downloaded on this device and re-checked
-             on the next online open. A size-mismatched copy is proven not
-             to be this version, so it is not served as current even
-             offline; it stays preserved in Downloaded on this device. */
-          if (untrustedLocal && untrustedLocal.sizeAgrees) d = { item: item, blob: untrustedLocal.blob };
-          else if (untrustedLocal) {
-            var bad = new Error('The copy on this device does not match this version (its size differs), so it was not opened as the current file. It is kept in Downloaded on this device; connect and open again to fetch the current version.');
-            bad.kind = 'unverified'; throw bad;
-          } else throw e;
-        }
-        if (r && d.blob !== (untrustedLocal && untrustedLocal.blob)) {
-          /* Refresh the device copy to the bytes just fetched (best effort --
-             the file still opens if the refresh cannot be stored), first
-             preserving an untrusted existing copy whose bytes differ. A
-             preserved differing copy under its own key is untouched. The
-             refreshed header carries the verified marker. */
-          try {
-            var who = account(item.provider), started = epoch;
-            if (who) await serial(async function () {
-              if (started !== epoch || account(item.provider) !== who) return;
-              var c = await caches.open(CACHE);
-              await preserveUntrusted(c, item, who, d.blob);
-              await c.put(cacheKey(d.item, who), new Response(d.blob, { headers: { 'X-Ultima-File': encodeHeader(d.item, true), 'Content-Type': d.blob.type || 'application/octet-stream' } }));
-            });
-          } catch (e) { /* opening the current bytes matters more */ }
-        }
+        /* No usable device copy: fetching is the only way to open at all.
+           On failure the error propagates and nothing is presented -- in
+           particular unverified bytes are never shown as current. The
+           fetched bytes are opened but not stored over any existing copy. */
+        d = await U.cloudFiles.download(item);
       }
       var type = fileType(d.item.name, d.blob.type), preview = OPENABLE.test(type);
       if (preview && (!win || win.closed)) {
@@ -319,6 +315,7 @@
           clearInterval(watch);
           URL.revokeObjectURL(url);
         }, 1000);
+        if (notice) await warn('Version uncertain', notice);
         return;
       }
       if (win) win.close();
@@ -326,6 +323,7 @@
       var a = el('a');
       a.href = url; a.download = d.item.name; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+      if (notice) await warn('Version uncertain', notice);
     } catch (e) { if (win) win.close(); throw e; }
   }
   function choose(provider) {
@@ -493,18 +491,22 @@
       /* Honest local record: the name follows the rename, but the version
          and size stay the true ones of the bytes actually held. Relabelling
          old bytes with the new cloud version made the normal opener serve
-         them as current. The opener refreshes a stale copy instead. */
+         them as current. The opener serves the copy as held, with a
+         version-uncertain notice when its version differs from the link,
+         and never downloads or replaces it unprompted. */
       var keptItem = { provider: newItem.provider, id: newItem.id, name: newItem.name, rev: kept.held.rev, size: keptBlob.size };
       /* The verified marker carries over only when it was there and the
-         header size agrees with the bytes: a legacy unmarked (possibly
-         mis-tagged) copy stays version-unverified through a rename, and a
-         kept copy claiming the new version at a different size than the
-         cloud version is proven mis-labelled. Neither is upgraded to
-         trusted by renaming. */
+         header size agrees with the bytes; renaming never upgrades a copy
+         to trusted. But marking is narrower (B14 rework#4): only a copy
+         distinguishable as uncertain-version is marked -- recorded size
+         disagrees with the bytes held, or it claims the new version at a
+         different size than the cloud version. A merely unmarked copy is
+         indistinguishable from a correct older download and is not
+         marked, here or in the preserved list below. */
       var keptVerified = kept.verified && kept.held.size === keptBlob.size;
       keptItem.verified = keptVerified;
-      keptItem.unverified = !keptVerified;
       keptItem.sizeMismatch = kept.held.size !== keptBlob.size || (kept.held.rev === newItem.rev && keptBlob.size !== newItem.size);
+      keptItem.unverified = keptItem.sizeMismatch;
       await c.put(target, new Response(keptBlob, { headers: { 'X-Ultima-File': encodeHeader(keptItem, keptVerified), 'Content-Type': kept.response.headers.get('Content-Type') || 'application/octet-stream' } }));
       var preserved = [];
       preserved.kept = keptItem;
@@ -520,7 +522,7 @@
         }
         var blob = await other.response.blob();
         if (await provenDuplicate(other, blob)) await c.delete(other.key);
-        else preserved.push({ name: other.held.name, rev: other.held.rev, size: blob.size, unverified: !(other.verified && other.held.size === blob.size) });
+        else preserved.push({ name: other.held.name, rev: other.held.rev, size: blob.size, unverified: other.held.size !== blob.size });
       }
       return preserved;
     });
@@ -531,11 +533,9 @@
   function preservedWarning(preserved) {
     if (!preserved || (!preserved.length && !preserved.keptUnverified)) return '';
     var keptNote = preserved.kept ? ' The copy kept on this device is ' + preserved.kept.name + ', version ' +
-      preserved.kept.rev + (preserved.kept.unverified ? ' (version unverified: it was saved before version checks, so that label cannot be proven' +
-        (preserved.kept.sizeMismatch ? ' and its size does not match the version it claims' : '') +
-        '; opening the file re-checks it against the cloud and preserves it if its contents differ)' : '') +
-      ', ' + preserved.kept.size + ' bytes; it was not relabelled as the new cloud version,' +
-      ' and opening the file fetches the current cloud version instead of serving those older bytes as new.' : '';
+      preserved.kept.rev + (preserved.kept.unverified ? ' (version unverified: its size does not match the version it claims, so its version is uncertain)' : '') +
+      ', ' + preserved.kept.size + ' bytes; it was left in place with the same bytes and not relabelled as the new cloud version.' +
+      ' Opening the file does not download or compare against the cloud; use the Download for offline use button when you choose to fetch the current cloud version.' : '';
     if (!preserved.length) return 'No other downloaded copy was deleted.' + keptNote;
     var list = preserved.map(function (p) { return p.name + ', version ' + p.rev + (p.unverified ? ' (version unverified)' : '') + ', ' + p.size + ' bytes'; }).join('; ');
     var one = preserved.length === 1;
@@ -666,9 +666,13 @@
     stat.appendChild(badge); stat.appendChild(rn);
     w.appendChild(dl); w.appendChild(stat); var local = false;
     function show(state) {
-      local = state === 'current'; dl.hidden = local;
+      local = state === 'current';
+      /* The Download button stays available even when a copy is held: it is
+         the optional, user-chosen step that fetches/compares the current
+         cloud version. Opening never does that unprompted. */
+      dl.hidden = false;
       stat.classList.toggle('local', local);
-      var text = local ? 'On this device' : state === 'older' ? 'Older version on this device' : state === 'unverified' ? 'Version unverified on this device — download again to check it' : 'Cloud only';
+      var text = local ? 'On this device' : state === 'older' ? 'Older version on this device — version uncertain as current; download to compare with the cloud' : state === 'unverified' ? 'Version unverified on this device — its size does not match its version, so its version is uncertain; download to compare with the cloud' : 'Cloud only';
       stat.title = text; badge.setAttribute('aria-label', text);
       badge.replaceChildren(branded(state === 'cloud' ? 'cloud' : 'pc'));
     }
@@ -678,7 +682,10 @@
       var rec = headerRecord(r), held = rec && rec.item;
       if (!held || !same(held, item) || held.rev !== item.rev) { show('older'); return; }
       var heldSize = (await r.blob()).size;
-      show(rec.verified && held.size === heldSize && heldSize === item.size ? 'current' : 'unverified');
+      /* Only a distinguishably uncertain copy (size disagrees with the
+         version it claims) is marked unverified; a merely unmarked copy
+         whose size and version agree is not marked. */
+      show(held.size === heldSize && heldSize === item.size ? 'current' : 'unverified');
     }).catch(function () {});
     dl.onclick = function () {
       return busy(dl, async function () {

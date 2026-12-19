@@ -60,14 +60,14 @@ function harness(opts = {}) {
   const state = {
     cloudName: OLD.name, cloudRev: OLD.rev, renameCalls: 0, renameFailures: opts.renameFailures || 0,
     treeFailures: opts.treeFailures || 0, node: { cloud: { ...OLD }, title: OLD.name },
-    saved: new Map(), modal: null, closed: 0, downloadCalls: 0, openedBlob: null, viewerUrl: null, win: null
+    saved: new Map(), modal: null, closed: 0, downloadCalls: 0, openedBlob: null, viewerUrl: null, win: null, asks: []
   };
   const cacheMap = new Map();
   /* Seeded copies carry the verified marker by default, like downloads stored
      by the current app; legacy pre-marker copies pass verified:false. */
   const seed = (key, item, text, type, verified) => cacheMap.set(key, { text: text == null ? 'pdf' : text, type: type || 'application/pdf', header: encodeURIComponent(JSON.stringify(verified === false ? item : { ...item, verified: 1 })) });
   if (opts.canonical) seed(KEY, opts.canonical.item, opts.canonical.text, opts.canonical.type, opts.canonical.verified);
-  else seed(KEY, OLD, null, null, opts.canonicalVerified);
+  else if (!opts.noCanonical) seed(KEY, OLD, null, null, opts.canonicalVerified);
   if (opts.staleDuplicate) seed(STALE_KEY, OLD);
   if (opts.extraDuplicate) seed(KEY + '-extra-copy', OLD);
   if (opts.differingCopy) seed(STALE_KEY, opts.differingCopy.item, opts.differingCopy.text, opts.differingCopy.type, opts.differingCopy.verified);
@@ -84,7 +84,7 @@ function harness(opts = {}) {
     modal: {
       open(title, body, o) { state.modal = { title, body, onClose: o && o.onClose }; },
       close() { state.closed++; const m = state.modal; state.modal = null; if (m && m.onClose) m.onClose(); },
-      ask: async () => true
+      ask: async (title, message) => { state.asks.push({ title, message }); return true; }
     },
     session: { get: () => ({ auth: { signedIn: () => true, account: () => ({ email: EMAIL }) } }) },
     store: { persist() {} },
@@ -127,7 +127,7 @@ function harness(opts = {}) {
       state.win = win; return win;
     } },
     document: { querySelector: () => null, createElement: t => new El(t), body: new El('body') },
-    location: { href: 'https://local.invalid/Ultima/' }, caches, crypto: webcrypto,
+    location: { href: 'https://local.invalid/Ultima/' }, caches, crypto: webcrypto, navigator: { onLine: opts.onLine !== false },
     TextEncoder, Response, Blob, URL: TestURL, URLSearchParams, setInterval, clearInterval, setTimeout: (fn, ms) => setTimeout(fn, Math.min(ms || 0, 50))
   };
   runInNewContext(readFileSync(new URL('../js/cloud-ui.js', import.meta.url), 'utf8'), context);
@@ -388,13 +388,14 @@ test('B14 rework#2: kept copy keeps its true version, message is honest, preserv
   assert.equal(h.state.modal, null);
 });
 
-test('B14 rework#2: normal opener does not serve stale kept bytes as the new version', async () => {
+test('B14 rework#4: normal open downloads nothing, replaces nothing, moves nothing; explicit Download is the cloud step', async () => {
   const h = harness({ differingCopy: { item: NEWEST, text: 'newest-bytes' } });
   const d = await h.openRename();
   d.input.value = 'New';
   await d.save.click(); await h.settle();
   await d.save.click(); await h.settle();   /* Close the preserved-copy warning */
   assert.equal(h.state.modal, null);
+  const beforeOpen = JSON.stringify(h.cacheItems());
   /* open through a fresh line carrying the new cloud reference (rev "v2") */
   const fresh = { provider: 'od', id: OLD.id, name: 'New.pdf', rev: h.state.cloudRev, size: OLD.size };
   const row = h.U.cloudUI.line(fresh, 'Home', null);
@@ -403,14 +404,25 @@ test('B14 rework#2: normal opener does not serve stale kept bytes as the new ver
   assert.ok(open, 'open button present');
   await open.click(); await h.settle();
   if (h.state.win) h.state.win.closed = true;
-  assert.equal(h.state.downloadCalls, 1, 'stale local copy is not served as current: current cloud bytes are fetched');
-  assert.equal(await h.state.openedBlob.text(), 'current-cloud-bytes', 'opener shows current bytes, not the kept old bytes');
+  assert.equal(h.state.downloadCalls, 0, 'normal open makes zero provider downloads');
+  assert.equal(await h.state.openedBlob.text(), 'pdf', 'device copy opened exactly as held');
   assert.match(decodeURIComponent(h.state.viewerUrl), /name=New\.pdf/);
+  const notice = h.state.asks.find(a => a.title === 'Version uncertain');
+  assert.ok(notice, 'older device version is not claimed as current');
+  assert.match(notice.message, /version is uncertain/);
+  assert.match(notice.message, /not claimed to be the current cloud version/);
+  assert.match(notice.message, /Download for offline use button/);
+  assert.equal(JSON.stringify(h.cacheItems()), beforeOpen, 'main-key bytes and old copies untouched in place by opening');
+  /* the optional user step: pressing Download fetches/compares the cloud */
+  const dl = h.walk(row).find(e => (e.getAttribute('aria-label') || '') === 'Download for offline use');
+  assert.ok(dl && !dl.hidden, 'explicit Download button available as the optional cloud step');
+  await dl.click(); await h.settle();
+  assert.equal(h.state.downloadCalls, 1, 'only the explicit Download button downloads');
   const items = h.cacheItems();
   const kept = items.find(i => i.url === KEY);
-  assert.equal(kept.text, 'current-cloud-bytes', 'device copy refreshed to the bytes it now claims');
+  assert.equal(kept.text, 'current-cloud-bytes', 'explicit download refreshes the main copy');
   assert.equal(kept.item.rev, h.state.cloudRev, 'refreshed copy honestly carries the new version');
-  assert.equal(items.find(i => i.url === STALE_KEY).text, 'newest-bytes', 'preserved copy untouched by the refresh');
+  assert.equal(items.find(i => i.url === STALE_KEY).text, 'newest-bytes', 'preserved copy untouched');
   if (h.state.win) h.state.win.closed = true;
   await h.settle();
 });
@@ -464,111 +476,181 @@ test('B14 rework#2: non-openable preserved copy downloads under its exact preser
   assert.equal(await h.state.openedBlob.text(), 'newest-bytes');
 });
 
-/* Nour's third return, legacy copies: before rework#2 a rename could leave
-   old bytes labelled with the new cloud version. Detection is only partly
-   possible and the tests below pin exactly that boundary: a size mismatch
-   proves the label wrong; same size + same version + no verified marker is
-   unverifiable (mis-tagged and correct legacy copies look identical), so it
-   is labelled version-unverified, re-checked against the cloud on open or
-   re-download, and preserved -- never overwritten or deleted -- when its
-   bytes differ. Verified copies (marker + agreeing size) open locally. */
+/* Nour's fourth return + Hossam's decision: a normal open must not download
+   a copy from the provider unprompted, replace the bytes in the main key, or
+   move an old copy. Old copies stay in place with the same bytes; only a
+   copy distinguishable as uncertain-version (size disagrees with its claimed
+   version) is marked -- an edit must not mark every unmarked copy. Cloud
+   comparison is an optional user step (the Download button), not a result
+   of opening. Offline, a distinguishably uncertain copy opens as held with
+   a notice that its version is uncertain, never claimed as current, and a
+   download failure never presents unverified bytes as current. */
 const LINK_V2 = { provider: 'od', id: OLD.id, name: 'New.pdf', rev: '"v2"', size: 19 };
 
-test('B14 rework#3: legacy size-mismatched mis-tag is detected, not served, preserved on refresh', async () => {
+test('B14 rework#4: size-mismatched copy is the marked one; normal open is local and untouched, explicit download preserves it', async () => {
   const h = harness({
     canonical: { item: LINK_V2, text: 'pdf', verified: false },
+    differingCopy: { item: NEWEST, text: 'newest-bytes', verified: false },
     downloadItem: LINK_V2
   });
   const before = await h.U.cloudUI.downloads();
-  assert.equal(before[0].unverified, true, 'legacy copy listed version-unverified');
-  assert.equal(before[0].sizeMismatch, true, 'header size 19 vs 3 bytes held proves the label wrong');
-  assert.equal(before[0].size, 3, 'true byte size shown');
-  await h.clickLine(LINK_V2, 'Open New.pdf');
-  assert.equal(h.state.downloadCalls, 1, 'mis-tagged copy is not served as current: cloud re-checked');
-  assert.equal(await h.state.openedBlob.text(), 'current-cloud-bytes');
+  assert.equal(before.find(r => !r.deviceKey).unverified, true, 'distinguishable size-mismatched copy marked unverified');
+  assert.equal(before.find(r => !r.deviceKey).sizeMismatch, true, 'header size 19 vs 3 bytes held proves the label wrong');
+  assert.equal(before.find(r => !r.deviceKey).size, 3, 'true byte size shown');
+  assert.equal(before.find(r => r.deviceKey).unverified, false, 'merely unmarked size-agreeing copy is not marked');
+  const snapshot = JSON.stringify(h.cacheItems());
+  const row = await h.clickLine(LINK_V2, 'Open New.pdf');
+  assert.equal(h.state.downloadCalls, 0, 'normal open: zero provider downloads');
+  assert.equal(await h.state.openedBlob.text(), 'pdf', 'held bytes opened as held, not substituted');
+  const notice = h.state.asks.find(a => a.title === 'Version uncertain');
+  assert.ok(notice && /version is uncertain/.test(notice.message) && /not claimed to be the current/.test(notice.message), 'uncertain copy never presented as current');
+  assert.equal(JSON.stringify(h.cacheItems()), snapshot, 'main-key bytes unchanged and old copy untouched in place');
+  assert.ok(!h.cacheItems().some(i => i.url.includes('-preserved-')), 'opening moved nothing to a preserved key');
+  /* explicit user download: now the cloud is fetched and the differing
+     untrusted bytes are preserved before the main key is refreshed */
+  await h.walk(row).find(e => (e.getAttribute('aria-label') || '') === 'Download for offline use').click();
+  await h.settle();
+  assert.equal(h.state.downloadCalls, 1, 'explicit Download downloads once');
   const items = h.cacheItems();
-  const kept = items.find(i => i.url === KEY);
-  assert.equal(kept.text, 'current-cloud-bytes');
-  assert.equal(kept.item.verified, 1, 'refreshed copy carries the verified marker');
-  const preserved = items.find(i => i.url.includes('-preserved-'));
-  assert.ok(preserved, 'differing legacy bytes preserved, not overwritten');
-  assert.equal(preserved.text, 'pdf');
-  assert.equal(preserved.item.verified, undefined, 'preserved legacy copy stays unverified');
-  const rows = await h.U.cloudUI.downloads();
-  assert.equal(rows.find(r => r.deviceKey).unverified, true);
-  assert.equal(rows.find(r => !r.deviceKey).verified, true);
+  assert.equal(items.find(i => i.url === KEY).text, 'current-cloud-bytes');
+  assert.equal(items.find(i => i.url === KEY).item.verified, 1, 'refreshed copy carries the verified marker');
+  assert.equal(items.find(i => i.url.includes('-preserved-')).text, 'pdf', 'differing bytes preserved on explicit download');
+  assert.equal(items.find(i => i.url === STALE_KEY).text, 'newest-bytes', 'old copy still in place with same bytes');
 });
 
-test('B14 rework#3: same-size unverifiable legacy copy is re-checked; differing bytes preserved, identical bytes verified in place', async () => {
+test('B14 rework#4: same-size unmarked copy is not marked and opens locally; explicit download preserves differing bytes', async () => {
   const link = { provider: 'od', id: OLD.id, name: 'New.pdf', rev: '"v2"', size: 3 };
   let h = harness({ canonical: { item: link, text: 'old', verified: false }, downloadText: 'new', downloadItem: link });
-  await h.clickLine(link, 'Open New.pdf');
-  assert.equal(h.state.downloadCalls, 1, 'same-size legacy copy cannot be proven current, so it is re-checked once');
-  assert.equal(await h.state.openedBlob.text(), 'new', 'current bytes opened, not the possibly mis-tagged ones');
-  assert.equal(h.cacheItems().find(i => i.url.includes('-preserved-')).text, 'old', 'differing legacy bytes preserved');
-  assert.equal(h.cacheItems().find(i => i.url === KEY).item.verified, 1);
-  /* identical bytes: no preserved duplicate, marker added, next open is local */
-  h = harness({ canonical: { item: link, text: 'new', verified: false }, downloadText: 'new', downloadItem: link });
-  await h.clickLine(link, 'Open New.pdf');
+  assert.equal((await h.U.cloudUI.downloads())[0].unverified, false, 'indistinguishable unmarked copy not marked');
+  const snapshot = JSON.stringify(h.cacheItems());
+  const row = await h.clickLine(link, 'Open New.pdf');
+  assert.equal(h.state.downloadCalls, 0, 'normal open downloads nothing');
+  assert.equal(await h.state.openedBlob.text(), 'old', 'held bytes opened as held');
+  assert.equal(h.state.asks.length, 0, 'no uncertain marking/notice for an indistinguishable copy');
+  assert.equal(JSON.stringify(h.cacheItems()), snapshot, 'cache untouched by opening');
+  await h.walk(row).find(e => (e.getAttribute('aria-label') || '') === 'Download for offline use').click();
+  await h.settle();
   assert.equal(h.state.downloadCalls, 1);
-  assert.equal(h.cacheItems().length, 1, 'identical legacy bytes need no preserved copy');
-  assert.equal(h.cacheItems()[0].item.verified, 1, 'proven identical copy becomes verified');
-  await h.clickLine(link, 'Open New.pdf');
-  assert.equal(h.state.downloadCalls, 1, 'verified copy opens locally with no further download');
-  assert.equal(await h.state.openedBlob.text(), 'new');
+  assert.equal(h.cacheItems().find(i => i.url.includes('-preserved-')).text, 'old', 'explicit download preserves differing bytes');
+  assert.equal(h.cacheItems().find(i => i.url === KEY).item.verified, 1);
+  /* identical bytes: explicit download needs no preserved duplicate */
+  h = harness({ canonical: { item: link, text: 'new', verified: false }, downloadText: 'new', downloadItem: link });
+  const row2 = await h.clickLine(link, 'Open New.pdf');
+  assert.equal(h.state.downloadCalls, 0);
+  await h.walk(row2).find(e => (e.getAttribute('aria-label') || '') === 'Download for offline use').click();
+  await h.settle();
+  assert.equal(h.cacheItems().length, 1, 'identical bytes need no preserved copy');
+  assert.equal(h.cacheItems()[0].item.verified, 1, 'proven identical copy becomes verified on explicit download');
 });
 
-test('B14 rework#3: offline, size-agreeing unverifiable copy opens as held; size-mismatched copy is not served as current', async () => {
-  const link = { provider: 'od', id: OLD.id, name: 'New.pdf', rev: '"v2"', size: 3 };
-  let h = harness({ canonical: { item: link, text: 'old', verified: false }, downloadFailures: 99 });
-  await h.clickLine(link, 'Open New.pdf');
-  assert.equal(h.state.downloadCalls, 1, 're-check attempted');
-  assert.equal(await h.state.openedBlob.text(), 'old', 'offline availability kept for the unverifiable copy');
-  assert.equal((await h.U.cloudUI.downloads())[0].unverified, true, 'still labelled unverified, not upgraded by an offline open');
-  h = harness({ canonical: { item: LINK_V2, text: 'pdf', verified: false }, downloadFailures: 99 });
+test('B14 rework#4: offline says version uncertain; download failure never presents unverified bytes as current', async () => {
+  /* offline + distinguishably uncertain: opens as held, labelled uncertain */
+  let h = harness({ canonical: { item: LINK_V2, text: 'pdf', verified: false }, onLine: false, downloadFailures: 99 });
+  const snapshot = JSON.stringify(h.cacheItems());
   await h.clickLine(LINK_V2, 'Open New.pdf');
-  assert.equal(h.state.openedBlob, null, 'proven-mislabelled copy is not opened as the current version');
-  assert.equal(h.cacheItems().length, 1, 'copy kept, not deleted');
-  assert.equal(h.cacheItems()[0].text, 'pdf');
-  /* ...but it still opens as itself from Downloaded on this device */
+  assert.equal(h.state.downloadCalls, 0, 'offline normal open attempts no provider download');
+  assert.equal(await h.state.openedBlob.text(), 'pdf', 'held bytes available offline');
+  const notice = h.state.asks.find(a => a.title === 'Version uncertain');
+  assert.ok(notice, 'offline notice shown');
+  assert.match(notice.message, /You are offline/);
+  assert.match(notice.message, /version is uncertain/);
+  assert.match(notice.message, /not claimed to be the current cloud version/);
+  assert.equal(JSON.stringify(h.cacheItems()), snapshot, 'copy left in place unchanged');
+  /* it also opens as itself from Downloaded on this device, exact bytes */
   const row = (await h.U.cloudUI.downloads())[0];
+  assert.equal(row.unverified, true, 'only the distinguishable copy is marked in Downloads');
   await h.U.cloudUI.openDownload(row);
   if (h.state.win) h.state.win.closed = true;
-  assert.equal(await h.state.openedBlob.text(), 'pdf', 'exact held bytes open locally under their stored name');
+  assert.equal(await h.state.openedBlob.text(), 'pdf');
+  assert.equal(h.state.downloadCalls, 0);
+  /* no device copy + download failure: nothing is presented at all */
+  h = harness({ noCanonical: true, downloadFailures: 99 });
+  await h.clickLine(LINK_V2, 'Open New.pdf');
+  assert.equal(h.state.downloadCalls, 1, 'fetch attempted only because no device copy exists');
+  assert.equal(h.state.openedBlob, null, 'failure presents no bytes as current');
+  assert.ok(h.state.asks.some(a => a.title === 'Could not open file'), 'failure is reported, not hidden');
+  assert.equal(h.cacheItems().length, 0, 'failure stores nothing');
+  /* explicit download failure: existing copy untouched, nothing moved */
+  const link = { provider: 'od', id: OLD.id, name: 'New.pdf', rev: '"v2"', size: 3 };
+  h = harness({ canonical: { item: link, text: 'old', verified: false }, downloadFailures: 99 });
+  const snap2 = JSON.stringify(h.cacheItems());
+  const line = h.U.cloudUI.line(link, 'Home', null);
+  await h.settle();
+  await h.walk(line).find(e => (e.getAttribute('aria-label') || '') === 'Download for offline use').click();
+  await h.settle();
+  assert.equal(h.state.downloadCalls, 1);
+  assert.equal(JSON.stringify(h.cacheItems()), snap2, 'failed explicit download leaves the copy in place with same bytes');
+  assert.ok(h.state.asks.some(a => a.title === 'Download did not finish'), 'download failure reported');
 });
 
-test('B14 rework#3: re-download preserves a differing legacy copy; verified current copy needs no download', async () => {
+test('B14 rework#4: explicit re-download preserves differing bytes; verified copy opens locally and Download stays optional', async () => {
   const link = { provider: 'od', id: OLD.id, name: 'New.pdf', rev: '"v2"', size: 3 };
   const h = harness({ canonical: { item: link, text: 'old', verified: false }, downloadText: 'new', downloadItem: link });
   const row = h.U.cloudUI.line(link, 'Home', null);
   await h.settle();
-  assert.ok(h.walk(row).some(e => (e.getAttribute('aria-label') || '').includes('unverified')), 'line status says version unverified');
-  await h.walk(row).find(e => (e.getAttribute('aria-label') || '') === 'Download for offline use').click();
+  assert.ok(!h.walk(row).some(e => (e.getAttribute('aria-label') || '').includes('unverified')), 'indistinguishable copy not marked on the line');
+  const dl = h.walk(row).find(e => (e.getAttribute('aria-label') || '') === 'Download for offline use');
+  assert.ok(dl && !dl.hidden, 'optional cloud-comparison button available');
+  await dl.click();
   await h.settle();
   assert.equal(h.state.downloadCalls, 1);
-  assert.equal(h.cacheItems().find(i => i.url.includes('-preserved-')).text, 'old', 're-download preserves differing legacy bytes');
+  assert.equal(h.cacheItems().find(i => i.url.includes('-preserved-')).text, 'old', 'explicit re-download preserves differing bytes');
   assert.equal(h.cacheItems().find(i => i.url === KEY).item.verified, 1);
   const v = harness({});
-  await v.clickLine(OLD, 'Open Old.pdf');
+  const vrow = await v.clickLine(OLD, 'Open Old.pdf');
   assert.equal(v.state.downloadCalls, 0, 'verified, size-agreeing copy opens locally');
   assert.equal(await v.state.openedBlob.text(), 'pdf');
+  assert.equal(v.state.asks.length, 0, 'no notice for a current copy');
+  assert.ok(!v.walk(vrow).find(e => (e.getAttribute('aria-label') || '') === 'Download for offline use').hidden, 'Download stays available as the optional user step');
 });
 
-test('B14 rework#3: renaming a legacy unverified copy warns, keeps it unverified, and Downloads labels it', async () => {
-  const h = harness({ canonicalVerified: false });
-  const d = await h.openRename();
+test('B14 rework#4: rename/edit marks only the distinguishable uncertain copy, not every unmarked copy', async () => {
+  /* merely unmarked, size-agreeing kept copy: no marking, dialog closes */
+  let h = harness({ canonicalVerified: false });
+  let d = await h.openRename();
   d.input.value = 'New';
   await d.save.click(); await h.settle();
-  assert.ok(h.state.modal, 'dialog stays open with the unverified warning');
-  assert.match(d.msg.textContent, /version unverified/, 'warning says the kept version cannot be proven');
-  assert.match(d.msg.textContent, /re-checks it against the cloud/);
-  assert.equal(d.save.textContent.trim(), 'Close');
-  const kept = h.cacheItems().find(i => i.url === KEY);
+  assert.equal(h.state.modal, null, 'no unverified warning for an indistinguishable unmarked copy');
+  let kept = h.cacheItems().find(i => i.url === KEY);
   assert.equal(kept.item.name, 'New.pdf');
   assert.equal(kept.item.rev, '"v1"', 'true old version kept');
   assert.equal(kept.item.verified, undefined, 'rename does not upgrade a legacy copy to trusted');
+  assert.equal((await h.U.cloudUI.downloads())[0].unverified, false, 'Downloads does not mark it');
+  /* unmarked differing copy, size agrees: preserved but not marked */
+  h = harness({ canonicalVerified: false, differingCopy: { item: NEWEST, text: 'newest-bytes', verified: false } });
+  d = await h.openRename();
+  d.input.value = 'New';
+  await d.save.click(); await h.settle();
+  assert.match(d.msg.textContent, /NOT deleted/);
+  assert.doesNotMatch(d.msg.textContent, /version unverified/, 'edit marks no merely-unmarked copy');
+  assert.ok((await h.U.cloudUI.downloads()).every(r => !r.unverified), 'no copy marked in Downloads');
+  await d.save.click(); await h.settle();
+  /* distinguishable copy (recorded size disagrees with bytes): that one is marked */
+  h = harness({ canonicalVerified: false, differingCopy: { item: { ...NEWEST, size: 99 }, text: 'newest-bytes', verified: false } });
+  d = await h.openRename();
+  d.input.value = 'New';
+  await d.save.click(); await h.settle();
+  assert.match(d.msg.textContent, /NOT deleted/);
+  assert.match(d.msg.textContent, /"v9" \(version unverified\)/, 'only the distinguishable copy is marked in the warning');
+  assert.equal(d.msg.textContent.match(/version unverified/g).length, 1, 'exactly one copy marked');
   const rows = await h.U.cloudUI.downloads();
-  assert.equal(rows[0].unverified, true);
+  assert.equal(rows.find(r => r.rev === '"v9"').unverified, true, 'distinguishable copy marked in Downloads');
+  assert.equal(rows.find(r => r.rev === '"v1"').unverified, false, 'kept unmarked copy not marked');
+  await d.save.click(); await h.settle();
+  /* kept copy itself distinguishable (claims a size its bytes do not have):
+     rename warns version-unverified/uncertain and does not claim a cloud check */
+  h = harness({ canonical: { item: { ...OLD, size: 19 }, text: 'pdf', verified: false } });
+  d = await h.openRename();
+  d.input.value = 'New';
+  await d.save.click(); await h.settle();
+  assert.ok(h.state.modal, 'dialog stays open with the uncertain-version warning');
+  assert.match(d.msg.textContent, /version unverified/);
+  assert.match(d.msg.textContent, /version is uncertain/);
+  assert.match(d.msg.textContent, /Opening the file does not download or compare against the cloud/);
+  assert.equal(d.save.textContent.trim(), 'Close');
+  kept = h.cacheItems().find(i => i.url === KEY);
+  assert.equal(kept.item.rev, '"v1"');
+  assert.equal(kept.item.verified, undefined, 'rename does not upgrade it to trusted');
   await d.save.click(); await h.settle();
   assert.equal(h.state.modal, null);
 });
