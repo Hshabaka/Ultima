@@ -108,7 +108,16 @@
      only storing path left is a genuine first download: no copy of the
      file on this device at all and the main key empty, rechecked after
      the fetch so a copy that appeared meanwhile is compared, never
-     overwritten. */
+     overwritten.
+     B14 rework#6: that read-only intent is PINNED AT CLICK TIME. A
+     request that starts as a comparison (a copy held when pressed, or
+     the button already shown as compare) never writes -- not even if
+     the held copy disappears while the cloud fetch is in flight and
+     the main key is empty by the time the bytes arrive. It reports
+     honestly that the copy vanished and nothing was stored; storing
+     then takes a fresh, explicit Download press. Only a request that
+     starts with no copy held at all may store, and only if the main
+     key is still empty after the fetch. */
   function headerRecord(r) {
     try {
       var j = JSON.parse(decodeURIComponent(r.headers.get('X-Ultima-File'))), item = valid(j);
@@ -203,19 +212,35 @@
      comparison only: fetch the cloud bytes, report same / different /
      version uncertain, and store, move, replace and delete nothing.
      Pressing the button is never consent to replace an existing copy.
-     Storing happens only for a genuine first download -- no copy held
-     and the main key empty -- and that is rechecked inside the serial
-     section after the fetch, so a copy that appeared while fetching is
-     compared against, never overwritten. */
-  async function cacheFile(item) {
+     The read-only intent is pinned at click time (readOnlyAtClick: the
+     button was already shown as compare) and re-pinned here from the
+     copies held BEFORE the fetch starts, so a copy that disappears
+     while the cloud bytes are in flight can never turn this request
+     into a write. Storing happens only for a genuine first download --
+     no copy held when pressed and the main key empty -- rechecked
+     inside the serial section after the fetch, so a copy that appeared
+     while fetching is compared against, never overwritten. */
+  async function cacheFile(item, readOnlyAtClick) {
     var started = epoch, who = account(item.provider);
     if (!('caches' in window)) throw new Error('No device cache');
     if (!who) { var e = new Error('Connect ' + names[item.provider] + ' to compare with or download this file.'); e.kind = 'auth'; throw e; }
+    var readOnly = !!readOnlyAtClick;
+    if (!readOnly && await caches.has(CACHE)) {
+      var before = await deviceCopies(await caches.open(CACHE), item, who);
+      readOnly = !!(before.copies.length || before.mainOccupied);
+    }
     var d = await U.cloudFiles.download(item), encoded = encodeHeader(d.item, true);
     return serial(async function () {
       if (started !== epoch || account(item.provider) !== who) throw new Error('Account changed during download');
       var c = await caches.open(CACHE), held = await deviceCopies(c, item, who);
       if (held.copies.length || held.mainOccupied) return compareCopies(held, d);
+      if (readOnly) return {
+        mode: 'compared', outcome: 'uncertain',
+        message: 'Compared with the cloud version (' + d.item.name + ', version ' + d.item.rev + ', ' + d.blob.size + ' bytes), read-only. ' +
+          'The copy that was on this device when you pressed Compare is no longer on this device -- it disappeared while the cloud version was being fetched -- so there was nothing left to compare against and its version is uncertain. ' +
+          'Nothing was stored, and nothing on this device was overwritten, moved, replaced or deleted. ' +
+          'Press Download for offline use if you want to store the cloud copy now.'
+      };
       await c.put(held.mainKey, new Response(d.blob, { headers: { 'X-Ultima-File': encoded, 'Content-Type': d.blob.type || 'application/octet-stream' } }));
       if (U.store && U.store.persist) U.store.persist();
       return { mode: 'downloaded', item: d.item };
@@ -718,15 +743,19 @@
     var stat = el('span', null, 'cl-status'), badge = el('span', null, 'cl-badge');
     badge.setAttribute('role', 'img');
     stat.appendChild(badge); stat.appendChild(rn);
-    w.appendChild(dl); w.appendChild(stat); var local = false;
+    w.appendChild(dl); w.appendChild(stat); var local = false, shownState = 'checking';
     function show(state) {
+      shownState = state;
       local = state === 'current';
       /* The button never promises a replacement. With a copy already on
          this device it is a read-only comparison; only with no copy at
          all is it a first download for offline use. Until the device
-         check answers, the label promises neither. cacheFile rechecks
-         after fetching either way, so a stale label can never cause an
-         overwrite. Opening never does any of this unprompted. */
+         check answers, the label promises neither. The shown state is
+         pinned at click time and cacheFile re-pins from the copies held
+         before fetching, so a compare press can never become a write --
+         not even if the held copy disappears mid-fetch -- and a stale
+         label can never cause an overwrite. Opening never does any of
+         this unprompted. */
       dl.hidden = false;
       var action = state === 'cloud' ? 'Download for offline use' :
         state === 'checking' ? 'Compare with cloud or download for offline use' : 'Compare with cloud (read-only)';
@@ -758,10 +787,13 @@
     show('checking');
     refreshState().catch(function () {});
     dl.onclick = function () {
+      /* Pin the intent synchronously at click time: a button shown as
+         compare stays read-only whatever storage does during the fetch. */
+      var readOnlyAtClick = shownState !== 'cloud' && shownState !== 'checking';
       return busy(dl, async function () {
         w.classList.add('cl-dling');
         try {
-          var result = await cacheFile(item);
+          var result = await cacheFile(item, readOnlyAtClick);
           if (result && result.mode === 'compared') {
             await refreshState().catch(function () {});
             await warn('Cloud comparison', result.message);

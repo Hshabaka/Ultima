@@ -25,7 +25,9 @@ import { webcrypto } from 'node:crypto';
    already on the device it fetches cloud bytes only to report same /
    different / version uncertain and overwrites, moves, replaces and
    deletes nothing; pressing it is not consent to replace. Storing is
-   only a genuine first download (no copy held, main key empty). */
+   only a genuine first download (no copy held, main key empty).
+   B14 rework#6: read-only intent is pinned at click time; a held copy
+   disappearing during the cloud fetch never turns compare into a write. */
 
 const OLD = { provider: 'od', id: 'od-file-1', name: 'Old.pdf', rev: '"v1"', size: 3 };
 const EMAIL = 'a@b.c';
@@ -120,7 +122,7 @@ function harness(opts = {}) {
       },
       download: async item => {
         state.downloadCalls++;
-        if (opts.onDownload) opts.onDownload(seedRaw);
+        if (opts.onDownload) opts.onDownload(seedRaw, key => cacheMap.delete(key));
         if ((opts.downloadFailures || 0) >= state.downloadCalls) { const e = new Error('Could not reach the cloud.'); e.kind = 'network'; throw e; }
         const blob = new Blob([opts.downloadText == null ? 'current-cloud-bytes' : opts.downloadText], { type: 'application/pdf' });
         return { item: opts.downloadItem || { provider: 'od', id: OLD.id, name: state.cloudName, rev: state.cloudRev, size: blob.size }, blob };
@@ -752,4 +754,49 @@ test('B14 rework#5: a copy appearing while the cloud fetch runs is compared, nev
   assert.equal(items[0].item.verified, undefined, 'its header was not rewritten');
   assert.match(h.state.asks.find(a => a.title === 'Cloud comparison').message, /different bytes/,
     'recheck after the fetch turned the press into a read-only comparison');
+});
+
+/* B14 rework#6 (Nour's return on #317): compare started while a local copy
+   existed, but the copy disappeared during the cloud-fetch wait, and the
+   request then wrote the cloud copy into the original key. The read-only
+   intent must be pinned at click time: a compare request never writes,
+   whatever storage does mid-flight. */
+test('B14 rework#6: copy disappearing during the compare fetch is never rewritten', async () => {
+  /* main copy held at click, gone while the cloud fetch runs */
+  let h = harness({ canonical: { item: OLD, text: 'old', verified: false },
+    downloadText: 'new', downloadItem: { ...OLD, rev: '"v2"', size: 3 },
+    onDownload: (seed, remove) => remove(KEY) });
+  let row = h.U.cloudUI.line(OLD, 'Home', null);
+  await h.settle();
+  let btn = h.walk(row).find(e => (e.getAttribute('aria-label') || '') === 'Compare with cloud (read-only)');
+  assert.ok(btn, 'starts as read-only compare: a copy is held when pressed');
+  await btn.click(); await h.settle();
+  assert.equal(h.state.downloadCalls, 1, 'cloud fetched for the comparison');
+  assert.equal(h.cacheItems().length, 0, 'compare wrote nothing into the original key after the copy disappeared');
+  let cmp = h.state.asks.find(a => a.title === 'Cloud comparison');
+  assert.ok(cmp, 'comparison outcome reported');
+  assert.match(cmp.message, /no longer on this device|disappeared/, 'honest message: the held copy vanished mid-fetch');
+  assert.match(cmp.message, /nothing was stored/i, 'honest message: cloud copy was not stored');
+  assert.ok(h.walk(row).find(e => (e.getAttribute('aria-label') || '') === 'Download for offline use'),
+    'afterwards the button honestly offers a first download again');
+  /* preserved-only copy held at click, gone during the fetch: still no write */
+  h = harness({ noCanonical: true, differingCopy: { item: NEWEST, text: 'newest-bytes' },
+    onDownload: (seed, remove) => remove(STALE_KEY) });
+  row = h.U.cloudUI.line(OLD, 'Home', null);
+  await h.settle();
+  btn = h.walk(row).find(e => (e.getAttribute('aria-label') || '') === 'Compare with cloud (read-only)');
+  assert.ok(btn, 'preserved copy means compare at click time');
+  await btn.click(); await h.settle();
+  assert.equal(h.cacheItems().length, 0, 'preserved-copy compare stored no main copy after it disappeared');
+  assert.match(h.state.asks.find(a => a.title === 'Cloud comparison').message, /nothing was stored/i);
+  /* unreadable main-key entry held at click, gone during the fetch: no write */
+  h = harness({ noCanonical: true, rawCanonical: { text: 'mystery-bytes', header: 'not-a-header' },
+    onDownload: (seed, remove) => remove(KEY) });
+  row = h.U.cloudUI.line(OLD, 'Home', null);
+  await h.settle();
+  btn = h.walk(row).find(e => (e.getAttribute('aria-label') || '') === 'Compare with cloud (read-only)');
+  assert.ok(btn, 'occupied main key means compare at click time');
+  await btn.click(); await h.settle();
+  assert.equal(h.cacheItems().length, 0, 'unreadable-entry compare wrote nothing after it disappeared');
+  assert.match(h.state.asks.find(a => a.title === 'Cloud comparison').message, /nothing was stored/i);
 });

@@ -14,7 +14,9 @@
    already held it fetches cloud bytes only to report same / different /
    version uncertain and overwrites, moves, replaces and deletes nothing;
    storing is only a genuine first download (no copy held, main key
-   empty). CI wiring: check.yml browser-smoke cp list + run line; if a
+   empty). B14 rework#6: read-only intent is pinned at click time -- a
+   held copy disappearing during the cloud fetch never turns compare
+   into a write into the original key. CI wiring: check.yml browser-smoke cp list + run line; if a
    workflow push is blocked (403, as in earlier reworks), Nour needs to
    add cloud-rename.playwright.mjs there.
    Run from the repo with Playwright installed: node build/cloud-rename.playwright.mjs */
@@ -385,6 +387,39 @@ try {
     assert.match(cmp.message, /cannot be identified/);
     assert.match(cmp.message, /version is uncertain/, 'uncertain outcome reported');
     console.log('ok: unreadable main-key entry compared read-only, version uncertain, untouched');
+    await ctx.close();
+  }
+  /* B14 rework#6: compare pressed while a copy is held, the copy
+     disappears during the cloud-fetch wait (simulated provider deletes
+     the real Cache Storage entry before answering): the pinned
+     read-only request must write nothing into the original key and
+     report honestly that the copy vanished and nothing was stored. */
+  {
+    const { ctx, page } = await openPage(0);
+    await seed(page, [{ key: KEY, item: OLD, text: 'pdf', verified: false }]);
+    await page.evaluate(() => {
+      const row = Ultima.cloudUI.line({ provider: 'od', id: 'od-file-1', name: 'Old.pdf', rev: '"v1"', size: 3 }, 'Home', null);
+      document.getElementById('row').replaceChildren(row);
+    });
+    await page.waitForSelector('[aria-label="Compare with cloud (read-only)"]');
+    await page.evaluate(key => {
+      Ultima.cloudFiles.download = async item => {
+        window.__state.downloadCalls++;
+        const cache = await caches.open('ult-device-cloudfiles-v1');
+        await cache.delete(key);   /* the held copy disappears mid-fetch */
+        const blob = new Blob(['current-cloud-bytes'], { type: 'application/pdf' });
+        return { item: { provider: 'od', id: item.id, name: 'New.pdf', rev: '"v2"', size: blob.size }, blob };
+      };
+    }, KEY);
+    await page.click('[aria-label="Compare with cloud (read-only)"]');
+    await page.waitForFunction(() => window.__state.downloadCalls === 1);
+    await page.waitForFunction(() => window.__state.asks.some(a => a.title === 'Cloud comparison'));
+    assert.equal((await cacheEntries(page)).length, 0, 'compare wrote nothing into the original key after the copy disappeared');
+    const cmp = await page.evaluate(() => window.__state.asks.find(a => a.title === 'Cloud comparison'));
+    assert.match(cmp.message, /no longer on this device/, 'honest disappearance message');
+    assert.match(cmp.message, /Nothing was stored/, 'honest nothing-stored message');
+    await page.waitForSelector('[aria-label="Download for offline use"]');
+    console.log('ok: copy disappearing mid-compare is never rewritten, honest message, real Cache Storage');
     await ctx.close();
   }
   console.log('B14 cloud-rename browser test: all ok');
