@@ -190,6 +190,27 @@
     });
   }
 
+  /* Create a definition and apply it to an existing line. The current
+     title and tag data are checked in the transaction that writes them. */
+  async function addLineTag(nodePath, dataPath, edit) {
+    var db = await open();
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
+      var node = files.get(keyOf(nodePath)), tagData = files.get(keyOf(dataPath)), left = 2, error;
+      function ready() {
+        if (--left) return;
+        try {
+          var changes = edit(norm(node.result), norm(tagData.result));
+          changes.slice(0, 2).forEach(function (r) { if (r) { r.key = keyOf(r.path); files.put(r); } });
+          var def = changes[2]; def.key = keyOf(def.path); files.add(def);
+        } catch (e) { error = e; tx.abort(); }
+      }
+      node.onsuccess = tagData.onsuccess = ready;
+      tx.oncomplete = function () { resolve(); };
+      tx.onabort = function () { reject(error || tx.error || new Error('The tag was not created.')); };
+    });
+  }
+
   function collectImportedAudio(current, waiting, audio) {
     var kept = current ? current.slice() : [], added = 0, same = 0;
     audio.forEach(function (item) {
@@ -330,6 +351,7 @@
     splitLine: splitLine,
     reviewTagBatch: reviewTagBatch,
     createTaggedPair: createTaggedPair,
+    addLineTag: addLineTag,
     commitReplace: commitReplace,
     keepImportedAudio: keepImportedAudio,
     logoutState: logoutState,
