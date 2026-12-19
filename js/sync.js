@@ -270,12 +270,12 @@
     return (isSynced(path) && !/^\/cloud files(?:\/|$)/i.test(path)) || /^\/records\/[\w-]+\.webm$/i.test(path);
   }
 
-  async function changeFile(path, edit, raw, allow) {
+  async function changeFile(path, edit, raw, allow, referenceTagsPath) {
     if (raw ? !isRestorable(path) : !isSynced(path)) throw new Error('only .json files are synced');
-    var result = await store.mutateFile(path, function (r) {
+    var result = await store.mutateFile(path, function (r, related) {
       if (allow && !allow(r)) return;
       if (!U.session.signedIn()) throw new Error('Sign in before editing');
-      var next = edit(r && !r.deleted ? r.content : null, r);
+      var next = edit(r && !r.deleted ? r.content : null, r, related);
       if (next === undefined || (next === null && (!r || r.deleted))) return;
       /* Never downgrade, checked against the freshest record in this transaction:
          a newer-format file refuses edits, deletes and older restores alike. */
@@ -286,7 +286,7 @@
       if (next !== null) r.content = next;
       r.v = (r.v || 0) + 1;
       return finishRecord(r);
-    });
+    }, referenceTagsPath);
     if (result !== undefined) { S.soon(); scheduleCounts(); }
     return result;
   }
@@ -429,6 +429,10 @@
     read: function (path) { return store.get(path).then(function (r) { return r && !r.deleted ? r.content : null; }); },
     list: function (prefix) { return store.list(prefix).then(function (a) { return a.filter(function (r) { return !r.deleted; }); }); },
     change: changeFile,
+    changeEmptyReference: function (id, editor) {
+      if (!/^[\w-]+$/.test(id)) throw new Error('Invalid line');
+      return changeFile(U.tree.path(id), editor, false, null, U.tags.tpath(id));
+    },
     maintainNode: async function (path, update, stillHere) {
       if (!/^\/nodes\/[\w-]+\.json$/i.test(path)) throw new Error('Invalid maintenance path');
       var postponed = false;

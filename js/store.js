@@ -95,18 +95,26 @@
   }
 
   /* Keep the read, merge and write in one transaction, including across tabs. */
-  async function mutateFile(path, update) {
+  async function mutateFile(path, update, referenceTagsPath) {
     var db = await open(), key = keyOf(path);
     return new Promise(function (resolve, reject) {
       var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
       var req = files.get(key), next, fail;
-      req.onsuccess = function () {
+      var related = referenceTagsPath && {
+        tags: files.get(keyOf(referenceTagsPath)),
+        nodes: files.getAll(IDBKeyRange.bound('/nodes/', '/nodes/\uffff'))
+      };
+      var left = related ? 3 : 1;
+      function ready() {
+        if (--left) return;
         try {
-          next = update(norm(req.result));
+          next = update(norm(req.result), related && { tags: norm(related.tags.result), nodes: related.nodes.result.map(norm) });
           if (next === null) files.delete(key);
           else if (next !== undefined) { next.key = key; files.put(next); }
         } catch (e) { fail = e; tx.abort(); }
-      };
+      }
+      req.onsuccess = ready;
+      if (related) related.tags.onsuccess = related.nodes.onsuccess = ready;
       tx.oncomplete = function () { resolve(next); };
       tx.onabort = function () { reject(fail || tx.error || new Error('File write aborted')); };
     });

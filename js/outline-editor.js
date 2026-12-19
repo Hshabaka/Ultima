@@ -579,7 +579,7 @@
         if (!resume) { saveMsg(); return; }
         if (resume === 'cancel') {
           var dropped = lane.jobs.shift().inlineField;
-          lane.jobs = lane.jobs.filter(function (job) { return job.inlineField !== dropped; });
+          if (dropped !== undefined) lane.jobs = lane.jobs.filter(function (job) { return job.inlineField !== dropped; });
         }
         lane.review = null;
         restartLane(key, lane);
@@ -1510,7 +1510,7 @@
   };
 
   /* A picker opens on a draft, not on a saved blank page. Keep existing lines and restore add-bar input on cancel. */
-  P.finishBlock = function (id, picked) {
+  P.finishBlock = function (id, picked, skipTitleSave) {
     var n = this.nodes[id];
     if (!n) return;
     var fromBar = n._fromBar, hadTrigger = n._hadTrigger;
@@ -1527,7 +1527,7 @@
       this.connect();
       return;
     }
-    if (hadTrigger && !fromBar) this.save(id, ['title']);
+    if (hadTrigger && !fromBar && !skipTitleSave) this.save(id, ['title']);
     var ta = this.taOf(id);
     if (ta && ta.value !== n.title) {
       ta.value = n.title;
@@ -1601,10 +1601,13 @@
     this.bg(function () { return U.tags.tag(nodeId, def.id); }, nodeId);
   };
 
-  /* Make a special line (reference, image) in place when the line is empty, else right after it. */
+  /* Make a special line in place when the line is empty, else right after it. */
+  P.specialLineIsEmpty = function (n) {
+    return !n.title.trim() && !n.t && !n.cb && !n.a && !(n.fl || []).length && !this.tagsOf(n.id).length && !this.kids(n.id).length;
+  };
   P.special_at = function (id, fields) {
     var n = this.nodes[id], target = n;
-    if (n.title.trim() !== '' || n.t || n.cb || n.a || (n.fl || []).length || this.tagsOf(id).length || this.kids(id).length) {
+    if (!this.specialLineIsEmpty(n)) {
       if (n._hadTrigger || n._new) this.save(id, ['title']);
       target = this.newNode(n.parent, id, '', n._homeBlock ? { _homeBlock: true } : null);
     }
@@ -1639,14 +1642,87 @@
     });
   };
 
+  /* The reference picker removes a slash trigger, not an existing title.
+     Resolve an intentional title conflict before writing the new reference. */
+  P.saveReferenceChoice = function (n, pick) {
+    var me = this, original = n._storedTitle, title = n.title, editTitle = title !== original;
+    var reviewed, target, savedTitle;
+    async function review() {
+      var current = (await U.tree.load()).get(n.id), available = current && !current.deleted;
+      var choices = [{ label: 'Cancel and reopen', value: 'cancel' }];
+      if (available) choices.push({ label: pick ? 'Keep saved title and add reference' : 'Keep saved title', value: 'keep', primary: true });
+      var detail = available ? 'Saved title: ' + (current.title || '(untitled)') + '\nYour pending title: ' + (title || '(untitled)') : 'This line is no longer available.';
+      var answer = await U.modal.ask(pick ? 'Review title before adding reference' : 'Review title', detail, choices, null, 'inline-field-review reference-title-review');
+      if (answer === 'keep') { reviewed = current.title; return 'retry'; }
+      if (answer === 'cancel') {
+        if (target && target._new) delete me.nodes[target.id];
+        if (available && n.title === title) n.title = n._storedTitle = current.title;
+        if (me.host.isConnected) me.redrawRow(n.id);
+        return 'cancel';
+      }
+    }
+    return this.bg(async function () {
+      var saved = await U.tree.change(n.id, function (latest) {
+        if (latest.deleted) throw inlineStateError('This line is no longer available.', review);
+        var conflict = reviewed !== undefined ? latest.title !== reviewed : editTitle && latest.title !== original && latest.title !== title;
+        if (conflict) throw inlineStateError(pick ? 'The title changed in another tab. The reference was not added.' : 'The title changed in another tab. Your title was not saved.', review);
+        if (reviewed === undefined && editTitle && latest.title !== title) return { title: title };
+      });
+      if (!saved) throw inlineStateError('This line is no longer available.', review);
+      savedTitle = saved.title;
+      if (pick) {
+        if (!target) target = me.newNode(n.parent, n.id, '', n._homeBlock ? { _homeBlock: true } : null);
+        var patch = { title: '', parent: target.parent, order: target.order, tab: target.tab, t: 'ref', ref: pick, plain: true };
+        await U.tree.patch(target.id, patch);
+        Object.assign(target, patch);
+        delete target._new;
+      }
+      if (n.title === title) n.title = n._storedTitle = savedTitle;
+    }, n.id).then(async function (saved) {
+      if (!saved || !me.host.isConnected) return;
+      await me.hideSavedHomeBlock(n);
+      if (target) await me.hideSavedHomeBlock(target);
+      me.draw();
+    });
+  };
+
   P.doRef = async function (id) {
     var n = this.nodes[id];
     if (!n) return;
     n._pendingBlock = true;
     var tabs = await U.home.load();
-    if (!this.host.isConnected) { this.finishBlock(id, false); return; }
+    if (!this.host.isConnected) { this.finishBlock(id, false, true); return; }
     var pick = await pickPage(this.tree, id, { home: true, tabs: tabs, pagesOnly: true, groupsOnly: true, nofocus: true });
-    if (!pick || !this.nodes[id]) { this.finishBlock(id, false); return; }
+    if (this.nodes[id] !== n) return;
+    clearTimeout(this.timers[id]); delete this.timers[id];
+    if (!pick) {
+      var fromBar = n._fromBar;
+      this.finishBlock(id, false, true);
+      if (this.nodes[id] !== n || fromBar) return;
+      if (n._new) { if (n.title) this.save(id, ['title']); }
+      else if (n.title !== n._storedTitle) await this.saveReferenceChoice(n, null);
+      return;
+    }
+    if (!n._new) {
+      this.finishBlock(id, true);
+      if (!this.specialLineIsEmpty(n)) { await this.saveReferenceChoice(n, pick); return; }
+      var me = this, shown = { id: id, title: n.title, parent: n.parent, order: n.order, tab: n.tab || '' };
+      var converted = false;
+      await this.bg(async function () {
+        try { await U.tree.convertEmptyReference(shown, pick); }
+        catch (e) {
+          if (e.kind !== 'reference-line-changed') throw e;
+          if (me.host.isConnected) U.modal.ask('Reference not added', e.message, [
+            { label: 'OK', value: true, primary: true }
+          ], true).then(function () { if (me.host.isConnected) U.refresh(); });
+          return;
+        }
+        converted = true;
+        n.t = 'ref'; n.ref = pick; me.markPlain(n);
+      }, id);
+      if (converted && this.host.isConnected) this.draw();
+      return;
+    }
     var t = this.special_at(id, { t: 'ref', ref: pick });
     this.finishBlock(id, true);
     this.markPlain(t);
