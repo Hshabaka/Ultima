@@ -581,6 +581,7 @@ textarea.vtxtarea{box-sizing:border-box;min-height:28px;padding:4px 6px}
 #savemsg span{white-space:normal}
 #savemsg[hidden]{display:none}
 #sets.inline-field-review .ptext{overflow-wrap:anywhere}
+#sets.reference-title-review .ubtn{height:auto;min-height:44px;padding-block:8px;line-height:1.2}
 /* pull to refresh: one small circle that follows the finger, arrow flips when ready, spinner while refreshing */
 #ptr{position:fixed;top:0;left:50%;transform:translate(-50%,-56px);z-index:40;pointer-events:none;transition:transform .18s ease}
 #ptr .ptrc{width:36px;height:36px;border-radius:50%;background:var(--bg);border:1px solid var(--line);box-shadow:0 4px 14px var(--shadow);display:grid;place-items:center;color:var(--fg)}

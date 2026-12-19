@@ -372,6 +372,27 @@
     /* Change only the selected fields in one device-store transaction. */
     patch: function (id, patch) { return changeNode(id, function () { return patch; }, true); },
 
+    /* Reuse an existing blank row only if it still has no content. Read its
+       own bytes, tag data and children in the same IndexedDB transaction. */
+    convertEmptyReference: function (shown, ref) {
+      function changed() { var e = new Error('This line changed. Reopen it before choosing the reference again.'); e.kind = 'reference-line-changed'; return e; }
+      return U.data.changeEmptyReference(shown.id, function (text, record, related) {
+        var parsed = text == null ? null : parse({path: nodePath(shown.id), content: text}), n = parsed && parsed.node;
+        var tags = related.tags && !related.tags.deleted ? U.tags.parseData(related.tags) : null;
+        if (!n || n.deleted || n.title !== shown.title || n.title.trim() || n.t || n.cb || n.a || n.url || n.img || n.cloud || n.ref || n.fl.length ||
+            n.parent !== shown.parent || n.order !== shown.order || n.tab !== shown.tab || tags && (tags._bad || tags.tags.length)) throw changed();
+        var children = related.nodes.some(function (row) {
+          if (row.deleted || row.path === record.path) return false;
+          var child;
+          try { child = JSON.parse(row.content); } catch (e) { return false; }
+          return child && !child.deleted && child.parent != null && String(child.parent) === shown.id;
+        });
+        if (children) throw changed();
+        n.t = 'ref'; n.ref = ref; n.plain = true;
+        return encodeNode(n);
+      });
+    },
+
     /* For edits derived from another screen, verify their precondition against the current node. */
     change: function (id, edit) { return changeNode(id, edit, false); },
 
