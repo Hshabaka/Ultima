@@ -222,7 +222,7 @@
     var result = await store.mutateFile(path, function (r) {
       if (allow && !allow(r)) return;
       if (!U.session.signedIn()) throw new Error('Sign in before editing');
-      var next = edit(r && !r.deleted ? r.content : null);
+      var next = edit(r && !r.deleted ? r.content : null, r);
       if (next === undefined || (next === null && (!r || r.deleted))) return;
       /* Never downgrade, checked against the freshest record in this transaction:
          a newer-format file refuses edits, deletes and older restores alike. */
@@ -331,7 +331,9 @@
        conditional on the revs already known, conflicts stay the user's choice. */
     restore: async function (path, text, mode) {
       var outcome = 'absent';
-      await changeFile(path, function (current) {
+      await changeFile(path, function (current, record) {
+        // Check the freshest record inside the transaction: a pending delete can land after preview.
+        if (mode === 'merge' && record && record.deleted) { outcome = 'pendingDelete'; return; }
         if (text === null) {
           if (current === null) return;
           outcome = 'removed';
