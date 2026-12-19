@@ -32,7 +32,7 @@
 
   /* ============ Part 6: status, in one place ============ */
   var S = U.sync = {
-    status: { phase: 'idle', lastOk: null, kind: null, error: null, store: null, waiting: 0, conflicts: 0, progress: null, guards: [], audioWaiting: 0 },
+    status: { phase: 'idle', lastOk: null, kind: null, error: null, store: null, waiting: 0, conflicts: 0, progress: null, guards: [], audioWaiting: 0, providerErrors: [] },
     listeners: [], timer: null, running: null, asked: {}, askedGuard: {}
   };
 
@@ -82,6 +82,21 @@
   }
   S.recount = recount;
 
+  /* Keep one problem per provider so the first failure cannot hide a second. */
+  function rememberProvider(problems, provider, e) {
+    if (!problems.some(function (x) { return x.id === provider.id; })) {
+      problems.push({ id: provider.id, name: provider.name, kind: e && e.kind || 'unknown' });
+    }
+  }
+  S.providerHasError = function (name, kind) {
+    return S.status.providerErrors.some(function (p) { return p.name === name && p.kind === kind; }) ||
+      (S.status.kind === kind && S.status.store === name);
+  };
+  function multipleProviderText(problems) {
+    var reasons = { network: 'no connection', auth: 'sign-in expired', scope: 'no permission for files', limit: 'asked to slow down' };
+    return problems.map(function (p) { return p.name + ': ' + (reasons[p.kind] || 'sync failed'); }).join(' \u00b7 ') + '.';
+  }
+
   /* The one sentence shown in Settings. A paused store is always named: it needs a decision,
      and "Synced" alone would hide that one store is deliberately not syncing. */
   S.text = function () {
@@ -94,13 +109,13 @@
       if (s.phase === 'error' || s.phase === 'offline') {
         var nm = s.store || 'Dropbox';
         var m = {
-          network: 'No connection. Your edits stay on this device and sync later.',
+          network: (s.store ? 'No connection to ' + s.store + '.' : 'No connection.') + ' Your edits stay on this device and sync later.',
           auth: nm + ' sign-in expired. Log out and sign in again.',
           scope: 'The ' + nm + ' app has no permission for files.' + (nm === 'Dropbox' ? ' Check its permissions in the Dropbox console.' : ''),
           limit: nm + ' asked to slow down. Trying again soon.',
           'quota-backup': 'Not enough browser storage to keep both versions. Free space, then review the conflict again.'
         }[s.kind] || 'Sync failed. Trying again soon.';
-        base = m + extra;
+        base = (s.providerErrors.length > 1 ? multipleProviderText(s.providerErrors) : m) + extra;
       } else if (s.lastOk && s.audioWaiting === 0) base = 'Synced ' + new Date(s.lastOk).toLocaleTimeString() + extra;
       else base = extra ? extra.slice(3) : '';
     }
@@ -335,8 +350,8 @@
   function runBody() {
     return (async function () {
       if (U.session.changing || !U.session.signedIn()) return;
-      setStatus({ phase: 'syncing' });
-      var err = null, failed = {};
+      setStatus({ phase: 'syncing', providerErrors: [] });
+      var err = null, failed = {}, problems = [];
       try {
         S.changed = false;
         await S.activeSet();
@@ -345,17 +360,20 @@
           try { await pull(rs[i]); }
           catch (e) {
             failed[rs[i].id] = 1;                       /* a paused store is not pushed either */
-            if (e.kind !== 'guard') err = err || { e: e, store: rs[i].name };   /* a guard pause is a decision waiting, not a sync failure */
+            if (e.kind !== 'guard') {  /* A guard pause is a decision waiting, not a sync failure. */
+              rememberProvider(problems, rs[i], e);
+              err = err || { e: e, store: rs[i].name };
+            }
           }
         }
         if (U.tree && U.tree.cleanLegacyAudio && rs.some(function (r) { return !failed[r.id]; })) await U.tree.cleanLegacyAudio();
-        err = (await push(rs, failed)) || err;
+        err = (await push(rs, failed, problems)) || err;
       } catch (e) {
         err = err || { e: e, store: null };
       }
       if (S.changed) redraw();
       await recount();
-      if (err) setStatus({ phase: err.e.kind === 'network' ? 'offline' : 'error', error: err.e.message, kind: err.e.kind, store: err.store, progress: null });
+      if (err) setStatus({ phase: err.e.kind === 'network' ? 'offline' : 'error', error: err.e.message, kind: err.e.kind, store: err.store, progress: null, providerErrors: problems });
       else setStatus({ phase: 'idle', lastOk: Date.now(), error: null, kind: null, store: null });
     })();
   }
@@ -373,7 +391,7 @@
     audioCountVersion++;
     S.asked = {};
     S.askedGuard = {};
-    setStatus({ phase: 'idle', lastOk: null, error: null, kind: null, store: null, waiting: 0, conflicts: 0, guards: [], audioWaiting: 0 });
+    setStatus({ phase: 'idle', lastOk: null, error: null, kind: null, store: null, waiting: 0, conflicts: 0, guards: [], audioWaiting: 0, providerErrors: [] });
   };
 
   /* A store no longer has this file. expectedRev is the rev the pull saw when it decided:
@@ -578,7 +596,7 @@
   /* Send what each connected store is missing. One store at a time; inside a store, up to 4 files at once.
      Every file still carries its own version check. A store that fails stops getting new files. Returns the first error, or null. */
   var PARALLEL = 4;
-  async function push(rs, failed) {
+  async function push(rs, failed, problems) {
     var recs = (await store.dirty()).filter(function (r) { return r.dirty && !r.conflict; });   /* a file in conflict waits; the others go on */
     var err = null;
     for (var j = 0; j < rs.length; j++) {
@@ -588,7 +606,10 @@
         while (!failed[R.id] && next < recs.length) {
           var rec = recs[next++];
           try { await pushOne(R, rec.path); }
-          catch (e) { failed[R.id] = 1; err = err || { e: e, store: R.name }; }
+          catch (e) {
+            rememberProvider(problems, R, e);
+            failed[R.id] = 1; err = err || { e: e, store: R.name };
+          }
         }
       };
       var ws = [];
