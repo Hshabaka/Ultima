@@ -98,8 +98,18 @@
   function delLocal(item) {
     var who = account(item.provider);
     return serial(async function () {
-      if (who && 'caches' in window && await caches.has(CACHE)) return (await caches.open(CACHE)).delete(cacheKey(item, who));
-      return false;
+      if (!who || !('caches' in window) || !(await caches.has(CACHE))) return false;
+      var key = cacheKey(item, who);
+      /* A preserved differing copy (see migrateDownload) is listed with its
+         exact device key: deleting that row removes only that copy. The key
+         is honoured only inside this account's own download area. */
+      if (item && typeof item.deviceKey === 'string') {
+        try {
+          var prefix = '/__device-files/' + item.provider + '/' + idPart(who) + '/';
+          if (new URL(item.deviceKey).pathname.indexOf(prefix) !== -1) key = item.deviceKey;
+        } catch (e) { /* not a usable key: fall back to the canonical copy */ }
+      }
+      return (await caches.open(CACHE)).delete(key);
     });
   }
   function clearDevice(provider) {
@@ -118,7 +128,15 @@
     for (var i = 0; i < keys.length; i++) {
       var r = await c.match(keys[i]), item;
       try { item = valid(JSON.parse(decodeURIComponent(r.headers.get('X-Ultima-File')))); } catch (e) { continue; }
-      if (item && account(item.provider) && cacheKey(item, account(item.provider)) === keys[i].url) rows.push(item);
+      var who = item && account(item.provider);
+      if (!who) continue;
+      /* Canonical copies and preserved differing copies alike belong to this
+         account's download area; a preserved copy keeps its old name and
+         version in the list and carries its exact key for deletion. */
+      var prefix = '/__device-files/' + item.provider + '/' + idPart(who) + '/';
+      if (new URL(keys[i].url).pathname.indexOf(prefix) === -1) continue;
+      if (cacheKey(item, who) !== keys[i].url) item.deviceKey = keys[i].url;
+      rows.push(item);
     }
     return rows.sort(function (a, b) { return a.name.localeCompare(b.name); });
   }
@@ -296,23 +314,31 @@
     }).catch(function (e) { refused.push({ status: 'rejected', reason: e }); });
     /* The device download follows even when a stored reference refused its
        relink: throwing first left the old-name copy stale (and any duplicate
-       copy beside it) with no way to clean it up by retrying. Migrate and
-       clean first, then report the refusal; a retry redoes all of this
-       idempotently and leaves exactly one copy. */
-    var localError = null;
-    try { await migrateDownload(oldItem, newItem); } catch (e) { localError = e; }
-    if (refused.length) throw refused[0].reason;
-    if (localError) throw localError;
+       copy beside it) with no way to clean it up by retrying. Migrate first,
+       then report the refusal; a retry redoes all of this idempotently.
+       Differing copies are preserved by migrateDownload and reported to the
+       dialog either way, so a refusal never hides them. */
+    var localError = null, preserved = [];
+    try { preserved = await migrateDownload(oldItem, newItem); } catch (e) { localError = e; }
+    var failure = refused.length ? refused[0].reason : localError;
+    if (failure) { failure.preservedCopies = preserved; throw failure; }
+    return preserved;
   }
-  /* Move this device's download to the renamed reference and delete every
-     other copy of the same file held for this account (a stale duplicate
-     under an old key must not survive a rename). The canonical key carries
-     the stable item id, so the common case is one entry rewritten in place;
-     the scan is what guarantees exactly one copy afterwards. */
+  /* Move this device's download to the renamed reference. Another copy of
+     the same file held for this account is deleted ONLY when it is a proven
+     duplicate of the kept copy: identical version (rev and recorded size)
+     and identical bytes (same length and SHA-256). A differing copy may hold
+     the newest contents, so it is preserved untouched -- key, old name,
+     version and bytes -- and returned for a precise warning in the dialog;
+     it stays listed under Downloaded on this device, where it can be
+     deleted explicitly. This holds on relink refusal too: migrateDownload
+     runs before the refusal is reported and never deletes a differing copy.
+     Retry is idempotent: the canonical copy is rewritten in place, proven
+     duplicates stay gone, differing copies stay preserved. */
   async function migrateDownload(oldItem, newItem) {
     var who = account(oldItem.provider);
-    if (!who || !('caches' in window) || !(await caches.has(CACHE))) return;
-    await serial(async function () {
+    if (!who || !('caches' in window) || !(await caches.has(CACHE))) return [];
+    return serial(async function () {
       var c = await caches.open(CACHE), target = cacheKey(newItem, who);
       var prefix = '/__device-files/' + oldItem.provider + '/' + idPart(who) + '/';
       var keys = await c.keys(), mine = [], kept = null;
@@ -321,20 +347,64 @@
         var r = await c.match(keys[i]), held = null;
         try { held = valid(JSON.parse(decodeURIComponent(r.headers.get('X-Ultima-File')))); } catch (e) { /* unreadable header: not provably this file, leave it */ }
         if (!held || !same(held, oldItem)) continue;
-        mine.push(keys[i]);
-        if (keys[i].url === target) kept = r;
-        else if (!kept) kept = r;
+        var copy = { key: keys[i], held: held, response: r };
+        mine.push(copy);
+        if (keys[i].url === target) kept = copy;
+        else if (!kept) kept = copy;
       }
-      if (!mine.length) return;
-      await c.put(target, new Response(await kept.blob(), { headers: { 'X-Ultima-File': encodeURIComponent(JSON.stringify(newItem)), 'Content-Type': kept.headers.get('Content-Type') || 'application/octet-stream' } }));
-      for (var j = 0; j < mine.length; j++) if (mine[j].url !== target) await c.delete(mine[j]);
+      if (!mine.length) return [];
+      var keptBlob = await kept.response.blob(), keptHash = null;
+      async function hash(blob) {
+        var digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer()));
+        return Array.from(digest).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+      }
+      /* Proven duplicate of the kept copy, or it stays. Any doubt -- version,
+         recorded size, byte length, hash, or a hash that cannot be computed
+         -- preserves the copy. */
+      async function provenDuplicate(copy, blob) {
+        if (copy.held.rev !== kept.held.rev || copy.held.size !== kept.held.size || blob.size !== keptBlob.size) return false;
+        try {
+          if (keptHash === null) keptHash = await hash(keptBlob);
+          return (await hash(blob)) === keptHash;
+        } catch (e) { return false; }
+      }
+      await c.put(target, new Response(keptBlob, { headers: { 'X-Ultima-File': encodeURIComponent(JSON.stringify(newItem)), 'Content-Type': kept.response.headers.get('Content-Type') || 'application/octet-stream' } }));
+      var preserved = [];
+      for (var j = 0; j < mine.length; j++) {
+        var other = mine[j];
+        if (other === kept) {
+          /* The kept copy moved to the canonical key: its original key now
+             holds identical bytes already written above, so removing it
+             loses nothing. */
+          if (other.key.url !== target) await c.delete(other.key);
+          continue;
+        }
+        var blob = await other.response.blob();
+        if (await provenDuplicate(other, blob)) await c.delete(other.key);
+        else preserved.push({ name: other.held.name, rev: other.held.rev, size: blob.size });
+      }
+      return preserved;
     });
+  }
+  /* Precise warning for preserved differing copies: which copies, which
+     version, how many bytes, that they were NOT deleted, and where they
+     stay. Never a vague "some copies remain". */
+  function preservedWarning(preserved) {
+    if (!preserved || !preserved.length) return '';
+    var list = preserved.map(function (p) { return p.name + ', version ' + p.rev + ', ' + p.size + ' bytes'; }).join('; ');
+    var one = preserved.length === 1;
+    return preserved.length + ' other downloaded ' + (one ? 'copy' : 'copies') + ' of this file on this device ' +
+      (one ? 'differs' : 'differ') + ' from the copy that was kept (' + list + ') and ' + (one ? 'was' : 'were') +
+      ' NOT deleted. ' + (one ? 'It may' : 'They may') + ' hold different or newer contents. ' +
+      (one ? 'It stays' : 'They stay') + ' listed in Downloaded on this device under ' + (one ? 'its' : 'their') +
+      ' old name and version; check ' + (one ? 'it' : 'them') + ' there and delete ' + (one ? 'it' : 'them') +
+      ' yourself only if not needed. Renaming or retrying will not remove ' + (one ? 'it' : 'them') + '.';
   }
   /* Rename dialog: a wide field for the name and a narrow one beside it for the extension. The
      extension stays as it is unless it is edited on purpose. -> fresh reference or null */
   function renameAsk(item) {
     return new Promise(function (resolve) {
-      var body = el('div'), done = false, pending = null;
+      var body = el('div'), done = false, pending = null, warned = false;
       function finish(v) { if (done) return; done = true; resolve(v || null); }
       body.appendChild(el('p', 'The file is renamed in ' + names[item.provider] + ' too, and every link to it follows. The extension stays unless you change it.', 'cl-current'));
       var parts = U.cloudFiles.splitName(item.name);
@@ -351,25 +421,38 @@
       var cancel = button('Cancel', 'ubtn'); cancel.onclick = function () { U.modal.close(); };
       var save = button('Rename', 'ubtn pri');
       save.onclick = function () {
+        if (warned) { U.modal.close(); return; }   /* warning shown: this button is Close */
         var base = input.value.trim(), suffix = ext.value.trim().replace(/^\.+/, '').replace(/\s+/g, '');
         if (!base) { msg.textContent = 'Enter a file name.'; msg.hidden = false; return; }
         var target = suffix ? base + '.' + suffix : base;
         save.disabled = true; cancel.disabled = true; msg.hidden = true;
         /* Once the cloud rename has landed, `pending` holds the fresh
            reference: a relink failure is then a partial failure, and Retry
-           in this same dialog only redoes the relink (idempotent, exactly
-           one device copy) instead of renaming again from the stale
-           reference. Editing the name after a partial failure renames from
-           the fresh reference to the new target. */
+           in this same dialog only redoes the relink (idempotent; proven
+           duplicates stay cleaned, differing copies stay preserved) instead
+           of renaming again from the stale reference. Editing the name after
+           a partial failure renames from the fresh reference to the new
+           target. A preserved differing copy is warned about precisely in
+           this dialog and never silently closed over. */
         (async function () {
           if (!pending || pending.name !== target) pending = await U.cloudFiles.rename(pending || item, target);
-          await relink(item, pending);
+          var preserved = await relink(item, pending);
+          if (preserved && preserved.length) {
+            warned = true;
+            save.disabled = false; cancel.disabled = false;
+            input.disabled = true; ext.disabled = true;
+            save.textContent = 'Close';
+            msg.textContent = 'Renamed in ' + names[item.provider] + '. ' + preservedWarning(preserved);
+            msg.hidden = false;
+            return;
+          }
           finish(pending); U.modal.close();
         })().catch(function (e) {
           save.disabled = false; cancel.disabled = false;
           if (pending) {
             save.textContent = 'Retry';
-            msg.textContent = 'Renamed in ' + names[item.provider] + ', but updating its links and download did not finish. Press Retry to finish. ' + reason(e, '');
+            msg.textContent = 'Renamed in ' + names[item.provider] + ', but updating its links and download did not finish. Press Retry to finish. ' + reason(e, '') +
+              (e && e.preservedCopies && e.preservedCopies.length ? ' ' + preservedWarning(e.preservedCopies) : '');
           } else {
             msg.textContent = reason(e, 'Could not rename this file. Try again.');
           }

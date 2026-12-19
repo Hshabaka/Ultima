@@ -50,9 +50,11 @@ function harness(opts = {}) {
     saved: new Map(), modal: null, closed: 0
   };
   const cacheMap = new Map();
-  const seed = (key, item) => cacheMap.set(key, { text: 'pdf', type: 'application/pdf', header: encodeURIComponent(JSON.stringify(item)) });
+  const seed = (key, item, text) => cacheMap.set(key, { text: text == null ? 'pdf' : text, type: 'application/pdf', header: encodeURIComponent(JSON.stringify(item)) });
   seed(KEY, OLD);
   if (opts.staleDuplicate) seed(STALE_KEY, OLD);
+  if (opts.extraDuplicate) seed(KEY + '-extra-copy', OLD);
+  if (opts.differingCopy) seed(STALE_KEY, opts.differingCopy.item, opts.differingCopy.text);
   const cache = {
     async match(k) { const e = cacheMap.get(k.url || k); return e ? new Response(e.text, { headers: { 'X-Ultima-File': e.header, 'Content-Type': e.type } }) : undefined; },
     async put(k, v) { cacheMap.set(k.url || k, { text: await v.text(), type: v.headers.get('Content-Type'), header: v.headers.get('X-Ultima-File') }); },
@@ -115,7 +117,7 @@ function harness(opts = {}) {
       msg: byClass(body, 'cl-error')[0]
     };
   }
-  const cacheItems = () => [...cacheMap.entries()].map(([url, e]) => ({ url, item: JSON.parse(decodeURIComponent(e.header)) }));
+  const cacheItems = () => [...cacheMap.entries()].map(([url, e]) => ({ url, text: e.text, item: JSON.parse(decodeURIComponent(e.header)) }));
   return { U, state, cacheMap, openRename, cacheItems, settle };
 }
 
@@ -191,4 +193,107 @@ test('B14 cloud rename failure itself is retryable and creates no duplicate', as
   assert.equal(h.state.renameCalls, 2);
   assert.equal(h.cacheItems().length, 1);
   assert.equal(h.cacheItems()[0].item.name, 'New.pdf');
+});
+
+/* Nour's return: a browser test confirmed the newest bytes were lost when the
+   copies differed and relink was refused, because every non-canonical copy was
+   deleted unconditionally. Only proven duplicates (identical bytes AND
+   version) may be cleaned; differing copies and their versions are preserved
+   and the dialog warns precisely. */
+const NEWEST = { provider: 'od', id: OLD.id, name: 'Old.pdf', rev: '"v9"', size: 12 };
+
+test('B14 rework: relink refusal preserves a differing newest copy, warns precisely, retry keeps it', async () => {
+  const h = harness({ treeFailures: 1, differingCopy: { item: NEWEST, text: 'newest-bytes' } });
+  const d = await h.openRename();
+  d.input.value = 'New';
+  await d.save.click(); await h.settle();
+  assert.ok(h.state.modal, 'dialog stays open after partial failure');
+  assert.equal(d.save.textContent.trim(), 'Retry');
+  assert.match(d.msg.textContent, /NOT deleted/, 'precise warning says the differing copy was not deleted');
+  assert.match(d.msg.textContent, /Old\.pdf/, 'warning names the preserved copy');
+  assert.match(d.msg.textContent, /"v9"/, 'warning gives the preserved version');
+  assert.match(d.msg.textContent, /12 bytes/, 'warning gives the preserved size');
+  let items = h.cacheItems();
+  assert.equal(items.length, 2, 'differing copy preserved alongside the canonical copy');
+  const stale = items.find(i => i.url === STALE_KEY);
+  assert.equal(stale.text, 'newest-bytes', 'newest bytes survive relink refusal');
+  assert.equal(stale.item.rev, '"v9"', 'preserved copy keeps its own version');
+  assert.equal(stale.item.name, 'Old.pdf', 'preserved copy keeps its old name');
+  assert.equal(items.find(i => i.url === KEY).item.name, 'New.pdf', 'canonical copy follows the rename');
+  /* retry finishes the relink, does not re-rename, and still must not delete
+     or silently hide the differing copy: the dialog warns and offers Close */
+  await d.save.click(); await h.settle();
+  assert.equal(h.state.renameCalls, 1, 'retry does not re-rename in the cloud');
+  assert.equal(h.state.node.cloud.name, 'New.pdf', 'relink completed on retry');
+  assert.ok(h.state.modal, 'dialog stays open to show the preserved-copy warning');
+  assert.match(d.msg.textContent, /NOT deleted/);
+  assert.equal(d.save.textContent.trim(), 'Close');
+  items = h.cacheItems();
+  assert.equal(items.length, 2, 'retry neither deletes nor duplicates the differing copy');
+  assert.equal(items.find(i => i.url === STALE_KEY).text, 'newest-bytes');
+  /* the preserved copy is visible and individually deletable, not stranded */
+  const downloads = await h.U.cloudUI.downloads();
+  assert.equal(downloads.length, 2, 'both copies listed as downloads');
+  const preservedRow = downloads.find(i => i.rev === '"v9"');
+  assert.ok(preservedRow, 'preserved copy listed under its old version');
+  await h.U.cloudUI.delLocal(preservedRow);
+  items = h.cacheItems();
+  assert.equal(items.length, 1, 'deleting the preserved row removes only that copy');
+  assert.equal(items[0].url, KEY, 'canonical copy survives preserved-row deletion');
+  await d.save.click(); await h.settle();
+  assert.equal(h.state.modal, null, 'Close closes the dialog');
+});
+
+test('B14 rework: successful rename with a differing copy warns instead of silently closing', async () => {
+  const h = harness({ differingCopy: { item: NEWEST, text: 'newest-bytes' } });
+  const d = await h.openRename();
+  d.input.value = 'New';
+  await d.save.click(); await h.settle();
+  assert.ok(h.state.modal, 'dialog stays open with the warning');
+  assert.match(d.msg.textContent, /NOT deleted/);
+  assert.match(d.msg.textContent, /different or newer contents/);
+  assert.equal(d.save.textContent.trim(), 'Close');
+  assert.equal(h.cacheItems().length, 2);
+  assert.equal(h.cacheItems().find(i => i.url === STALE_KEY).text, 'newest-bytes');
+});
+
+test('B14 rework: only proven duplicates are cleaned (same bytes+version), others preserved', async () => {
+  /* identical bytes and version: cleaned, even with several duplicates */
+  let h = harness({ staleDuplicate: true, extraDuplicate: true });
+  let d = await h.openRename();
+  d.input.value = 'New';
+  await d.save.click(); await h.settle();
+  assert.equal(h.state.modal, null, 'proven duplicates clean silently and dialog closes');
+  assert.equal(h.cacheItems().length, 1, 'all proven duplicates removed');
+  /* same bytes, different version: preserved */
+  h = harness({ differingCopy: { item: { ...OLD, rev: '"v2"' }, text: 'pdf' } });
+  d = await h.openRename();
+  d.input.value = 'New';
+  await d.save.click(); await h.settle();
+  assert.equal(h.cacheItems().length, 2, 'same bytes but different version is preserved');
+  assert.match(d.msg.textContent, /NOT deleted/);
+  /* same version, different bytes: preserved */
+  h = harness({ differingCopy: { item: { ...OLD, size: 5 }, text: 'other' } });
+  d = await h.openRename();
+  d.input.value = 'New';
+  await d.save.click(); await h.settle();
+  assert.equal(h.cacheItems().length, 2, 'same version but different bytes is preserved');
+  assert.equal(h.cacheItems().find(i => i.url === STALE_KEY).text, 'other');
+  assert.match(d.msg.textContent, /NOT deleted/);
+});
+
+test('B14 rework: persistent relink refusal never deletes the differing copy across retries', async () => {
+  const h = harness({ treeFailures: 99, differingCopy: { item: NEWEST, text: 'newest-bytes' } });
+  const d = await h.openRename();
+  d.input.value = 'New';
+  await d.save.click(); await h.settle();
+  await d.save.click(); await h.settle();
+  await d.save.click(); await h.settle();
+  assert.ok(h.state.modal, 'dialog still open for another retry');
+  assert.equal(d.save.textContent.trim(), 'Retry');
+  assert.match(d.msg.textContent, /NOT deleted/);
+  assert.equal(h.state.renameCalls, 1, 'cloud renamed only once across retries');
+  const items = h.cacheItems();
+  assert.equal(items.length, 2, 'no copy lost or duplicated across retries');
+  assert.equal(items.find(i => i.url === STALE_KEY).text, 'newest-bytes', 'newest bytes still intact');
 });
