@@ -1,5 +1,5 @@
 {
- "v": "373d2a93a6",
+ "v": "7cfd06dada",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -63,7 +63,7 @@
   "viewer.html": "cf5802fea5a1950d7edbcb2df7b54f0024f6e890f9742424a623fa0715cc5887",
   "css/app.css": "2c64845cecb542458a3db78a432534c305cfc076fbda06721e63b665894f68ac",
   "css/viewer.css": "c1d4b7814548894827db85db4ac31deb4df3a02cb354aa0e61a4050f61dc19b2",
-  "js/alerts.js": "98e2e05d82da6507ef1f0239dff8d6b9a4290cdf9dc6f9ed4d8e44d49268e1c1",
+  "js/alerts.js": "a32ed88058877f081bd6a70a557009386d22c6a71b31ccdff4052f50920b3560",
   "js/app.js": "feb0d1ba0d2b2acc2e7b98350e900e39bdfe839fbe8f1a4ea0bcc78b72f0c912",
   "js/audio.js": "21fc94a5abe91e4d2cc391f2a3f99fdc8540375f817f0d2a7c4a72f7c4376730",
   "js/auth.js": "b86a9fa07b9086217b6920a91e4ac0f47d97074600a9398658855d2ce2b4e531",
