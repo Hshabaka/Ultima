@@ -82,6 +82,7 @@ try{
     return route.abort();
    });
    const p=await ctx.newPage();await p.goto(base.href);await p.locator('#signin.on').waitFor();
+   assert.equal(await p.evaluate(()=>typeof Ultima.audio.remove),'undefined','the unused legacy no-readback deletion helper must not be callable');
    await p.evaluate(async id=>{
     const U=Ultima;await U.store.setMeta('account.'+id,{id:'mock-id',email:'sample@example.test'});
     await U.tree.patch('voice',{title:'Disposable B16 audio page',deleted:true,dt:123,a:{dur:1}});
