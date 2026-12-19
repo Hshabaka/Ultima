@@ -256,25 +256,6 @@
         delete errs[review.id]; delete pend[review.id];
         await recountWaiting();
       });
-    },
-
-    /* Delete from the cloud and the waiting list (the caller already hides it on screen and runs this in the background).
-       Resolves false when a store could not be reached: a copy that was still waiting on this device is put back, so nothing is lost. */
-    remove: async function (id) {
-      if (busy) await busy;                                /* let a running upload finish first, so it cannot bring the file back */
-      var q = (await waiting()).filter(function (x) { return x.nid === id; });
-      for (var i = 0; i < q.length; i++) await store.queueRemove(q[i].id);
-      var rs = liveStores(), ok = !anyPaused();
-      for (var j = 0; j < rs.length; j++) {
-        try { await rs[j].api.remove(path(id), null); }
-        catch (e) { if (e.kind !== 'notfound') ok = false; }
-      }
-      if (!ok) {
-        for (var k = 0; k < q.length; k++) await store.addQueue({ nid: id, data: q[k].data });
-        if (q.length) pend[id] = 1;
-      } else { delete errs[id]; delete pend[id]; }
-      await recountWaiting();
-      return ok;
     }
   };
 })();
