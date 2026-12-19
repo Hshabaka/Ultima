@@ -8,7 +8,7 @@ import { createHash, webcrypto } from 'node:crypto';
 /* C07: the precache list must not download/store duplicates or dead weight:
    the worker itself (the browser stores it), documentation such as
    js/vendor/VENDOR.md, or the app shell twice ('./' and 'index.html').
-   This runs the real generator (build/files.py, in memory only — the
+   This runs the real generator (build/release_manifest.py, in memory only — the
    committed files.json is regenerated at merge/publish) and the real
    sw.js against the generated list, serving the repo's own app files.
    No user data or accounts are involved. */
@@ -17,7 +17,7 @@ const root = new URL('../', import.meta.url);
 const manifest = JSON.parse(execFileSync('python3', ['-c', `
 import importlib.util, json, sys
 sys.dont_write_bytecode = True
-spec = importlib.util.spec_from_file_location('files', 'build/files.py')
+spec = importlib.util.spec_from_file_location('files', 'build/release_manifest.py')
 mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
 print(json.dumps(mod.build()))
 `], { cwd: root, encoding: 'utf8' }));
@@ -99,11 +99,13 @@ test('C07: a worker-only edit changes the release version without adding it to t
   const states = JSON.parse(execFileSync('python3', ['-c', `
 import importlib.util, json, pathlib, sys, tempfile
 sys.dont_write_bytecode = True
-spec = importlib.util.spec_from_file_location('files', 'build/files.py')
+spec = importlib.util.spec_from_file_location('files', 'build/release_manifest.py')
 mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
 with tempfile.TemporaryDirectory() as path:
     mod.ROOT = path
     root = pathlib.Path(path)
+    (root / 'build').mkdir()
+    (root / 'build' / 'published-files.json').write_text('{"cache": []}')
     (root / 'index.html').write_text('<title>Synthetic shell</title>')
     (root / 'sw.js').write_text('// synthetic worker 1')
     first = mod.build()

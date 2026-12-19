@@ -1,0 +1,67 @@
+name: allowlisted-pages
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ultima-pages-${{ github.event_name == 'pull_request' && github.ref || 'production' }}
+  cancel-in-progress: false
+jobs:
+  verify-artifact:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      workflow_mode: ${{ steps.mode.outputs.enabled }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the exact Pages artifact and exclude unapproved fixture paths
+        run: |
+          set -euo pipefail
+          printf '%s\n' '// Harmless synthetic publication fixture.' > js/c18-unapproved-fixture.js
+          printf '%s\n' 'Harmless synthetic publication fixture.' > build/c18-unapproved-fixture.txt
+          python3 build/release_manifest.py --check
+          python3 build/pages-artifact.py --out "$RUNNER_TEMP/ultima-pages"
+          test ! -e "$RUNNER_TEMP/ultima-pages/js/c18-unapproved-fixture.js"
+          test ! -e "$RUNNER_TEMP/ultima-pages/build/c18-unapproved-fixture.txt"
+          test "$(find "$RUNNER_TEMP/ultima-pages/build" -type f | wc -l)" = 1
+          cmp "$RUNNER_TEMP/ultima-pages/build/files.py" build/files.py
+          cmp "$RUNNER_TEMP/ultima-pages/js/vendor/VENDOR.md" js/vendor/VENDOR.md
+      - id: mode
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        name: Read the configured Pages source without changing it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          kind=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.build_type')
+          case "$kind" in
+            legacy) echo 'enabled=false' >> "$GITHUB_OUTPUT" ;;
+            workflow) echo 'enabled=true' >> "$GITHUB_OUTPUT" ;;
+            *) echo 'Unverified Pages publishing mode; refusing deployment'; exit 1 ;;
+          esac
+      - if: steps.mode.outputs.enabled == 'true'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: ${{ runner.temp }}/ultima-pages
+  deploy:
+    if: needs.verify-artifact.outputs.workflow_mode == 'true'
+    needs: verify-artifact
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy only the verified archive
+        id: deployment
+        uses: actions/deploy-pages@v4

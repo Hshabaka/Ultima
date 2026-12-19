@@ -9,7 +9,7 @@
    Without the decoder assets provisioned (wasmUrl) the image samples render
    blank, which is the D07 return this test guards. Synthetic data only; never
    a real account or file. Included in CI and not served. Run locally:
-     python3 build/files.py          # manifest hashes must match the vendored files,
+     python3 build/release_manifest.py          # manifest hashes must match the vendored files,
                                       # or the service worker refuses the release offline
      python3 -m http.server 8901     # from the repository root
      node build/pdf-viewer.playwright.mjs

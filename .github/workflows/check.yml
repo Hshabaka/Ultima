@@ -13,7 +13,7 @@ jobs:
       - name: unit tests
         run: node --test build/*.test.mjs
       - name: files.json is current
-        run: python3 build/files.py --check
+        run: python3 build/release_manifest.py --check
       - name: every served file exists, is not empty and JS parses
         run: |
           set -e
