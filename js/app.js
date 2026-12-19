@@ -628,14 +628,31 @@
     if (U.session.changing) return;
     U.session.changing = true;
     stopWatcher();
+    var originalIdentity = JSON.stringify(r.auth.identity());
     try {
       await U.sync.running;
       await U.audio.idle();
-      await withSyncLock(async function () {
-        await U.cloudUI.clear(r.id).catch(function () {});
-        await U.session.logout(r.id);
-        await U.sync.forget(r.id);
-      });
+      for (;;) {
+        var reviewed = await U.sync.pendingFor(r.id);
+        if (reviewed.edits || reviewed.deletes) {
+          U.modal.close();
+          var choice = await U.modal.ask('Disconnect ' + r.name + '?',
+            reviewed.edits + ' edit(s) and ' + reviewed.deletes + ' permanent deletion(s) have not reached ' + r.name + '. ' +
+            'Local edits stay here. Pending deletions can retry when this same account reconnects.',
+            [{ label: 'Stay connected', value: false, primary: true }, { label: 'Disconnect', value: true }], false);
+          if (!choice) { openSettings('login'); return; }
+        }
+        var done = await withSyncLock(async function () {
+          if (!r.auth.signedIn() || JSON.stringify(r.auth.identity()) !== originalIdentity) throw new Error('The connected account changed.');
+          var current = await U.sync.pendingFor(r.id);
+          if (current.key !== reviewed.key) return false;
+          await U.cloudUI.clear(r.id).catch(function () {});
+          await U.session.logout(r.id);
+          await U.sync.forget(r.id);
+          return true;
+        });
+        if (done) break;
+      }
       paint(); openSettings();
     } catch (e) {
       paint(); U.refresh();
