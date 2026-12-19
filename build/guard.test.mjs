@@ -44,6 +44,28 @@ test('assessPull: empty folder, mass-delete threshold boundaries, approved delet
   assert.equal(g.assessPull({ full: true, listed: 0, known: 31, deletingPaths: paths(31), approvedPaths: paths(30) }).action, 'empty');
 });
 
+test('A18: small-library majority is strictly above half and requires at least two known removals', () => {
+  const g = guardOnly();
+  const assess = (known, deleting, extra = {}) => g.assessPull({
+    full: false, listed: 0, known,
+    deletingPaths: Array.from({length: deleting}, (_, i) => `/nodes/${i}.json`),
+    ...extra
+  });
+  assert.equal(assess(0, 0).action, 'ok');
+  assert.equal(assess(1, 1).action, 'ok', 'one-file delta does not get the new warning');
+  assert.equal(assess(1, 1, {full: true}).action, 'empty', 'full empty folder still stops');
+  assert.equal(assess(2, 1).action, 'ok');
+  assert.equal(assess(2, 2).action, 'mass-delete');
+  assert.equal(assess(3, 2).action, 'mass-delete');
+  assert.equal(assess(4, 2).action, 'ok', 'exactly half');
+  assert.equal(assess(4, 3).action, 'mass-delete', 'more than half');
+  assert.equal(assess(4, 3, {unboundDisjoint: true}).action, 'ok', 'leave unverified folder to the account guard');
+  assert.equal(assess(100, 12).action, 'ok', 'old rule is not OR');
+  assert.equal(assess(100, 21).action, 'mass-delete', 'old AND still applies below half');
+  assert.equal(assess(4, 3, {approvedPaths: ['/nodes/0.json','/nodes/1.json','/nodes/2.json']}).action, 'ok');
+  assert.equal(assess(4, 3, {approvedPaths: ['/nodes/0.json','/nodes/1.json','/nodes/3.json']}).action, 'mass-delete');
+});
+
 test('backups: 5-day window with no count cap, titles from kept copies', () => {
   const g = guardOnly(), now = Date.now();
   const many = Array.from({ length: 25 }, (_, i) => ({ path: `/nodes/${i}.json`, ts: now - i * 1000 }));
@@ -175,6 +197,37 @@ test('mass deletion pauses, declining leaves data untouched, accepting applies e
   await U.sync.reviewGuards(true);                   /* Accept the deletions */
   assert.equal(files.size, 40);
   assert.equal(U.sync.status.guards.length, 0);
+});
+
+test('A18: only known synced live removals count and a changed majority set pauses again', async () => {
+  const records = [1,2,3,4].map(i => rec(i));
+  records.push(rec(5, {revs: {od:'only-od'}, sv: {od:1}}));
+  records.push(rec(6, {deleted:true}));
+  const record = i => ({ path: `/nodes/${i}.json`, tag: 'file', rev: `r${i}` });
+  const deleted = i => ({ path: `/nodes/${i}.json`, tag: 'deleted' });
+  let entries = [deleted(1), deleted(2), deleted(3), deleted(5), deleted(6), deleted(99)], full = false;
+  const {U,files,metas,calls} = makeSync({records, meta: {'account.dbx': {id:'acct-a'}, 'cursor.dbx':'old'},
+    api: {list: async () => ({entries,full,cursor:'after'})}, answers: ['later','accept','accept']});
+  await U.sync.run();
+  assert.equal(U.sync.status.guards.length, 1);
+  assert.equal(U.sync.status.guards[0].known,4);
+  assert.equal(U.sync.status.guards[0].deleting,3);
+  assert.deepEqual(metas.get('guard.dbx').paths.sort(), ['/nodes/1.json','/nodes/2.json','/nodes/3.json']);
+  assert.equal(metas.get('cursor.dbx'),'old');
+  assert.ok([1,2,3,4,5].every(i => files.has(`/nodes/${i}.json`)), 'all live files remain');
+  assert.equal(await U.sync.reviewGuards(false),1);
+  assert.equal(await U.sync.reviewGuards(false),0,'not shown twice automatically');
+  assert.ok([1,2,3,4,5].every(i => files.has(`/nodes/${i}.json`)), 'all live files remain');
+  full = true; entries = [record(3)]; /* changed set: the new path was not approved */
+  await U.sync.reviewGuards(true);
+  assert.ok([1,2,3,4,5].every(i => files.has(`/nodes/${i}.json`)), 'all live files remain');
+  assert.deepEqual(metas.get('guard.dbx').paths.sort(), ['/nodes/1.json','/nodes/2.json','/nodes/4.json']);
+  assert.equal(metas.get('guard.dbx').state,'paused');
+  await U.sync.reviewGuards(true);
+  assert.equal(await U.sync.reviewGuards(false),0);
+  assert.ok(files.has('/nodes/3.json') && files.has('/nodes/5.json'));
+  for (let i of [1,2,4]) assert.ok(!files.has(`/nodes/${i}.json`));
+  assert.deepEqual(calls.remove,[],'incoming review does not issue deletes to the source provider');
 });
 
 test('first connection to an empty store binds the account and pushes local files', async () => {

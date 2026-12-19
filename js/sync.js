@@ -900,8 +900,11 @@
       var r = candidates[k];
       return !r.deleted && synced(r, id);                   /* only these would actually be deleted; edited files become a choice, tombstones just clean up */
     }).map(function (k) { return candidates[k].path; });
+    var unboundDisjoint = ident.state === 'unbound' && res.full && known.length > 0 && listed > 0 &&
+      !known.some(function (r) { return seen[r.key]; });
     var verdict = U.guard.assessPull({
-      full: !!res.full, listed: listed, known: known.length, deletingPaths: deletingPaths, approvedPaths: approved
+      full: !!res.full, listed: listed, known: known.length, deletingPaths: deletingPaths,
+      approvedPaths: approved, unboundDisjoint: unboundDisjoint
     });
     if (verdict.action !== 'ok') {
       await pauseGuard(R, {
@@ -909,8 +912,7 @@
         paths: deletingPaths, bound: ident.bound, current: ident.current
       });
     }
-    if (ident.state === 'unbound' && res.full && known.length && listed &&
-        !known.some(function (r) { return seen[r.key]; })) {
+    if (unboundDisjoint) {
       /* First binding, known files exist, and this folder shares none of them: this is
          another account's folder (or a replaced one), not a sync partner yet. */
       await pauseGuard(R, { kind: 'account', bound: null, current: ident.current, known: known.length });
