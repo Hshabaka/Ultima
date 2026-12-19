@@ -374,9 +374,9 @@
 
     /* Reuse an existing blank row only if it still has no content. Read its
        own bytes, tag data and children in the same IndexedDB transaction. */
-    convertEmptyReference: function (shown, ref) {
-      function changed() { var e = new Error('This line changed. Reopen it before choosing the reference again.'); e.kind = 'reference-line-changed'; return e; }
-      return U.data.changeEmptyReference(shown.id, function (text, record, related) {
+    convertEmptyBlock: function (shown, block) {
+      function changed() { var e = new Error('This line changed. Reopen it before choosing the ' + block.label + ' again.'); e.kind = 'block-line-changed'; return e; }
+      return U.data.changeEmptyBlock(shown.id, function (text, record, related) {
         var parsed = text == null ? null : parse({path: nodePath(shown.id), content: text}), n = parsed && parsed.node;
         var tags = related.tags && !related.tags.deleted ? U.tags.parseData(related.tags) : null;
         if (!n || n.deleted || n.title !== shown.title || n.title.trim() || n.t || n.cb || n.a || n.url || n.img || n.cloud || n.ref || n.fl.length ||
@@ -388,9 +388,9 @@
           return child && !child.deleted && child.parent != null && String(child.parent) === shown.id;
         });
         if (children) throw changed();
-        n.t = 'ref'; n.ref = ref; n.plain = true;
+        Object.assign(n, block.fields, { plain: true });
         return encodeNode(n);
-      });
+      }, block.media);
     },
 
     /* For edits derived from another screen, verify their precondition against the current node. */

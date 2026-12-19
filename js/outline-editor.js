@@ -496,9 +496,12 @@
       return m;
     });
   }
+  function mediaRecord(id, m) {
+    return { path: '/media/' + id + '.json', content: U.format.encode({ id: id, name: m.name, mime: m.mime, data: m.data }) };
+  }
   async function saveMedia(m) {
-    var id = U.tree.rid();
-    await U.data.save('/media/' + id + '.json', U.format.encode({ id: id, name: m.name, mime: m.mime, data: m.data }));
+    var id = U.tree.rid(), record = mediaRecord(id, m);
+    await U.data.save(record.path, record.content);
     return id;
   }
 
@@ -1510,7 +1513,7 @@
   };
 
   /* A picker opens on a draft, not on a saved blank page. Keep existing lines and restore add-bar input on cancel. */
-  P.finishBlock = function (id, picked, skipTitleSave) {
+  P.finishBlock = function (id, picked) {
     var n = this.nodes[id];
     if (!n) return;
     var fromBar = n._fromBar, hadTrigger = n._hadTrigger;
@@ -1527,7 +1530,11 @@
       this.connect();
       return;
     }
-    if (hadTrigger && !fromBar && !skipTitleSave) this.save(id, ['title']);
+    if (hadTrigger && !fromBar) {
+      clearTimeout(this.timers[id]); delete this.timers[id];
+      if (n._new) this.save(id, ['title']);
+      else if (n.title !== n._storedTitle) this.saveBlockChoice(n, null);
+    }
     var ta = this.taOf(id);
     if (ta && ta.value !== n.title) {
       ta.value = n.title;
@@ -1628,8 +1635,11 @@
       done: function (a) {
         t.a = { dur: a.dur };
         me.markPlain(t);
+        var editedTitle = t.title !== t._storedTitle, isNew = t._new;
+        clearTimeout(me.timers[id]); delete me.timers[id];
         me.finishBlock(id, true);
-        var saved = me.save(t.id, ['title', 'a', 'plain']);
+        var saved = me.save(t.id, isNew ? ['title', 'a', 'plain'] : ['a', 'plain']);
+        if (!isNew && editedTitle) me.saveBlockChoice(t, null, true);
         if (me.host.isConnected) me.redrawRow(t.id);
         me.hideSavedHomeBlock(t);
         return saved;
@@ -1642,17 +1652,18 @@
     });
   };
 
-  /* The reference picker removes a slash trigger, not an existing title.
-     Resolve an intentional title conflict before writing the new reference. */
-  P.saveReferenceChoice = function (n, pick) {
+  /* A picker removes a slash trigger, not an existing title. The shared
+     review is for a genuine typed title, never for an untouched snapshot. */
+  P.saveBlockChoice = function (n, block, recordingSaved) {
     var me = this, original = n._storedTitle, title = n.title, editTitle = title !== original;
     var reviewed, target, savedTitle;
     async function review() {
       var current = (await U.tree.load()).get(n.id), available = current && !current.deleted;
       var choices = [{ label: 'Cancel and reopen', value: 'cancel' }];
-      if (available) choices.push({ label: pick ? 'Keep saved title and add reference' : 'Keep saved title', value: 'keep', primary: true });
+      if (available) choices.push({ label: block ? 'Keep saved title and add ' + block.label : 'Keep saved title', value: 'keep', primary: true });
       var detail = available ? 'Saved title: ' + (current.title || '(untitled)') + '\nYour pending title: ' + (title || '(untitled)') : 'This line is no longer available.';
-      var answer = await U.modal.ask(pick ? 'Review title before adding reference' : 'Review title', detail, choices, null, 'inline-field-review reference-title-review');
+      if (recordingSaved && available) detail += '\nYour recording is already saved on this line.';
+      var answer = await U.modal.ask(block ? 'Review title before adding ' + block.label : 'Review title', detail, choices, null, 'inline-field-review reference-title-review');
       if (answer === 'keep') { reviewed = current.title; return 'retry'; }
       if (answer === 'cancel') {
         if (target && target._new) delete me.nodes[target.id];
@@ -1665,14 +1676,15 @@
       var saved = await U.tree.change(n.id, function (latest) {
         if (latest.deleted) throw inlineStateError('This line is no longer available.', review);
         var conflict = reviewed !== undefined ? latest.title !== reviewed : editTitle && latest.title !== original && latest.title !== title;
-        if (conflict) throw inlineStateError(pick ? 'The title changed in another tab. The reference was not added.' : 'The title changed in another tab. Your title was not saved.', review);
+        if (conflict) throw inlineStateError('The title changed in another tab. ' + (block ? 'The ' + block.label + ' was not added.' : 'Your title was not saved.'), review);
         if (reviewed === undefined && editTitle && latest.title !== title) return { title: title };
       });
       if (!saved) throw inlineStateError('This line is no longer available.', review);
       savedTitle = saved.title;
-      if (pick) {
+      if (block) {
         if (!target) target = me.newNode(n.parent, n.id, '', n._homeBlock ? { _homeBlock: true } : null);
-        var patch = { title: '', parent: target.parent, order: target.order, tab: target.tab, t: 'ref', ref: pick, plain: true };
+        var patch = Object.assign({ title: '', parent: target.parent, order: target.order, tab: target.tab, plain: true }, block.fields);
+        if (block.media) await U.data.save(block.media.path, block.media.content);
         await U.tree.patch(target.id, patch);
         Object.assign(target, patch);
         delete target._new;
@@ -1686,51 +1698,51 @@
     });
   };
 
-  P.doRef = async function (id) {
-    var n = this.nodes[id];
-    if (!n) return;
-    n._pendingBlock = true;
-    var tabs = await U.home.load();
-    if (!this.host.isConnected) { this.finishBlock(id, false, true); return; }
-    var pick = await pickPage(this.tree, id, { home: true, tabs: tabs, pagesOnly: true, groupsOnly: true, nofocus: true });
-    if (this.nodes[id] !== n) return;
+  P.savePickedBlock = async function (n, block) {
+    var id = n.id;
     clearTimeout(this.timers[id]); delete this.timers[id];
-    if (!pick) {
-      var fromBar = n._fromBar;
-      this.finishBlock(id, false, true);
-      if (this.nodes[id] !== n || fromBar) return;
-      if (n._new) { if (n.title) this.save(id, ['title']); }
-      else if (n.title !== n._storedTitle) await this.saveReferenceChoice(n, null);
-      return;
-    }
     if (!n._new) {
       this.finishBlock(id, true);
-      if (!this.specialLineIsEmpty(n)) { await this.saveReferenceChoice(n, pick); return; }
+      if (!this.specialLineIsEmpty(n)) { await this.saveBlockChoice(n, block); return; }
       var me = this, shown = { id: id, title: n.title, parent: n.parent, order: n.order, tab: n.tab || '' };
       var converted = false;
       await this.bg(async function () {
-        try { await U.tree.convertEmptyReference(shown, pick); }
+        try { await U.tree.convertEmptyBlock(shown, block); }
         catch (e) {
-          if (e.kind !== 'reference-line-changed') throw e;
-          if (me.host.isConnected) U.modal.ask('Reference not added', e.message, [
+          if (e.kind !== 'block-line-changed') throw e;
+          if (me.host.isConnected) U.modal.ask(block.label.charAt(0).toUpperCase() + block.label.slice(1) + ' not added', e.message, [
             { label: 'OK', value: true, primary: true }
           ], true).then(function () { if (me.host.isConnected) U.refresh(); });
           return;
         }
         converted = true;
-        n.t = 'ref'; n.ref = pick; me.markPlain(n);
+        Object.assign(n, block.fields); me.markPlain(n);
       }, id);
       if (converted && this.host.isConnected) this.draw();
       return;
     }
-    var t = this.special_at(id, { t: 'ref', ref: pick });
+    if (block.media) await U.data.save(block.media.path, block.media.content);
+    var t = this.special_at(id, block.fields);
     this.finishBlock(id, true);
     this.markPlain(t);
-    this.save(t.id, ['title', 't', 'ref', 'parent', 'order', 'plain']);
+    this.save(t.id, ['title', 't', 'ref', 'img', 'cloud', 'parent', 'order', 'plain']);
     await this.hideSavedHomeBlock(n);
     if (n !== t) await this.hideSavedHomeBlock(t);
     this.draw();
   };
+
+  P.doRef = async function (id) {
+    var n = this.nodes[id];
+    if (!n) return;
+    n._pendingBlock = true;
+    var tabs = await U.home.load();
+    if (!this.host.isConnected) { this.finishBlock(id, false); return; }
+    var pick = await pickPage(this.tree, id, { home: true, tabs: tabs, pagesOnly: true, groupsOnly: true, nofocus: true });
+    if (this.nodes[id] !== n) return;
+    if (!pick) { this.finishBlock(id, false); return; }
+    await this.savePickedBlock(n, { label: 'reference', fields: {t: 'ref', ref: pick} });
+  };
+
   P.doFile = function (id) {
     var me = this, n = this.nodes[id];
     if (!n) return;
@@ -1745,15 +1757,9 @@
       if (!f) { me.finishBlock(id, false); return; }
       try {
         var m = await readMedia(f);
-        if (!me.nodes[id]) return;
-        var mid = await saveMedia(m);
-        var t = me.special_at(id, { t: 'img', img: mid, title: m.name });
-        me.markPlain(t);
-        me.finishBlock(id, true);
-        me.save(t.id, ['title', 't', 'img', 'parent', 'order', 'plain']);
-        await me.hideSavedHomeBlock(n);
-        if (n !== t) await me.hideSavedHomeBlock(t);
-        me.draw();
+        if (me.nodes[id] !== n) return;
+        var mid = U.tree.rid();
+        await me.savePickedBlock(n, { label: 'file', fields: { t: 'img', img: mid, title: m.name }, media: mediaRecord(mid, m) });
       } catch (e) {
         if (e.code === 'MEDIA_TOO_BIG') await U.modal.ask('File too big', e.message, [{ label: 'OK', value: 'ok', primary: true }], 'ok');
         me.finishBlock(id, false);
@@ -1768,13 +1774,8 @@
     if (!n) return;
     n._pendingBlock = true;
     var value = await U.cloudUI.choose(provider);
-    if (!value || !this.host.isConnected || !this.nodes[id] || this.nodes[id].deleted) { this.finishBlock(id, false); return; }
-    var t = this.special_at(id, { t: 'cloud', cloud: value, title: value.name });
-    this.markPlain(t); this.finishBlock(id, true);
-    await this.save(t.id, ['title', 't', 'cloud', 'parent', 'order', 'plain']);
-    await this.hideSavedHomeBlock(n);
-    if (n !== t) await this.hideSavedHomeBlock(t);
-    this.draw();
+    if (!value || !this.host.isConnected || this.nodes[id] !== n || n.deleted) { this.finishBlock(id, false); return; }
+    await this.savePickedBlock(n, { label: 'cloud link', fields: { t: 'cloud', cloud: value, title: value.name } });
   };
 
   /* ---------- keyboard ---------- */
