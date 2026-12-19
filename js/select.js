@@ -152,6 +152,10 @@
   async function doMove() {
     var o = cur(); if (!o) return;
     var c = chosen(o); if (!c.ids.length) return;
+    var sameSession = U.data.replaceSession();
+    var expected = c.ids.map(function (id) {
+      var n = o.nodes[id]; return { id: id, parent: n.parent || null, order: n.order, tab: n.tab || '' };
+    });
     /* a page cannot go into itself or anything under it: those pages are not offered */
     var tabs = U.home && U.home.load ? await U.home.load() : [];
     var pick = await U.outline.pickPage(o.tree, null, { block: c.ids, home: true, tabs: tabs, pagesOnly: true, nofocus: true, move: true, selectPick: o.hub });
@@ -160,6 +164,17 @@
     if (pick.indexOf('__tab:') === 0) { moveToTab(o, c.ids, pick.slice(6) === 'nd' ? '' : pick.slice(6)); return; }
     var dest = pick === '__home' ? null : pick;
     if (c.ids.some(function (id) { return dest && o.inSubtree(dest, id); })) { note('Not possible', 'A page cannot move into itself or into a page under it.'); return; }
+    if (dest) {
+      function stillHere() { return cur() === o && sameSession(); }
+      if (!stillHere() || !await U.outline.flushAndCheck()) throw new Error('Save pending edits and open Move again. No selected lines moved.');
+      var moved = await U.data.moveOutlineNodes(expected, dest, stillHere);
+      if (!stillHere()) return;
+      moved.forEach(function (m) {
+        var n = o.nodes[m.id]; if (n) { n.parent = m.parent; n.order = m.order; }
+      });
+      sel = Object.create(null); o.draw(); paint();
+      return;
+    }
     c.ids.forEach(function (id) {
       var n = o.nodes[id], last = o.kids(dest).filter(function (k) { return k.id !== id; }).pop();
       o.flush(id);
