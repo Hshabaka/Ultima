@@ -713,17 +713,9 @@
       }
       return api.replaceImport(imported, plan.reviewed, { filename: recovery.filename, bytes: recovery.bytes, created: recovery.manifest.created });
     }
-    var report = { added: 0, same: 0, kept: 0, replaced: 0, removed: 0, pendingDelete: 0, queueAdded: 0, queueSame: 0 };
-    // A delete shown on the preview stays skipped even if the provider confirms it before Merge.
+    // A delete shown on the preview stays skipped even if a provider confirms it before Merge.
     var reviewed = new Set((plan && plan.pendingDeletes || []).map(function (path) { return path.toLowerCase(); }));
-    var sound = await api.keepImportedAudio(imported.queue);
-    report.queueAdded = sound.added; report.queueSame = sound.same;
-    for (var i = 0; i < imported.files.length; i++) {
-      var f = imported.files[i];
-      if (mode === 'merge' && reviewed.has(f.path.toLowerCase())) report.pendingDelete++;
-      else report[await api.restore(f.path, f.content, mode)]++;
-    }
-    return report;
+    return api.mergeImport(imported, reviewed, plan && plan.reviewed && plan.reviewed.session);
   }
 
   /* ---------- device glue: download, dialogs, Settings, signed-out view ---------- */
@@ -857,8 +849,8 @@
         await U.modal.ask('Replace stopped', String(e && e.message || e) + ' No files were replaced.',
           [{ label: 'OK', value: true, primary: true }], true);
       } else {
-        await U.modal.ask('Import failed partway',
-          'Some files may already be imported; importing the same export again with Merge is safe. (' + (e && e.message || e) + ')',
+        await U.modal.ask('Merge stopped',
+          'No files or recording copies were imported. (' + (e && e.message || e) + ')',
           [{ label: 'OK', value: true, primary: true }], true);
       }
       if (again) again();
