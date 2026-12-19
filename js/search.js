@@ -6,25 +6,14 @@
 
   var norm = U.fields.normText;
 
-  function visible(tree, id) {
-    if (tree.visible) return tree.visible(id);
-    var n = tree.nodes[id], guard = 0;
-    while (n && guard++ < 1000) {
-      if (n.deleted || n._recovered) return false;
-      if (!n.parent) return true;
-      n = tree.nodes[n.parent];
-    }
-    return false;
-  }
-
   async function build() {
     var parts = await Promise.all([U.tree.load(), U.tags.list(), U.data.list(U.tags.TDIR), U.home.load()]);
     var tree = parts[0], defs = parts[1], homeTabs = parts[3].slice(), tabs = homeTabs.slice(), items = [];
     var byTag = new Map(defs.map(function (d) { return [d.id, d]; }));
-    var tdata = new Map(), ids = Object.keys(tree.nodes).filter(function (id) { return visible(tree, id); });
+    var tdata = new Map(), ids = Object.keys(tree.nodes).filter(function (id) { return tree.visible(id); });
     parts[2].forEach(function (r) { if (!r.deleted) { var d = U.tags.parseData(r); tdata.set(d.id, d); } });
     function namesFor(f, v) {
-      var target = f.type === 'node' && typeof v === 'string' && tree.nodes[v] && visible(tree, v) ? tree.nodes[v] : null;
+      var target = f.type === 'node' && typeof v === 'string' && tree.nodes[v] && tree.visible(v) ? tree.nodes[v] : null;
       if (f.type === 'file') return '';
       if (f.type === 'options' && Array.isArray(v)) {
         return v.map(function (x) { return U.fields.text(f, x); }).filter(Boolean).join(' ');
@@ -48,7 +37,7 @@
     ids.forEach(function (id) {
       var n = tree.nodes[id], td = tdata.get(id), tags = [], extra = [];
       if (td) td.tags.forEach(function (tid) { if (byTag.has(tid)) tags.push(byTag.get(tid)); });
-      var ref = n.ref && tree.nodes[n.ref] && visible(tree, n.ref) ? tree.nodes[n.ref].title : '';
+      var ref = n.ref && tree.nodes[n.ref] && tree.visible(n.ref) ? tree.nodes[n.ref].title : '';
       var filename = n.cloud && typeof n.cloud.name === 'string' ? n.cloud.name : '';
       var mediaIds = n.img ? [n.img] : [];
       if (n.url) extra.push(n.url);

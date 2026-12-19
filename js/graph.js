@@ -108,12 +108,7 @@
     recs.forEach(function (r) { var d = U.tags.parseData(r); tdata[d.id] = d; });
     var live = {}, kids = {}, hide = {};
     Object.keys(tree.nodes).forEach(function (id) {
-      var n = tree.nodes[id];
-      if (n.deleted || n._recovered) return;
-      var ok = true, p = n, g = 0;
-      while (p && p.parent && g++ < 1000) { p = tree.nodes[p.parent]; if (!p || p.deleted) { ok = false; break; } }
-      if (!ok) return;
-      live[id] = n;
+      if (tree.visible(id)) live[id] = tree.nodes[id];
     });
     /* Task lines are the same ones the Tasks page lists. A hidden task drops out; its other children stay as dots but get no Parent line, since nothing in the data connects them to anyone else. */
     if (mode !== 'all' && U.tasksHub && U.tasksHub.buildFrom) {
