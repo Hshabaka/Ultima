@@ -5,6 +5,8 @@
 // The browser installs this worker independently. Vendor notes are not cached;
 // the license notices still travel with the PDF decoders.
 // A release becomes current only when all expected assets match their SHA-256 digests.
+// Assets whose digest is unchanged are copied from the previous release cache (after
+// re-checking that digest), so a one-file release downloads only that file + files.json.
 // When a download replaced an older version, every open page hears { type: 'update-ready', v }
 // and shows a notice. Nothing is posted on the first install.
 'use strict';
@@ -24,12 +26,27 @@ async function listing() {
   return list;
 }
 
-async function putVerified(cache, path, expected) {
+async function digestHex(response) {
+  var digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await response.arrayBuffer()));
+  return Array.from(digest, function (b) { return b.toString(16).padStart(2, '0'); }).join('');
+}
+
+async function putVerified(cache, path, expected, previous) {
+  /* Reuse the previous release's copy when it already matches the new
+     manifest digest; a missing/damaged entry (or any copy error) falls
+     through to a download, so reuse can never smuggle in wrong bytes. */
+  if (previous) {
+    try {
+      var hit = await previous.match(url(path));
+      if (hit && await digestHex(hit.clone()) === expected) {
+        await cache.put(url(path), hit);
+        return;
+      }
+    } catch (e) { /* fall through to download */ }
+  }
   var response = await fetch(url(path), { cache: 'reload', redirect: 'error' });
   if (!response.ok) throw new Error(path + ' ' + response.status);
-  var digest = new Uint8Array(await crypto.subtle.digest('SHA-256', await response.clone().arrayBuffer()));
-  var hex = Array.from(digest, function (b) { return b.toString(16).padStart(2, '0'); }).join('');
-  if (hex !== expected) throw new Error('Release file changed: ' + path);
+  if (await digestHex(response.clone()) !== expected) throw new Error('Release file changed: ' + path);
   await cache.put(url(path), response);
 }
 
@@ -46,11 +63,17 @@ async function refreshOnce() {
     return { v: list.v, replaced: false };
   }
   var old = await caches.keys();
+  /* Only the pointed-to previous release is a reuse source; uncommitted
+     staging caches are never read. The pointer still moves only after
+     the new cache is complete (below), so a failed update leaves the
+     previous release serving. */
+  var previousCache = previousName && previousName.startsWith(PREFIX) && await caches.has(previousName)
+    ? await caches.open(previousName) : null;
   var name = release + Date.now() + '-' + crypto.randomUUID();
   var cache = await caches.open(name);
   try {
     for (var i = 0; i < list.files.length; i += 8) {
-      var batch = await Promise.allSettled(list.files.slice(i, i + 8).map(function (f) { return putVerified(cache, f, list.sha256[f]); }));
+      var batch = await Promise.allSettled(list.files.slice(i, i + 8).map(function (f) { return putVerified(cache, f, list.sha256[f], previousCache); }));
       var failed = batch.find(function (r) { return r.status === 'rejected'; });
       if (failed) throw failed.reason;
     }
