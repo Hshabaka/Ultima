@@ -1637,9 +1637,10 @@
     this.closeMenu(true);
     if (kind === 'hash') {
       clearTimeout(this.timers[id]); delete this.timers[id];
-      if (!it.create && !n._new) {
+      if (!n._new && n._storedTitle !== undefined) {
         var tag = this.defs[it.id];
-        if (tag) this.applyImmediateChoice(n, { verb: 'add tag', tag: tag.id });
+        if (it.create) this.applyImmediateChoice(n, { verb: 'create tag', createTag: m.query.trim() });
+        else if (tag) this.applyImmediateChoice(n, { verb: 'add tag', tag: tag.id });
         return;
       }
       this.save(id, ['title']);
@@ -1676,14 +1677,16 @@
       if (inp) inp.focus();
       return;
     }
-    if (!n._new && (it.id === 'h' || it.id === 'cb')) {
-      var isHeading = it.id === 'h', selected = isHeading ? (n.t === 'h' ? '' : 'h') : (n.cb ? 0 : 1);
+    var writing = { h: 'h', c: 'c', bl: 'ul', ol: 'ol' };
+    if (!n._new && n._storedTitle !== undefined && (writing[it.id] || it.id === 'cb')) {
+      var isCheckbox = it.id === 'cb', mode = writing[it.id];
+      var selected = isCheckbox ? (n.cb ? 0 : 1) : (n.t === mode ? '' : mode);
       this.applyImmediateChoice(n, {
-        verb: isHeading ? (selected ? 'apply Heading' : 'remove Heading') : (selected ? 'apply Checkbox' : 'remove Checkbox'),
+        verb: (selected ? 'apply ' : 'remove ') + it.label,
         change: function (current) {
           /* The menu edits one kind of styling, not a snapshot of both. */
-          var type = isHeading ? selected : current.t, checkbox = isHeading ? current.cb : selected;
-          var patch = isHeading ? { t: type } : { cb: checkbox };
+          var type = isCheckbox ? current.t : selected, checkbox = isCheckbox ? selected : current.cb;
+          var patch = isCheckbox ? { cb: checkbox } : { t: type };
           if (type || checkbox) patch.plain = true;
           else if (!(current.fl || []).length) patch.plain = false;
           return patch;
@@ -1767,13 +1770,14 @@
 
   P.saveBlockChoice = function (n, block, recordingSaved) {
     var me = this, original = n._storedTitle, title = n.title, editTitle = title !== original;
-    var reviewed, target, savedTitle, styling;
+    var reviewed, target, savedTitle, styling, createdTag;
     var immediate = block && block.verb;
     async function review() {
       var current = (await U.tree.load()).get(n.id), available = current && !current.deleted;
       var choices = [{ label: 'Cancel and reopen', value: 'cancel' }];
       if (available) choices.push({ label: block ? 'Keep saved title and ' + (immediate || 'add ' + block.label) : 'Keep saved title', value: 'keep', primary: true });
       var detail = available ? 'Saved title: ' + (current.title || '(untitled)') + '\nYour pending title: ' + (title || '(untitled)') : 'This line is no longer available.';
+      if (block && block.createTag && available) detail += '\nTag to create: ' + block.createTag;
       if (recordingSaved && available) detail += '\nYour recording is already saved on this line.';
       var answer = await U.modal.ask(block && !immediate ? 'Review title before adding ' + block.label : 'Review title', detail, choices, null, 'inline-field-review reference-title-review');
       if (answer === 'keep') { reviewed = current.title; return 'retry'; }
@@ -1785,15 +1789,26 @@
       }
     }
     return this.bg(async function () {
-      var saved = await U.tree.change(n.id, function (latest) {
-        if (latest.deleted) throw inlineStateError('This line is no longer available.', review);
+      function checked(latest) {
+        if (!latest || latest.deleted) throw inlineStateError('This line is no longer available.', review);
         var conflict = reviewed !== undefined ? latest.title !== reviewed : editTitle && latest.title !== original && latest.title !== title;
         if (conflict) throw inlineStateError('The title changed in another tab. ' + (immediate ? 'Your choice was not applied.' : block ? 'The ' + block.label + ' was not added.' : 'Your title was not saved.'), review);
         styling = immediate && block.change ? block.change(latest) : null;
         var changes = Object.assign({}, styling);
         if (reviewed === undefined && editTitle && latest.title !== title) changes.title = title;
         if (Object.keys(changes).length) return changes;
-      });
+      }
+      var saved;
+      if (immediate && block.createTag) {
+        if (!createdTag) {
+          var known = await U.tags.list(), name = block.createTag;
+          createdTag = U.tags.build({ name: name, color: ['#34a46c', '#d6455b', '#e5603b', '#e0a526', '#3fbf9a', '#a35bdc', '#d65bb0'][known.length % 7], task: name.toLowerCase() === 'task' }, known);
+        }
+        saved = await U.tags.createOnLine(n.id, createdTag, checked);
+        me.defs[createdTag.id] = createdTag;
+        if (!me.defList.some(function (def) { return def.id === createdTag.id; })) me.defList.push(createdTag);
+        me.tdata[n.id] = await U.tags.dataOf(n.id);
+      } else saved = await U.tree.change(n.id, checked);
       if (!saved) throw inlineStateError('This line is no longer available.', review);
       savedTitle = saved.title;
       if (styling) Object.assign(n, { t:saved.t, cb:saved.cb, plain:saved.plain });

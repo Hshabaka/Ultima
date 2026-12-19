@@ -320,6 +320,24 @@
     S.soon(); scheduleCounts();
   }
 
+  async function addLineTag(id, tagId, edit) {
+    if (!/^[\w-]+$/.test(id) || !/^[\w-]+$/.test(tagId)) throw new Error('Invalid tag or line');
+    var nodePath = U.tree.path(id), dataPath = U.tags.tpath(id), defPath = U.tags.path(tagId);
+    function write(path, rec, text) {
+      if (text === undefined) return;
+      U.format.assertWritable(path, rec && !rec.deleted ? rec.content : null, text);
+      rec = rec || { path: path, revs: {}, sv: {}, pulled: null, v: 0 };
+      rec.content = text; rec.deleted = false; rec.v = (rec.v || 0) + 1;
+      return finishRecord(rec);
+    }
+    await store.addLineTag(nodePath, dataPath, function (node, tagData) {
+      if (!U.session.signedIn()) throw new Error('Sign in before editing');
+      var result = edit(node, tagData);
+      return [write(nodePath, node, result.node), write(dataPath, tagData, result.tags), write(defPath, null, result.def)];
+    });
+    S.soon(); scheduleCounts();
+  }
+
   var countTimer;
   function scheduleCounts() {
     clearTimeout(countTimer);
@@ -447,6 +465,7 @@
       return !postponed;
     },
     createTaggedPair: createTaggedPair,
+    addLineTag: addLineTag,
     splitLine: splitLine,
     applyReviewedTagEdit: applyReviewedTagEdit,
     save: function (path, text) { return changeFile(path, function () { return text; }); },

@@ -377,6 +377,23 @@
       return node;
     },
 
+    /* The stored title check, optional title edit, tag definition and
+       item tag data succeed or fail together. */
+    createOnLine: async function (id, def, checkTitle) {
+      var saved;
+      await U.data.addLineTag(id, def.id, function (rec, currentTags) {
+        var parsed = rec && !rec.deleted && U.tree.parse(rec);
+        saved = parsed && !parsed.problem ? parsed.node : null;
+        var patch = checkTitle(saved), next;
+        if (patch && patch.title !== undefined) { saved.title = patch.title; next = U.tree.encode(saved); }
+        var data = parseData({ content: currentTags && !currentTags.deleted ? currentTags.content : null, path: tpath(id) });
+        if (data._bad) throw new Error('This line has unreadable tag data. Nothing was saved.');
+        data.tags.push(def.id); data.values[def.id] = {};
+        return { node: next, tags: encodeData(data), def: encodeDef(def) };
+      });
+      return saved;
+    },
+
     used: async function (id) { return (await items(id)).length; },
     rid: rid
   };
