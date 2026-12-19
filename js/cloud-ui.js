@@ -118,9 +118,6 @@
      then takes a fresh, explicit Download press. Only a request that
      starts with no copy held at all may store, and only if the main
      key is still empty after the fetch. */
-  function headerItem(r) {
-    try { return valid(JSON.parse(decodeURIComponent(r.headers.get('X-Ultima-File')))); } catch (e) { return null; }
-  }
   function headerRecord(r) {
     try {
       var j = JSON.parse(decodeURIComponent(r.headers.get('X-Ultima-File'))), item = valid(j);
