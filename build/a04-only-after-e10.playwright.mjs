@@ -63,7 +63,10 @@ try {
     const confirm = () => first.getByRole('dialog', { name: 'Delete all' }).getByRole('button', { name: 'Delete all', exact: true }).click();
     const oldPreview = first.getByRole('heading', { name: 'Review Deleted pages' });
     await begin();
-    await second.evaluate(() => window.Ultima.tree.createFromDraft('a04-added', { title: 'Trash after preview', deleted: true, dt: 41 }));
+    await second.evaluate(() => {
+      const U = window.Ultima, id = 'a04-added';
+      return U.data.save(U.tree.path(id), U.format.encode({ id, title: 'Trash after preview', deleted: true, dt: 41 }));
+    });
     await confirm();
     await oldPreview.or(first.getByText('Nothing here.', { exact: true })).waitFor();
     assert.equal((await read(second, '/nodes/a04-added.json'))?.deleted, true, 'a new trash entry needs separate confirmation');
@@ -86,7 +89,8 @@ try {
     await confirm();
     await first.waitForFunction(async () => (await navigator.locks.query()).pending.some(x => x.name === 'ultima.sync'));
     await second.evaluate(async () => {
-      await Ultima.tree.createFromDraft('a04-late', { title: 'Trash arrived while confirm waited', deleted: true, dt: 43 });
+      const U = window.Ultima, id = 'a04-late';
+      await U.data.save(U.tree.path(id), U.format.encode({ id, title: 'Trash arrived while confirm waited', deleted: true, dt: 43 }));
       window.a04Unlock();
     });
     await oldPreview.waitFor();
