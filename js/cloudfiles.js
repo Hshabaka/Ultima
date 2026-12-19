@@ -220,7 +220,20 @@
     /* Rename in the cloud and report the fresh reference (the version changes with the name).
        The stored link's version must not gate this: OneDrive rotates eTags on its own background
        metadata updates, so that check blocked every old link. The write is still protected - it
-       carries If-Match with the just-read version, so a real change between read and write fails. */
+       carries If-Match with the just-read version, so a real change between read and write fails.
+       SIMULATION BOUNDARY (B14): this conditional rename has NOT been proven
+       against a real provider account. Every B14 test drives a fake provider:
+       the rename/download answers, the version change, the relink refusal and
+       the failure timing are simulated; what is real in those tests is the
+       app logic (js/cloud-ui.js), Cache Storage (Chromium run) and the
+       size/hash/header checks. Unproven on a real account: that Microsoft
+       Graph accepts this PATCH with If-Match as sent and refuses with a
+       conflict when the eTag moved between the metadata read and the write,
+       real eTag rotation, and auth/token behaviour. Dropbox rename is NOT
+       conditional at all: move_v2 as used here carries no rev condition, so
+       it is a metadata read, then an unconditional move, then a shape check
+       of the answer -- a change between read and move is not caught by the
+       provider. Do not read the B14 tests as real-provider proof. */
     rename: async function (item, name) {
       var m = await metadata(item);
       var target = safeName(name);

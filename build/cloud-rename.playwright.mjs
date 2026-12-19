@@ -5,6 +5,11 @@
    copies and their versions are preserved and the dialog warns precisely.
    Synthetic data only; no provider account is touched: the real
    js/cloud-ui.js runs against a stubbed Ultima surface and a mock cloud.
+   SIMULATION BOUNDARY (explicit): the provider is FAKE -- rename/download
+   answers, version changes and refusals are simulated. Real here: Chromium,
+   Cache Storage, js/cloud-ui.js and its header/size/hash checks. Conditional
+   rename on a real provider (OneDrive If-Match, Dropbox move_v2 which has no
+   rev condition, auth, eTag rotation) is NOT proven by this test.
    Run from the repo with Playwright installed: node build/cloud-rename.playwright.mjs */
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
@@ -96,8 +101,9 @@ async function seed(page, copies) {
   await page.evaluate(async copies => {
     const cache = await caches.open('ult-device-cloudfiles-v1');
     for (const copy of copies) {
+      const item = copy.verified === false ? copy.item : { ...copy.item, verified: 1 };
       await cache.put(copy.key, new Response(copy.text, {
-        headers: { 'X-Ultima-File': encodeURIComponent(JSON.stringify(copy.item)), 'Content-Type': 'application/pdf' }
+        headers: { 'X-Ultima-File': encodeURIComponent(JSON.stringify(item)), 'Content-Type': 'application/pdf' }
       }));
     }
   }, copies);
@@ -225,6 +231,38 @@ try {
     assert.equal(entries[0].url, KEY);
     assert.equal(entries[0].item.name, 'New.pdf');
     console.log('ok: proven duplicate still cleaned to one copy, dialog closes silently');
+    await ctx.close();
+  }
+  /* Legacy pre-marker copies (possibly mis-tagged before rework#2): rename
+     warns version-unverified, keeps them unverified, and the normal opener
+     re-checks against the (fake) cloud, preserving differing legacy bytes. */
+  {
+    const { ctx, page } = await openPage(0);
+    await seed(page, [
+      { key: KEY, item: OLD, text: 'pdf', verified: false },
+      { key: STALE_KEY, item: NEWEST, text: 'newest-bytes', verified: false }
+    ]);
+    await renameToNew(page);
+    const msg = page.locator('.cl-error');
+    await page.waitForFunction(() => document.querySelector('.cl-error')?.textContent.includes('NOT deleted'));
+    assert.match(await msg.textContent(), /version unverified/, 'legacy copies labelled version-unverified in the warning');
+    let entries = await cacheEntries(page);
+    assert.equal(entries.find(e => e.url === KEY).item.verified, undefined, 'rename does not upgrade a legacy copy to trusted');
+    const downloads = await page.evaluate(() => Ultima.cloudUI.downloads());
+    assert.ok(downloads.every(d => d.unverified), 'Downloads lists legacy copies as version-unverified');
+    await page.getByRole('button', { name: 'Close', exact: true }).click();
+    const [openPopup] = await Promise.all([
+      page.waitForEvent('popup'),
+      page.click('[aria-label="Open New.pdf"]')
+    ]);
+    await openPopup.waitForFunction(() => document.body.textContent.includes('|'));
+    assert.equal(await openPopup.evaluate(() => document.body.textContent), 'New.pdf|current-cloud-bytes');
+    await openPopup.close();
+    entries = await cacheEntries(page);
+    assert.equal(entries.find(e => e.url === KEY).item.verified, 1, 'refreshed copy verified');
+    assert.ok(entries.some(e => e.url.includes('-preserved-') && e.text === 'pdf'), 'differing legacy bytes preserved in real Cache Storage');
+    assert.equal(entries.find(e => e.url === STALE_KEY).text, 'newest-bytes', 'preserved differing copy untouched');
+    console.log('ok: legacy unverified copies warned, re-checked and preserved in real Cache Storage');
     await ctx.close();
   }
   console.log('B14 cloud-rename browser test: all ok');

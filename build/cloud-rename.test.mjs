@@ -7,7 +7,18 @@ import { webcrypto } from 'node:crypto';
 /* B14: cloud rename must not leave a stale duplicate device-download copy, and a
    partial failure (cloud renamed, relink refused) must be retryable from the
    same dialog without re-renaming in the cloud or duplicating the copy.
-   Synthetic data only: stub Ultima surface, in-memory Cache Storage, mock cloud. */
+   Synthetic data only: stub Ultima surface, in-memory Cache Storage, mock cloud.
+
+   SIMULATION BOUNDARY (explicit, per review): the cloud provider here is
+   FAKE. Simulated: rename/download answers, version (rev) changes, relink
+   refusal, download failure/offline. Real: js/cloud-ui.js logic, the
+   header/size/SHA-256 checks, and (in cloud-rename.playwright.mjs) real
+   Chromium Cache Storage. NOT proven: conditional rename on a real
+   provider -- OneDrive's If-Match PATCH acceptance/conflict behaviour, real
+   eTag rotation, Dropbox move_v2 (which carries no rev condition at all),
+   auth. No real account, file or cloud was touched. CI: this unit file runs
+   via `node --test build/*.test.mjs`; the Playwright file is wired into
+   .github/workflows/check.yml browser-smoke (cp list + run line). */
 
 const OLD = { provider: 'od', id: 'od-file-1', name: 'Old.pdf', rev: '"v1"', size: 3 };
 const EMAIL = 'a@b.c';
@@ -52,11 +63,14 @@ function harness(opts = {}) {
     saved: new Map(), modal: null, closed: 0, downloadCalls: 0, openedBlob: null, viewerUrl: null, win: null
   };
   const cacheMap = new Map();
-  const seed = (key, item, text, type) => cacheMap.set(key, { text: text == null ? 'pdf' : text, type: type || 'application/pdf', header: encodeURIComponent(JSON.stringify(item)) });
-  seed(KEY, OLD);
+  /* Seeded copies carry the verified marker by default, like downloads stored
+     by the current app; legacy pre-marker copies pass verified:false. */
+  const seed = (key, item, text, type, verified) => cacheMap.set(key, { text: text == null ? 'pdf' : text, type: type || 'application/pdf', header: encodeURIComponent(JSON.stringify(verified === false ? item : { ...item, verified: 1 })) });
+  if (opts.canonical) seed(KEY, opts.canonical.item, opts.canonical.text, opts.canonical.type, opts.canonical.verified);
+  else seed(KEY, OLD, null, null, opts.canonicalVerified);
   if (opts.staleDuplicate) seed(STALE_KEY, OLD);
   if (opts.extraDuplicate) seed(KEY + '-extra-copy', OLD);
-  if (opts.differingCopy) seed(STALE_KEY, opts.differingCopy.item, opts.differingCopy.text, opts.differingCopy.type);
+  if (opts.differingCopy) seed(STALE_KEY, opts.differingCopy.item, opts.differingCopy.text, opts.differingCopy.type, opts.differingCopy.verified);
   const cache = {
     async match(k) { const e = cacheMap.get(k.url || k); return e ? new Response(e.text, { headers: { 'X-Ultima-File': e.header, 'Content-Type': e.type } }) : undefined; },
     async put(k, v) { cacheMap.set(k.url || k, { text: await v.text(), type: v.headers.get('Content-Type'), header: v.headers.get('X-Ultima-File') }); },
@@ -97,8 +111,9 @@ function harness(opts = {}) {
       },
       download: async item => {
         state.downloadCalls++;
-        const blob = new Blob(['current-cloud-bytes'], { type: 'application/pdf' });
-        return { item: { provider: 'od', id: OLD.id, name: state.cloudName, rev: state.cloudRev, size: blob.size }, blob };
+        if ((opts.downloadFailures || 0) >= state.downloadCalls) { const e = new Error('Could not reach the cloud.'); e.kind = 'network'; throw e; }
+        const blob = new Blob([opts.downloadText == null ? 'current-cloud-bytes' : opts.downloadText], { type: 'application/pdf' });
+        return { item: opts.downloadItem || { provider: 'od', id: OLD.id, name: state.cloudName, rev: state.cloudRev, size: blob.size }, blob };
       }
     }
   };
@@ -133,7 +148,17 @@ function harness(opts = {}) {
     };
   }
   const cacheItems = () => [...cacheMap.entries()].map(([url, e]) => ({ url, text: e.text, item: JSON.parse(decodeURIComponent(e.header)) }));
-  return { U, state, cacheMap, openRename, cacheItems, settle, context, walk, El };
+  async function clickLine(item, label) {
+    const row = U.cloudUI.line(item, 'Home', null);
+    await settle();
+    const btn = walk(row).find(e => (e.getAttribute('aria-label') || '') === label);
+    assert.ok(btn, label + ' button present');
+    await btn.click(); await settle();
+    if (state.win) state.win.closed = true;
+    await settle();
+    return row;
+  }
+  return { U, state, cacheMap, openRename, cacheItems, settle, context, walk, El, clickLine };
 }
 
 test('B14 successful rename cleans the stale duplicate download copy, leaving exactly one', async () => {
@@ -437,4 +462,113 @@ test('B14 rework#2: non-openable preserved copy downloads under its exact preser
   assert.ok(h.El.lastAnchor, 'a download was triggered');
   assert.equal(h.El.lastAnchor.download, 'Old.bin', 'download uses the exact preserved name');
   assert.equal(await h.state.openedBlob.text(), 'newest-bytes');
+});
+
+/* Nour's third return, legacy copies: before rework#2 a rename could leave
+   old bytes labelled with the new cloud version. Detection is only partly
+   possible and the tests below pin exactly that boundary: a size mismatch
+   proves the label wrong; same size + same version + no verified marker is
+   unverifiable (mis-tagged and correct legacy copies look identical), so it
+   is labelled version-unverified, re-checked against the cloud on open or
+   re-download, and preserved -- never overwritten or deleted -- when its
+   bytes differ. Verified copies (marker + agreeing size) open locally. */
+const LINK_V2 = { provider: 'od', id: OLD.id, name: 'New.pdf', rev: '"v2"', size: 19 };
+
+test('B14 rework#3: legacy size-mismatched mis-tag is detected, not served, preserved on refresh', async () => {
+  const h = harness({
+    canonical: { item: LINK_V2, text: 'pdf', verified: false },
+    downloadItem: LINK_V2
+  });
+  const before = await h.U.cloudUI.downloads();
+  assert.equal(before[0].unverified, true, 'legacy copy listed version-unverified');
+  assert.equal(before[0].sizeMismatch, true, 'header size 19 vs 3 bytes held proves the label wrong');
+  assert.equal(before[0].size, 3, 'true byte size shown');
+  await h.clickLine(LINK_V2, 'Open New.pdf');
+  assert.equal(h.state.downloadCalls, 1, 'mis-tagged copy is not served as current: cloud re-checked');
+  assert.equal(await h.state.openedBlob.text(), 'current-cloud-bytes');
+  const items = h.cacheItems();
+  const kept = items.find(i => i.url === KEY);
+  assert.equal(kept.text, 'current-cloud-bytes');
+  assert.equal(kept.item.verified, 1, 'refreshed copy carries the verified marker');
+  const preserved = items.find(i => i.url.includes('-preserved-'));
+  assert.ok(preserved, 'differing legacy bytes preserved, not overwritten');
+  assert.equal(preserved.text, 'pdf');
+  assert.equal(preserved.item.verified, undefined, 'preserved legacy copy stays unverified');
+  const rows = await h.U.cloudUI.downloads();
+  assert.equal(rows.find(r => r.deviceKey).unverified, true);
+  assert.equal(rows.find(r => !r.deviceKey).verified, true);
+});
+
+test('B14 rework#3: same-size unverifiable legacy copy is re-checked; differing bytes preserved, identical bytes verified in place', async () => {
+  const link = { provider: 'od', id: OLD.id, name: 'New.pdf', rev: '"v2"', size: 3 };
+  let h = harness({ canonical: { item: link, text: 'old', verified: false }, downloadText: 'new', downloadItem: link });
+  await h.clickLine(link, 'Open New.pdf');
+  assert.equal(h.state.downloadCalls, 1, 'same-size legacy copy cannot be proven current, so it is re-checked once');
+  assert.equal(await h.state.openedBlob.text(), 'new', 'current bytes opened, not the possibly mis-tagged ones');
+  assert.equal(h.cacheItems().find(i => i.url.includes('-preserved-')).text, 'old', 'differing legacy bytes preserved');
+  assert.equal(h.cacheItems().find(i => i.url === KEY).item.verified, 1);
+  /* identical bytes: no preserved duplicate, marker added, next open is local */
+  h = harness({ canonical: { item: link, text: 'new', verified: false }, downloadText: 'new', downloadItem: link });
+  await h.clickLine(link, 'Open New.pdf');
+  assert.equal(h.state.downloadCalls, 1);
+  assert.equal(h.cacheItems().length, 1, 'identical legacy bytes need no preserved copy');
+  assert.equal(h.cacheItems()[0].item.verified, 1, 'proven identical copy becomes verified');
+  await h.clickLine(link, 'Open New.pdf');
+  assert.equal(h.state.downloadCalls, 1, 'verified copy opens locally with no further download');
+  assert.equal(await h.state.openedBlob.text(), 'new');
+});
+
+test('B14 rework#3: offline, size-agreeing unverifiable copy opens as held; size-mismatched copy is not served as current', async () => {
+  const link = { provider: 'od', id: OLD.id, name: 'New.pdf', rev: '"v2"', size: 3 };
+  let h = harness({ canonical: { item: link, text: 'old', verified: false }, downloadFailures: 99 });
+  await h.clickLine(link, 'Open New.pdf');
+  assert.equal(h.state.downloadCalls, 1, 're-check attempted');
+  assert.equal(await h.state.openedBlob.text(), 'old', 'offline availability kept for the unverifiable copy');
+  assert.equal((await h.U.cloudUI.downloads())[0].unverified, true, 'still labelled unverified, not upgraded by an offline open');
+  h = harness({ canonical: { item: LINK_V2, text: 'pdf', verified: false }, downloadFailures: 99 });
+  await h.clickLine(LINK_V2, 'Open New.pdf');
+  assert.equal(h.state.openedBlob, null, 'proven-mislabelled copy is not opened as the current version');
+  assert.equal(h.cacheItems().length, 1, 'copy kept, not deleted');
+  assert.equal(h.cacheItems()[0].text, 'pdf');
+  /* ...but it still opens as itself from Downloaded on this device */
+  const row = (await h.U.cloudUI.downloads())[0];
+  await h.U.cloudUI.openDownload(row);
+  if (h.state.win) h.state.win.closed = true;
+  assert.equal(await h.state.openedBlob.text(), 'pdf', 'exact held bytes open locally under their stored name');
+});
+
+test('B14 rework#3: re-download preserves a differing legacy copy; verified current copy needs no download', async () => {
+  const link = { provider: 'od', id: OLD.id, name: 'New.pdf', rev: '"v2"', size: 3 };
+  const h = harness({ canonical: { item: link, text: 'old', verified: false }, downloadText: 'new', downloadItem: link });
+  const row = h.U.cloudUI.line(link, 'Home', null);
+  await h.settle();
+  assert.ok(h.walk(row).some(e => (e.getAttribute('aria-label') || '').includes('unverified')), 'line status says version unverified');
+  await h.walk(row).find(e => (e.getAttribute('aria-label') || '') === 'Download for offline use').click();
+  await h.settle();
+  assert.equal(h.state.downloadCalls, 1);
+  assert.equal(h.cacheItems().find(i => i.url.includes('-preserved-')).text, 'old', 're-download preserves differing legacy bytes');
+  assert.equal(h.cacheItems().find(i => i.url === KEY).item.verified, 1);
+  const v = harness({});
+  await v.clickLine(OLD, 'Open Old.pdf');
+  assert.equal(v.state.downloadCalls, 0, 'verified, size-agreeing copy opens locally');
+  assert.equal(await v.state.openedBlob.text(), 'pdf');
+});
+
+test('B14 rework#3: renaming a legacy unverified copy warns, keeps it unverified, and Downloads labels it', async () => {
+  const h = harness({ canonicalVerified: false });
+  const d = await h.openRename();
+  d.input.value = 'New';
+  await d.save.click(); await h.settle();
+  assert.ok(h.state.modal, 'dialog stays open with the unverified warning');
+  assert.match(d.msg.textContent, /version unverified/, 'warning says the kept version cannot be proven');
+  assert.match(d.msg.textContent, /re-checks it against the cloud/);
+  assert.equal(d.save.textContent.trim(), 'Close');
+  const kept = h.cacheItems().find(i => i.url === KEY);
+  assert.equal(kept.item.name, 'New.pdf');
+  assert.equal(kept.item.rev, '"v1"', 'true old version kept');
+  assert.equal(kept.item.verified, undefined, 'rename does not upgrade a legacy copy to trusted');
+  const rows = await h.U.cloudUI.downloads();
+  assert.equal(rows[0].unverified, true);
+  await d.save.click(); await h.settle();
+  assert.equal(h.state.modal, null);
 });
