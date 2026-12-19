@@ -538,7 +538,22 @@
   /* Failed saves are kept per lane. Unrelated saves can go on; later changes to the
      same record wait, so retrying an older edit cannot overwrite a newer one. */
   var queue = Promise.resolve(), failures = new Map(), unsavedSplitText = new Map();
+  var quotaLeaveGuard = false, quotaRejected = new WeakSet();
+  function warnBeforeLeavingQuota(e) {
+    e.preventDefault();
+    e.returnValue = true;
+  }
+  function syncQuotaLeaveGuard() {
+    var needed = Array.from(failures.values()).some(function (lane) {
+      return lane.jobs.some(function (job) { return quotaRejected.has(job); });
+    });
+    if (needed === quotaLeaveGuard) return;
+    quotaLeaveGuard = needed;
+    if (needed) window.addEventListener('beforeunload', warnBeforeLeavingQuota);
+    else window.removeEventListener('beforeunload', warnBeforeLeavingQuota);
+  }
   function saveMsg() {
+    syncQuotaLeaveGuard();
     var m = document.getElementById('savemsg');
     if (!failures.size) { if (m) m.remove(); return; }
     if (!m) {
@@ -557,7 +572,7 @@
     m.hidden = !!reviewing;
     if (reviewing) return;
     m.textContent = '';
-    m.appendChild(U.el('span', note || count + (count === 1 ? ' change not saved.' : ' changes not saved.')));
+    m.appendChild(U.el('span', note || (quotaLeaveGuard ? 'Browser storage is full. Stay on this tab, copy your changes or free space and retry.' : count + (count === 1 ? ' change not saved.' : ' changes not saved.'))));
     if (ready) {
       var b = U.el('button', 'Retry');
       b.type = 'button';
@@ -598,17 +613,18 @@
     });
   }
 
-  function recordLaneError(lane) {
+  function recordLaneError(lane, job) {
     var err = lastSaveError;
     lane.note = err && (err.kind === 'format' || err.kind === 'inline-field-state') ? err.message : '';
     lane.review = err && err.review;
+    if (err && err.name === 'QuotaExceededError') quotaRejected.add(job);
   }
   function restartLane(key, lane) {
     lane.running = true;
     append(async function () {
       try {
         while (lane.jobs.length) {
-          if (!await trySave(lane.jobs[0])) { recordLaneError(lane); return; }
+          if (!await trySave(lane.jobs[0])) { recordLaneError(lane, lane.jobs[0]); return; }
           lane.jobs.shift();
         }
         failures.delete(key);
@@ -642,11 +658,11 @@
          failed edit cannot run after the newer one or affect a different page. */
       if (lane && retryPending && !lane.running && !lane.review) {
         while (lane.jobs.length && await trySave(lane.jobs[0])) lane.jobs.shift();
-        if (lane.jobs.length) recordLaneError(lane);
+        if (lane.jobs.length) recordLaneError(lane, lane.jobs[0]);
         if (!lane.jobs.length) { failures.delete(key); saveMsg(); lane = null; }
       }
       if (!lane && await trySave(fn)) return true;
-      if (!lane) { lane = { jobs: [], running: false }; recordLaneError(lane); failures.set(key, lane); }
+      if (!lane) { lane = { jobs: [], running: false }; recordLaneError(lane, fn); failures.set(key, lane); }
       lane.jobs.push(fn);
       saveMsg();
       return false;
