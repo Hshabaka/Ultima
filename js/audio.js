@@ -20,14 +20,25 @@
   var WRITE_TYPED_PATHS = false;
   function path(id, mime) { return '/records/' + id + '.' + U.blob.extForMime(mime); }
   function writePath(id, mime) { return WRITE_TYPED_PATHS ? path(id, mime) : '/records/' + id + '.webm'; }
-  /* Where a recording may live, for reading/deleting: its typed name first,
-     then the legacy .webm name, then the remaining supported extensions
-     (a typed file whose line lost its type is still found). Recovery never
-     tries an unsupported extension. */
-  function paths(id, mime) {
+  /* The names a recording is known by: its typed name, then the legacy
+     .webm name (one name when they coincide). */
+  function knownPaths(id, mime) {
     var out = [], seen = {};
-    [U.blob.extForMime(mime), 'webm'].concat(U.blob.supportedExts).forEach(function (ext) {
+    [U.blob.extForMime(mime), 'webm'].forEach(function (ext) {
       if (!seen[ext]) { seen[ext] = 1; out.push('/records/' + id + '.' + ext); }
+    });
+    return out;
+  }
+  /* Where a recording may live, for reading: its known names first, then the
+     remaining supported extensions (a typed file whose line lost its type
+     is still found). Recovery never tries an unsupported extension.
+     Deletion does not use this list blindly — see remove(). */
+  function paths(id, mime) {
+    var out = knownPaths(id, mime), seen = {};
+    out.forEach(function (p) { seen[p] = 1; });
+    U.blob.supportedExts.forEach(function (ext) {
+      var p = '/records/' + id + '.' + ext;
+      if (!seen[p]) { seen[p] = 1; out.push(p); }
     });
     return out;
   }
@@ -204,11 +215,31 @@
       if (busy) await busy;                                /* let a running upload finish first, so it cannot bring the file back */
       var q = (await waiting()).filter(function (x) { return x.nid === id; });
       for (var i = 0; i < q.length; i++) await store.queueRemove(q[i].id);
-      var rs = liveStores(), ps = paths(id, mime), ok = !anyPaused();
+      var rs = liveStores(), ok = !anyPaused();
       for (var j = 0; j < rs.length; j++) {
-        for (var k = 0; k < ps.length; k++) {              /* typed name and any legacy .webm copy */
-          try { await rs[j].api.remove(ps[k], null); }
-          catch (e) { if (e.kind !== 'notfound') ok = false; }
+        /* Discovery is separated from deletion: metadata first, and a DELETE
+           is issued only for a file that is actually there — never one blind
+           DELETE per supported extension. The known names (typed + legacy
+           .webm) are checked first; only when neither exists are the
+           remaining supported extensions checked, so a typed file whose
+           line lost its type is still found and removed. A discovery
+           failure means existence is unproven: no DELETE for that name and
+           the removal reports failure, so nothing is silently left behind
+           or claimed deleted. */
+        var found = [], checked = {}, api = rs[j].api;
+        var check = async function (list) {
+          for (var k = 0; k < list.length; k++) {
+            if (checked[list[k]]) continue;
+            checked[list[k]] = 1;
+            try { if (await api.meta(list[k])) found.push(list[k]); }
+            catch (e) { if (e.kind !== 'notfound') ok = false; }
+          }
+        };
+        await check(knownPaths(id, mime));
+        if (!found.length) await check(paths(id, mime));
+        for (var k = 0; k < found.length; k++) {
+          try { await api.remove(found[k], null); }
+          catch (e) { if (e.kind !== 'notfound') ok = false; }   /* notfound: already gone between check and delete */
         }
       }
       if (!ok) {
