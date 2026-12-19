@@ -550,8 +550,82 @@
     return moves;
   }
 
+  /* Soft delete only the reviewed active trees. Keep all other note bytes, tags
+     and media. A scheduled sync can see either the old trees or all tombstones. */
+  async function softDeleteSelected(groups, stillHere) {
+    function changed() {
+      var e = new Error('The selection or its child lines changed. Open Delete again. No selected lines moved to the Bin.');
+      e.kind = 'trash-stale'; throw e;
+    }
+    if (!navigator.locks || !navigator.locks.request) throw new Error('This browser cannot pause sync during this deletion. No selected lines moved to the Bin.');
+    var moved = [];
+    try {
+      await withSyncLock(function () {
+        return store.softDeleteNodes(function (current) {
+          if (!U.session.signedIn() || U.session.changing || !stillHere()) changed();
+          var entries = new Map(), occupied = new Set(), children = new Map(), visited = new Set(), writes = [];
+          current.forEach(function (r) {
+            occupied.add(r.path.toLowerCase());
+            if (r.deleted) return;
+            var n = U.tree.parse(r).node;
+            if (!n || n.deleted || r.path.toLowerCase() !== U.tree.path(n.id).toLowerCase()) return;
+            entries.set(n.id, { n: n, r: r });
+            if (n.parent) {
+              if (!children.has(n.parent)) children.set(n.parent, []);
+              children.get(n.parent).push(n.id);
+            }
+          });
+          groups.forEach(function (group) {
+            var byId = new Map(), root = group[0];
+            if (!root) changed();
+            if (group.length > U.tree.removeLimit) {
+              var tooMany = new Error(U.tree.removeLimitMessage()); tooMany.kind = 'soft-delete-limit'; throw tooMany;
+            }
+            group.forEach(function (e) {
+              if (!/^[\w-]+$/.test(e.id) || visited.has(e.id)) changed();
+              visited.add(e.id); byId.set(e.id, e);
+              var entry = entries.get(e.id);
+              if (e.draft) {
+                if (occupied.has(U.tree.path(e.id).toLowerCase()) || children.has(e.id)) changed();
+              } else if (!entry || entry.n.parent !== e.parent || entry.n.t !== e.type ||
+                  entry.r.conflict && Object.keys(entry.r.conflict).length) changed();
+            });
+            var up = root.parent, chain = new Set([root.id]);
+            while (up) {
+              var parent = entries.get(up);
+              if (!parent || chain.has(up) || chain.size >= 1000) changed();
+              chain.add(up); up = parent.n.parent;
+            }
+            var rootEntry = entries.get(root.id);
+            if (rootEntry && rootEntry.n.t === 'cloud' && U.cloudUI && U.cloudUI.valid(rootEntry.n.cloud)) changed();
+            var trash = U.tree.trashPatch();
+            group.forEach(function (e, index) {
+              if ((index && !byId.has(e.parent)) || (children.get(e.id) || []).some(function (id) { return !byId.has(id); })) changed();
+              if (!e.draft) {
+                var entry = entries.get(e.id), old = entry.r.content, raw = JSON.parse(old);
+                raw.deleted = true; raw.dt = trash.dt; raw.trashGroup = trash.trashGroup;
+                var text = U.format.encode(raw);
+                U.format.assertWritable(entry.r.path, old, text);
+                entry.r.content = text; entry.r.v = (entry.r.v || 0) + 1;
+                writes.push(finishRecord(entry.r));
+              }
+              moved.push(e.id);
+            });
+          });
+          return writes;
+        });
+      });
+    } catch (e) {
+      if (e && ['trash-stale', 'soft-delete-limit', 'format'].indexOf(e.kind) >= 0) throw e;
+      throw new Error('Could not save the deletion. No selected lines moved to the Bin.');
+    }
+    if (moved.length) { S.soon(); scheduleCounts(); }
+    return moved;
+  }
+
   U.data = {
     moveSelectedNodes: moveSelectedNodes,
+    softDeleteSelected: softDeleteSelected,
     mergeImport: mergeImport,
     replaceScope: replaceScope,
     replaceSession: replaceSession,
