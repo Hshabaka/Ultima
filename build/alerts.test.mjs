@@ -42,8 +42,8 @@ class El {
 }
 
 /* One demo world: a visible due task, plus a due task under a deleted parent. */
-function world({ permission = 'granted', show } = {}) {
-  const today = new Date();
+function world({ permission = 'granted', show, dayOffset = 0 } = {}) {
+  const today = new Date(); today.setDate(today.getDate() + dayOffset);
   const iso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   const nodes = [
     { v: 1, id: 'gone-parent', parent: null, title: 'Deleted demo page', order: 0, deleted: true },
@@ -212,4 +212,16 @@ test('C04: alert refresh shares the read snapshot without reviving a dismissed i
   await active.alerts.refresh(); await flush();
   assert.deepEqual(reads, {nodes:2,tags:2,values:2});
   assert.equal(JSON.parse(w.storage.get('ultima.dismissed'))[k], undefined);
+});
+
+test('E11: an open app rechecks distant reminders at local midnight', async () => {
+  const w = world({dayOffset: 2});
+  const before = w.timers.length;
+  const midnight = new Date(); midnight.setHours(24, 0, 0, 0);
+  const expected = midnight.getTime() - Date.now() + 500;
+  await w.Ultima.alerts.refresh(); await flush();
+  const newTimers = w.timers.slice(before);
+  assert.equal(newTimers.length, 1, 'one midnight recheck, no far-away individual timer yet');
+  assert.ok(Math.abs(newTimers[0].ms - expected) < 1000);
+  assert.deepEqual(w.shown, []);
 });
