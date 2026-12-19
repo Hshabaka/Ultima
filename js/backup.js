@@ -639,16 +639,21 @@
 
   /* again(): reopen the Backup settings tab after a dialog replaced the modal. */
   async function importFlow(file, again) {
-    var imported, plan;
-    try {
-      var bytes = new Uint8Array(await file.arrayBuffer());
-      imported = parseImport(bytes);
-      plan = planImport(imported, await U.data.snapshot());
-    } catch (e) {
-      await U.modal.ask('Import stopped', String(e && e.message || e), [{ label: 'OK', value: true, primary: true }], true);
-      if (again) again();
-      return;
-    }
+    var imported;
+    try { imported = parseImport(new Uint8Array(await file.arrayBuffer())); }
+    catch (e) { return importStopped(e, again); }
+    return reviewImport(imported, again);
+  }
+
+  async function importStopped(e, again) {
+    await U.modal.ask('Import stopped', String(e && e.message || e), [{ label: 'OK', value: true, primary: true }], true);
+    if (again) again();
+  }
+
+  async function reviewImport(imported, again) {
+    var plan;
+    try { plan = planImport(imported, await U.data.snapshot()); }
+    catch (e) { return importStopped(e, again); }
     var warn = imported.warnings.length ? '\n' + imported.warnings.join('\n') : '';
     if (U.sync && U.sync.status.guards.length) {
       warn += '\nA store is paused and will not receive the import until you review it in Settings.';
@@ -719,31 +724,67 @@
      are excluded from exports and from later snapshots. Retention keeps the
      newest KEEP; older ones are removed (the removal syncs too). */
   var SNAP_DIR = '/backups/', SNAP_KEEP = 5, AUTO_KEY = 'ultima.autobackup', AUTO_LAST = 'ultima.autobackup.last';
+  var SNAP_PENDING = 'backup.rotation';
   function autoMode() {
     try { var m = localStorage.getItem(AUTO_KEY); return m === 'off' || m === 'daily' ? m : 'weekly'; }
     catch (e) { return 'weekly'; }
   }
   function snapshotName(now) { return SNAP_DIR + 'ultima-' + stamp(now) + '.json'; }
+  function snapshotPath(path) { return /^\/backups\/ultima-\d{8}-\d{4}\.json$/i.test(path); }
+
+  function unpackSavedSnapshot(content) {
+    var raw = parseJson(content);
+    if (!raw || raw.app !== 'ultima' || raw.kind !== 'snapshot' || !Number.isInteger(raw.v) || raw.v < 1 || raw.v > FORMAT ||
+        !raw.files || typeof raw.files !== 'object' || Array.isArray(raw.files) || !Array.isArray(raw.queue)) {
+      throw new Error('This snapshot is missing or uses an unsupported format.');
+    }
+    var files = Object.keys(raw.files).map(function (path) {
+      if (!restorablePath(path) || /^\/backups\//i.test(path) || typeof raw.files[path] !== 'string') throw new Error('This snapshot contains an unrecognized file.');
+      return { path: path, content: raw.files[path] };
+    });
+    if (raw.queue.some(function (q) { return !q || !/^[\w-]+$/.test(q.nid || '') || !dataUrl(q.data); })) {
+      throw new Error('This snapshot has an unreadable recording.');
+    }
+    var imported = parseImport(build('raw', { files: files, queue: raw.queue }).bytes);
+    imported.warnings.push('This snapshot includes local notes, fields, relationships, embedded media and cloud attachment references. Cloud attachment files and uploaded audio are not included. Any saved waiting recordings restore to the waiting list.');
+    return imported;
+  }
+
+  async function restoreSavedSnapshot(path, again) {
+    var imported;
+    try {
+      if (!snapshotPath(path)) throw new Error('Choose a saved snapshot first.');
+      imported = unpackSavedSnapshot(await U.data.read(path));
+    } catch (e) { return importStopped(e, again); }
+    return reviewImport(imported, again);
+  }
   /* Which snapshot paths to remove so the newest `keep` stay. Pure, for tests. */
   function pruneSnapshots(paths, keep) {
-    var sorted = paths.filter(function (x) { return /^\/backups\/ultima-\d{8}-\d{4}\.json$/i.test(x); }).sort();
+    var sorted = paths.filter(snapshotPath).sort();
     return sorted.slice(0, Math.max(0, sorted.length - keep));
   }
   async function snapshotNow(now, automatic) {
     now = now || new Date();
-    var c = collect(await U.data.snapshot()), files = {};
-    /* An automatic restore point must be clean: never snapshot an empty
-       library, unsynced/conflicting edits, or pending deletions, and never
-       prune older snapshots on the strength of a partial copy. */
-    if (automatic && (!c.files.length || c.dirty || c.conflicts || c.pendingDeletes)) return null;
-    c.files.forEach(function (f) { files[f.path] = f.content; });
-    var body = JSON.stringify({ app: 'ultima', kind: 'snapshot', v: FORMAT, created: now.toISOString(), files: files, queue: c.queue });
-    await U.data.save(snapshotName(now), body);
-    var existing = (await U.data.list(SNAP_DIR)).map(function (r) { return r.path; });
-    var drop = pruneSnapshots(existing, SNAP_KEEP);
-    for (var i = 0; i < drop.length; i++) await U.data.remove(drop[i]);
-    try { localStorage.setItem(AUTO_LAST, String(now.getTime())); } catch (e) { /* storage blocked */ }
-    return snapshotName(now);
+    var path = snapshotName(now);
+    function buildSnapshot(snapshot) {
+      var c = collect(snapshot), files = Object.create(null);
+      if (automatic && (autoMode() === 'off' || !c.files.length || c.dirty || c.conflicts || c.pendingDeletes || c.queue.length)) return null;
+      c.files.forEach(function (f) { files[f.path] = f.content; });
+      return JSON.stringify({ app: 'ultima', kind: 'snapshot', v: FORMAT, created: now.toISOString(), files: files, queue: c.queue });
+    }
+    if (automatic) path = await U.sync.captureBackup(path, SNAP_PENDING, buildSnapshot);
+    else if (!await U.data.read(path)) await U.data.save(path, buildSnapshot(await U.data.snapshot()));
+    else return null;
+    if (path) try { localStorage.setItem(AUTO_LAST, String(now.getTime())); } catch (e) { /* storage blocked */ }
+    return path;
+  }
+  async function confirmSnapshotRotation() {
+    function enabled() { return autoMode() !== 'off'; }
+    return U.sync.rotateBackups(SNAP_PENDING, enabled, function (rows, newest, confirmed) {
+      var eligible = rows.filter(function (r) { return r.path <= newest && snapshotPath(r.path) && confirmed(r); });
+      var drop = new Set(pruneSnapshots(eligible.map(function (r) { return r.path; }), SNAP_KEEP));
+      return eligible.filter(function (r) { return drop.has(r.path); });
+    });
   }
   var autoBusy = false;
   async function maybeAutoSnapshot() {
@@ -786,7 +827,20 @@
     };
     autoRow.appendChild(autoSel);
     box.appendChild(autoRow);
-    box.appendChild(el('div', 'While Ultima is open, saves a dated snapshot of all files into the connected app folder under backups/, keeping the newest ' + SNAP_KEEP + '. Tokens are never included.', 'note'));
+    box.appendChild(el('div', 'While Ultima is open, saves an automatic snapshot only after a recent successful pull from every signed-in store. Older copies are kept until the new upload is confirmed by all of them. Includes local notes and media, not cloud attachment files, uploaded audio or sign-in credentials.', 'note'));
+    var savedRow = el('div', null, 'row'), savedLabel = el('label', 'Saved snapshots');
+    var savedList = el('select'); savedList.id = 'saved-snapshot-list'; savedLabel.htmlFor = savedList.id;
+    var restoreButton = el('button', 'Restore snapshot'); restoreButton.type = 'button'; restoreButton.disabled = true;
+    savedRow.append(savedLabel, savedList, restoreButton); box.appendChild(savedRow);
+    U.data.list(SNAP_DIR).then(function (rows) {
+      rows.filter(function (r) { return snapshotPath(r.path); }).sort(function (a, b) { return b.path.localeCompare(a.path); }).forEach(function (r) {
+        var opt = el('option', r.path.slice(SNAP_DIR.length).replace(/\.json$/i, ''));
+        opt.value = r.path; savedList.appendChild(opt);
+      });
+      restoreButton.disabled = !savedList.options.length;
+      if (restoreButton.disabled) savedList.appendChild(el('option', 'No saved snapshots on this device'));
+    }).catch(function () { note.textContent = 'Could not read saved snapshots.'; });
+    restoreButton.onclick = function () { U.modal.close(); restoreSavedSnapshot(savedList.value, again); };
     var row = el('div', null, 'row');
     var left = el('div');
     left.appendChild(el('span', 'Import'));
@@ -926,6 +980,6 @@
   U.backup = {
     FORMAT: FORMAT, collect: collect, parseSnapshot: parseSnapshot, build: build,
     parseImport: parseImport, planImport: planImport, applyImport: applyImport,
-    exportNow: exportNow, settingsBuild: settingsBuild, maybeAutoSnapshot: maybeAutoSnapshot, snapshotNow: snapshotNow, pruneSnapshots: pruneSnapshots, hasLocal: hasLocal, renderReadOnly: renderReadOnly
+    exportNow: exportNow, settingsBuild: settingsBuild, maybeAutoSnapshot: maybeAutoSnapshot, snapshotNow: snapshotNow, confirmSnapshotRotation: confirmSnapshotRotation, pruneSnapshots: pruneSnapshots, hasLocal: hasLocal, renderReadOnly: renderReadOnly
   };
 })();

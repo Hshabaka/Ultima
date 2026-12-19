@@ -57,6 +57,7 @@
   }
 
   U.dbxAuth = {
+    fresh: function () { var t = jget(TK); return !!(t && t.access && Number.isFinite(t.exp) && Date.now() < t.exp); },
     signedIn: function () { return !!jget(TK); },
     token: access,
     account: function () { return jget(AC); },

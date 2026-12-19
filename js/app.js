@@ -705,6 +705,8 @@
       return U.sync.reviewGuards(false);
     }).then(function () {
       if (manual === true || syncPrefOn()) return U.audio.flush();
+    }).then(function () {
+      if (U.backup && U.backup.confirmSnapshotRotation) return U.backup.confirmSnapshotRotation();
     }).catch(function (e) { console.error(e); });
   };
 
