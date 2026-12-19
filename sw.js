@@ -7,10 +7,24 @@
 // A release becomes current only when all expected assets match their SHA-256 digests.
 // Assets whose digest is unchanged are copied from the previous release cache (after
 // re-checking that digest), so a one-file release downloads only that file + files.json.
+// After a successful install, cleanup is deterministic: keep the new current cache
+// plus one immediate rollback target, and delete superseded releases, orphan staging
+// caches and excess legacy caches, so repeated publishes cannot accumulate caches.
+// Workers coordinate across installs: a loading release claims its staging cache
+// (heartbeat, refreshed per batch) so another worker's cleanup never deletes it
+// mid-load however long it takes, and the pointer commit + cleanup run under a
+// cross-worker lock after re-checking the pointer, so an older install that
+// finishes late cannot replace a confirmed current release. Upgrading from the
+// live pre-claim worker is covered too: that worker holds no claim and writes
+// the pointer unconditionally, so a staging cache this worker cannot classify
+// (never a known committed release, no claim) may be it still loading and is
+// preserved for a 24h first-sight grace before it counts as orphaned.
 // When a download replaced an older version, every open page hears { type: 'update-ready', v }
 // and shows a notice. Nothing is posted on the first install.
 'use strict';
 var PREFIX = 'ult-release-v2-', META = 'ult-release-pointer-v2';
+var CLAIM = 'ult-installing-', CLAIM_TTL = 5 * 60 * 1000;
+var UNCLASSIFIED_GRACE = 24 * 60 * 60 * 1000;
 var LEGACY = /^ultima-[a-f0-9]{10}$/;
 var refreshing = null, currentName = null;
 
@@ -50,6 +64,149 @@ async function putVerified(cache, path, expected, previous) {
   await cache.put(url(path), response);
 }
 
+/* A loading install claims its staging cache before creating it and
+   refreshes the heartbeat after every batch, so cleanup in another
+   worker can tell "still loading, however long it takes" apart from
+   "orphaned". The claim is best-effort: if it cannot be written, the
+   commit-time pointer/cache re-check below is the backstop that keeps
+   the pointer from ever naming a missing cache. */
+async function claim(name) {
+  try {
+    var held = await caches.open(CLAIM + name);
+    await held.put(url('__installing__'), new Response(String(Date.now())));
+  } catch (e) { /* commit re-check still protects the pointer */ }
+}
+
+/* A commit re-check is not atomic without Web Locks. Older clients on
+   that path keep their prior age-based cleanup and read the last complete
+   release; they do not opt into newer cross-worker cleanup. */
+function commitLocks() {
+  var locks = self.navigator && self.navigator.locks;
+  return locks && typeof locks.request === 'function' ? locks : null;
+}
+async function fallbackCleanup(priorKeys, previousName) {
+  var older = priorKeys.filter(function (k) {
+    var timestamp = k.startsWith(PREFIX) && Number(k.split('-')[4]);
+    return k !== previousName && timestamp && Date.now() - timestamp > 86400000;
+  });
+  await Promise.allSettled(older.map(function (k) { return caches.delete(k); }));
+}
+
+/* Deterministic cleanup, run only after the pointer commit below has
+   succeeded (a failed install deletes its own staging cache and cleans
+   up nothing else). Keep the new current cache and exactly one
+   immediate rollback target: the previous release when it still
+   exists, otherwise — during migration, before any v2 rollback
+   exists — the one complete legacy cache current() would serve.
+   Delete every other release/legacy cache, with exceptions: caches
+   that are not ours (pointer, dismiss-v1, anything unknown) are never
+   touched; a staging cache with a live install claim is still being
+   populated by another worker and survives however old it is (only a
+   claim whose heartbeat has stopped for CLAIM_TTL is orphaned, and
+   its claim cache is pruned with it); an unclaimed staging cache
+   started after this install survives this round; and an
+   unclassified release cache — never recorded as a committed
+   current/rollback in the cleanup ledger kept in the pointer cache,
+   and holding no claim — survives for UNCLASSIFIED_GRACE from first
+   sight. That last case is the upgrade path: the live pre-claim
+   worker holds no claim and writes the pointer unconditionally, so
+   deleting its still-loading staging cache would leave its pointer
+   naming a missing cache; preserving it lets it finish complete,
+   after which the next check reconverges to the newest manifest
+   with it as rollback. A known superseded release and a
+   stopped-heartbeat staging cache are classified and deleted at
+   once, and an unclassified cache still unclassified after the
+   grace is deleted by that publish, so nothing accumulates beyond
+   the grace window. An unreadable ledger, or a ledger write that
+   fails, only ever delays deletion (first sight restarts), never
+   the reverse. Release caches whose name does not parse are left
+   alone rather than guessed at. */
+async function readLedger() {
+  try {
+    var hit = await (await caches.open(META)).match(url('__cleanup-ledger__'));
+    if (!hit) return { known: [], seen: {} };
+    var parsed = JSON.parse(await hit.text());
+    if (!parsed || !Array.isArray(parsed.known) || !parsed.seen || typeof parsed.seen !== 'object') {
+      throw new Error('Invalid cleanup ledger');
+    }
+    return {
+      known: parsed.known.filter(function (k) { return typeof k === 'string'; }),
+      seen: parsed.seen
+    };
+  } catch (e) { return { known: [], seen: {} }; }
+}
+async function cleanup(name, previousName, started) {
+  var keep = [META, name], rollback = null;
+  if (previousName && previousName !== name && previousName.startsWith(PREFIX)
+      && await caches.has(previousName)) rollback = previousName;
+  var keys = await caches.keys();
+  if (!rollback) {
+    var legacy = keys.filter(function (k) { return LEGACY.test(k); }).reverse();
+    for (var i = 0; i < legacy.length; i++) {
+      var old = await caches.open(legacy[i]);
+      if (await old.match(url('./')) && await old.match(url('index.html')) && await old.match(url('js/app.js'))) {
+        rollback = legacy[i];
+        break;
+      }
+    }
+  }
+  if (rollback) keep.push(rollback);
+  var ledger = await readLedger();
+  var loading = [], staleClaims = [], staleTargets = [];
+  for (var j = 0; j < keys.length; j++) {
+    if (!keys[j].startsWith(CLAIM)) continue;
+    var target = keys[j].slice(CLAIM.length), heartbeat = null;
+    try {
+      if (await caches.has(keys[j])) {
+        var hit = await (await caches.open(keys[j])).match(url('__installing__'));
+        if (hit) heartbeat = Number(await hit.text());
+      }
+    } catch (e) { heartbeat = null; }
+    /* Missing/unreadable heartbeat: assume a worker is mid-claim and
+       keep both the claim and its staging cache. */
+    if (heartbeat === null || !(Date.now() - heartbeat > CLAIM_TTL)) {
+      loading.push(target);
+      keep.push(keys[j]);
+    } else { staleClaims.push(keys[j]); staleTargets.push(target); }
+  }
+  var now = Date.now(), seen = {}, doomed = [];
+  for (var m = 0; m < keys.length; m++) {
+    var k = keys[m];
+    if (keep.includes(k) || loading.includes(k)) continue;
+    if (LEGACY.test(k)) { doomed.push(k); continue; }
+    if (!k.startsWith(PREFIX)) continue;
+    var parts = k.split('-'), timestamp = Number(parts[4]);
+    if (!/^[a-f0-9]{10}$/.test(parts[3] || '') || !(timestamp > 0) || timestamp > started) continue;
+    if (staleTargets.includes(k) || ledger.known.includes(k)) { doomed.push(k); continue; }
+    /* Unclassified: possibly a pre-claim worker still loading.
+       Preserve through the grace from first sight (clamped against
+       clock skew); delete only once the grace has expired. */
+    var first = Number(ledger.seen[k]);
+    if (!(first > 0) || first > now) first = now;
+    if (now - first > UNCLASSIFIED_GRACE) doomed.push(k);
+    else seen[k] = first;
+  }
+  await Promise.allSettled(doomed.concat(staleClaims).map(function (k) { return caches.delete(k); }));
+  /* Record this round's classification, pruned to caches that still
+     exist: current + rollback are known committed (so superseding
+     them later deletes at once), a known cache whose deletion failed
+     stays known for the next round, and graced unclassified caches
+     keep their first-sight time. Best-effort: failure only restarts
+     first sight next round, which preserves longer, never less. */
+  try {
+    var known = [name];
+    if (rollback && rollback.startsWith(PREFIX)) known.push(rollback);
+    for (var n = 0; n < ledger.known.length; n++) {
+      if (!known.includes(ledger.known[n]) && await caches.has(ledger.known[n])) known.push(ledger.known[n]);
+    }
+    for (var graced in seen) {
+      if (!await caches.has(graced)) delete seen[graced];
+    }
+    await (await caches.open(META)).put(url('__cleanup-ledger__'),
+      new Response(JSON.stringify({ known: known, seen: seen })));
+  } catch (e) { /* preservation above already happened this round */ }
+}
+
 function refresh() {
   if (!refreshing) refreshing = refreshOnce().finally(function () { refreshing = null; });
   return refreshing;
@@ -69,25 +226,57 @@ async function refreshOnce() {
      previous release serving. */
   var previousCache = previousName && previousName.startsWith(PREFIX) && await caches.has(previousName)
     ? await caches.open(previousName) : null;
-  var name = release + Date.now() + '-' + crypto.randomUUID();
-  var cache = await caches.open(name);
+  var started = Date.now(), name = release + started + '-' + crypto.randomUUID(), locks = commitLocks();
+  if (locks) await claim(name);  /* claim before the staging cache exists */
+  var cache;
   try {
+    cache = await caches.open(name);
     for (var i = 0; i < list.files.length; i += 8) {
       var batch = await Promise.allSettled(list.files.slice(i, i + 8).map(function (f) { return putVerified(cache, f, list.sha256[f], previousCache); }));
       var failed = batch.find(function (r) { return r.status === 'rejected'; });
       if (failed) throw failed.reason;
+      if (locks) await claim(name);  /* heartbeat: still loading, do not clean up */
+    }
+  } catch (e) {
+    await caches.delete(name);
+    await caches.delete(CLAIM + name);
+    throw e;
+  }
+  /* Commit + cleanup are one coordinated step across workers. Inside
+     the lock, re-read the pointer: if another worker confirmed a
+     release while this one was loading, this older install stands
+     down instead of replacing it (the next check installs the newest
+     manifest from that confirmed base). Also verify the staging
+     cache still exists complete, so the pointer can never be set to
+     a cache cleanup already removed. */
+  async function commit() {
+    var confirmed = await pointer.match(key);
+    var confirmedName = confirmed ? await confirmed.text() : null;
+    if (locks && confirmedName !== (previousName || null)) {
+      if (confirmedName && confirmedName.startsWith(PREFIX) && await caches.has(confirmedName)) {
+        currentName = confirmedName;
+      }
+      await caches.delete(name);
+      await caches.delete(CLAIM + name);
+      var parts = (confirmedName || '').split('-');
+      return { v: /^[a-f0-9]{10}$/.test(parts[3] || '') ? parts[3] : list.v, replaced: false };
+    }
+    var complete = await caches.has(name) && (await Promise.all(list.files.map(function (f) {
+      return cache.match(url(f));
+    }))).every(Boolean);
+    if (!complete) {
+      await caches.delete(name);
+      await caches.delete(CLAIM + name);
+      throw new Error('Release staging cache was removed before commit');
     }
     await pointer.put(key, new Response(name));  /* this is the only commit point */
-  } catch (e) { await caches.delete(name); throw e; }
-  currentName = name;
-  /* Keep the previous release and remove staging caches older than a day; a different
-     worker may still be populating a newer staging cache. Leave legacy caches untouched. */
-  var older = old.filter(function (k) {
-    var timestamp = k.startsWith(PREFIX) && Number(k.split('-')[4]);
-    return k !== previousName && timestamp && Date.now() - timestamp > 86400000;
-  });
-  await Promise.allSettled(older.map(function (k) { return caches.delete(k); }));
-  return { v: list.v, replaced: !!previous || old.some(function (k) { return LEGACY.test(k); }) };
+    currentName = name;
+    if (locks) await cleanup(name, previousName, started);
+    else await fallbackCleanup(old, previousName);
+    await caches.delete(CLAIM + name);
+    return { v: list.v, replaced: !!previous || old.some(function (k) { return LEGACY.test(k); }) };
+  }
+  return locks ? locks.request(META + '-commit', commit) : commit();
 }
 
 // Tell every open page that a new version is ready.
