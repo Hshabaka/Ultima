@@ -77,12 +77,6 @@
 
   /* ============ Theme ============ */
   var root = document.documentElement;
-  function theme(t, keep) {
-    /* Only the attribute and the saved choice: theme.js's observer repaints the theme-color meta from --bg. */
-    if (t === 'dark' || t === 'oled') root.setAttribute('data-theme', t); else root.removeAttribute('data-theme');
-    if (!keep) try { localStorage.setItem('ultima.theme', t); } catch (e) { /* storage blocked */ }
-  }
-  theme(root.getAttribute('data-theme') || 'light', true);
 
   /* ============ Wave ring (shown while a sync runs, at least 1.4 s) ============ */
   var wv = document.getElementById('wv'), raf = 0, w0 = 0, waveSince = 0, waveTimer = 0;
@@ -581,15 +575,16 @@
       var ok = U.sync.status.lastOk;
       bar.appendChild(el('span', ok ? 'last synced ' + new Date(ok).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }) : 'not synced yet', 'mlast'));
     }
-    /* the Theme button walks light -> dark -> OLED black -> light; the icon shows the CURRENT theme */
-    var cur = function () { return root.getAttribute('data-theme') || 'light'; };
-    var ticon = function () { return cur() === 'dark' ? 'moon' : cur() === 'oled' ? 'oled' : 'sun'; };
-    var tnext = function () { return cur() === 'light' ? 'dark' : cur() === 'dark' ? 'oled' : 'light'; };
-    var tb = ibtn('Theme', U.fields.svg(ticon()));
+    var themes = window.UltimaTheme, tb = ibtn('Theme', U.fields.svg(themes.current().icon));
+    function describeTheme() {
+      tb.title = 'Theme: ' + themes.current().name;
+      tb.setAttribute('aria-description', 'Current theme: ' + themes.current().name);
+    }
+    describeTheme();
     tb.onclick = function (e) {
       e.stopPropagation();
-      theme(tnext());
-      tb.replaceChildren(U.fields.svg(ticon()));
+      tb.replaceChildren(U.fields.svg(themes.next().icon));
+      describeTheme();
     };
     tb.classList.add('first');
     bar.appendChild(tb);

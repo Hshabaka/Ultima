@@ -509,6 +509,7 @@
       function css(name, fb) { return style.getPropertyValue(name).trim() || fb; }
       var tl = css('--teal', '#0b625b'), bg = css('--bg', '#f3f3f1');
       pal = { fg: css('--fg', '#1b1c1e'), mu: css('--muted', '#5a5d62'), tl: tl, bg: bg,
+        glow: Number(css('--graph-node-glow', '0')),
         tabFill: 'color-mix(in srgb, ' + tl + ' 76%, ' + bg + ')' };
       return pal;
     }
@@ -549,9 +550,19 @@
       N.forEach(function (n, i) {
         if (!visible(i) || n.x < x0 - margin || n.x > x1 + margin || n.y < y0 - margin || n.y > y1 + margin) return;
         ctx.globalAlpha = !focusSet || focusSet.has(i) ? 1 : 1 - 0.85 * focusAmt;
-        ctx.beginPath(); ctx.arc(n.x, n.y, rr(n), 0, 6.2832);
-        ctx.fillStyle = n.kind === 'tag' ? n.color : n.kind === 'root' || n.kind === 'tab' ? tl : fg;
-        if (n.kind === 'tab') ctx.fillStyle = tabFill;  /* shade of Home, opaque so lines do not show through */
+        var r = rr(n), fill = n.kind === 'tag' ? n.color : n.kind === 'root' ? tl : n.kind === 'tab' ? tabFill : fg;
+        if (c.glow > 0) {
+          var halo = r + 8 / view.k, gradient = ctx.createRadialGradient(n.x, n.y, r, n.x, n.y, halo);
+          gradient.addColorStop(0, fill);
+          gradient.addColorStop(1, 'transparent');
+          var nodeAlpha = ctx.globalAlpha;
+          ctx.globalAlpha = nodeAlpha * c.glow;
+          ctx.fillStyle = gradient;
+          ctx.fillRect(n.x - halo, n.y - halo, 2 * halo, 2 * halo);
+          ctx.globalAlpha = nodeAlpha;
+        }
+        ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, 6.2832);
+        ctx.fillStyle = fill;
         ctx.fill();
         if (n === focus && focusAmt > 0.02) {
           ctx.globalAlpha = focusAmt; ctx.lineWidth = 1.6 / view.k; ctx.strokeStyle = tl;
