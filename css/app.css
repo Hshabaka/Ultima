@@ -1418,3 +1418,13 @@ body:has(#hbar>.tkbar) .tkhead{display:none}
   #hbar>.gbar{grid-column:1 / -1;grid-row:2;justify-content:center}
   #hbar:has(>.gbar)>#hright{grid-column:2;grid-row:1}
 }
+
+#sets.inline-field-review .ptext:has(.review-title-line){white-space:normal}
+#sets.inline-field-review :is(.review-title-line,.review-title-note){display:block}
+#sets.inline-field-review .review-title-value{display:block;text-align:start;white-space:pre-wrap;overflow-wrap:anywhere}
+#sets.inline-field-review .review-title-line+:is(.review-title-line,.review-title-note){margin-top:8px}
+@media (any-pointer:coarse){
+  #sets.inline-field-review :is(.ubtn,.x){min-width:44px;min-height:44px;box-sizing:border-box}
+  #sets.inline-field-review .x{flex:none}
+  #sets.inline-field-review .ubtn{height:auto;padding-block:8px;line-height:1.2}
+}
