@@ -1,5 +1,5 @@
 {
- "v": "cfb3ab5ae6",
+ "v": "73b17f6c3e",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -61,7 +61,7 @@
   "manifest.webmanifest": "35dfe9052ec78f3668cbf2df5dec5d90413d747838b63e2bf745d464d4ba461e",
   "quiet-focus-network.css": "4037110b7f443e4490c8139ad189b097e5db2a9449496280ffc0d610b61e8f19",
   "viewer.html": "cf5802fea5a1950d7edbcb2df7b54f0024f6e890f9742424a623fa0715cc5887",
-  "css/app.css": "ad5d62502b04c6329b73f77991bffc9ec69e06157cc946426ab0ece0b10e5c0e",
+  "css/app.css": "4c965ca35c8f2d8635034577f3a16864349baf568606791c03b5a14bc612879c",
   "css/viewer.css": "c1d4b7814548894827db85db4ac31deb4df3a02cb354aa0e61a4050f61dc19b2",
   "js/alerts.js": "91cefa163148ad8ea8a15b9834d9b1f7e69d168900e9792a04059889ee733728",
   "js/app.js": "ab920b548b1468e700dae8138ec49ba67260c41a107e4b1f349ff1cf1c7a76ba",
@@ -81,10 +81,10 @@
   "js/home-network-dock.js": "25c9f5cbf68b1dce95b879e76d5301f825c3fa09c861e8df80873ad5a2d9fde1",
   "js/home-tabs-view.js": "a85e337b43e52fa4ef59ba9b654ca47df4653bd9d5ee6aeefa6fd08374cf069b",
   "js/itempage.js": "7c820934c0e30e73989b33f4ced68c8139b7ea2f87e99353049fbfebce7b5e32",
-  "js/modal.js": "f7208bc588ac4493ea72fa48daf4fd47ce43fe2e142bae1e0ce279c90ecd8911",
+  "js/modal.js": "40c280a03ab71d821b87e1964dcad06d8ca53d31149c2d6f21b788cab6d3df07",
   "js/onedrive-auth.js": "b00202b9d11b47dece7a7219f3815c15e6f9bfe0ada9fff5a1acfbfdfdb88cea",
   "js/onedrive.js": "0735823bc4f1f4e252951dae383fefd1344e80ee25d0287f115d0bd261cb9348",
-  "js/outline-editor.js": "a99c19339fb02a95dab7517bd9b194f0b467c0b68258e61bd0e15a3a58782373",
+  "js/outline-editor.js": "d42db4c46e8426b5376a1aa9294884bc55f80a4612ac470648c86c8597a28f8b",
   "js/pathbar.js": "7d41f8cf9e9e4cca73daca91d5da75cdd76abb519260dc7ad5a86133029fa98b",
   "js/pwa.js": "b408b3091c7a44be7deb2029f13bc228a14f978a7bbe7ca1023467948b597360",
   "js/record.js": "c4b652e5fa5b5d8968898c82e5ffffe73d3a2187a115d697ba3b26416fbed78a",
