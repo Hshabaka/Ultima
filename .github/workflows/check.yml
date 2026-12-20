@@ -46,6 +46,25 @@ jobs:
           }];
           CFG
           npx --yes eslint@10.16.0 --config "$RUNNER_TEMP/eslint.config.mjs" js sw.js
+      - name: build script syntax and unreachable code (C20)
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          paths = sorted(Path('build').rglob('*.py'))
+          if not paths:
+              raise SystemExit('No Python build scripts found')
+          for path in paths:
+              compile(path.read_bytes(), str(path), 'exec')
+          print(f'Checked Python syntax in {len(paths)} build scripts')
+          PY
+          cat > "$RUNNER_TEMP/eslint-build.config.mjs" <<'CFG'
+          export default [
+            { files: ['build/**/*.mjs'], languageOptions: { ecmaVersion: 2022, sourceType: 'module' }, rules: { 'no-unreachable': 'error' } },
+            { files: ['build/**/*.js'], languageOptions: { ecmaVersion: 2022, sourceType: 'script' }, rules: { 'no-unreachable': 'error' } },
+          ];
+          CFG
+          npx --yes eslint@10.16.0 --config "$RUNNER_TEMP/eslint-build.config.mjs" build
   browser-smoke:
     runs-on: ubuntu-latest
     steps:
