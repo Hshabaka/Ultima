@@ -1408,8 +1408,3 @@ body:has(#hbar>.tkbar) .tkhead{display:none}
   #sets.inline-field-review .x{flex:none}
   #sets.inline-field-review .ubtn{height:auto;padding-block:8px;line-height:1.2}
 }
-
-.graph-source {display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 7px;padding:4px 12px 6px;box-sizing:border-box;max-height:min(25vh,100px);overflow:auto;color:var(--fg);font-size:13px;line-height:1.45;}
-.graph-source[hidden] {display:none;}
-.graph-source-caption,.graph-source-sep {color:var(--muted);}
-.graph-source-segment {overflow-wrap:anywhere;min-width:0;}
