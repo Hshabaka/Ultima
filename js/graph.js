@@ -9,7 +9,7 @@
    (and when the page is left or hidden), so it does not drain the battery.
    Tap a dot: opens that tab, page or tag. Drag a dot to move it, drag the background to pan, pinch or wheel to zoom.
    Drag a dot up into the glowing strip under the header to isolate it: the dot, its line up to
-   Home and everything under it stay, the rest hides. Double-tap empty space to show all again.
+   Home and everything under it stay, the rest hides. Double-click or double-tap nearby empty space to show all and recenter.
    Motion is time-based (fixed-step physics), dragging is elastic, and hovering or pressing a dot
    highlights its neighbours while the rest fades, Obsidian-style.
    Reduced motion: the layout is settled in one step and nothing moves on its own - no springs,
@@ -288,7 +288,7 @@
     cv.tabIndex = 0;
     cv.setAttribute('role', 'application');
     cv.setAttribute('aria-roledescription', 'interactive graph');
-    cv.setAttribute('aria-label', 'Graph. Arrow keys move between nodes, bracket keys cycle through all nodes, Enter opens the selected node, plus and minus zoom, 0 recenters.');
+    cv.setAttribute('aria-label', 'Graph. Double-click or double-tap empty space to recenter. Arrow keys move between nodes, bracket keys cycle through all nodes, Enter opens the selected node, plus and minus zoom, 0 recenters.');
     cv.textContent = 'Graph of connected pages, tabs and tags. Use the arrow keys to move between nodes and Enter to open one.';
     /* Announces the keyboard-selected dot to screen readers. */
     var live = el('div', null, 'glive');
@@ -308,10 +308,7 @@
     } else {
       wrap.appendChild(bar);
     }
-    var center = el('button', null, 'gcenter');
-    center.type = 'button'; center.disabled = true;
-    center.append(U.fields.svg('center'), el('span', 'Recenter'));
-    wrap.append(cv, zone, cap, center, live);
+    wrap.append(cv, zone, cap, live);
     box.appendChild(wrap);
     /* Give the route a paint before reading the local graph, including on large stores. */
     requestAnimationFrame(function () {
@@ -324,19 +321,22 @@
           await new Promise(function (ready) { requestAnimationFrame(ready); });
           if (!cv.isConnected) return;
           cap.hidden = true;
-          repaint = mount(cv, G, show, closeMenu, zone, center, live);
+          repaint = mount(cv, G, show, closeMenu, zone, live);
           Object.keys(chips).forEach(function (key) { chips[key].disabled = false; });
           tb.disabled = false;
           if (refocusTasks && document.activeElement === document.body) tb.focus({ preventScroll: true });
         } catch (e) {
           if (!cv.isConnected) return;
-          cv.hidden = true; cap.hidden = false; cap.textContent = 'Graph could not load.';
+          cv.hidden = true; cap.hidden = false; cap.textContent = 'Graph could not read its data. ';
+          cap.setAttribute('role', 'status');
+          var retry = el('button', 'Try Graph again'); retry.type = 'button';
+          retry.onclick = function () { U.refresh(); }; cap.appendChild(retry);
         }
       }, 0);
     });
   }
 
-  function mount(cv, G, show, closeMenu, zone, center, live) {
+  function mount(cv, G, show, closeMenu, zone, live) {
     var N = G.nodes, E = G.edges;
     var structural = new Set(E.filter(function (e) { return e.type === 'parent'; }).map(function (e) {
       return Math.min(e.a, e.b) + ':' + Math.max(e.a, e.b);
@@ -376,7 +376,7 @@
     /* Isolated dot indices, or null for the whole map. Hidden dots are not drawn, hit or moved. */
     var iso = null;
     function visible(i) { return !iso || iso.has(i); }
-    cv.setAttribute('aria-label', 'Graph, ' + N.length + ' nodes. Arrow keys move between nodes, bracket keys cycle through all nodes, Enter opens the selected node, plus and minus zoom, 0 recenters.');
+    cv.setAttribute('aria-label', 'Graph, ' + N.length + ' nodes. Double-click or double-tap empty space to recenter. Arrow keys move between nodes, bracket keys cycle through all nodes, Enter opens the selected node, plus and minus zoom, 0 recenters.');
     /* Keyboard selection: index into N, or -1. Highlight reuses the hover focus. */
     var kb = -1, cvFocused = false;
     function firstVisible() { for (var i = 0; i < N.length; i++) if (visible(i)) return i; return -1; }
@@ -424,8 +424,7 @@
       if (cvFocused && kb >= 0) { setFocus(N[kb]); announce(); }
       fitView(); wake();
     }
-    center.disabled = false;
-    center.addEventListener('click', function () { if (iso) clearIsolation(); else { fitView(); wake(); } });
+    function recenter() { if (iso) clearIsolation(); else fitView(); }
     if (isolatedKey) applyIsolation(isolatedKey, false);
 
     function size() {
@@ -714,7 +713,7 @@
       if (pts.size === 2) {
         var [a, b] = pts.values(), d = Math.hypot(a.x - b.x, a.y - b.y);
         pinch = { d: d, k: view.k, anchor: world({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }) };
-        releaseNode(ev.timeStamp, false); drag = null; lastTap = 0; setFocus(null); wake(); return;
+        releaseNode(ev.timeStamp, false); drag = null; lastTap = null; mousePair = false; setFocus(null); wake(); return;
       }
       var n = hit(p), w = world(p);
       if (n) kb = N.indexOf(n);
@@ -767,7 +766,7 @@
       }
       if (drag && drag.pointer === ev.pointerId) moveDrag(p, ev.timeStamp, false);
     });
-    var lastTap = 0;
+    var lastTap = null, mousePair = false;
     function up(ev) {
       if (!pts.delete(ev.pointerId)) return;
       if (pts.size < 2) pinch = null;
@@ -778,24 +777,32 @@
       if (drop) {
         drag = null; updateZone();
         if (ev.pointerType !== 'mouse') setFocus(cvFocused && kb >= 0 ? N[kb] : null);
-        vel.x = 0; vel.y = 0; lastTap = 0;
+        vel.x = 0; vel.y = 0; lastTap = null; mousePair = false;
         applyIsolation(was.node.key, true);
         return;
       }
       releaseNode(ev.timeStamp, !canceled); drag = null; updateZone();
       if (ev.pointerType !== 'mouse') setFocus(cvFocused && kb >= 0 ? N[kb] : null);
       if (canceled || ev.timeStamp - was.lastMove > 80) { vel.x = 0; vel.y = 0; }
-      if (!canceled && !was.moved) {
-        if (was.node) { U.go(was.node.link); return; }
-        /* Double-tap on empty space glides the whole map back to the middle,
-           ending any isolation so everything filtered shows again, fitted. */
-        var now = Date.now();
-        if (lastTap && now - lastTap < 350) { if (iso) clearIsolation(); else fitView(); lastTap = 0; }
-        else lastTap = now;
-      } else lastTap = 0;
+      mousePair = false;
+      if (canceled || was.moved) lastTap = null;
+      else if (was.node) { lastTap = null; U.go(was.node.link); return; }
+      else {
+        var p = pos(ev), prev = lastTap;
+        var near = prev && prev.type === ev.pointerType && Math.hypot(p.x - prev.x, p.y - prev.y) <= 28;
+        lastTap = { x: p.x, y: p.y, time: ev.timeStamp, type: ev.pointerType };
+        if (ev.pointerType === 'mouse') mousePair = !!near;
+        else if (near && ev.timeStamp - prev.time <= 420) { lastTap = null; recenter(); }
+      }
       wake();
     }
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('lostpointercapture', up);
+    /* Let the desktop browser honor its native double-click interval. Touch's
+       compatibility dblclick must not recenter twice. Both taps must be empty. */
+    cv.addEventListener('dblclick', function () {
+      if (!mousePair || pts.size) return;
+      mousePair = false; lastTap = null; recenter();
+    });
     cv.addEventListener('pointerleave', function () {
       if (!drag) { setFocus(cvFocused && kb >= 0 ? N[kb] : null); cv.style.cursor = ''; }
     });
@@ -830,7 +837,7 @@
       } else if (k === '+' || k === '=' || k === '-' || k === '_') {
         var f = (k === '+' || k === '=') ? 1.25 : 1 / 1.25;
         viewTo(clamp((zt ? zt.k : view.k) * f), W / 2, H / 2, (W / 2 - view.x) / view.k, (H / 2 - view.y) / view.k);
-      } else if (k === '0') { if (iso) clearIsolation(); else fitView(); }
+      } else if (k === '0') recenter();
       else if (k === 'i' || k === 'I') { if (kb >= 0 && visible(kb)) applyIsolation(N[kb].key, true); else handled = false; }
       else if (k === 'Escape' && !ev.repeat) {
         if (iso) clearIsolation();
