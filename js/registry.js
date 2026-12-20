@@ -190,7 +190,7 @@
       };
       var r;
       if (page) { if (U.page && U.page.render) r = U.page.render(host, { id: page, seq: seq }); }
-      else if (tag) { if (U.tagpage && U.tagpage.render) r = U.tagpage.render(host, { id: tag }); }
+      else if (tag) r = renderTagPage(host, { id: tag, seq: seq });
       else if (htab) { if (U.home && U.home.renderTab) r = U.home.renderTab(host, { id: htab, seq: seq }); }
       else r = v.render(host, { id: id, seq: seq });
       if (r && typeof r.then === 'function') r.then(swap, fail); else swap();
@@ -274,6 +274,52 @@
       card.replaceWith(ready);
     }).catch(failed);
   } });
+
+  /* The Tags overview stays eager. Load the detail only on #/t/ and keep the
+     exact release's script in the existing precache for a first offline visit. */
+  var tagpageIntegrity = document.currentScript && document.currentScript.dataset.tagpageIntegrity;
+  var tagpageLoad;
+  function loadTagPage() {
+    if (!tagpageLoad) {
+      tagpageLoad = new Promise(function (resolve, reject) {
+        if (!tagpageIntegrity) { reject(new Error('Tag page version is missing')); return; }
+        var script = document.createElement('script');
+        script.integrity = tagpageIntegrity;
+        script.src = 'js/tagpage.js';
+        var timer = setTimeout(function () { finish(false); }, 12000);
+        function finish(loaded) {
+          clearTimeout(timer);
+          script.onload = script.onerror = null;
+          script.remove();
+          if (loaded && U.tagpage && U.tagpage.render) resolve(U.tagpage.render);
+          else reject(new Error('Tag page version did not load'));
+        }
+        script.onload = function () { finish(true); };
+        script.onerror = function () { finish(false); };
+        document.head.appendChild(script);
+      }).catch(function (err) { tagpageLoad = null; throw err; });
+    }
+    return tagpageLoad;
+  }
+  function renderTagPage(box, ctx) {
+    if (U.tagpage && U.tagpage.render) return U.tagpage.render(box, ctx);
+    var card = el('div', null, 'gate'), text = el('p', 'Loading tag…');
+    text.setAttribute('role', 'status');
+    card.appendChild(text); box.appendChild(card);
+    function active() { return card.isConnected && ctx.seq === U._renderSeq; }
+    loadTagPage().then(async function (render) {
+      if (!active()) return;
+      var ready = document.createDocumentFragment();
+      await render(ready, ctx);
+      if (active()) card.replaceWith(ready);
+    }).catch(function () {
+      if (!active()) return;
+      text.textContent = 'This tag could not load. Try again, or refresh after saving your edits.';
+      var retry = el('button', 'Try tag again');
+      retry.type = 'button'; retry.onclick = function () { U.refresh(); };
+      card.appendChild(retry);
+    });
+  }
 
   /* The signed-in Home outline is supplied by home.js. */
   U.register({ id: 'home', title: 'Home', parent: null, render: function (box, ctx) { if (U.home && U.home.render) return U.home.render(box, ctx); } });
