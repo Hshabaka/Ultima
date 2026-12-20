@@ -1388,3 +1388,6 @@ body:has(#hbar>.tkbar) .tkhead{display:none}
 .cx::after{content:"";position:absolute;inset:-4px}
 .vx::after{content:"";position:absolute;inset:-4px}
 :is(.bul,.cbx,.arrowbtn,.seldot,.cx,.vx):focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+
+/* Keep the local recovery actions within Settings on a narrow screen. */
+.btop.device-delete-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
