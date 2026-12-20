@@ -177,18 +177,24 @@
   }
 
   /* Apply a reviewed Bin operation in one local transaction. */
-  async function applyTrashNodes(paths, update, aborted) {
+  async function applyTrashNodes(paths, update, aborted, device) {
     var db = await open();
     return new Promise(function (resolve, reject) {
-      var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
+      var checkOnly = device && device.checkOnly, receipt = device && device.receipt;
+      var tx = receipt ? db.transaction(['files', 'meta'], 'readwrite', { durability: 'strict' }) : db.transaction('files', checkOnly ? 'readonly' : 'readwrite');
+      var files = tx.objectStore('files'), meta = receipt && tx.objectStore('meta');
       var nodes = files.getAll(IDBKeyRange.bound('/nodes/', '/nodes/\uffff'));
       var others = paths.filter(function (path) { return !/^\/nodes\//i.test(path); }).map(function (path) { return files.get(keyOf(path)); });
-      var requests = [nodes].concat(others), left = requests.length, error;
+      var pending = receipt && meta.get(receipt.key);
+      var requests = [nodes].concat(others, pending ? [pending] : []), left = requests.length, error;
       function ready() {
         if (--left) return;
         try {
+          if (receipt && (tx.durability !== 'strict' || !pending.result || !pending.result.v || pending.result.v.id !== receipt.value.id || pending.result.v.finished)) throw new Error(aborted);
           var current = nodes.result.concat(others.map(function (req) { return req.result; }).filter(Boolean)).map(norm);
-          update(current).forEach(function (r) { r.key = keyOf(r.path); files.put(r); });
+          var writes = update(current);
+          if (!checkOnly) writes.forEach(function (r) { r.key = keyOf(r.path); files.put(r); });
+          if (receipt) meta.put({ k: receipt.key, v: receipt.value });
         } catch (e) { error = e; tx.abort(); }
       }
       requests.forEach(function (req) { req.onsuccess = ready; });
@@ -491,7 +497,7 @@
     splitLine: splitLine,
     reviewTagBatch: reviewTagBatch,
     restoreTrash: function (paths, update) { return applyTrashNodes(paths, update, 'Restore stopped. No pages were restored.'); },
-    softDeleteNodes: function (update, links) { return applyTrashNodes(links || [], update, 'Delete stopped. No selected lines moved to the Bin.'); },
+    softDeleteNodes: function (update, links, device) { return applyTrashNodes(links || [], update, 'Delete stopped. No selected lines moved to the Bin.', device); },
     moveOutlineNodes: moveOutlineNodes,
     stageTrash: stageTrash,
     createTaggedPair: createTaggedPair,
@@ -532,15 +538,15 @@
         .then(function (rows) { return rows.map(function (r) { return r.v; }).filter(Boolean); });
     },
     setMeta: function (k, v) { return run('meta', 'readwrite', function (s) { return s.put({ k: k, v: v }); }); },
-    /* The record must survive a close or interruption before a cloud original is removed. */
+    /* The operation record must survive a close before deleting a device copy or original. */
     setCloudDeleteJob: async function (k, v, guard) {
       var db = await open();
       return new Promise(function (resolve, reject) {
         var tx = db.transaction('meta', 'readwrite', { durability: 'strict' }), error;
         tx.oncomplete = function () { resolve(); };
-        tx.onabort = function () { reject(error || tx.error || new Error('Cloud deletion status could not be saved.')); };
+        tx.onabort = function () { reject(error || tx.error || new Error('Deletion status could not be saved.')); };
         try {
-          if (tx.durability !== 'strict') throw new Error('This browser cannot safely save cloud deletion status.');
+          if (tx.durability !== 'strict') throw new Error('This browser cannot safely save deletion status.');
           guard(); tx.objectStore('meta').put({ k: k, v: v });
         } catch (e) { error = e; tx.abort(); }
       });

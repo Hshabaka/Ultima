@@ -858,15 +858,17 @@
   async function showCloudDeletionNotice() {
     if (!U.cloudUI || !U.cloudUI.pendingDeletes) return;
     var pending = await U.cloudUI.pendingDeletes();
-    if (!U.session.signedIn() || !pending.some(function (job) {
+    var cloud = pending.some(function (job) {
       return job.entries.some(function (entry) { return entry.state === 'checking' || entry.state === 'removed'; });
-    })) return;
+    });
+    var device = (await U.cloudUI.pendingDeviceDeletes()).some(function (job) { return !job.finished; });
+    if (!U.session.signedIn() || !cloud && !device) return;
     var bar = el('div', null, 'upd cl-delete-notice');
     bar.setAttribute('role', 'status');
-    bar.appendChild(el('span', 'Cloud deletion needs a status check.'));
+    bar.appendChild(el('span', cloud ? 'Cloud deletion needs a status check.' : 'Device deletion needs a status check.'));
     var check = el('button', 'Check status'), dismiss = el('button', '×', 'x');
     check.type = dismiss.type = 'button';
-    dismiss.setAttribute('aria-label', 'Hide cloud deletion notice');
+    dismiss.setAttribute('aria-label', cloud ? 'Hide cloud deletion notice' : 'Hide device deletion notice');
     check.onclick = function () { bar.remove(); U.bin.selectData(); openSettings('bin'); };
     dismiss.onclick = function () { bar.remove(); };
     bar.append(check, dismiss); document.body.appendChild(bar);
