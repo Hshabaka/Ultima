@@ -53,15 +53,16 @@
   /* A saved link, /cloud-links/<provider>-<sha256 of item id>.json: { v, item, place }.
      Merged into any existing record so unknown keys survive; a newer-format record
      is refused by the data API instead of being rewritten older. */
+  function savedLinkText(text, item, place) {
+    var cur = null;
+    try { cur = JSON.parse(text); } catch (e) { /* a corrupt saved link is a cache: replace it */ }
+    if (!cur || typeof cur !== 'object' || Array.isArray(cur)) cur = {};
+    cur.item = item;
+    cur.place = String(place || 'Home').slice(0, 280);
+    return U.format.encode(cur);
+  }
   async function remember(item, place) {
-    await U.data.change(await linkPath(item), function (text) {
-      var cur = null;
-      try { cur = JSON.parse(text); } catch (e) { /* a corrupt saved link is a cache: replace it */ }
-      if (!cur || typeof cur !== 'object' || Array.isArray(cur)) cur = {};
-      cur.item = item;
-      cur.place = String(place || 'Home').slice(0, 280);
-      return U.format.encode(cur);
-    });
+    await U.data.change(await linkPath(item), function (text) { return savedLinkText(text, item, place); });
   }
   async function forget(item) {
     try { await U.data.remove(await linkPath(item)); } catch (e) { /* no saved link */ }
@@ -688,6 +689,32 @@
     if (!navigator.locks || !navigator.locks.request) throw new Error('This browser cannot safely track a batch of cloud deletions. No new cloud files were deleted.');
     return navigator.locks.request('ultima.cloud-delete', fn);
   }
+  /* A local-only batch can keep a link even if its provider is disconnected,
+     but a connection or identity change during review invalidates the batch. */
+  function lineOnlyReview(entries) {
+    var providers = Array.from(new Set(entries.map(function (e) { return e.item.provider; })));
+    function accounts() {
+      return JSON.stringify(providers.map(function (id) {
+        var r = U.session.get(id);
+        return r && r.auth.signedIn() ? [true, r.auth.identity ? r.auth.identity() : r.auth.account()] : [false];
+      }));
+    }
+    var reviewed = accounts();
+    return async function (apply, stillHere) {
+      function validReview() { return stillHere() && accounts() === reviewed; }
+      if (!navigator.locks || !navigator.locks.request) throw new Error('This browser cannot pause sync during removal. No selected lines moved to the Bin.');
+      return cloudDeleteLock(async function () {
+        var active = await pendingCloudDeletions();
+        if (active.some(function (job) { return job.entries.some(function (row) {
+          return (row.state === 'checking' || row.state === 'removed') && entries.some(function (e) { return row.id === e.id || same(row.item, e.item); });
+        }); })) throw new Error('An earlier deletion is still pending for a selected file. Check its status in Settings, Delete, then Data. No selected lines moved to the Bin.');
+        var links = await Promise.all(entries.map(async function (e) {
+          return { id: e.id, item: e.item, path: await linkPath(e.item), text: function (old) { return savedLinkText(old, e.item, e.place); } };
+        }));
+        return apply(links, validReview);
+      });
+    };
+  }
   function isOriginalAccount(rows) {
     return !U.session.changing && rows.every(function (entry) {
       var R = U.session.get(entry.item.provider), current = R && R.auth.signedIn() && R.auth.identity();
@@ -933,7 +960,7 @@
     };
     return w;
   }
-  U.cloudUI = { choose: choose, line: line, icon: branded, valid: valid, names: names, downloads: downloads, delLocal: delLocal, clear: clearDevice, remember: remember, forget: forget, deleteScope: deleteScope, bulkDelete: bulkCloudDelete, pendingDeletes: pendingCloudDeletions,
+  U.cloudUI = { choose: choose, line: line, icon: branded, valid: valid, names: names, downloads: downloads, delLocal: delLocal, clear: clearDevice, remember: remember, forget: forget, deleteScope: deleteScope, lineOnlyReview: lineOnlyReview, bulkDelete: bulkCloudDelete, pendingDeletes: pendingCloudDeletions,
     deleteResult: cloudDeletionResult, deleteAccountsMatch: isOriginalAccount, checkDeletion: checkCloudDeletion, dismissDeletion: dismissCloudDeletion,
     openDownload: openDownload };
 })();
