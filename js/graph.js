@@ -854,5 +854,5 @@
   U.graphMotion = { stepMs: STEP_MS, ease: function (dt, tau) { return 1 - Math.exp(-dt / tau); },
     reduced: reducedMotion, next: spatialNext };
   U.graphIsolation = { set: isolationSet, zoneHeight: ZONE_H };
-  U.register({ id: 'graph', title: 'Graph', parent: 'home', render: render });
+  U.graphRender = render;
 })();
