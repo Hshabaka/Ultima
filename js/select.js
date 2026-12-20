@@ -104,7 +104,9 @@
     });
   }
   async function saveTrashGroups(o, groups, stillHere, links) {
-    var removed = await U.data.softDeleteSelected(groups, stillHere, links);
+    await showTrashGroups(o, await U.data.softDeleteSelected(groups, stillHere, links), stillHere);
+  }
+  async function showTrashGroups(o, removed, stillHere) {
     if (!stillHere()) return;
     if (!o.hub) removed.forEach(function (id) {
       if (o.nodes[id]) o.nodes[id].deleted = true;
@@ -160,7 +162,7 @@
       return p;
     }
     var entries = cloudIds.map(function (id) { return { id: id, parent: o.nodes[id].parent || null, item: U.cloudUI.valid(o.nodes[id].cloud), place: placeOf(id) }; });
-    var lineGroups = bulk ? groups.concat(reviewTrashGroups(o, cloudIds)) : [];
+    var lineGroups = groups.concat(reviewTrashGroups(o, cloudIds)), device = U.cloudUI.deviceReview(entries);
     var lineOnly = bulk && U.cloudUI.lineOnlyReview(entries);
     function lineReviewCurrent() {
       return stillHere() && JSON.stringify(chosen(o).ids) === JSON.stringify(c.ids);
@@ -175,6 +177,22 @@
       }
       await lineOnly(function (links, validReview) { return saveTrashGroups(o, lineGroups, validReview, links); }, lineReviewCurrent);
       if (stillHere()) { sel = Object.create(null); paint(); }
+      return;
+    }
+    if (pick.scope === 'device') {
+      if (!lineReviewCurrent() || !o.hub && !await U.outline.flushAndCheck()) {
+        throw new Error('The selection changed or edits could not be saved. Open Delete again. No selected lines moved to the Bin.');
+      }
+      var deviceResult = await U.cloudUI.bulkDeviceDelete(entries, lineGroups, device, pick.copies, lineReviewCurrent);
+      if (!stillHere()) return;
+      if (deviceResult.complete) {
+        await showTrashGroups(o, deviceResult.moved, stillHere);
+        sel = Object.create(null); paint();
+      } else {
+        var detail = deviceResult.results.map(function (row) { return row.name + ': ' + row.label; }).join('\n');
+        await note('Device deletion paused', (detail ? detail + '\n' : '') + 'No selected lines moved to the Bin. Check the report in Settings, Delete, then Data. Checking status does not remove downloads.');
+        U.refresh();
+      }
       return;
     }
     if (bulk && pick.scope === 'cloud') {
@@ -196,7 +214,6 @@
       var e2 = entries[i];
       try {
         if (pick.scope === 'line') await U.cloudUI.remember(e2.item, e2.place);
-        else if (pick.scope === 'device') await U.cloudUI.delLocal(e2.item);
         else if (pick.scope === 'cloud') {
           if (fresh[e2.item.id]) await U.cloudFiles.remove(fresh[e2.item.id]);   /* null: already gone from the cloud */
           await U.cloudUI.delLocal(e2.item);
