@@ -167,7 +167,7 @@ const canvasHash = page => page.evaluate(() => {
   await page.keyboard.press('Enter');
   await page.waitForURL('**/#/p/project-demo');
   await page.locator('.ptitle').waitFor();
-  assert.match(await page.locator('body').innerText(), /Project notes/);
+  assert.equal(await page.locator('#pathbox .ptitle').inputValue(), 'Project notes');
   await shot(page, 'graph-keyboard-opened');
   assert.deepEqual(errors, []);
   await ctx.close();

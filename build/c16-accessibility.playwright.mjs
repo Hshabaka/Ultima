@@ -121,7 +121,7 @@ for (const [w, h, touch, label] of [[390, 844, true, 'mobile390'], [320, 700, tr
 {
   const { ctx, page, errors } = await boot(390, 844, true);
   await page.goto(new URL('#/tags', base).href);
-  await page.locator('.tag-grid .hrow').first().click();
+  await page.locator('.tag-list .hrow').first().click();
   await page.locator('.vtab').first().waitFor();
   const tabs = await page.locator('.vtab').evaluateAll(els => els.map(el => {
     const r = el.getBoundingClientRect();

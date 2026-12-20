@@ -1,0 +1,77 @@
+/* Presentation and input checks against local synthetic pages; provider calls blocked. */
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+const base=new URL(process.env.BASE||'http://127.0.0.1:8901/');
+assert.equal(base.hostname,'127.0.0.1');
+const b=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome'});
+try {
+ for(const theme of ['night','light','dark','oled']){
+  const c=await b.newContext({viewport:{width:390,height:820},isMobile:true,hasTouch:true,reducedMotion:'reduce',serviceWorkers:'block'});
+  await c.route('**/*',r=>new URL(r.request().url()).origin===base.origin&&r.request().method()==='GET'?r.continue():r.abort());
+  await c.addInitScript(theme=>{localStorage.setItem('ultima.theme',theme);localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');const now=Date.now();localStorage.setItem('ultima.od.token',JSON.stringify({access:'synthetic',refresh:'synthetic',exp:now+3600000,signedInAt:now-12*3600000}));},theme);
+  const p=await c.newPage(),errors=[];p.setDefaultTimeout(6500);p.on('pageerror',e=>errors.push(e.message));
+  await p.goto(base.href);await p.locator('#signin.on.od-timed').waitFor();
+  const remaining=p.locator('#od-clock-ring .remaining');
+  const ring=await remaining.evaluate(e=>{const s=getComputedStyle(e);return [s.strokeWidth,s.stroke,s.filter,e.getAttribute('stroke-dasharray')];});
+  assert.equal(ring[0],'1.2px');assert.match(ring[3],/^49\.9\d{2} 100|^50\.000 100$/);
+  assert.equal(ring[1].includes('od-clock-gradient'),theme==='night');
+  await p.evaluate(async()=>{
+   const U=Ultima, date={id:'date',name:'Due date',type:'date'};
+   await U.data.save('/tags/demo-project.json',U.format.encode({id:'demo-project',name:'Project',color:'#9574e0',task:true,fields:[date],views:[{id:'list',name:'List',type:'list'}]}));
+   await U.data.save('/tags/demo-client.json',U.format.encode({id:'demo-client',name:'Client',color:'#549f8b',fields:[],views:[{id:'list',name:'List',type:'list'}]}));
+   const seed=(id,title,parent,extra)=>U.tree.createFromDraft(id,Object.assign({title,parent},extra));
+   await seed('demo-root','Portfolio');await seed('demo-parent','Campaigns','demo-root',{cb:1});
+   await seed('demo-child','Launch plan','demo-parent');await seed('demo-leaf','Outline the key dates','demo-child');
+   await seed('demo-deleted','Deleted sample',null,{deleted:true});await seed('demo-hidden','Hidden child','demo-deleted');
+   for(const id of ['demo-parent','demo-child','demo-hidden'])await U.tags.saveData({id,tags:['demo-project'],values:{'demo-project':{date:'2025-02-07',[U.fields.remKey(date)]:'at'}}});
+   await U.tags.saveData({id:'demo-leaf',tags:['demo-client'],values:{}});
+   for(let i=0;i<22;i++)await seed('row-'+i,'More item '+i,'demo-root',{order:10+i});
+   U.go('p/demo-root');
+  });
+  const outline=p.locator('.ipbody .outline'), row=id=>outline.locator(`.oitem[data-id="${id}"]`), direct=(id,selector)=>row(id).locator(`:scope > .oline ${selector}`);
+  await row('demo-parent').waitFor();
+  const parentDot=direct('demo-parent','.bul'), childDot=direct('demo-child','.bul');
+  assert.equal(await parentDot.evaluate(e=>Number.parseFloat(getComputedStyle(e,'::before').width).toFixed(1)),'7.2');
+  assert.equal(await childDot.evaluate(e=>Number.parseFloat(getComputedStyle(e,'::before').width).toFixed(1)),'3.6');
+  const path=outline.locator('.thread-elbow').first();await path.waitFor({state:'attached'});assert.match(await path.getAttribute('d'),/C.*H/);
+  const parentDate=row('demo-parent').locator(':scope > .ochildren > .ofields .item-date').first();
+  const childDate=row('demo-child').locator(':scope > .ochildren > .ofields .item-date').first();
+  assert.equal(await parentDate.evaluate(e=>getComputedStyle(e).opacity),'0.63');
+  assert.equal(await childDate.evaluate(e=>getComputedStyle(e).opacity),'0.63');
+  assert.equal(await parentDate.evaluate(e=>e.classList.contains('d-overdue')),true);
+  await direct('demo-child','.seldot').tap();assert.equal(await childDate.evaluate(e=>getComputedStyle(e).opacity),'1');
+  assert.equal(await parentDate.evaluate(e=>getComputedStyle(e).opacity),'0.63');
+  const geo=await p.locator('#selbar').evaluate(e=>{const r=e.getBoundingClientRect(),before=e.previousElementSibling.getBoundingClientRect();return [r.width,before.width,r.left+r.width/2,before.left+before.width/2,r.top,before.bottom];});
+  assert.ok(geo[0]<geo[1]&&Math.abs(geo[2]-geo[3])<2&&geo[4]>=geo[5],JSON.stringify(geo));
+  if(process.env.SHOTS&&theme==='night')await p.screenshot({path:`${process.env.SHOTS}/ultima-review-night-outline.png`});
+  await p.getByRole('button',{name:'Move selected lines',exact:true}).tap();
+  const pick=p.getByRole('dialog',{name:'Move to'}), pickerThread=pick.locator('.thread-elbow').first();await pickerThread.waitFor({state:'attached'});
+  const dots=await pick.locator('.pkdot').evaluateAll(els=>els.slice(0,2).map(x=>Number.parseFloat(getComputedStyle(x).width).toFixed(1)));assert.deepEqual(dots,['7.2','3.6']);
+  if(process.env.SHOTS&&theme==='night')await p.screenshot({path:`${process.env.SHOTS}/ultima-review-night-move.png`});
+  await p.keyboard.press('Escape');await pick.waitFor({state:'hidden'});
+  await p.evaluate(async()=>{const U=Ultima; void U.outline.pickPage(await U.tree.load(),'demo-leaf',{home:true,tabs:await U.home.load(),pagesOnly:true,groupsOnly:true,nofocus:true}).then(x=>window.pickedFixture=x);});
+  const ref=p.getByRole('dialog',{name:'Choose a page'});await ref.locator('.thread-elbow').first().waitFor({state:'attached'});
+  await ref.getByRole('button',{name:'Collapse',exact:true}).first().tap();assert.equal(await ref.getByText('Campaigns',{exact:true}).count(),0);
+  await ref.getByRole('button',{name:'Expand',exact:true}).first().tap();await ref.getByText('Campaigns',{exact:true}).tap();
+  await p.waitForFunction(()=>window.pickedFixture==='demo-parent');
+  await p.evaluate(()=>{Ultima.select.clear();document.querySelector('#view').scrollTop=99999;});
+  const dock=await p.evaluate(()=>{const r=e=>e.getBoundingClientRect();const v=r(document.querySelector('#view')), home=r(document.getElementById('homebtn'));return [v.bottom,home.top,document.elementFromPoint((home.left+home.right)/2,(home.top+home.bottom)/2).closest('button').id];});
+  assert.ok(dock[0]<dock[1],JSON.stringify(dock));assert.equal(dock[2],'homebtn');
+  await p.evaluate(()=>Ultima.go('tags'));
+  const tags=p.locator('.tag-list button');await tags.first().waitFor();assert.equal(await tags.count(),2);
+  const counts=await tags.evaluateAll(els=>els.map(e=>[e.querySelector('.hname').textContent,e.querySelector('.hcount').textContent]));
+  assert.deepEqual(Object.fromEntries(counts),{Client:'1',Project:'2'});
+  assert.ok((await tags.first().boundingBox()).y<(await tags.last().boundingBox()).y);
+  if(process.env.SHOTS&&theme==='night')await p.screenshot({path:`${process.env.SHOTS}/ultima-review-night-tags.png`});
+  await tags.filter({hasText:'Project'}).tap();await p.waitForURL('**/#/t/demo-project');
+  await p.evaluate(()=>{localStorage.setItem('ultima.searchRecent',JSON.stringify(['Launch','Draft','Portfolio']));Ultima.go('search');});
+  const remove=p.getByRole('button',{name:'Remove search from history: Draft',exact:true});await remove.tap();
+  assert.deepEqual(await p.evaluate(()=>JSON.parse(localStorage.getItem('ultima.searchRecent'))),['Launch','Portfolio']);
+  assert.equal(await p.getByRole('textbox',{name:'Search',exact:true}).inputValue(),'');
+  if(process.env.SHOTS&&theme==='night')await p.screenshot({path:`${process.env.SHOTS}/ultima-review-night-search.png`});
+  await p.locator('.srecent').filter({hasText:'Launch'}).tap();assert.equal(await p.getByRole('textbox',{name:'Search',exact:true}).inputValue(),'Launch');
+  await p.locator('.stitle').filter({hasText:'Launch plan'}).waitFor();
+  assert.deepEqual(errors,[]);console.log({theme,ring: true,threads:true,selectedDate:true,moveReference:true,dock:true,tagCounts:counts,individualSearch:true});
+  await c.close();
+ }
+}finally{await b.close();}
