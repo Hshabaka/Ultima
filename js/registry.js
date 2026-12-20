@@ -332,13 +332,13 @@
   /* Backup readers and ZIP code are both in the release cache. Load only the
      parts a workflow needs, matching the exact signed-out or signed-in shell. */
   var registryData = document.currentScript && document.currentScript.dataset;
-  function pinnedLoader(name, pin, installed) {
+  function pinnedLoader(name, pin, installed, label) {
     var pending;
     return function () {
       if (installed()) return Promise.resolve(installed());
       if (!pending) {
         pending = new Promise(function (resolve, reject) {
-          if (!pin) { reject(new Error('The backup version is missing.')); return; }
+          if (!pin) { reject(new Error('The ' + label + ' version is missing.')); return; }
           var script = document.createElement('script');
           script.src = 'js/' + name + '.js'; script.integrity = pin;
           var timer = setTimeout(function () { finish(false); }, 12000);
@@ -346,7 +346,7 @@
             clearTimeout(timer);
             script.onload = script.onerror = null; script.remove();
             if (loaded && installed()) resolve(installed());
-            else reject(new Error('The backup tools could not load. Try again.'));
+            else reject(new Error('The ' + label + ' could not load. Try again.'));
           }
           script.onload = function () { finish(true); };
           script.onerror = function () { finish(false); };
@@ -356,8 +356,9 @@
       return pending;
     };
   }
-  var loadBackup = pinnedLoader('backup', registryData && registryData.backupIntegrity, function () { return U.backup; });
-  var loadZip = pinnedLoader('zip', registryData && registryData.zipIntegrity, function () { return U.zip; });
+  var loadBackup = pinnedLoader('backup', registryData && registryData.backupIntegrity, function () { return U.backup; }, 'backup tools');
+  var loadZip = pinnedLoader('zip', registryData && registryData.zipIntegrity, function () { return U.zip; }, 'backup tools');
+  U.loadCloudPicker = pinnedLoader('cloud-picker', registryData && registryData.cloudPickerIntegrity, function () { return U.cloudPicker; }, 'cloud file picker');
   U.loadBackup = function (zip) {
     if (!zip) return loadBackup();
     return Promise.all([loadBackup(), loadZip()]).then(function (parts) { return parts[0]; });
