@@ -508,15 +508,45 @@
 
     /* Data: cloud files downloaded on this device. Removing one frees space only. */
     function dataPane(pane) {
-      var top = el('div', null, 'btop'), list = el('div', null, 'binlist'), jobs = el('div');
+      var top = el('div', null, 'btop'), list = el('div', null, 'binlist'), jobs = el('div'), deviceViews = new Map();
       pane.appendChild(jobs);
       pane.appendChild(el('div', 'Downloaded on this device', 'blab'));
       pane.appendChild(top);
       pane.appendChild(list);
       pane.appendChild(el('div', 'Frees space. Keeps links and cloud files.', 'note'));
       if (!U.cloudUI) { list.appendChild(el('div', 'Nothing here.', 'note')); return; }
+      function deviceReport(job) {
+        var row = el('div', null, 'brow'), body = el('div', null, 'btxt');
+        row.appendChild(body); jobs.appendChild(row);
+        if (!U.cloudUI.deviceAccountsMatch(job)) {
+          deviceViews.delete(job.id);
+          body.appendChild(el('span', 'Connect the original accounts to check a device deletion.', 'bs'));
+          return;
+        }
+        var checks = deviceViews.get(job.id);
+        (checks ? checks.results : U.cloudUI.deviceResult(job)).forEach(function (f) {
+          body.appendChild(el('span', f.name + ': ' + f.label, 'bs'));
+        });
+        body.appendChild(el('span', job.finished ? 'The reviewed lines moved to the Bin.' : 'Checking status does not remove any downloads.', 'bs'));
+        if (checks && !checks.ready && !job.finished) body.appendChild(el('span', 'To try deleting again, dismiss this report and review Delete again.', 'bs'));
+        var actions = el('div', null, 'btop device-delete-actions'); body.appendChild(actions);
+        function action(label, run) {
+          var btn = el('button', label, 'ubtn'); btn.type = 'button'; actions.appendChild(btn);
+          btn.addEventListener('click', async function () {
+            Array.from(actions.children).forEach(function (b) { b.disabled = true; });
+            try { await run(); }
+            catch (e) { await U.modal.ask('Device deletion status', e.message, [{ label: 'OK', value: true, primary: true }], true); again(); return; }
+            await draw(); U.refresh();
+          });
+        }
+        if (!job.finished) action('Check status', async function () { deviceViews.set(job.id, await U.cloudUI.checkDeviceDelete(job.id)); });
+        if (!job.finished && checks && checks.ready) action('Move reviewed lines to Bin', async function () {
+          await U.cloudUI.finishDeviceDelete(job.id); deviceViews.delete(job.id);
+        });
+        action('Dismiss report', async function () { await U.cloudUI.dismissDeviceDelete(job.id); deviceViews.delete(job.id); });
+      }
       async function draw() {
-        var pending = await U.cloudUI.pendingDeletes();
+        var pending = await U.cloudUI.pendingDeletes(), device = await U.cloudUI.pendingDeviceDeletes();
         jobs.textContent = '';
         if (pending.length) jobs.appendChild(el('div', 'Cloud deletion status', 'blab'));
         pending.forEach(function (job) {
@@ -543,6 +573,8 @@
           }
           jobs.appendChild(row);
         });
+        if (device.length) jobs.appendChild(el('div', 'Device deletion status', 'blab'));
+        device.forEach(deviceReport);
         var items = await U.cloudUI.downloads();
         list.textContent = '';
         top.textContent = '';
