@@ -1,5 +1,5 @@
 {
- "v": "9412341b5d",
+ "v": "9c68189923",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -68,7 +68,7 @@
   "js/audio.js": "22bc238e3af80f321898c0526ec39a73df3b3b962c1cd1f63b185bdad3278e00",
   "js/auth.js": "926739e2ed9465b56dd598f612ad7057dd123e83bb3171513652452a0ade756d",
   "js/backup.js": "a5601d05c6a6d8df8ad7fd75225d60b9e1a058cc4dc1c04bd69069d04663d01f",
-  "js/bin.js": "06de207e8e9124a2c8f986148d2b077151f8234243c23b6fc24dc0a5080850e3",
+  "js/bin.js": "7254ba5174aaa5fef1fcd3ea2f15c572d6fde8af62874232b906bafba0ecb6d7",
   "js/clock.js": "d85a574141c445f4042313a49bbea57840e8474ad4cee1dab2cf8845b40a8021",
   "js/cloud-ui.js": "87990447bd18b18efe619586a75ff434d1960fa6e9e6fd05ce855dc5a76ce4be",
   "js/cloudfiles.js": "03992f6d830dc344c40d404646bffac8ca5fd8a593729ac06fdbb52a3cbd3525",

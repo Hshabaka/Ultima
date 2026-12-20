@@ -279,14 +279,20 @@
     });
   }
 
-  function purge(id, reviewedOwner, cloudMarker, cloudGuard) {
+  function purge(id, reviewedOwner, cloudMarker, cloudGuard, singleReview) {
     if (!navigator.locks || !navigator.locks.request) return Promise.reject(new Error('Permanent deletion is unavailable in this browser.'));
     return purgeLock(async function () {
       var job;
       await navigator.locks.request('ultima.sync', async function () {
         if (cloudGuard) cloudGuard();
         job = await U.store.getMeta(PURGE + id);
-        if (reviewedOwner) {
+        if (singleReview) {
+          var entry = singleReview.entry;
+          if (job || entry.job.id !== id) throw reviewedChanged();
+          await assertAccounts(entry.job.accounts);
+          await stagePreparedJobs([entry.job], [entry.parts], null, singleReview.stillHere);
+          job = entry.job;
+        } else if (reviewedOwner) {
           if (!job || job.owner !== reviewedOwner) throw reviewedChanged();
         } else if (!job) {
           if (cloudMarker) {
@@ -488,14 +494,21 @@
           db.setAttribute('aria-label', 'Delete forever');
           db.setAttribute('aria-describedby', title.id);
           db.appendChild(U.fields.svg('trash'));
+          var reviewed;
           db.addEventListener('click', async function () {
-            if (!db.classList.contains('sure')) {              /* first tap asks, second tap deletes */
-              db.classList.add('sure');
-              db.textContent = 'Sure?';
+            db.disabled = true;
+            if (!reviewed) {
+              try {
+                var sameSession = U.data.replaceSession();
+                var entry = await reviewPurgeGroup(await U.tree.load(), it.id, await pendingPurges());
+                if (!db.isConnected) return;
+                if (!entry || entry.job.title !== (it.title || 'Untitled') || entry.job.ids.length !== it.count) throw reviewedChanged();
+                reviewed = { entry: entry, stillHere: function () { return db.isConnected && sameSession(); } };
+                db.classList.add('sure'); db.textContent = 'Sure?'; db.disabled = false;
+              } catch (e) { result.textContent = e.message; await draw(); }
               return;
             }
-            db.disabled = true;
-            try { await purge(it.id); result.textContent = 'Permanent deletion confirmed.'; }
+            try { await purge(it.id, null, null, null, reviewed); result.textContent = 'Permanent deletion confirmed.'; }
             catch (e) { result.textContent = e.message; }
             await draw();
           });
