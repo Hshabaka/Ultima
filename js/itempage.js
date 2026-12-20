@@ -342,7 +342,9 @@
       var current = scalarText(latest, type);
       if (current === baseline || current === pending) return;
       var error = new Error('The saved field changed. Reopen the Item before replacing it.');
-      error.kind = 'inline-field-state'; throw error;
+      error.kind = 'inline-field-state';
+      error.keepItemConflict = true;
+      throw error;
     }
     function dateCopy(value, reminder, repeat) {
       return 'Date: ' + (value || 'none') + '\nReminder: ' + (reminder === 'at' ? 'on' : 'none') + '\nRepeat: ' + (repeat || 'none');

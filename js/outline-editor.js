@@ -535,7 +535,7 @@
   /* Failed saves are kept per lane. Unrelated saves can go on; later changes to the
      same record wait, so retrying an older edit cannot overwrite a newer one. */
   var queue = Promise.resolve(), failures = new Map(), unsavedSplitText = new Map();
-  var quotaLeaveGuard = false, quotaRejected = new WeakSet();
+  var quotaLeaveGuard = false, quotaRejected = new WeakSet(), itemConflictRejected = new WeakSet();
   /* Recovery is local to the current account. Durable ownership comes from
      the same provider bindings as sync, never from a token value. */
   function outlineOwner() {
@@ -720,9 +720,11 @@
     status.setAttribute('role', 'status');
     var field = U.el('textarea', null, 'outline-recovery-text');
     field.setAttribute('aria-label', itemDraft(draft) ? 'Unsaved Item text' : 'Unsaved Outline text'); field.readOnly = true; field.dir = 'auto'; field.value = draft.text;
+    var detail = U.el('p', '', 'ptext');
+    if (copyOnly) detail.append('Copy-only recovery for ', U.el('bdi', draft.label), '. It will not change anything saved.');
+    else detail.textContent = available ? 'Saved text: ' + (title || '(empty text)') : 'The saved line is not available.';
     body.append(U.el('p', item.durable ? 'A copy is saved on this browser only.' : 'No recovery copy is confirmed. Keep this tab open and copy the text to a safe place.', 'ptext'),
-      U.el('p', copyOnly ? 'Copy-only recovery for ' + draft.label + '. It will not change anything saved.' :
-        available ? 'Saved text: ' + (title || '(empty text)') : 'The saved line is not available.', 'ptext'), field,
+      detail, field,
       U.el('p', available && !canRestore && draft.owner ? 'The saved text has changed. Restore will not replace it. Copy your text to keep it.' : '', 'ptext'),
       status, controls);
     controls.appendChild(recoveryButton('Copy text', async function () {
@@ -784,7 +786,9 @@
   }
   function syncQuotaLeaveGuard() {
     var needed = Array.from(failures.values()).some(function (lane) {
-      return lane.jobs.some(function (job) { return quotaRejected.has(job); });
+      return lane.jobs.some(function (job) {
+        return quotaRejected.has(job) || (itemConflictRejected.has(job) && !job.outlineText.kept);
+      });
     });
     if (needed === quotaLeaveGuard) return;
     quotaLeaveGuard = needed;
@@ -793,7 +797,8 @@
   }
   function copyOnlyLane(lane) {
     var job = lane.jobs[0];
-    return !!job && !!job.outlineText && job.outlineText.draft.kind === 'copy-item-field' && quotaRejected.has(job);
+    return !!job && !!job.outlineText && job.outlineText.draft.kind === 'copy-item-field' &&
+      (quotaRejected.has(job) || itemConflictRejected.has(job));
   }
   function saveMsg() {
     syncQuotaLeaveGuard();
@@ -808,13 +813,15 @@
       m.setAttribute('role', 'status');
       document.body.appendChild(m);
     }
-    var count = 0, ready = false, note = '', reviewing = false;
+    var count = 0, ready = false, note = '', reviewing = false, itemConflict = false;
     failures.forEach(function (lane) {
       count += lane.jobs.length;
       reviewing = reviewing || lane.reviewing;
       ready = ready || (!lane.running && !lane.review && !copyOnlyLane(lane));
       if (lane.note) note = lane.note;
+      if (itemConflictRejected.has(lane.jobs[0])) itemConflict = true;
     });
+    m.classList.toggle('item-conflict-copy', itemConflict);
     m.hidden = !!reviewing;
     if (reviewing) return;
     m.textContent = '';
@@ -876,6 +883,23 @@
     var err = lastSaveError;
     lane.note = err && (err.kind === 'format' || err.kind === 'inline-field-state') ? err.message : '';
     lane.review = err && err.review;
+    if (err && err.keepItemConflict && job.outlineText && job.outlineText.draft.kind === 'copy-item-field') {
+      // Keep the exact rejected values for review, never for replay. A freshly
+      // opened editor can save from a new baseline without waiting on this lane.
+      failures.delete(key);
+      var otherJobs = [];
+      for (var itemJob of lane.jobs) {
+        if (!itemJob.outlineText || itemJob.outlineText.draft.kind !== 'copy-item-field') { otherJobs.push(itemJob); continue; }
+        var itemKey = itemJob.outlineText.draft.key;
+        itemConflictRejected.add(itemJob);
+        itemJob.outlineText.reviewDetached = true;
+        failures.set(itemKey, { jobs: [itemJob], running: false,
+          note: 'The saved field changed. Review your unsaved edit, or reopen the Item to make a fresh change.' });
+        await keepRejectedText(itemJob, itemKey);
+      }
+      if (otherJobs.length) failures.set(key, { jobs: otherJobs, running: false });
+      return;
+    }
     if (err && err.name === 'QuotaExceededError') {
       if (job.outlineText && job.outlineText.draft.kind === 'copy-item-field') {
         // Recovery copies are never queued for replay, including older edits
@@ -1072,12 +1096,13 @@
   function itemCopyEntry(binding, field, key, kind) {
     // Legacy versions can read this copy, but any matching stored title would
     // already equal the copied text, so their recovery cannot write a title.
-    return {
+    var entry = {
       draft: { key: key, id: '', owner: binding.owner, from: null, text: field.text, kind: kind || 'copy-item-field', label: field.label },
-      visible: function () { return itemRecoveryCurrent(binding) && field.visible(); },
+      visible: function () { return itemRecoveryCurrent(binding) && (entry.reviewDetached || field.visible()); },
       redact: field.redact,
       drop: function () {}
     };
+    return entry;
   }
   function saveCopyableItemField(binding, field, write) {
     if (!itemRecoveryCurrent(binding)) return Promise.resolve(false);
