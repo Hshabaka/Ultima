@@ -207,7 +207,10 @@
     if (!who || !('caches' in window) || !(await caches.has(CACHE))) return null;
     return (await caches.open(CACHE)).match(exactKey(item, who) || cacheKey(item, who));
   }
-  function serial(fn) { var next = tail.then(fn, fn); tail = next.catch(function () {}); return next; }
+  function serial(fn) {
+    function run() { return navigator.locks && navigator.locks.request ? navigator.locks.request('ultima.device-copies', fn) : fn(); }
+    var next = tail.then(run, run); tail = next.catch(function () {}); return next;
+  }
   /* The optional cloud step. If any copy of this file is already on this
      device (or the main key is occupied by anything), this is a read-only
      comparison only: fetch the cloud bytes, report same / different /
@@ -831,6 +834,165 @@
       await U.store.removeMeta(DELETE_JOB + id);
     });
   }
+  /* Device CacheStorage and the local note database do not share a transaction.
+     Journal the exact reviewed copies before any cache delete. A restart can
+     observe the current cache, never resume deletes without a new selection. */
+  var DEVICE_JOB = 'deviceDelete.';
+  function deviceReview(entries) {
+    return entries.map(function (e) {
+      var r = U.session.get(e.item.provider), who = r && r.auth.signedIn() && r.auth.identity();
+      return { id: e.id, item: e.item, account: who && { id: who.id, email: who.email }, who: account(e.item.provider) };
+    });
+  }
+  function deviceAccountsMatch(job) {
+    return isOriginalAccount(job.entries) && job.entries.every(function (e) { return e.who && account(e.item.provider) === e.who; });
+  }
+  function deviceGuard(job, sameView) {
+    if (sameView && !sameView() || !deviceAccountsMatch(job)) throw new Error('The selection or cloud account changed. No selected lines moved to the Bin.');
+  }
+  function deviceLock(run) {
+    if (!navigator.locks || !navigator.locks.request || !('caches' in window)) throw new Error('This browser cannot safely track downloaded copies. No selected lines moved to the Bin.');
+    return cloudDeleteLock(run);
+  }
+  function deviceProofKey(job) { return new URL('./__device-delete-proofs/' + job.id, location.href).href; }
+  function pendingDeviceDeletes() { return U.store.listMeta(DEVICE_JOB); }
+  function deviceStillActive(job, entry) {
+    return !job.finished && job.entries.some(function (row) { return row.id === entry.id || same(row.item, entry.item); });
+  }
+  async function deviceSignature(response, item) {
+    if (!response) return null;
+    var header = response.headers.get('X-Ultima-File'), checked;
+    try { checked = valid(JSON.parse(decodeURIComponent(header))); } catch (e) { /* inaccessible or inconsistent copy */ }
+    if (!checked || !same(checked, item)) throw new Error('The saved download could not be verified.');
+    var bytes = await response.arrayBuffer(), digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    return [header, response.headers.get('Content-Type'), bytes.byteLength, Array.from(digest).map(function (n) { return n.toString(16).padStart(2, '0'); }).join('')];
+  }
+  async function deviceCopyStates(job) {
+    var states = [];
+    try {
+      var c = await caches.has(CACHE) && await caches.open(CACHE);
+      /* A disposable browser can drop an entire cache at restart. A missing
+         batch marker is not proof that the individual deletion succeeded. */
+      if (c && await c.match(deviceProofKey(job))) {
+        for (var copy of job.copies) {
+          try { states.push(await c.match(copy.key) ? 'present' : 'absent'); }
+          catch (e) { states.push('unknown'); }
+        }
+      }
+    } catch (e) { /* no trustworthy CacheStorage view */ }
+    return job.copies.map(function (copy, i) { return states[i] || 'unknown'; });
+  }
+  function deviceResult(job, observed) {
+    var labels = { absent: 'Download absent', present: 'Download still on this device', unknown: 'Download status not verified', waiting: 'Not checked yet' };
+    return job.copies.map(function (copy, i) {
+      var label = observed ? labels[observed[i]] : copy.state === 'absent' ? 'Absent when last checked' : labels[copy.state];
+      return { name: copy.item.name, label: label };
+    });
+  }
+  async function finishDeviceGroups(job, commit, c) {
+    var receipt = Object.assign({}, job, { finished: true });
+    var moved = await commit({ key: DEVICE_JOB + job.id, value: receipt });
+    try { await U.store.removeMeta(DEVICE_JOB + job.id); } catch (e) { /* finished receipt stays visible */ }
+    try { await c.delete(deviceProofKey(job)); } catch (e) { /* marker is harmless if cleanup fails */ }
+    return moved;
+  }
+  async function bulkDeviceDelete(entries, groups, reviewed, cached, stillHere) {
+    var job = { id: U.tree.rid(), entries: reviewed, groups: groups, copies: [], finished: false };
+    function guard() { deviceGuard(job, stillHere); }
+    guard();
+    var unique = new Map();
+    for (var i = 0; i < reviewed.length; i++) {
+      var e = reviewed[i], key = cacheKey(e.item, e.who), prior = unique.get(key), initial;
+      try { initial = await deviceSignature(cached[i], e.item); }
+      catch (error) { throw new Error('The saved download could not be verified. No selected lines moved to the Bin.'); }
+      if (prior && JSON.stringify(initial) !== JSON.stringify(prior.initial)) throw new Error('A selected download changed. Open Delete again. No selected lines moved to the Bin.');
+      if (!prior) unique.set(key, { key: key, item: e.item, initial: initial, state: 'waiting' });
+    }
+    job.copies = Array.from(unique.values());
+    if (!job.copies.some(function (c) { return c.initial; })) throw new Error('No reviewed download was found. Open Delete again. No selected lines moved to the Bin.');
+    return deviceLock(function () {
+      return U.data.deviceDeleteSelected(groups, entries, function () { guard(); return true; }, function (validate, commit) {
+        return serial(async function () {
+          guard();
+          if ((await pendingDeviceDeletes()).some(function (old) { return entries.some(function (e2) { return deviceStillActive(old, e2); }); }) ||
+              (await pendingCloudDeletions()).some(function (old) { return old.entries.some(function (row) {
+                return (row.state === 'checking' || row.state === 'removed') && entries.some(function (e2) { return row.id === e2.id || same(row.item, e2.item); });
+              }); })) throw new Error('An earlier deletion for a selected file needs a status check in Settings, Delete, then Data. No selected lines moved to the Bin.');
+          await validate();
+          var c = await caches.has(CACHE) && await caches.open(CACHE);
+          if (!c) throw new Error('The downloaded copies are not available to review. No selected lines moved to the Bin.');
+          async function recheck(copy) {
+            guard();
+            var current = await deviceSignature(await c.match(copy.key), copy.item);
+            if (JSON.stringify(current) !== JSON.stringify(copy.initial)) throw new Error('A selected download changed. Open Delete again.');
+            guard();
+          }
+          try { for (var copy of job.copies) await recheck(copy); }
+          catch (err) { throw new Error(err.message + ' No selected lines moved to the Bin.'); }
+          try { await U.store.setCloudDeleteJob(DEVICE_JOB + job.id, job, guard); }
+          catch (err) { throw new Error('Could not save device deletion status. No downloads were removed and no selected lines moved to the Bin.'); }
+          try {
+            guard(); await c.put(deviceProofKey(job), new Response('Device copy status'));
+            for (var target of job.copies) {
+              await validate(); await recheck(target);
+              if (target.initial) { guard(); await c.delete(target.key); }
+              if (await c.match(target.key)) throw new Error('The download is still present.');
+              guard(); target.state = 'absent';
+              await U.store.setCloudDeleteJob(DEVICE_JOB + job.id, job, guard);
+            }
+            if (!(await deviceCopyStates(job)).every(function (state) { return state === 'absent'; })) throw new Error('Not all device outcomes are verified.');
+            var moved = await finishDeviceGroups(job, commit, c);
+            return { complete: true, moved: moved };
+          } catch (err) {
+            var visible = deviceAccountsMatch(job);
+            var checked = visible && await deviceCopyStates(job);
+            if (!deviceAccountsMatch(job)) visible = false;
+            return { complete: false, results: visible ? deviceResult(job, checked) : [] };
+          }
+        });
+      });
+    });
+  }
+  async function checkDeviceDelete(id) {
+    return deviceLock(function () {
+      return serial(async function () {
+        var job = await U.store.getMeta(DEVICE_JOB + id);
+        if (!job) return;
+        deviceGuard(job);
+        var states = await deviceCopyStates(job);
+        deviceGuard(job);
+        return { results: deviceResult(job, states), ready: !job.finished && states.every(function (s) { return s === 'absent'; }) };
+      });
+    });
+  }
+  async function finishDeviceDelete(id) {
+    return deviceLock(async function () {
+      var job = await U.store.getMeta(DEVICE_JOB + id);
+      if (!job || job.finished) return;
+      function guard() { deviceGuard(job); return true; }
+      guard();
+      return U.data.deviceDeleteSelected(job.groups, job.entries, guard, function (validate, commit) {
+        return serial(async function () {
+          guard();
+          var checked = await deviceCopyStates(job), c = await caches.has(CACHE) && await caches.open(CACHE);
+          if (!c || !checked.every(function (state) { return state === 'absent'; })) throw new Error('Not all reviewed downloads are confirmed absent. No selected lines moved to the Bin.');
+          await finishDeviceGroups(job, commit, c);
+        });
+      });
+    });
+  }
+  async function dismissDeviceDelete(id) {
+    return deviceLock(function () {
+      return serial(async function () {
+        var job = await U.store.getMeta(DEVICE_JOB + id);
+        if (!job) return;
+        deviceGuard(job);
+        await U.store.removeMeta(DEVICE_JOB + id);
+        try { if (await caches.has(CACHE)) await (await caches.open(CACHE)).delete(deviceProofKey(job)); } catch (e) { /* harmless marker */ }
+      });
+    });
+  }
+
   /* The delete choices for selected cloud lines (the selection bar's Delete opens these).
      -> null (cancelled), { scope: 'line' } or { scope: 'device' }, or { scope: 'cloud', items } where items
      parallels entries: a fresh reference, or null when the file is already gone from the cloud. */
@@ -853,6 +1015,7 @@
       add('Delete from ' + pname, 'Delete the cloud original, the download and the line, for good. The line does not go to Deleted pages.', 'trash', { scope: 'cloud' }, true);
       heading('Delete cloud file' + (one ? '' : 's'), provs.length === 1 ? provs[0] : null, body, function () { finish(null); }, null, cls);
     });
+    if (pick && pick.scope === 'device') pick.copies = cached;
     if (!pick || pick.scope !== 'cloud') return pick;
     /* cloud delete: re-read every file first, so a stale link never deletes blindly. A file already
        gone from the cloud (null entry) is skipped; its line and download are still removed. No second
@@ -962,5 +1125,7 @@
   }
   U.cloudUI = { choose: choose, line: line, icon: branded, valid: valid, names: names, downloads: downloads, delLocal: delLocal, clear: clearDevice, remember: remember, forget: forget, deleteScope: deleteScope, lineOnlyReview: lineOnlyReview, bulkDelete: bulkCloudDelete, pendingDeletes: pendingCloudDeletions,
     deleteResult: cloudDeletionResult, deleteAccountsMatch: isOriginalAccount, checkDeletion: checkCloudDeletion, dismissDeletion: dismissCloudDeletion,
+    pendingDeviceDeletes: pendingDeviceDeletes, deviceReview: deviceReview, bulkDeviceDelete: bulkDeviceDelete, deviceAccountsMatch: deviceAccountsMatch,
+    deviceResult: deviceResult, checkDeviceDelete: checkDeviceDelete, finishDeviceDelete: finishDeviceDelete, dismissDeviceDelete: dismissDeviceDelete,
     openDownload: openDownload };
 })();
