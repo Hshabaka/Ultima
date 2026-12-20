@@ -6,15 +6,38 @@
 
   /* ============ Recording ============ */
   var acquiring = false, writing = false;
-  var rec = null;   /* { id, mr, stream, chunks, t0, hooks, timer, settled } */
+  var rec = null;
+  var LIMIT_MS = 60 * 60 * 1000, WARN_MS = LIMIT_MS - 5 * 60 * 1000;
 
   function fmt(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2); }
+  function elapsed(r) { return Math.max(0, performance.now() - r.mono, Date.now() - r.t0); }
+
+  function showLimitNotice(r, message) {
+    if (!r.notice) {
+      r.notice = U.el('div', null, 'upd rec-limit-notice');
+      r.notice.setAttribute('role', 'status');
+      r.notice.appendChild(U.el('span'));
+      document.body.appendChild(r.notice);
+    }
+    r.notice.firstChild.textContent = message;
+  }
+  function hideLimitNotice(r) { if (r.notice) { r.notice.remove(); r.notice = null; } }
 
   function tick(r) {
-    if (rec !== r) return;
-    var s = document.getElementById('rectime-' + r.id);
-    if (s) s.textContent = fmt((Date.now() - r.t0) / 1000);
+    if (rec !== r || r.stopping) return;
+    var ms = elapsed(r), s = document.getElementById('rectime-' + r.id);
+    if (s) s.textContent = fmt(Math.min(ms, LIMIT_MS) / 1000);
+    if (ms >= LIMIT_MS) {
+      stopRecording(r, true);
+    } else if (ms >= WARN_MS && !r.warned) {
+      r.warned = true;
+      showLimitNotice(r, '5-minute warning: recording stops and saves at 60 minutes.');
+    }
   }
+  function resumeLimit() { if (rec) tick(rec); }
+  window.addEventListener('pageshow', resumeLimit);
+  window.addEventListener('focus', resumeLimit);
+  document.addEventListener('visibilitychange', resumeLimit);
 
   /* The one teardown for a recording, however it ends: detach the recorder's
      handlers so a late data/stop/error event from it can do nothing, stop the
@@ -25,7 +48,9 @@
     if (!r) return;
     if (rec === r) rec = null;
     clearInterval(r.timer);
-    r.timer = null;
+    clearTimeout(r.warnTimer);
+    clearTimeout(r.limitTimer);
+    r.timer = r.warnTimer = r.limitTimer = null;
     r.mr.ondataavailable = null;
     r.mr.onstop = null;
     r.mr.onerror = null;
@@ -41,6 +66,7 @@
     r.settled = true;
     var hooks = r.hooks;
     cleanup(r);
+    hideLimitNotice(r);
     if (r.release) r.release();
     hooks.fail();
   }
@@ -79,13 +105,15 @@
         var mr;
         try { mr = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 24000 }); }
         catch (e) { mr = new MediaRecorder(stream); }
-        r = { id: node.id, fresh: !!node._new, mr: mr, stream: stream, chunks: [], t0: Date.now(), hooks: hooks, timer: null, settled: false, release: release };
+        r = { id: node.id, fresh: !!node._new, mr: mr, stream: stream, chunks: [], t0: Date.now(), mono: performance.now(), hooks: hooks, settled: false, release: release };
         rec = r;
         mr.ondataavailable = function (e) { if (rec === r && !r.settled && e.data && e.data.size) r.chunks.push(e.data); };
         mr.onstop = function () { finish(r); };
         mr.onerror = function () { failRecording(r); };
         mr.start(1000);
         r.timer = setInterval(function () { tick(r); }, 500);
+        r.warnTimer = setTimeout(function () { tick(r); }, WARN_MS);
+        r.limitTimer = setTimeout(function () { tick(r); }, LIMIT_MS);
         hooks.redraw();
       } catch (e) {
         if (r) { failRecording(r); return; }
@@ -111,18 +139,26 @@
     if (!r || r.settled) return;   /* an error already ended it: never save the partial */
     r.settled = true;
     var blob = new Blob(r.chunks, { type: r.mr.mimeType || 'audio/webm' });
-    var dur = Math.round((Date.now() - r.t0) / 1000);
+    var dur = Math.round((r.stopElapsed == null ? elapsed(r) : r.stopElapsed) / 1000);
     var hooks = r.hooks, id = r.id;
     cleanup(r);
-    if (!blob.size || dur < 1) { if (r.release) r.release(); return hooks.fail(); }
+    if (!blob.size || dur < 1) { hideLimitNotice(r); if (r.release) r.release(); return hooks.fail(); }
     writing = true;
     U.blob.fromBlob(blob).then(function (dataUrl) {
       return U.audio.save(id, dataUrl, r.fresh);
     }).then(function () { return hooks.done({ dur: dur }); })
-      .catch(function () { hooks.fail(); }).finally(function () { writing = false; if (r.release) r.release(); });
+      .catch(function () { hooks.fail(); }).finally(function () { hideLimitNotice(r); writing = false; if (r.release) r.release(); });
   }
 
-  function stop() { if (rec) { try { rec.mr.stop(); } catch (e) { failRecording(rec); } } }
+  function stopRecording(r, limit) {
+    if (!r || rec !== r || r.stopping || r.settled) return;
+    r.stopping = true;
+    r.stopElapsed = elapsed(r);
+    if (limit) showLimitNotice(r, 'Recording reached the 60-minute limit. Finishing the save…');
+    else hideLimitNotice(r);
+    if (r.mr.state !== 'inactive') { try { r.mr.stop(); } catch (e) { failRecording(r); } }
+  }
+  function stop() { stopRecording(rec, false); }
 
   /* ============ Playback ============ */
   var play = null;  /* { id, audio, url, hooks } */
