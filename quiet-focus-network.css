@@ -474,8 +474,18 @@ body:has(.hts-dial:not([hidden],.hts-mouse)) #homebtn {opacity:0;}
 body.item-open {--item-top:color-mix(in srgb,var(--item-tint,var(--paper)) 7%,var(--paper));}
 body.item-open #hbar, :root[data-theme=night] body.item-open #hbar {background:var(--item-top);border-bottom-color:transparent;}
 body.item-open #view {background:linear-gradient(var(--item-top) 0 calc(var(--hh) + env(safe-area-inset-top)),transparent calc(var(--hh) + env(safe-area-inset-top) + 48px));}
-body.item-open #pathbox {flex:1 1 auto;min-width:0;}
-body.item-open #pathbox:not(.open) .pseg:not(:first-child,.ptitle,.pfold) {flex-shrink:8;}
+body.item-open #pathbox {position:relative;flex:1 1 auto;min-width:0;}
+body.item-open #pathbox > .pseg:not(.ptitle) {flex:none;max-width:none;}
+#pathbox .page-path-measure {position:absolute;inset-inline-start:0;display:flex;align-items:center;gap:inherit;width:max-content;visibility:hidden;pointer-events:none;}
+#pathbox .page-path-measure .pseg {flex:none;width:auto;max-width:none;}
+#pathbox .pfold[aria-controls] {min-width:32px;min-height:32px;}
+.page-path-details {position:absolute;top:100%;inset-inline-start:8px;display:flex;align-items:center;flex-wrap:wrap;gap:2px 3px;max-width:min(620px,calc(100vw - 16px));box-sizing:border-box;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--paper);box-shadow:0 8px 24px var(--shadow);color:var(--fg);}
+.page-path-details[hidden] {display:none;}
+.page-path-details .pseg {min-width:0;padding:6px 4px;color:inherit;overflow-wrap:anywhere;font-size:13px;line-height:1.4;}
+.page-path-details .pcur {font-weight:700;}
+.page-path-details .pchev {width:12px;height:12px;color:var(--muted);flex:none;}
+.page-path-details .pseg:focus-visible {outline:2px solid var(--focus);outline-offset:-2px;}
+
 
 #pathbox .ptitle {min-width:0;flex:1 1 12ch;width:12ch;max-width:none;cursor:text;}
 #pathbox .ptitle:focus {text-overflow:clip;}
@@ -502,7 +512,6 @@ body.item-open #pathbox:not(.open) .pseg:not(:first-child,.ptitle,.pfold) {flex-
   body.item-open #hbar #hright .rbtn {width:44px;height:44px;}
   body.item-open #hbar #pathbox {min-width:54px;}
   #hbar #pathbox:not(:has(.psearch)) .ptitle {padding-inline:1px;font-size:12px;letter-spacing:-.015em;}
-  body.item-open #pathbox:not(.open) .pseg:not(:first-child,.ptitle,.pfold),body.item-open #pathbox:not(.open) .pchev:not(:nth-child(2)) {display:none;}
   body.item-open #pathbox:not(.open) .pseg:first-child:not(.ptitle) {flex:none;font-size:11px;padding-inline:2px;}
   body.item-open #pathbox:not(.open) .pchev {width:9px;}
 }
@@ -524,11 +533,6 @@ body.item-open #pathbox:not(.open) .pseg:not(:first-child,.ptitle,.pfold) {flex-
   body.item-open #hbar .item-actions .cbx::after {inset:-6px;}
   body.item-open #hbar .item-tags {max-width:calc(100% - 148px);}
   body.item-open #hbar .pchiprow {max-width:100%;padding:0 1px 2px;}
-}
-
-@media (max-width:355px) {
-  body.item-open #hbar #pathbox:not(.open) .pseg:not(:first-child,.ptitle,.pfold),
-  body.item-open #hbar #pathbox:not(.open) .pchev:not(:nth-child(2)) {display:none;}
 }
 
 /* Graph relations read like text links, with a single restrained Tasks menu frame. */

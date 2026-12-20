@@ -1,5 +1,5 @@
 {
- "v": "ab59d07a8b",
+ "v": "7810fbe7aa",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -66,9 +66,9 @@
   "icons/ultima-192.png": "0b19beaa073c2e758b2f5771fc955ea41dd9b8d6f4712c8d1926b1bd78da1796",
   "icons/ultima-512.png": "95158ce0897f16e460a32fe929b1ced812099352cdc72f505a4fc517c5b9eff0",
   "icons/ultima-maskable-512.png": "dd3842eb5f984eec6e8f731f40f0ad86c722894460aaeed308b20a6bcc7e23dc",
-  "quiet-focus-network.css": "3bff7cfaeb0e5c9ec82e3a12c17709a8003603b63375d55dca3dcf6094f6f6ac",
+  "quiet-focus-network.css": "d2143a6ec96c19c62ecbbeda11e78f9c57c7d071745610f9e9ad428d8f4bf9ae",
   "viewer.html": "cf5802fea5a1950d7edbcb2df7b54f0024f6e890f9742424a623fa0715cc5887",
-  "css/app.css": "1c71b31d01385de68fe36caddcca1006b94f48fb52fd71d707bcd3a50b3fa1de",
+  "css/app.css": "11e2ba86a2bb544c3f5496ccb29d2bef406c3575336e837b8fbdc1067b703d80",
   "css/viewer.css": "c1d4b7814548894827db85db4ac31deb4df3a02cb354aa0e61a4050f61dc19b2",
   "js/alerts.js": "91cefa163148ad8ea8a15b9834d9b1f7e69d168900e9792a04059889ee733728",
   "js/app.js": "5cee05aa846a9353aa085346b1d8100bfa49987ef42ed73c7c93306b448d1671",
@@ -84,7 +84,7 @@
   "js/dropbox.js": "79e42b1629be8eef7285548d8ebe897dfbd7409962e671c9540f73277fd7e009",
   "js/fields.js": "ee40434c447512425cf95cb349f7571be8f420614145e9801424361295aeb23a",
   "js/format.js": "e2f57c68654c161e5bd179f63f0b427effc605877db1d161c84c015edfa11122",
-  "js/graph.js": "31e8a8434e2a95f3eedc7c342b75b1082dc1a1193f7587a635e70cc7d9718f68",
+  "js/graph.js": "ac1240c53686ce47580e7b14eff61c53f74380b2a8884f819d06d4148bb20396",
   "js/guard.js": "6ab99602fe5c7e89516298532a8b8c052a2fb16bdfa12066e569480ca9a3f01e",
   "js/home-network-dock.js": "703631beef4941faeae4536c3431885fcfce15aef7f00b1c943ad623a4f87cfe",
   "js/home-tabs-view.js": "9326438ade1f3961f123a99aae9e45b9298544ac363daf733fb4f21d9711579d",
@@ -93,7 +93,7 @@
   "js/onedrive-auth.js": "b00202b9d11b47dece7a7219f3815c15e6f9bfe0ada9fff5a1acfbfdfdb88cea",
   "js/onedrive.js": "0735823bc4f1f4e252951dae383fefd1344e80ee25d0287f115d0bd261cb9348",
   "js/outline-editor.js": "98a9372f5b7e217c777c486614e2061ec86991df736224cb255b05d0c5c7deb3",
-  "js/pathbar.js": "177220f603fe011fa74690f8e3a28594691a44245bded6966e386ef633864335",
+  "js/pathbar.js": "2cefdc863233353a866d6189d876bc2f3bcb4205dcdc0d1ef34d5e4cb614c2bc",
   "js/pwa.js": "b408b3091c7a44be7deb2029f13bc228a14f978a7bbe7ca1023467948b597360",
   "js/record.js": "d64d0af84a75019943aa32c83f58be75d67ae340e25939b89bc2d777d9d54ea3",
   "js/registry.js": "be49717b0f67085bb949d3189d3a13eafaa00867cff02a813aedd0290ca1028b",
@@ -120,6 +120,6 @@
   "js/vendor/wasm/LICENSE_PDFJS_OPENJPEG": "717fc62da03292dbb4dd0c8280bd4ce7bb8550dcf31d772bc93455fb50313425",
   "js/vendor/wasm/jbig2_nowasm_fallback.js": "70150223396487e1ccfef7eac61fc780074ad7fcc9e843b702a8a3bc23107494",
   "js/vendor/wasm/openjpeg_nowasm_fallback.js": "2855f1590e7fd7abbbf204cd13a5c09d30c92fe2c9313fb72b64aa763fe8b4f3",
-  "./": "1d8a9ccc8c2800ca1607ed4e09bc2b151ef173da03f687fb90d8f2566ffbbcb9"
+  "./": "78128af1f8b8f5342c222b5ef455ad0c0648e889b3b104293f79c4f86d7973aa"
  }
 }
