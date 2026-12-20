@@ -5,7 +5,7 @@ The application shell is stored once as './'. The browser manages sw.js
 separately, while its contents still count toward the release version.
 Only explicitly approved paths go into the offline manifest. Keep vendored license notices available
 with the decoders offline."""
-import hashlib, json, os, sys
+import base64, hashlib, json, os, re, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def configured_paths():
@@ -18,12 +18,28 @@ def collect():
         raise ValueError('Duplicate precache path')
     return requested
 
+def pinned_shell(write=False):
+    path = os.path.join(ROOT, 'index.html')
+    with open(path, 'rb') as f:
+        shell = f.read()
+    with open(os.path.join(ROOT, 'js', 'graph.js'), 'rb') as f:
+        integrity = b'sha384-' + base64.b64encode(hashlib.sha384(f.read()).digest())
+    next_shell, count = re.subn(rb'(<script src="js/registry\.js" data-graph-integrity=")[^"]*("></script>)',
+                                lambda m: m[1] + integrity + m[2], shell)
+    if count != 1:
+        raise ValueError('Expected exactly one Graph version pin on registry.js')
+    if next_shell != shell:
+        if not write:
+            raise ValueError('The Graph version pin is stale: run python3 build/release_manifest.py')
+        with open(path, 'wb') as f:
+            f.write(next_shell)
+    return next_shell
+
 def build():
     files = collect()
     h = hashlib.sha256()
     digests = {}
-    with open(os.path.join(ROOT, 'index.html'), 'rb') as served:
-        shell = hashlib.sha256(served.read()).digest()
+    shell = hashlib.sha256(pinned_shell()).digest()
     h.update(b'./\0')
     h.update(shell)
     with open(os.path.join(ROOT, 'sw.js'), 'rb') as worker:
@@ -39,10 +55,13 @@ def build():
     return {'v': h.hexdigest()[:10], 'files': ['./'] + files, 'sha256': digests}
 
 if __name__ == '__main__':
+    check = len(sys.argv) > 1 and sys.argv[1] == '--check'
+    if not check:
+        pinned_shell(write=True)
     data = build()
     text = json.dumps(data, indent=1) + '\n'
     path = os.path.join(ROOT, 'files.json')
-    if len(sys.argv) > 1 and sys.argv[1] == '--check':
+    if check:
         cur = open(path).read() if os.path.exists(path) else ''
         if cur != text:
             print('files.json is out of date: run python3 build/release_manifest.py'); sys.exit(1)

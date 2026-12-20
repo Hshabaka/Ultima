@@ -105,14 +105,50 @@ with tempfile.TemporaryDirectory() as path:
     mod.ROOT = path
     root = pathlib.Path(path)
     (root / 'build').mkdir()
-    (root / 'build' / 'published-files.json').write_text('{"cache": []}')
-    (root / 'index.html').write_text('<title>Synthetic shell</title>')
+    (root / 'js').mkdir()
+    (root / 'js' / 'graph.js').write_text('// synthetic graph')
+    (root / 'build' / 'published-files.json').write_text('{"cache": ["js/graph.js"]}')
+    (root / 'index.html').write_text('<script src="js/registry.js" data-graph-integrity=""></script>')
+    mod.pinned_shell(write=True)
     (root / 'sw.js').write_text('// synthetic worker 1')
     first = mod.build()
     (root / 'sw.js').write_text('// synthetic worker 2')
     print(json.dumps([first, mod.build()]))
 `], { cwd: root, encoding: 'utf8' }));
   assert.notEqual(states[0].v, states[1].v);
-  assert.deepEqual(states[0].files, ['./']);
+  assert.deepEqual(states[0].files, ['./', 'js/graph.js']);
   assert.deepEqual(states[1].sha256, states[0].sha256);
+});
+
+test('C06: a Graph change updates the pin and release, and a stale shell is refused', () => {
+  const states = JSON.parse(execFileSync('python3', ['-c', `
+import importlib.util, json, pathlib, sys, tempfile
+sys.dont_write_bytecode = True
+spec = importlib.util.spec_from_file_location('files', 'build/release_manifest.py')
+mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod)
+with tempfile.TemporaryDirectory() as path:
+    mod.ROOT = path
+    root = pathlib.Path(path)
+    (root / 'build').mkdir()
+    (root / 'js').mkdir()
+    graph = root / 'js' / 'graph.js'
+    graph.write_text('// synthetic graph v1')
+    (root / 'build' / 'published-files.json').write_text('{"cache": ["js/graph.js"]}')
+    (root / 'index.html').write_text('<script src="js/registry.js" data-graph-integrity=""></script>')
+    (root / 'sw.js').write_text('// synthetic worker')
+    mod.pinned_shell(write=True)
+    first = mod.build()
+    graph.write_text('// synthetic graph v2')
+    error = None
+    try:
+        mod.build()
+    except ValueError as exc:
+        error = str(exc)
+    mod.pinned_shell(write=True)
+    print(json.dumps([error, first, mod.build()]))
+`], { cwd: root, encoding: 'utf8' }));
+  assert.match(states[0], /Graph version pin is stale/);
+  assert.notEqual(states[1].v, states[2].v);
+  assert.notEqual(states[1].sha256['./'], states[2].sha256['./']);
+  assert.notEqual(states[1].sha256['js/graph.js'], states[2].sha256['js/graph.js']);
 });
