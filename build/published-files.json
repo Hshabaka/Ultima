@@ -1,6 +1,9 @@
 {
   "cache": [
     "manifest.webmanifest",
+    "icons/ultima-192.png",
+    "icons/ultima-512.png",
+    "icons/ultima-maskable-512.png",
     "quiet-focus-network.css",
     "viewer.html",
     "css/app.css",
@@ -63,5 +66,5 @@
     "build/files.py": "build/files.py"
   },
   "max_file_bytes": 750000,
-  "max_total_bytes": 4000000
+  "max_total_bytes": 4350000
 }
