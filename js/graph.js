@@ -47,8 +47,7 @@
 
   /* One of each for the whole app: a render replaces them, so revisiting the page never stacks them up. */
   var liveWake = null, stopView = null;
-  /* Isolation is view-only state, kept across a re-render (e.g. the tasks filter) while its dot lasts. */
-  var isolatedKey = null, ZONE_H = 56;
+  var ZONE_H = 56;
   /* The dots isolation keeps for `key`: the dot itself, its parent chain up to Home, and all its
      descendants, plus the tags of kept pages and the far end of the seed's own reference links
      (with their chain to Home), so no kept line dangles. A tag seed keeps every page carrying it
@@ -100,7 +99,7 @@
   }
   document.addEventListener('visibilitychange', function () { if (!document.hidden && liveWake) liveWake(); });
 
-  async function build(mode) {
+  async function build(mode, origin) {
     var [tree, defs, recs, tabs] = await Promise.all([U.tree.load(), U.tags.list(), U.data.list(U.tags.TDIR),
       U.home && U.home.load ? U.home.load() : []]);
     var byTag = {}, tdata = {};
@@ -115,6 +114,15 @@
       U.tasksHub.buildFrom(tree, defs, tdata, tabs).forEach(function (t) {
         if (live[t.id] && (mode === 'none' || t.done)) hide[t.id] = 1;
       });
+    }
+    /* A contextual jump keeps its source branch addressable even if the saved Tasks
+       filter would hide that line or a parent. Recenter restores the saved filter. */
+    var pathPinned = false, sourcePath = new Set();
+    if (origin && origin.startsWith('p/')) {
+      for (var id = origin.slice(2); live[id] && !sourcePath.has(id); id = live[id].parent) {
+        sourcePath.add(id);
+        if (hide[id]) { delete hide[id]; pathPinned = true; }
+      }
     }
     /* The real parent, or null when the line is top level or its parent is hidden (no Parent line is drawn then). */
     function par(id) { var p = live[id].parent; return p && !hide[p] ? p : null; }
@@ -141,7 +149,7 @@
     Object.keys(live).forEach(function (id) {
       if (hide[id]) return;
       var n = live[id], pid = par(id);
-      if (kids[id] || U.outline.isRealPage(n)) need[id] = 1;
+      if (sourcePath.has(id) || kids[id] || U.outline.isRealPage(n)) need[id] = 1;
       if (n.t === 'ref' && n.ref && live[n.ref]) {
         if (pid) { refEdge('n' + pid, n.ref); need[pid] = 1; }
         else if (!orphan(id)) refEdge(topKey(n), n.ref);
@@ -164,7 +172,7 @@
     tabs.forEach(function (t) { add({ key: 'h/' + t.id, id: t.id, kind: 'tab', label: t.name, link: 'h/' + t.id }); });
     Object.keys(need).forEach(function (id) {
       var n = live[id];
-      add({ key: 'n' + id, id: id, kind: 'page', required: U.outline.isRealPage(n), label: n.title || 'Untitled', link: 'p/' + id });
+      add({ key: 'n' + id, id: id, kind: 'page', required: sourcePath.has(id) || U.outline.isRealPage(n), label: n.title || 'Untitled', link: 'p/' + id });
     });
     defs.forEach(function (d) { add({ key: 't' + d.id, id: d.id, kind: 'tag', label: '#' + d.name, color: d.color, link: 't/' + d.id }); });
     var edges = [];
@@ -177,7 +185,7 @@
     links.forEach(function (l) { edges.push({ a: idx[l[0]], b: idx[l[1]], type: 'link' }); });
     tagEdges.forEach(function (e) { edges.push({ a: idx['n' + e[0]], b: idx['t' + e[1]], type: 'tag' }); });
     edges.forEach(function (e) { nodes[e.a].deg++; nodes[e.b].deg++; });
-    if (nodes.length <= MAX) return { nodes: nodes, edges: edges };
+    if (nodes.length <= MAX) return { nodes: nodes, edges: edges, pathPinned: pathPinned };
     var keep = [], optional = [];
     nodes.forEach(function (n) { (n.required || n.kind === 'root' || n.kind === 'tab' ? keep : optional).push(n); });
     optional.sort(function (a, b) { return b.deg - a.deg; });
@@ -195,19 +203,18 @@
     tagEdges.forEach(function (e) { if (map['n' + e[0]] != null && map['t' + e[1]] != null) E.push({ a: map['n' + e[0]], b: map['t' + e[1]], type: 'tag' }); });
     nodes.forEach(function (n) { n.deg = 0; });
     E.forEach(function (e) { nodes[e.a].deg++; nodes[e.b].deg++; });
-    return { nodes: nodes, edges: E };
+    return { nodes: nodes, edges: E, pathPinned: pathPinned };
   }
 
   var restoreTaskFocus = false;
-  function render(box) {
+  function render(box, visit) {
     var refocusTasks = restoreTaskFocus; restoreTaskFocus = false;
     var wrap = el('div', null, 'gwrap');
     var bar = el('div', null, 'gbar');
     var show = relationMode(), chips = {}, repaint;
     /* Relation chips reuse the Tasks filter style but still toggle without opening a menu. */
-    [['parent', 'Parent', 'up'], ['link', 'Reference', 'url'], ['tag', 'Tags', 'tag']].forEach(function (p) {
+    [['parent', 'Parent'], ['link', 'Reference'], ['tag', 'Tags']].forEach(function (p) {
       var b = el('button', null, 'tkfbtn gchip' + (show[p[0]] ? ' on' : '')); b.type = 'button'; b.disabled = true; chips[p[0]] = b;
-      if (U.fields && U.fields.svg) b.appendChild(U.fields.svg(p[2]));
       b.appendChild(el('span', p[1], 'tkflab'));
       b.setAttribute('aria-label', p[1]); b.title = p[1];
       b.setAttribute('aria-pressed', String(show[p[0]]));
@@ -223,7 +230,6 @@
     var mode = taskMode();
     var tb = el('button', null, 'tkfbtn gchip gtask'); tb.type = 'button'; tb.disabled = true; tb.setAttribute('aria-haspopup', 'menu'); tb.setAttribute('aria-expanded', 'false');
     tb.setAttribute('aria-label', 'Tasks in the graph'); tb.title = 'Tasks in the graph';
-    if (U.fields && U.fields.svg) tb.appendChild(U.fields.svg('checkbox'));
     tb.appendChild(el('span', 'Tasks', 'tkflab'));
     if (U.fields && U.fields.svg) tb.appendChild(U.fields.svg('chevd', 'tkfchev'));
     /* The drop list is the shared pick list (plain rows, the current choice dotted), like the
@@ -284,6 +290,8 @@
     mark();
     var taskAnchor = el('div', null, 'tool-anchor');
     taskAnchor.appendChild(tb); taskAnchor.appendChild(menu); bar.appendChild(taskAnchor);
+    var source = el('div', null, 'graph-source');
+    source.hidden = true; source.setAttribute('aria-label', 'Filtered graph path');
     var cv = el('canvas', null, 'gcv');
     cv.tabIndex = 0;
     cv.setAttribute('role', 'application');
@@ -308,7 +316,7 @@
     } else {
       wrap.appendChild(bar);
     }
-    wrap.append(cv, zone, cap, live);
+    wrap.append(source, cv, zone, cap, live);
     box.appendChild(wrap);
     /* Give the route a paint before reading the local graph, including on large stores. */
     requestAnimationFrame(function () {
@@ -317,11 +325,16 @@
       setTimeout(async function () {
         if (!cv.isConnected) return;
         try {
-          var G = await build(mode);
+          var G = await build(mode, visit.origin);
           await new Promise(function (ready) { requestAnimationFrame(ready); });
           if (!cv.isConnected) return;
           cap.hidden = true;
-          repaint = mount(cv, G, show, closeMenu, zone, live);
+          if (!visit.initialized) {
+            visit.initialized = true;
+            var seed = G.nodes.find(function (n) { return n.link === visit.origin; });
+            visit.isolation = seed ? seed.key : null;
+          }
+          repaint = mount(cv, G, show, closeMenu, zone, live, source, visit);
           Object.keys(chips).forEach(function (key) { chips[key].disabled = false; });
           tb.disabled = false;
           if (refocusTasks && document.activeElement === document.body) tb.focus({ preventScroll: true });
@@ -336,7 +349,7 @@
     });
   }
 
-  function mount(cv, G, show, closeMenu, zone, live) {
+  function mount(cv, G, show, closeMenu, zone, live, source, visit) {
     var N = G.nodes, E = G.edges;
     var structural = new Set(E.filter(function (e) { return e.type === 'parent'; }).map(function (e) {
       return Math.min(e.a, e.b) + ':' + Math.max(e.a, e.b);
@@ -376,7 +389,26 @@
     /* Isolated dot indices, or null for the whole map. Hidden dots are not drawn, hit or moved. */
     var iso = null;
     function visible(i) { return !iso || iso.has(i); }
-    cv.setAttribute('aria-label', 'Graph, ' + N.length + ' nodes. Double-click or double-tap empty space to recenter. Arrow keys move between nodes, bracket keys cycle through all nodes, Enter opens the selected node, plus and minus zoom, 0 recenters.');
+    function labelCanvas() {
+      cv.setAttribute('aria-label', 'Graph, ' + (iso ? iso.size : N.length) + ' nodes. Double-click or double-tap empty space to recenter. Arrow keys move between nodes, bracket keys cycle through all nodes, Enter opens the selected node, plus and minus zoom, 0 recenters.');
+    }
+    labelCanvas();
+    var parents = new Map(E.filter(function (e) { return e.type === 'parent'; }).map(function (e) { return [e.a, e.b]; }));
+    function showPath(seed) {
+      source.replaceChildren();
+      source.hidden = seed === undefined;
+      if (source.hidden) return;
+      var path = [], seen = new Set();
+      for (var i = seed; i !== undefined && !seen.has(i); i = parents.get(i)) {
+        seen.add(i); path.unshift(N[i].label);
+      }
+      if (N[seed].kind === 'tag') path.unshift('Home', 'Tags');
+      source.appendChild(el('span', 'Filtered:', 'graph-source-caption'));
+      path.forEach(function (segment, index) {
+        if (index) source.appendChild(el('span', '›', 'graph-source-sep'));
+        source.appendChild(el('bdi', segment, 'graph-source-segment'));
+      });
+    }
     /* Keyboard selection: index into N, or -1. Highlight reuses the hover focus. */
     var kb = -1, cvFocused = false;
     function firstVisible() { for (var i = 0; i < N.length; i++) if (visible(i)) return i; return -1; }
@@ -406,26 +438,32 @@
     function fitView() { var t = fitTarget(); viewTo(t.k, t.px, t.py, t.cx, t.cy); }
     function applyIsolation(key, animate) {
       var set = isolationSet(N, E, key);
-      if (!set.keys.length) { iso = null; isolatedKey = null; return; }
+      if (!set.keys.length) { iso = null; visit.isolation = null; return; }
       var byKey = {}; N.forEach(function (n, i) { byKey[n.key] = i; });
       iso = new Set(set.keys.map(function (k) { return byKey[k]; }));
-      isolatedKey = key;
+      visit.isolation = key;
+      showPath(byKey[key]); labelCanvas();
       if (kb >= 0 && !visible(kb)) kb = byKey[key];
       setFocus(null); alpha = Math.max(alpha, 0.35);
       if (reducedMotion()) settle();
       if (cvFocused && kb >= 0) { setFocus(N[kb]); announce(); }
-      if (animate) fitView();
+      if (animate) { size(); fitView(); }
       wake();
     }
     function clearIsolation() {
-      iso = null; isolatedKey = null;
+      iso = null; visit.isolation = null; visit.origin = null;
+      if (G.pathPinned) { U.refresh(); return; }
+      showPath(); labelCanvas(); size();
       setFocus(null); alpha = Math.max(alpha, 0.35);
       if (reducedMotion()) settle();
       if (cvFocused && kb >= 0) { setFocus(N[kb]); announce(); }
       fitView(); wake();
     }
-    function recenter() { if (iso) clearIsolation(); else fitView(); }
-    if (isolatedKey) applyIsolation(isolatedKey, false);
+    function recenter() {
+      vel.x = 0; vel.y = 0; coast = null;
+      if (iso) clearIsolation(); else fitView();
+    }
+    if (visit.isolation) applyIsolation(visit.isolation, false);
 
     function size() {
       var r = cv.getBoundingClientRect(), w = Math.max(1, r.width), h = Math.max(1, r.height);
@@ -730,14 +768,16 @@
       if (n) kb = N.indexOf(n);
       setFocus(n);
       drag = { pointer: ev.pointerId, node: n, x: p.x, y: p.y, vx: view.x, vy: view.y, lx: p.x, ly: p.y,
-        threshold: ev.pointerType === 'mouse' ? 1 : 4, sx: 0, sy: 0, sample: ev.timeStamp,
+        threshold: n ? (ev.pointerType === 'mouse' ? 1 : 4) : (ev.pointerType === 'mouse' ? 4 : 10),
+        sx: 0, sy: 0, sample: ev.timeStamp,
         lastMove: -Infinity, moved: false, px: p.x, py: p.y, ox: n ? n.x - w.x : 0, oy: n ? n.y - w.y : 0,
         tx: n ? n.x : 0, ty: n ? n.y : 0 };
       wake();   /* answer the grab at once, even if the loop had gone to sleep */
     });
     function moveDrag(p, stamp, isRelease) {
       drag.px = p.x; drag.py = p.y;
-      if (!drag.moved && Math.abs(p.x - drag.x) + Math.abs(p.y - drag.y) <= drag.threshold) return;
+      var dx0 = p.x - drag.x, dy0 = p.y - drag.y;
+      if (!drag.moved && (drag.node ? Math.abs(dx0) + Math.abs(dy0) : Math.hypot(dx0, dy0)) <= drag.threshold) return;
       drag.moved = true;
       if (drag.node) {
         var w = world(p);

@@ -110,7 +110,7 @@
     var p = U.fields.pickDate(def0, vals, node);
     if (!p) return null;
     var txt = p.rep ? U.fields.dateTimeText(p.eff + (p.time ? 'T' + p.time : '')) : U.fields.dateTimeText(p.v);
-    return el('span', txt, cls + (p.state ? ' d-' + p.state : ''));
+    return el('span', txt, cls + ' tag-date-meta' + (p.state ? ' d-' + p.state : ''));
   }
 
   /* ============ The list ============ */
@@ -473,7 +473,7 @@
           if (l.f.type === 'url') r.appendChild(U.fields.link(it.vals[l.f.id]));
           else {
             var pk2 = l.f.type === 'date' ? U.fields.pickDate(def0, it.vals, it.node) : null, st2 = pk2 && pk2.f.id === l.f.id ? pk2.state : '';
-            var val = el('span', l.t, 'cl2' + (st2 ? ' d-' + st2 : '')); val.dir = 'auto'; r.appendChild(val);
+            var val = el('span', l.t, 'cl2' + (l.f.type === 'date' ? ' tag-date-meta' : '') + (st2 ? ' d-' + st2 : '')); val.dir = 'auto'; r.appendChild(val);
           }
           c.appendChild(r);
         });

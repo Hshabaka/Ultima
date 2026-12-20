@@ -87,10 +87,11 @@
     return out;
   };
 
-  var afterSwap = null;
-  U.go = function (id, reveal) {
+  var afterSwap = null, pendingGraphOrigin = null, graphVisit = null;
+  U.go = function (id, reveal, options) {
     var hash = id === 'home' ? '' : '#/' + id;
     if (hash === location.hash) { if (reveal) reveal(); return; }
+    pendingGraphOrigin = id === 'graph' && options && options.graphOrigin || null;
     if (reveal) afterSwap = reveal; // Keep the dial backdrop until the new content is in place.
     location.hash = hash;
   };
@@ -120,10 +121,14 @@
     U.current = id;
     var seq = ++U._renderSeq;
     var signedIn = U.session.signedIn();
+    if (id !== 'graph' || !signedIn) graphVisit = null;
+    else if (!graphVisit) graphVisit = { origin: pendingGraphOrigin, isolation: null, initialized: false };
+    pendingGraphOrigin = null;
     if (previous === 'tasks' && (id !== 'tasks' || !signedIn) && U.tasksHub) U.tasksHub.leave();
     function retireConnectedOutline() { if (U.outline) U.outline.retireConnected(); }
     document.title = id === 'home' || !signedIn ? 'Ultima' : (v ? 'Ultima \u00b7 ' + v.title : 'Ultima');
     if (!signedIn) {
+      if (U.itemHeader) U.itemHeader(null);
       retireConnectedOutline();
       box.textContent = '';
       /* The cleared view no longer backs the add bar: free it and hide it, or it floats over the sign-in card */
@@ -170,12 +175,13 @@
          the latest render, so two quick renders (address change + refresh) never double the page. */
       /* Free a bar parked by the previous view before its box is cleared; the new view re-parks it if it wants it. */
       if (U.outline && U.outline.addbar) U.outline.addbar.unpark();
-      var host = document.createElement('div');
+      var host = document.createElement('div'), itemHeader = null;
       var swap = function () {
         if (seq !== U._renderSeq) return;
         retireConnectedOutline();
         box.textContent = '';
         while (host.firstChild) box.appendChild(host.firstChild);
+        if (U.itemHeader) U.itemHeader(itemHeader);
         if (afterSwap) box.classList.remove('vfade');
         if (U._fade && !afterSwap) { box.classList.remove('vfade'); void box.offsetWidth; box.classList.add('vfade'); }   /* a short fade when the page changes, not on a redraw (class kept apart from .vin, the value-input style) */
         /* Selection can survive a refresh on this route; its new host was detached during draw. */
@@ -190,6 +196,7 @@
       };
       var fail = function () {
         if (seq !== U._renderSeq) return;
+        if (U.itemHeader) U.itemHeader(null);
         retireConnectedOutline();
         box.textContent = '';
         box.appendChild(el('p', 'This page could not load.', 'gate'));
@@ -197,12 +204,13 @@
         finishSwap();
       };
       var r;
-      if (page) { if (U.page && U.page.render) r = U.page.render(host, { id: page, seq: seq }); }
+      if (page) { if (U.page && U.page.render) r = U.page.render(host, { id: page, seq: seq, setHeader: function (next) { itemHeader = next; } }); }
       else if (tag) r = renderTagPage(host, { id: tag, seq: seq });
       else if (htab) { if (U.home && U.home.renderTab) r = U.home.renderTab(host, { id: htab, seq: seq }); }
-      else r = v.render(host, { id: id, seq: seq });
+      else r = v.render(host, { id: id, seq: seq, graphVisit: id === 'graph' ? graphVisit : null });
       if (r && typeof r.then === 'function') r.then(swap, fail); else swap();
     } catch (e) {
+      if (U.itemHeader) U.itemHeader(null);
       retireConnectedOutline();
       box.textContent = '';
       box.appendChild(el('p', 'This page could not load.', 'gate'));
@@ -260,7 +268,7 @@
     return graphLoad;
   }
   U.register({ id: 'graph', title: 'Graph', parent: 'home', render: function (box, ctx) {
-    if (U.graphRender) return U.graphRender(box);
+    if (U.graphRender) return U.graphRender(box, ctx.graphVisit);
     /* Swap in an explicit loading state immediately so the Home dial releases
        its backdrop even when fetching the optional module takes a while. */
     var card = el('div', null, 'gate'), text = el('p', 'Loading Graph…');
@@ -278,7 +286,7 @@
     loadGraph().then(function (render) {
       if (!active()) return;
       var ready = document.createDocumentFragment();
-      render(ready);
+      render(ready, ctx.graphVisit);
       card.replaceWith(ready);
     }).catch(failed);
   } });

@@ -135,7 +135,7 @@
       })(null, '');
       /* With nothing typed the list is the real page tree: indent per level, chevrons to open and close.
          Blocked pages and the page being moved (with everything under them) are not shown. */
-      var openIds = {}, total = 0;
+      var openIds = {}, total = 0, pickerObserver, treeRoot, treeRows;
       function kidsOf(parent, tabId) {
         return tree.children(parent).filter(function (n) {
           return !(opts.block && opts.block.indexOf(n.id) >= 0) && (opts.groupsOnly || n.id !== excludeId) &&
@@ -156,7 +156,8 @@
         var canPick = id !== excludeId && (!opts.groupsOnly || !isHome);
         if (canPick) { b.setAttribute('role', 'button'); b.tabIndex = 0; }
         b.dataset.depth = String(depth);
-        b.classList.add('d' + Math.min(depth, 8));
+        b.style.setProperty('--pkdepth', String(Math.min(depth, 8)));
+        b.classList.toggle('pkchild', depth > (tabbed || !opts.home ? 0 : 1));
         var ch = el('button', null, 'pkchev' + (hasKids ? '' : ' none'));
         ch.type = 'button';
         ch.setAttribute('aria-label', hasKids ? (openIds[id] ? 'Collapse' : 'Expand') : '');
@@ -181,21 +182,40 @@
         kidsOf(parent, tabId).forEach(function (n) {
           var kids = kidsOf(n.id);
           if (n.id === excludeId && !kids.length) return;
-          list.appendChild(treeRow(n.id, n.title || 'Untitled', depth, false, kids.length > 0));
+          var row = treeRow(n.id, n.title || 'Untitled', depth, false, kids.length > 0);
+          if (!treeRows.has(parent)) treeRows.set(parent, []);
+          treeRows.get(parent).push(row);
+          row.pageId = n.id;
+          treeRoot.appendChild(row);
           if (kids.length && openIds[n.id]) addPages(n.id, depth + 1);
         });
       }
       function drawTree() {
-        if (tabbed) {
-          addPages(null, 0, activeTab);
-          if (!list.firstChild) list.appendChild(el('p', 'No pages in this tab.', 'ptext'));
-        } else {
-          if (opts.home) list.appendChild(treeRow('__home', 'Home', 0, true, false));
+        treeRoot = el('div', null, 'picktree-root'); treeRows = new Map();
+        if (tabbed) addPages(null, 0, activeTab);
+        else {
+          if (opts.home) treeRoot.appendChild(treeRow('__home', 'Home', 0, true, false));
           addPages(null, opts.home ? 1 : 0);
         }
-        if (!list.firstChild) list.appendChild(el('p', 'No pages found.', 'ptext'));
+        if (!treeRoot.firstChild) {
+          list.appendChild(el('p', tabbed ? 'No pages in this tab.' : 'No pages found.', 'ptext'));
+          return;
+        }
+        list.appendChild(treeRoot);
+        var current = treeRoot, rows = treeRows;
+        function drawLines() {
+          drawThreads(current, {
+            rows: current.querySelectorAll('.pktree'), roots: rows.get(null) || [],
+            dot: function (row) { return row.querySelector('.pkdot'); },
+            children: function (row) { return rows.get(row.pageId) || []; },
+            rootSpine: true
+          });
+        }
+        if (window.ResizeObserver) { pickerObserver = new ResizeObserver(drawLines); pickerObserver.observe(current); }
+        else requestAnimationFrame(drawLines);
       }
       function draw() {
+        if (pickerObserver) { pickerObserver.disconnect(); pickerObserver = null; }
         list.textContent = '';
         var t = q.value.trim().toLowerCase(), n = 0;
         if (!t) { list.classList.add('tree'); drawTree(); return; }
@@ -256,7 +276,7 @@
         selectTab(0);
       } else draw();
       q.addEventListener('input', function () { list.scrollTop = 0; draw(); });
-      U.modal.open(moveRoot ? 'Move to' : 'Choose a page', body, { cls: opts.selectPick ? 'pick selectpick movepick' : 'pick', onClose: function () { finish(null); } });
+      U.modal.open(moveRoot ? 'Move to' : 'Choose a page', body, { cls: opts.selectPick ? 'pick selectpick movepick' : 'pick', onClose: function () { if (pickerObserver) pickerObserver.disconnect(); finish(null); } });
       if (!opts.nofocus && !matchMedia('(pointer: coarse)').matches) q.focus();
     });
   }
@@ -1441,23 +1461,22 @@
     if (U.select && U.select.place) U.select.place();   /* keep the inline select bar under its line */
   };
 
-  /* Thin connectors: one line leaves the bottom centre of the parent's bullet, and each child gets a rounded
-     branch with an arrowhead that ends at the left side of the child's bullet. Colour = the parent's bullet colour. */
+  /* The Outline and the page pickers share the same thin branch geometry. */
   P.connect = function () {
     if (!this.wrap || !this.wrap.isConnected) return;
     this._cs = this.wrap.offsetWidth + 'x' + this.wrap.offsetHeight;
     connectRows(this.wrap);
   };
 
-  // Night draws a presentation-only thread. Tasks still uses the legacy arrows.
+  // Tasks retains its own row connectors. The thread layer never takes pointer input.
   var threadSeq = 0;
-  function nightThread(wrap, svg, center) {
+  function threadLayer(svg, center, group) {
     var ns = svg.namespaceURI, defs = document.createElementNS(ns, 'defs');
     var id = 'outline-thread-' + (++threadSeq) + '-', i = 0;
     svg.classList.add('reference-thread');
     svg.appendChild(defs);
     function point(item) {
-      var b = item.querySelector(':scope > .oline > .bul');
+      var b = group.dot(item);
       return b && b.getClientRects().length ? center(b) : null;
     }
     function draw(kind, d, a, b, color, start, middle, end) {
@@ -1479,18 +1498,18 @@
       path.setAttribute('stroke', 'url(#' + key + ')');
       svg.appendChild(path);
     }
-    var roots = Array.from(wrap.querySelectorAll(':scope > .oitem'), point).filter(Boolean);
+    var roots = group.rootSpine ? Array.from(group.roots, point).filter(Boolean) : [];
     if (roots.length > 1) {
       var a = roots[0], z = roots[roots.length - 1];
-      draw('thread-spine', 'M' + a.x + ' ' + a.y + 'V' + z.y, a, z, '#7784ac', .41, .21, .34);
+      draw('thread-spine', 'M' + a.x + ' ' + a.y + 'V' + z.y, a, z, 'var(--outline-spine)', .41, .21, .34);
     }
-    wrap.querySelectorAll('.oitem').forEach(function (item) {
+    group.rows.forEach(function (item) {
       var a = point(item);
       if (!a) return;
-      var kids = Array.from(item.querySelectorAll(':scope > .ochildren > .oitem'), point).filter(Boolean);
+      var kids = Array.from(group.children(item), point).filter(Boolean);
       if (!kids.length) return;
       var b = kids[0], z = kids[kids.length - 1];
-      var color = item.querySelector(':scope > .oline > .bul').style.getPropertyValue('--c').trim() || '#9aa0a6';
+      var color = group.dot(item).style.getPropertyValue('--c').trim() || 'var(--muted)';
       var start = { x: a.x, y: a.y + 3.4 }, dir = Math.sign(b.x - a.x);
       var r = Math.max(0, Math.min(13, Math.abs(b.x - a.x) * .59, (b.y - start.y) * .63));
       var d = 'M' + a.x + ' ' + start.y + 'V' + (b.y - r) + 'C' + a.x + ' ' + (b.y - r * .39) + ' ' +
@@ -1500,28 +1519,36 @@
     });
     return i > 0;
   }
-  var nightLines = document.documentElement.dataset.theme === 'night';
-  new MutationObserver(function () {
-    var next = document.documentElement.dataset.theme === 'night';
-    if (next === nightLines) return;
-    nightLines = next;
-    document.querySelectorAll('#view .outline').forEach(connectRows);
-  }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-
-  function connectRows(wrap) {
-    if (!wrap || !wrap.isConnected) return;
-    var NS = 'http://www.w3.org/2000/svg', old = wrap.querySelector(':scope > svg.conn');
+  function connectorCanvas(wrap) {
+    var old = wrap.querySelector(':scope > svg.conn');
     if (old) old.remove();
-    var svg = document.createElementNS(NS, 'svg');
+    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('class', 'conn');
     svg.setAttribute('aria-hidden', 'true');
-    var w0 = wrap.getBoundingClientRect(), any = false;
-    var Z = Zf();
-    function ctr(b) { var r = b.getBoundingClientRect(); return { x: (r.left + r.width / 2 - w0.left) / Z, y: (r.top + r.height / 2 - w0.top) / Z }; }
-    if (wrap.classList.contains('outline') && document.documentElement.dataset.theme === 'night') {
-      if (nightThread(wrap, svg, ctr)) wrap.insertBefore(svg, wrap.firstChild);
+    var w0 = wrap.getBoundingClientRect(), zoom = Zf();
+    function center(dot) {
+      var rect = dot.getBoundingClientRect();
+      return { x: (rect.left + rect.width / 2 - w0.left) / zoom, y: (rect.top + rect.height / 2 - w0.top) / zoom };
+    }
+    return { svg: svg, center: center };
+  }
+  function drawThreads(wrap, group) {
+    if (!wrap.isConnected) return;
+    var layer = connectorCanvas(wrap);
+    if (threadLayer(layer.svg, layer.center, group)) wrap.prepend(layer.svg);
+  }
+  function connectRows(wrap) {
+    if (!wrap || !wrap.isConnected) return;
+    if (wrap.classList.contains('outline')) {
+      drawThreads(wrap, {
+        rows: wrap.querySelectorAll('.oitem'), roots: wrap.querySelectorAll(':scope > .oitem'),
+        dot: function (row) { return row.querySelector(':scope > .oline > .bul'); },
+        children: function (row) { return row.querySelectorAll(':scope > .ochildren > .oitem'); },
+        rootSpine: true
+      });
       return;
     }
+    var layer = connectorCanvas(wrap), svg = layer.svg, ctr = layer.center, any = false;
     Array.prototype.forEach.call(wrap.querySelectorAll('.oitem'), function (it) {
       var box = it.querySelector(':scope > .ochildren');
       if (!box) return;
@@ -1540,7 +1567,7 @@
       });
       if (!last) return;
       d = 'M' + P0.x + ' ' + y0 + 'L' + P0.x + ' ' + last.y + d;
-      var path = document.createElementNS(NS, 'path');
+      var path = document.createElementNS(svg.namespaceURI, 'path');
       path.setAttribute('d', d);
       path.setAttribute('stroke', color.trim());
       svg.appendChild(path);
@@ -1760,6 +1787,7 @@
             }
             var tcls = 'tv';
             if (r.type === 'date') {
+              tcls += ' item-date';
               var tvv = (me.tdata[n.id] && me.tdata[n.id].values[r.tag]) || {};
               var trem = tvv[U.fields.remKey(r.def)] === 'at', trep = tvv[U.fields.repKey(r.def)] || '';
               /* overdue red wins for the date text, like the item page */
@@ -3082,7 +3110,7 @@
     }
     var ctl = U.page.editor(row.def, row.value, n.id, function (val) { return set({ [row.def.id]: val }); },
       function () { me.redrawRow(n.id); }, { vals: tv, done: dn, hasDate: !!td && td.fields.some(function (g) { return g.type === 'date'; }), setDate: date });
-    if (ctl) v.appendChild(ctl);
+    if (ctl) { if (row.type === 'date') ctl.classList.add('item-date'); v.appendChild(ctl); }
     r.appendChild(v);
     return r;
   };
@@ -3274,7 +3302,7 @@
     } else {
       var inp = el('input');
       inp.type = f.type === 'date' ? 'date' : f.type === 'number' ? 'number' : 'text';
-      inp.className = 'fv';
+      inp.className = 'fv' + (f.type === 'date' ? ' item-date' : '');
       inp.value = f.value == null ? '' : f.value;
       inp.placeholder = f.type === 'url' ? 'https://' : 'Empty';
       inp.setAttribute('aria-label', 'Field value');
