@@ -1,6 +1,6 @@
 /* Ultima item page: the screen a bullet opens (#/p/<id>).
-   A page is a tree node. Top: the title with a small round back button on its right, then the tags
-   as chips. Then every field of its tags (filled or empty, all editable) and the fields typed on its line.
+   A page is a tree node. Its editable title, tags and actions live in the shared header.
+   The body begins with the editable fields drawer, then its outline.
    Under ITEMS: the lines inside the page, the same outline as Home (outline.js).
    Field editors include page links and tag attachments. */
 (function () {
@@ -12,7 +12,6 @@
     var c = /^#[0-9a-f]{6}$/i.test(color || '') ? color : '#9aa0a6';
     node.style.setProperty('--c', c);
     node.style.setProperty('--cb', c + '22');
-    node.style.setProperty('--tintc', c);
   }
 
   function fileEditor(f, value, onSet, redraw, attachFile) {
@@ -384,22 +383,19 @@
         return { fl: latest.fl.map(function (f) { return f.id === id ? Object.assign({}, f, { value: value }) : f; }) };
       }); }, retryPending);
     }
-    /* Title band with the soft tint of the first tag (gray with no tag) */
-    var band = el('div', null, 'tintband');
-    setColor(band, defs.length ? defs[0].color : '#9aa0a6');
-    var tin = el('div', null, 'tintin');
-    var trow = el('div', null, 'ititlerow');
-    var title = el('textarea', null, 'ptitle');
-    title.rows = 1;
+    /* The path owns the single editable title. Item actions are mounted with this route. */
+    var header = el('div', null, 'item-tools');
+    var actions = el('div', null, 'item-actions');
+    var title = el('input', null, 'ptitle pseg pcur');
+    title.type = 'text';
     title.value = node.title;
     title.placeholder = 'Untitled';
     title.setAttribute('aria-label', 'Page title');
+    title.setAttribute('aria-current', 'page');
     title.dir = 'auto';
-    var grow = el('div', null, 'agrow titlegrow');
-    grow.setAttribute('data-v', node.title + ' ');
     var taskTags = defs.filter(function (d) { return d.task; }).map(function (d) { return d.id; });
     if (taskTags.length) {
-      /* a Task page: the checkbox sits in front of the title */
+      /* Only task pages have a completion control. */
       var cbx = el('button', null, 'cbx' + (node.cb === 2 ? ' on' : ''));
       cbx.type = 'button';
       cbx.setAttribute('role', 'checkbox');
@@ -421,9 +417,8 @@
         } else if (U.alerts) U.alerts.refresh();
         if (cbx.isConnected) redraw();
       });
-      trow.appendChild(cbx);
+      actions.appendChild(cbx);
     }
-    title.addEventListener('input', function () { grow.setAttribute('data-v', title.value + ' '); });
     title.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); title.blur(); } });
     var titleState = {};
     title.addEventListener('change', function () {
@@ -432,27 +427,24 @@
         node.title = saved;
         if (title.value.replace(/\n/g, ' ').trim() !== pending) return;
         title.value = saved;
-        grow.setAttribute('data-v', saved + ' ');
       }, function () { return title.isConnected; }, {
         owner: recoveryContext.owner, session: recoveryContext.session, item: true,
         redact: function (pending, accountChanged) {
           if (!accountChanged && title.value.replace(/\n/g, ' ').trim() !== pending) return;
           title.value = node.title;
-          grow.setAttribute('data-v', node.title + ' ');
         }
       });
     });
-    grow.appendChild(title);
-    trow.appendChild(grow);
+    var recording = null;
     if (node.a || (U.record && U.record.recording() === node.id)) {
-      /* the page's own voice record: in the title row, next to the title */
+      /* Keep recording playback in the body; it is not a route action. */
       var timer = null;
       var rec = U.outline.recRow({
         save: function () { return patchPage({ a: structuredClone(node.a) }); },
         draw: function () { if (!timer) timer = setTimeout(function () { timer = null; redraw(); }, 250); }
       }, node);
       rec.classList.add('phrec');
-      trow.appendChild(rec);
+      recording = rec;
     }
     var back = el('button', null, 'backbtn');
     back.type = 'button';
@@ -464,7 +456,7 @@
       var st = history.state;
       if (st && st.u && st.n > 0) history.back(); else U.go(node.parent ? 'p/' + node.parent : 'home');
     });
-    trow.appendChild(back);
+    actions.appendChild(back);
     var del = el('button', null, 'backbtn delpage');
     del.type = 'button';
     del.title = 'Delete page';
@@ -498,12 +490,10 @@
         if (stillHere() && e.kind === 'trash-stale') redraw();
       }
     });
-    trow.appendChild(del);
-    tin.appendChild(trow);
-    var fwrap = el('div', null, 'fsec');
-    tin.appendChild(fwrap);
+    actions.appendChild(del);
 
     /* Tag chips */
+    var tagTools = el('div', null, 'item-tags');
     var chips = el('div', null, 'pchiprow');
     defs.forEach(function (d) {
       var c = el('span', null, 'chip');
@@ -533,6 +523,7 @@
       c.addEventListener('click', function () { c.classList.toggle('open'); });
       chips.appendChild(c);
     });
+    if (chips.firstChild) tagTools.appendChild(chips);
     var allTags = await U.tags.list();
     var missing = allTags.filter(function (d) { return data.tags.indexOf(d.id) < 0; });
     if (missing.length) {
@@ -562,11 +553,10 @@
         });
         U.modal.open('Add tag', body);
       });
-      chips.appendChild(at);
+      tagTools.appendChild(at);
     }
-    tin.appendChild(chips);
-    band.appendChild(tin);
-    box.appendChild(band);
+    if (tagTools.firstChild) header.appendChild(tagTools);
+    header.appendChild(actions);
 
     var wrap = el('div', null, 'ipbody');
     var fields = el('div', null, 'fields');
@@ -738,16 +728,17 @@
         });
       };
       fbtn.addEventListener('click', function () { setOpen(!open); });
-      trow.insertBefore(fbtn, del);
-      fwrap.appendChild(shade);
-      fwrap.classList.add('has');
+      actions.insertBefore(fbtn, del);
+      wrap.appendChild(shade);
     }
 
+    if (recording) wrap.appendChild(recording);
     wrap.appendChild(el('div', 'Sub Pages', 'plabel'));
     var olbox = el('div', null, 'pitems');
     wrap.appendChild(olbox);
     box.appendChild(wrap);
     await U.outline.mount(olbox, node.id, null, ctx.seq);
+    ctx.setHeader({ route: 'p/' + node.id, title: title, tools: header, tint: defs.length ? defs[0].color : null });
   }
 
   U.page = { render: render, editor: editor };

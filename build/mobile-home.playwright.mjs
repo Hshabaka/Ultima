@@ -77,15 +77,15 @@ async function reviewChanges() {
   }
   const d = desktop.page, p = phone.page;
   await seed(d, tabs);
-  // The Tags name stays in the header; real tag cards and their controls remain available.
+  // The Tags name stays in the header; real tag rows and their controls remain available.
   await d.goto(new URL('#/tags', base).href);
-  await d.locator('.tag-grid').waitFor();
+  await d.locator('.tag-list').waitFor();
   assert.equal(await d.locator('#pathbox [aria-current=page]').innerText(), 'Tags');
   assert.equal(await d.locator('.tagshome h1').count(), 0);
-  assert.deepEqual((await d.locator('.tag-grid .hname').allTextContents()).sort(), ['Personal','Tasks']);
+  assert.deepEqual((await d.locator('.tag-list .hname').allTextContents()).sort(), ['Personal','Tasks']);
   assert(await d.getByRole('button', { name:'New tag' }).isVisible());
   await shots(d, 'review-01-tags-desktop');
-  await d.locator('.tag-grid .hrow').filter({ hasText:'Personal' }).click();
+  await d.locator('.tag-list .hrow').filter({ hasText:'Personal' }).click();
   await d.waitForURL('**/#/t/*');
   await d.goto(base.href);
   const choose = page => page.locator('.home-composer .abgo');
@@ -295,12 +295,12 @@ async function mobile(width, zoom, height) {
     });
     await p.goto(new URL('#/p/project-demo', base).href);
     await p.locator('.ptitle').waitFor();
-    await activePath.filter({ hasText: 'Project notes' }).waitFor();
-    assert.equal(await activePath.getAttribute('href'), '#/p/project-demo');
+    assert.equal(await p.locator('#pathbox .ptitle').inputValue(), 'Project notes');
+    assert.equal(new URL(p.url()).hash, '#/p/project-demo');
     await p.locator('#pathbox').getByRole('link', { name: 'Home', exact: true }).tap();
     await p.waitForURL(u => !u.hash);
     await p.goBack();
-    await activePath.filter({ hasText: 'Project notes' }).waitFor();
+    await p.waitForFunction(()=>document.querySelector('#pathbox .ptitle')?.value==='Project notes');
     await assertDock(resting);
     for (const [theme, bg, paper] of [['dark', '#151719', '#1d2023'], ['oled', '#000', '#060707']]) {
       await p.locator('#signin').tap();

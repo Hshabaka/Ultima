@@ -8,7 +8,19 @@
   var U = window.Ultima, el = U.el;
   var box = document.getElementById('pathbox');
   if (!box) return;
-  var open = false, shownKey = '';
+  var open = false, shownKey = '', item = null;
+  var header = document.getElementById('hbar'), right = document.getElementById('hright');
+  U.itemHeader = function (next) {
+    if (!item && !next) return;
+    if (item) { item.tools.remove(); item.title.remove(); }
+    item = next;
+    if (next) header.insertBefore(next.tools, right);
+    if (next && /^#[0-9a-f]{6}$/i.test(next.tint || '')) {
+      document.body.style.setProperty('--item-tint', next.tint);
+    } else document.body.style.removeProperty('--item-tint');
+    document.body.classList.toggle('item-open', !!next);
+    update();
+  };
   /* On the Search page the path is the search box alone - no Home part before it.
      It is one input kept for the whole session, so a redraw of the path never loses what was typed. */
   var sin = el('input', null, 'pseg pcur psearch');
@@ -58,6 +70,7 @@
 
   function draw(list) {
     if (U.current === 'search' && sin.parentNode === box) return;   /* keep the focused box as it is */
+    if (item && item.route === U.current && document.activeElement === item.title && item.title.parentNode === box) return;
     box.textContent = '';
     var folded = list.length > 3 && !open;
     box.classList.toggle('open', list.length > 3 && open);
@@ -72,6 +85,8 @@
         b.addEventListener('click', function () { open = true; draw(list); box.scrollLeft = box.scrollWidth; });
       } else if (current && U.current === 'search') {
         b = sin;
+      } else if (current && item && item.route === U.current) {
+        b = item.title;
       } else {
         b = el(p.go ? 'a' : 'span', p.t, current ? 'pseg pcur' : 'pseg');
         b.dir = 'auto';

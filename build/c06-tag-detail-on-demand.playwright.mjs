@@ -18,7 +18,7 @@ const metrics=p=>p.evaluate(()=>{
  return {requests:js.length+1,encoded:js.reduce((a,e)=>a+e.encodedBodySize,n.encodedBodySize),decoded:js.reduce((a,e)=>a+e.decodedBodySize,n.decodedBodySize),detail:js.some(x=>x.name.endsWith('/js/tagpage.js')),graph:js.some(x=>x.name.endsWith('/js/graph.js'))};
 });
 const enter=(p,href=base)=>p.goto(new URL('#/tags',href).href);
-const pick=p=>p.locator('.tag-grid button').filter({hasText:'Sample tag'}).click();
+const pick=p=>p.locator('.tag-list button').filter({hasText:'Sample tag'}).click();
 try {
  for(const signed of [false,true]){
   const sample=[];

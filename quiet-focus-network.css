@@ -20,12 +20,20 @@ body { font-family:system-ui,-apple-system,"Segoe UI",sans-serif; }
 #hbar #pathbox:not(:has(.psearch)) {background:transparent;border:0;box-shadow:none;padding-inline:0;}
 #hbar #bellbtn {background:none;border-color:transparent;}
 #hbar #bellbtn:hover {background:var(--hov);}
-/* Full-bleed User art stays inside the existing state ring and overlays. */
-#hbar #signin {
-  --user-art:url('icons/ultima-192.png');
-  background:var(--user-art) center / 108% 108% no-repeat padding-box var(--paper);
+/* The Account glyph is smaller than its full button target. App artwork is external chrome only. */
+#hbar #signin {--account-face-size:29px;--account-frame:var(--red);background:transparent;border-color:transparent;box-shadow:none;}
+#hbar #signin.on {--account-frame:var(--ring);}
+#hbar #signin:is(.sync,.od-timed) {--account-frame:transparent;}
+#hbar #signin .account-face {
+ position:absolute;inset-block-start:50%;left:50%;width:var(--account-face-size);height:var(--account-face-size);transform:translate(-50%,-50%);
+ pointer-events:none;display:grid;place-items:center;border-radius:50%;border:1px solid var(--account-frame);background:var(--paper);
 }
-#hbar #signin .ultima-account-mark {opacity:0;}
+#hbar #signin .ultima-account-mark {width:17px;height:17px;color:var(--qf-ring);}
+:root[data-theme=night] #hbar #signin .ultima-account-mark {color:var(--night-violet);}
+#hbar #hright #signin :is(#spin,#od-clock-ring) {
+ inset:auto;top:50%;left:50%;width:calc(var(--account-face-size) + 3px);height:calc(var(--account-face-size) + 3px);transform:translate(-50%,-50%);
+}
+#hbar #hright #signin.od-warning.sync #od-clock-ring {transform:translate(-50%,-50%) scale(.79);}
 #hbar #pathbox:not(:has(.psearch)) .pseg:first-child {padding-inline-start:2px;}
 /* High in-app zoom can leave the tool headers less effective width than a mobile media query reports. */
 @container hb (max-width:270px) {
@@ -46,8 +54,10 @@ body:has(#view>.gwrap) #bbar {bottom:calc(14px + env(safe-area-inset-bottom));}
 .addbar .abdot,.addbar .abarrow {border-radius:9px;}
 .addbar .abdot i {width:13px;height:2px;border-radius:2px;background:var(--qf-active-ink);transform:rotate(-52deg);}
 .oline,.tkr {color:var(--fg);}
-.selbar {justify-content:flex-start;border:1px solid var(--line);border-radius:10px;background:var(--chipbg);}
-.selbar .rbtn {border-radius:8px;background:var(--paper);}
+.selbar {width:max-content;max-width:calc(100% - 12px);box-sizing:border-box;margin:3px auto 5px;justify-content:center;border:1px solid var(--line);border-radius:10px;background:var(--chipbg);gap:3px;padding:3px;}
+.selbar .rbtn {border-radius:8px;background:transparent;}
+.selbar .rbtn:hover,.selbar .rbtn:focus-visible {background:var(--hov);}
+:root[data-theme=night] .selbar {background:var(--night-fill);border-color:color-mix(in srgb,var(--night-violet) 24%,transparent);}
 .htab {border-radius:9px;background:var(--paper);min-height:40px;}
 .htab:hover {background:var(--hov);color:var(--fg);}
 .htab:focus-visible,.abdot:focus-visible,.abgo:focus-visible {outline:2px solid var(--focus);outline-offset:2px;}
@@ -104,10 +114,10 @@ body:has(#view>.gwrap) #bbar {bottom:calc(14px + env(safe-area-inset-bottom));}
 #sets .stab svg {flex:none;width:15px;height:15px;}
 #sets .stab span {min-width:0;}
 #sets .download-link,#sets .download-row button {border-radius:8px;min-height:40px;color:var(--qf-active-ink);font-weight:650;}
-.tag-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(190px,100%),1fr));gap:9px;}
-.tag-grid .hrow {margin:0;min-height:54px;background:var(--paper);}
-.tag-grid .hrow:hover {background:var(--hov);}
-.tag-grid .hname {overflow-wrap:anywhere;}
+.tag-list {display:grid;grid-template-columns:minmax(0,1fr);gap:5px;}
+.tag-list .hrow {margin:0;min-height:44px;background:var(--paper);text-align:start;}
+.tag-list .hrow:hover {background:var(--hov);}
+.tag-list .hname {overflow-wrap:anywhere;}
 .tagshome .newitem {display:inline-flex;align-items:center;gap:6px;padding:0 12px;min-height:44px;font-weight:650;}
 .tagshome .newitem svg {width:17px;height:17px;}
 .tklist:has(.tkitem),.srchres:not(.tklist):has(.srow) {border:1px solid var(--line);border-radius:13px;background:var(--paper);padding:0 6px 4px;}
@@ -117,7 +127,7 @@ body:has(#view>.gwrap) #bbar {bottom:calc(14px + env(safe-area-inset-bottom));}
 .tkitem + .tk-section {margin-top:4px;}
 .tkitem > .oline {padding-block:4px;}
 .srchres .srow:last-child {border-bottom:0;}
-.fshade,.tag-grid .hrow,.picklist,.omenu {background:var(--paper);}
+.fshade,.tag-list .hrow,.picklist,.omenu {background:var(--paper);}
 .omenu .mi,.omenu.two .mi {min-height:40px;height:auto;}
 .omenu .ml {white-space:normal;overflow-wrap:anywhere;}
 .omenu .mi.hot,.omenu .mi:hover {background:var(--qf-active);color:var(--qf-active-ink);}
@@ -129,9 +139,7 @@ body:has(#view>.gwrap) #bbar {bottom:calc(14px + env(safe-area-inset-bottom));}
 .upd:not(.undobar) .x {color:var(--muted);}
 @media (max-width:620px) {
   body:has(.upd:not(.undobar)) .home-overview {padding-top:76px;}
-  .tag-grid {grid-template-columns:repeat(2,minmax(0,1fr));}
 }
-@media (max-width:350px) {.tag-grid {grid-template-columns:1fr;}}
 .omenu.two {align-items:start;gap:5px;}
 .omenu-group {min-width:0;padding-bottom:4px;}
 .omenu-label {margin:4px 4px 1px;color:var(--muted);font-size:9.5px;font-weight:750;letter-spacing:.045em;text-transform:uppercase;}
@@ -163,14 +171,6 @@ body:has(#view>.gwrap) #bbar {bottom:calc(14px + env(safe-area-inset-bottom));}
 .chip {color:color-mix(in srgb,var(--c,var(--muted)) 55%,var(--fg));}
 
 /* Page detail, tag views, result groups, account and recovery share the same visual system. */
-.tintband {background:linear-gradient(to bottom,color-mix(in srgb,var(--tintc,#9aa0a6) 10%,var(--paper)),var(--bg));}
-.tintin,.ipbody {max-width:var(--qf-page);box-sizing:border-box;}
-.tintin {padding-top:18px;}
-.ptitle {font-size:clamp(23px,3.5vw,37px);font-weight:750;letter-spacing:-.045em;}
-.ititlerow {align-items:center;}
-.ititlerow>.cbx,.ititlerow>.backbtn {margin-top:0;}
-.ititlerow>.backbtn {width:36px;height:36px;border-radius:8px;background:var(--paper);}
-.ititlerow>.backbtn:hover {background:var(--hov);}
 .fshade {background:transparent;}
 .fshade.open .fields {padding:7px;border:1px solid var(--line);border-radius:12px;background:var(--paper);}
 .pfrow {min-height:34px;}
@@ -200,10 +200,6 @@ body:has(#view>.gwrap) #bbar {bottom:calc(14px + env(safe-area-inset-bottom));}
 #sets .stsec {background:var(--paper);}
 .ro-banner {border-inline-start:4px solid var(--qf-ring);}
 @media (max-width:620px) {
-  .tintin {padding-top:12px;}
-  .tintin,.ipbody {padding-inline:12px;}
-  .ititlerow {gap:4px;}
-  .ititlerow>.backbtn {width:34px;height:36px;}
   .vtab {min-height:44px;padding-inline:8px;}
   .vtab.hasx {padding-inline-end:34px;}
 }
@@ -357,18 +353,29 @@ body:has(.hts-dial:not([hidden],.hts-mouse)) #homebtn {opacity:0;}
 
 :root[data-theme=night] .cbx.on {box-shadow:0 0 7px #8dbbfd70;}
 :root[data-theme=night] .cbx.on svg {color:#071322;}
-:root[data-theme=night] .tintband {background:linear-gradient(to bottom,color-mix(in srgb,var(--tintc,#9aa0a6) 8%,#080a13),transparent 96%);}
 :root[data-theme=night] .tkmeta {color:var(--muted);}
 
 
-/* Night Outline. Other theme modes do not match these selectors. */
+/* All themes share thread and dot measurements; Night keeps its own glow and tint. */
+:root {--outline-dot:7.2px;--outline-child-dot:3.6px;--outline-spine:var(--muted);}
+:root[data-theme=night] {--outline-spine:#7784ac;}
+.outline > .oitem > .oline > .bul:not(.num,.lit)::before,.picktree-root .pkdot {
+ width:var(--outline-dot);height:var(--outline-dot);margin:calc(-1 * var(--outline-dot)/2) 0 0 calc(-1 * var(--outline-dot)/2);
+}
+.outline .ochildren .oitem > .oline > .bul:not(.num,.lit)::before,.picktree-root .pkchild .pkdot {
+ width:var(--outline-child-dot);height:var(--outline-child-dot);margin:calc(-1 * var(--outline-child-dot)/2) 0 0 calc(-1 * var(--outline-child-dot)/2);
+}
+.picktree-root {position:relative;}
+.picktree-root .pkdot,.picktree-root .pkchild .pkdot {margin:0;background:var(--muted);}
+.picktree-root .pkchild .pkdot {margin-inline-start:calc((var(--outline-dot) - var(--outline-child-dot))/2);margin-inline-end:calc((var(--outline-dot) - var(--outline-child-dot))/2);}
+.picktree-root .pkt {min-width:0;white-space:normal;overflow-wrap:anywhere;}
+:root[data-theme=night] .picktree-root .pkdot {background:var(--night-ice);box-shadow:0 0 6px 1px #86c8ec60;}
+
 :root[data-theme=night] .outline > .reference-thread path {fill:none;stroke-linecap:round;stroke-linejoin:round;}
 :root[data-theme=night] .outline > .oitem > .oline > .bul:not(.num,.lit)::before {
- width:7.2px;height:7.2px;margin:-3.6px 0 0 -3.6px;
  box-shadow:0 0 0 2px color-mix(in srgb,var(--c) 18%,transparent),0 0 7px 1.7px color-mix(in srgb,var(--c) 70%,transparent),0 0 13px 2px color-mix(in srgb,var(--c) 34%,transparent);
 }
 :root[data-theme=night] .outline .ochildren .oitem > .oline > .bul:not(.num,.lit)::before {
- width:3.6px;height:3.6px;margin:-1.8px 0 0 -1.8px;
  --thread-dot:color-mix(in srgb,#86c8ec 75%,var(--c,#9aa0a6) 25%);
  background:radial-gradient(circle at 43% 42%,color-mix(in srgb,var(--thread-dot) 80%,#fff) 0,var(--thread-dot) 40%,color-mix(in srgb,var(--thread-dot) 78%,#17416d) 100%);
  box-shadow:0 0 0 1.2px color-mix(in srgb,var(--thread-dot) 14%,transparent),0 0 5px 1.1px color-mix(in srgb,var(--thread-dot) 45%,transparent);
@@ -377,10 +384,18 @@ body:has(.hts-dial:not([hidden],.hts-mouse)) #homebtn {opacity:0;}
 :root[data-theme=night] .outline > .oitem > .oline .agrow:has(>.ltxt:not(.head,.call,.done))::after, :root[data-theme=night] .outline > .oitem > .oline .agrow > .ltxt:not(.head,.call,.done) {font-size:16px;line-height:21px;}
 :root[data-theme=night] .outline > .oitem > .oline .ltxt:not(.head,.call,.done) {color:#f8f9ff;}
 :root[data-theme=night] .outline .ochildren .oitem > .oline textarea.ltxt:not(.done,.head,.call) {color:#b7becd;}
-:root[data-theme=night] .outline > .reference-thread .thread-spine {stroke-width:.68;opacity:1;}
-:root[data-theme=night] .outline > .reference-thread .thread-elbow {stroke-width:.71;opacity:1;}
-:root[data-theme=night] .outline > .reference-thread .thread-siblings {stroke-width:.59;opacity:1;}
+.reference-thread .thread-spine {stroke-width:.68;opacity:1;}
+.reference-thread .thread-elbow {stroke-width:.71;opacity:1;}
+.reference-thread .thread-siblings {stroke-width:.59;opacity:1;}
 
+
+.outline > .reference-thread .thread-spine {display:none;}
+:root[data-theme=night] .outline > .reference-thread .thread-spine {display:inline;}
+:root:not([data-theme=night]) .reference-thread stop {stop-opacity:.52;}
+/* Only metadata dates are dimmed, not the fields drawer or calendar. */
+.oitem:not(:has(> .oline .seldot.on)) > .oline :is(.tkdate,.item-date,.tvicons),
+.oitem:not(:has(> .oline .seldot.on)) > .ochildren > .ofields :is(.item-date,.tvicons),
+.tag-date-meta {opacity:.63;}
 
 /* Night controls and User ring. Other theme modes do not match these selectors. */
 :root[data-theme=night] {--night-frame:#8196e445;--night-frame-on:#a6adff73;--night-fill:#10152a;--night-fill-on:#192343;}
@@ -388,19 +403,17 @@ body:has(.hts-dial:not([hidden],.hts-mouse)) #homebtn {opacity:0;}
  background:color-mix(in srgb,var(--c,#acb9ce) 7%,#090b13);
  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c,#acb9ce) 31%,transparent),0 0 4px #8196e41b;
 }
-:root[data-theme=night] :is(#hbar, #view) :is(.tkbar,.gbar,.srchfilters) .tkfbtn {
+:root[data-theme=night] :is(#hbar, #view) :is(.tkbar,.srchfilters) .tkfbtn {
  background:var(--night-fill);border-color:transparent;box-shadow:inset 0 0 0 1px var(--night-frame);color:#b9c5dc;
 }
-:root[data-theme=night] :is(#hbar,#view) :is(.tkbar,.gbar,.srchfilters) .tkfbtn:is(.on,[aria-expanded=true],:hover) {
+:root[data-theme=night] :is(#hbar,#view) :is(.tkbar,.srchfilters) .tkfbtn:is(.on,[aria-expanded=true],:hover) {
  background:var(--night-fill-on);border-color:transparent;box-shadow:inset 0 0 0 1px var(--night-frame-on),0 0 5px #7996f71c;color:#d3e7ff;
 }
-:root[data-theme=night] #hbar #signin.on {
- --ring:#98b8fb;
- box-shadow:0 0 11px #8e8bff35;
-}
-:root[data-theme=night] #hbar #signin.on:not(.sync,.od-timed,.od-warning) {
+:root[data-theme=night] #hbar #signin.on {--ring:#98b8fb;}
+:root[data-theme=night] #hbar #signin.on .account-face {box-shadow:0 0 6px #8e8bff2b;}
+:root[data-theme=night] #hbar #signin.on:not(.sync,.od-timed,.od-warning) .account-face {
  border-color:transparent;
- background:var(--user-art,linear-gradient(var(--paper),var(--paper))) center / 108% 108% no-repeat padding-box,linear-gradient(135deg,#8bd5ff,#a48bff 76%,#7478d6) border-box;
+ background:linear-gradient(var(--paper),var(--paper)) padding-box,linear-gradient(135deg,#8bd5ff,#a48bff 76%,#7478d6) border-box;
 }
 :root[data-theme=night] :is(#hbar,#view) :is(.gtmenu,.tkmenu,.srchmenu) .abp-row.on {
  background:var(--night-fill-on);border-radius:7px;box-shadow:inset 0 0 0 1px var(--night-frame-on);color:#d3e7ff;
@@ -414,30 +427,35 @@ body:has(.hts-dial:not([hidden],.hts-mouse)) #homebtn {opacity:0;}
  mask:no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 20 20%22%3E%3Cpath fill=%22none%22 stroke=%22white%22 stroke-width=%221.35%22 stroke-linejoin=%22round%22 d=%22M8 3.5l1.8 4.7 4.7 1.8-4.7 1.8L8 16.5l-1.8-4.7L1.5 10l4.7-1.8z%22/%3E%3Cpath stroke=%22white%22 stroke-width=%221.25%22 stroke-linecap=%22round%22 d=%22M15.8 2v4.4M13.6 4.2H18%22/%3E%3C/svg%3E");
 }
 :root[data-theme=night] .addbar .abin::placeholder {color:#83889b;opacity:1;}
-:root[data-theme=night] :is(#hbar,#view) .gbar .gchip.on:not(.gtask) {
- background:#11172c;box-shadow:inset 0 0 0 1px #8fa4fa53;color:#c9dcf7;
+/* Use the same Home network size, motion geometry and glow in each theme. Only the inks change. */
+:root {
+ --dock-link-ink:var(--qf-ring);--dock-node-ink:var(--qf-active-ink);--dock-node-outline:var(--paper);
+ --dock-node-glow:color-mix(in srgb,var(--qf-ring) 74%,transparent);--dock-node-halo:color-mix(in srgb,var(--qf-ring) 60%,transparent);
+ --dock-aux-ink:color-mix(in srgb,var(--qf-ring) 56%,var(--qf-active-ink));--dock-aux-outline:var(--dock-node-outline);
+ --dock-aux-glow:var(--dock-node-glow);--dock-aux-halo:var(--dock-node-halo);
+ --dock-active-ink:var(--focus);--dock-active-outline:var(--qf-ring);--dock-active-glow:var(--dock-node-glow);--dock-active-halo:var(--dock-node-halo);
+}
+:root[data-theme=night] {
+ --dock-link-ink:#7f9ad9;--dock-node-ink:#a3dbff;--dock-node-outline:#d2edff;--dock-node-glow:#9ad4ffbd;--dock-node-halo:#639eff99;
+ --dock-aux-ink:#ae98ff;--dock-aux-outline:#e4d9ff;--dock-aux-glow:#b29cffbd;--dock-aux-halo:#9476ff99;
+ --dock-active-ink:#d8eaff;--dock-active-outline:#f0eaff;--dock-active-glow:#d5e6ffb7;--dock-active-halo:#7fa4ffab;
+}
+#bbar #homebtn .geo-network {scale:1.16;}
+#bbar #homebtn .geo-network-edge {color:var(--dock-link-ink);}
+#bbar #homebtn .geo-network .geo-network-front .geo-network-node {
+ fill:var(--dock-node-ink);stroke:var(--dock-node-outline);
+ filter:drop-shadow(0 0 .9px var(--dock-node-glow)) drop-shadow(0 0 2.4px var(--dock-node-halo));
+}
+#bbar #homebtn .geo-network .geo-network-front :is([data-route$="tasks"],[data-route$="graph"]) .geo-network-node {
+ fill:var(--dock-aux-ink);stroke:var(--dock-aux-outline);
+ filter:drop-shadow(0 0 .9px var(--dock-aux-glow)) drop-shadow(0 0 2.4px var(--dock-aux-halo));
+}
+#bbar #homebtn .geo-network .geo-network-front .geo-home-hot .geo-network-node {
+ fill:var(--dock-active-ink);stroke:var(--dock-active-outline);
+ filter:drop-shadow(0 0 1.2px var(--dock-active-glow)) drop-shadow(0 0 2.7px var(--dock-active-halo));
 }
 
-
-/* Night home network, Graph and Settings. Other theme modes do not match these selectors. */
-:root[data-theme=night] #bbar #homebtn .geo-network {
- color:#a2dfff;scale:1.16;
-}
-:root[data-theme=night] #bbar #homebtn .geo-network-edge {
- color:#7f9ad9;filter:none;
-}
-:root[data-theme=night] #bbar #homebtn .geo-network .geo-network-front .geo-network-node {
- fill:#a3dbff;stroke:#d2edff;
- filter:drop-shadow(0 0 .9px #9ad4ffbd) drop-shadow(0 0 2.4px #639eff99);
-}
-:root[data-theme=night] #bbar #homebtn .geo-network .geo-network-front [data-route$="tasks"] .geo-network-node, :root[data-theme=night] #bbar #homebtn .geo-network .geo-network-front [data-route$="graph"] .geo-network-node {
- fill:#ae98ff;stroke:#e4d9ff;
- filter:drop-shadow(0 0 .9px #b29cffbd) drop-shadow(0 0 2.4px #9476ff99);
-}
-:root[data-theme=night] #bbar #homebtn .geo-network .geo-network-front .geo-home-hot .geo-network-node {
- fill:#d8eaff;stroke:#f0eaff;
- filter:drop-shadow(0 0 1.2px #d5e6ffb7) drop-shadow(0 0 2.7px #9178ffb3);
-}
+/* Night Graph and Settings surfaces. */
 :root[data-theme=night] body:has(.gwrap) {
   background:radial-gradient(ellipse 104% 63% at 50% 48%,#14152d9c,transparent 75%),
     radial-gradient(ellipse 80% 28% at 53% 100%,#8170f223,transparent 76%),var(--bg);
@@ -452,4 +470,101 @@ body:has(.hts-dial:not([hidden],.hts-mouse)) #homebtn {opacity:0;}
 :root[data-theme=night] #sets.st .stab.on {
   border-color:#6a82be;color:#d9eaff;background:#172442;
   box-shadow:0 0 9px #6ea9ff37;
+}
+
+/* An item shares the fixed header with the app controls. The body starts at its drawer or outline. */
+body.item-open {--item-top:color-mix(in srgb,var(--item-tint,var(--paper)) 7%,var(--paper));}
+body.item-open #hbar, :root[data-theme=night] body.item-open #hbar {background:var(--item-top);border-bottom-color:transparent;}
+body.item-open #view {background:linear-gradient(var(--item-top) 0 calc(var(--hh) + env(safe-area-inset-top)),transparent calc(var(--hh) + env(safe-area-inset-top) + 48px));}
+body.item-open #pathbox {flex:1 1 auto;min-width:0;}
+body.item-open #pathbox:not(.open) .pseg:not(:first-child,.ptitle,.pfold) {flex-shrink:8;}
+
+#pathbox .ptitle {min-width:0;flex:1 1 12ch;width:12ch;max-width:none;cursor:text;}
+#pathbox .ptitle:focus {text-overflow:clip;}
+.item-tools,.item-actions,.item-tags {display:flex;align-items:center;gap:5px;min-width:0;}
+.item-tools {flex:0 0 auto;}
+.item-actions {flex:none;}
+.item-actions .backbtn {width:34px;height:34px;margin:0;border-radius:8px;background:transparent;}
+.item-actions .backbtn:hover,.item-actions .backbtn:focus-visible {background:var(--hov);}
+.item-actions .cbx {margin:0 2px;flex:none;}
+.item-tools .pchiprow {min-width:0;max-width:min(38vw,320px);flex-wrap:nowrap;padding:4px 1px;overflow-x:auto;scrollbar-width:none;}
+.item-tools .chip {flex:none;}
+.item-tools .chip:focus-within .cx {display:inline-grid;}
+.item-tools .addtag {flex:none;}
+.ipbody {box-sizing:border-box;max-width:var(--qf-page);}
+.item-open .ipbody > .plabel {margin-top:5px;}
+@media (max-width:530px) {
+  body.item-open #hbar {gap:3px;padding-inline:6px;}
+  .item-tools,.item-actions,.item-tags {gap:2px;}
+  .item-actions .backbtn {width:27px;height:34px;}
+  .item-tools .pchiprow {max-width:19vw;}
+  .item-tools .chip,.item-tools .addtag {padding-inline:5px;font-size:11.5px;}
+  .item-tools .pchiprow .cname {max-width:12ch;overflow:hidden;text-overflow:ellipsis;}
+  body.item-open #hbar #hright {gap:3px;}
+  body.item-open #hbar #hright .rbtn {width:44px;height:44px;}
+  body.item-open #hbar #pathbox {min-width:54px;}
+  #hbar #pathbox:not(:has(.psearch)) .ptitle {padding-inline:1px;font-size:12px;letter-spacing:-.015em;}
+  body.item-open #pathbox:not(.open) .pseg:not(:first-child,.ptitle,.pfold),body.item-open #pathbox:not(.open) .pchev:not(:nth-child(2)) {display:none;}
+  body.item-open #pathbox:not(.open) .pseg:first-child:not(.ptitle) {flex:none;font-size:11px;padding-inline:2px;}
+  body.item-open #pathbox:not(.open) .pchev {width:9px;}
+}
+@media (max-width:430px), (max-width:600px) and (pointer:coarse) {
+  /* One compact mobile header: navigation and global controls stay on top;
+     tags and page-specific controls share the second lane. */
+  body.item-open {--hh:78px;}
+  body.item-open #hbar {display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:44px 34px;gap:0 5px;padding-inline:6px;}
+  body.item-open #hbar #pathbox {grid-column:1;grid-row:1;min-width:0;}
+  body.item-open #hbar #pathbox .pseg {display:block;}
+  body.item-open #hbar #pathbox .pchev {display:block;}
+  body.item-open #hbar #pathbox .ptitle {font-size:16px;padding-inline:2px;}
+  body.item-open #hbar #hright {grid-column:2;grid-row:1;gap:3px;}
+  body.item-open #hbar #hright .rbtn {width:44px;height:44px;}
+  body.item-open #hbar .item-tools {grid-column:1/-1;grid-row:2;justify-content:space-between;}
+  body.item-open #hbar .item-actions {margin-inline-start:auto;}
+  body.item-open #hbar .item-actions .backbtn {width:34px;}
+  body.item-open #hbar .item-actions .cbx {margin-inline:7px;}
+  body.item-open #hbar .item-actions .cbx::after {inset:-6px;}
+  body.item-open #hbar .item-tags {max-width:calc(100% - 148px);}
+  body.item-open #hbar .pchiprow {max-width:100%;padding:0 1px 2px;}
+}
+
+@media (max-width:355px) {
+  body.item-open #hbar #pathbox:not(.open) .pseg:not(:first-child,.ptitle,.pfold),
+  body.item-open #hbar #pathbox:not(.open) .pchev:not(:nth-child(2)) {display:none;}
+}
+
+/* Graph relations read like text links, with a single restrained Tasks menu frame. */
+:is(#hbar,#view) .gbar .tkflab {display:inline;}
+:is(#hbar,#view) .gbar .gtask .tkfchev {display:block;}
+:is(#hbar,#view) .gbar .gchip {border:1px solid transparent;background:transparent;box-shadow:none;}
+:is(#hbar,#view) .gbar .gchip:not(.gtask):hover {text-decoration:underline;text-underline-offset:3px;}
+#hbar .gbar .gtask {border-color:color-mix(in srgb,var(--focus) 23%,transparent);padding-inline:9px;min-width:57px;}
+:root[data-theme=night] #hbar .gbar .gchip:not(.gtask).on {color:var(--night-violet);}
+:root[data-theme=night] #hbar .gbar .gtask {border-color:color-mix(in srgb,var(--night-violet) 29%,transparent);}
+:root[data-theme=night] #hbar .gbar .gtask.on {color:var(--night-violet);}
+
+/* Only the ordinary running OneDrive countdown has the Night gradient. */
+:root[data-theme=night] #od-clock-gradient stop:nth-child(1) {stop-color:var(--night-ice);}
+:root[data-theme=night] #od-clock-gradient stop:nth-child(2) {stop-color:var(--night-blue);}
+:root[data-theme=night] #od-clock-gradient stop:nth-child(3) {stop-color:var(--night-violet);}
+:root[data-theme=night] #hbar #signin.od-timed:not(.od-warning) #od-clock-ring .remaining {
+ stroke:url(#od-clock-gradient);filter:drop-shadow(0 0 .8px #9e94ff8c);stroke-linecap:round;
+}
+
+/* Recent queries and their per-entry dismissals are separate actions. */
+.srecent-entry {display:flex;align-items:center;gap:4px;border-bottom:1px solid var(--line);}
+.srecent-entry:last-child {border-bottom:0;}
+.srecent-entry .srow {flex:1;min-width:0;border-bottom:0;}
+.srecent-remove {display:grid;place-items:center;flex:none;width:40px;height:40px;background:transparent;border:0;border-radius:8px;color:var(--muted);cursor:pointer;}
+.srecent-remove:hover,.srecent-remove:focus-visible {color:var(--fg);background:var(--hov);}
+.srecent-remove svg {width:15px;height:15px;}
+
+/* Fixed Home has a genuine non-scrollable hit area. Leave the surrounding background open. */
+body:not(.kbopen):has(#signin.on) #view:not(:has(>.gwrap)) {
+ --view-dock-clear:calc(var(--compact-dock-bottom) + var(--nav-home-height) + 4px + var(--view-composer-clear,0px));
+ height:calc(100% - var(--view-dock-clear));
+ padding-bottom:max(0px,calc(var(--view-bottom) + var(--compact-dock-lift) - env(safe-area-inset-bottom) - var(--view-dock-clear)));
+}
+body:not(.kbopen):has(#signin.on):has(.addbar:not([hidden])) #view:not(:has(>.gwrap,.home-overview)) {
+ --view-composer-clear:56px;
 }

@@ -48,7 +48,7 @@ try {
  async function drag(a,z,check){if(cd){await td('touchStart',a);await interpolate(a,z);if(check)await check();await td('touchEnd');}else{await p.mouse.move(a.x,a.y);await p.mouse.down();await p.mouse.move(z.x,z.y,{steps:8});if(check)await check();await p.mouse.up();}}
  await drag(empty,end,()=>getMoved(before,50));
  const panned=await root();assert.ok(Math.hypot(panned[0]-before[0],panned[1]-before[1])>50);
- if(cd){await p.touchscreen.tap(empty.x,empty.y);await p.touchscreen.tap(empty.x,empty.y);}else await p.mouse.dblclick(empty.x,empty.y);
+ if(cd){for(let i=0;i<2;i++){await td('touchStart',empty);if(process.env.TOUCH_DRIFT)await td('touchMove',{x:empty.x+6,y:empty.y+3});await td('touchEnd');}}else await p.mouse.dblclick(empty.x,empty.y);
  if((process.env.MOTION||'reduce')==='reduce')await p.waitForFunction(a=>Math.hypot(graphRoot[0]-a[0],graphRoot[1]-a[1])<1.1,before);
  else await getMoved(panned,45);
  const after=await root(), buttonCount=await p.getByRole('button',{name:'Recenter',exact:true}).count();

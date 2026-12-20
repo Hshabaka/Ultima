@@ -15,9 +15,6 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .rbtn:active{background:var(--act)}
 .rbtn:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 .rbtn svg{width:22px;height:22px}
-#signin{border-color:var(--red)}
-#signin.on{border-color:var(--ring)}
-#signin.sync{border-color:transparent}
 #spin{position:absolute;inset:-2px;width:44px;height:44px;display:none;pointer-events:none;overflow:visible}
 #spin circle{fill:none;stroke-width:2}
 #spin .tr{stroke:var(--ring);opacity:.28}
@@ -238,8 +235,6 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .calchip .dotsvg{width:8px;height:8px;flex:none}
 
 /* Item page. */
-.ptitle{font-size:26px;font-weight:650;width:100%;box-sizing:border-box;border:0;border-radius:10px;padding:6px 10px;background:transparent;color:var(--fg);font-family:inherit}
-.ptitle:hover{background:var(--hov)}
 .vctl{flex:1;min-width:0;font:inherit;font-size:13.5px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;height:32px;padding:0 8px}
 .vctl[type=checkbox]{flex:none;width:18px;height:18px;accent-color:#22c55e}
 textarea.vtxtarea{resize:none;overflow:hidden;height:auto;min-height:32px;line-height:1.4;padding:6px 8px;white-space:pre-wrap;word-break:break-word}
@@ -299,7 +294,7 @@ main#view{display:block;padding:0 0 var(--view-bottom);height:100%;overflow-y:au
 .ltxt.done{text-decoration:line-through;color:var(--muted)}
 .ochildren{margin-left:22px;padding-left:6px}
 .outline{position:relative}
-.outline>svg.conn,.tklist>svg.conn{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.outline>svg.conn,.tklist>svg.conn,.picktree-root>svg.conn{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none}
 .conn path{fill:none;stroke-width:1.2;stroke-linecap:round;stroke-linejoin:round;opacity:.9}
 .ofields{padding:0 0 4px 46px}
 /* Tag fields under a title read as one thin values line; it sits dimmer until the line is hovered or current, and is not tappable. */
@@ -395,17 +390,6 @@ body.kbopen #bbar{display:none}
 .picklist .ubtn{text-align:left}
 
 /* item page */
-.tintband{background:linear-gradient(180deg,color-mix(in srgb,var(--tintc,#9aa0a6) 16%,transparent),transparent)}
-.tintin{max-width:760px;margin:0 auto;padding:14px 16px 12px}
-.ititlerow{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap}
-.ititlerow>.titlegrow{order:1}
-.ititlerow>.phrec{order:5;flex:1 1 100%;min-width:0}
-.ititlerow>.backbtn{order:3}
-.ititlerow>.cbx{margin-top:9.6px}
-.titlegrow{flex:1}
-.titlegrow::after,.titlegrow>.ptitle{font-size:26px;font-weight:650;line-height:1.2;padding:4px 2px}
-.titlegrow>.ptitle{background:transparent;border-radius:0}
-.titlegrow>.ptitle:hover{background:transparent}
 .backbtn{flex:none;width:30px;height:30px;margin-top:4.6px;border-radius:50%;border:1px solid var(--line);background:var(--bg);color:var(--ico);display:grid;place-items:center;padding:0;cursor:pointer}
 .backbtn svg{width:16px;height:16px}
 .backbtn:hover{background:var(--hov)}
@@ -487,7 +471,6 @@ a.ulink,.pfval a,.cline a,.ofval a{color:var(--focus)}
   .ofields{padding-left:34px}
   .outline{padding:4px 6px 24px}
   .pfname{width:96px}
-  .tintin{padding:12px 12px 10px}
   .ipbody{padding:0 12px 40px}
 }
 /* toggle arrow on the right, desktop and phone */
@@ -516,7 +499,6 @@ html,body{overscroll-behavior-x:none}
 .vctl,.vin{height:26px;font-size:13px;border-radius:6px;padding:0 6px}
 textarea.vtxtarea{box-sizing:border-box;min-height:28px;padding:4px 6px}
 .plabel{margin:8px 2px 2px}
-.tintin{padding-bottom:6px}
 .ofrow.edit .ofval{overflow:visible;display:flex;align-items:center}
 .ofrow.edit .vctl{flex:1;min-width:0}
 .ofrow.edit .vcheck{flex:none}
@@ -535,7 +517,7 @@ textarea.vtxtarea{box-sizing:border-box;min-height:28px;padding:4px 6px}
 #sets.movepick .card{max-width:560px}
 #sets.movepick .picklist{max-height:min(58dvh,420px)}
 #sets.movepick .pktree .pkt{min-width:0;white-space:normal;overflow-wrap:anywhere}
-#sets.movepick .pktree{flex:none;padding-block:5px;padding-inline-start:min(calc(var(--move-depth,0)*20px + 4px),25%)}
+#sets.movepick .pktree{flex:none;padding-block:5px;padding-inline-start:min(calc(var(--pkdepth,0)*18px + 4px),28%)}
 #sets.movepick .d1{--move-depth:1}#sets.movepick .d2{--move-depth:2}#sets.movepick .d3{--move-depth:3}#sets.movepick .d4{--move-depth:4}
 #sets.movepick .d5{--move-depth:5}#sets.movepick .d6{--move-depth:6}#sets.movepick .d7{--move-depth:7}#sets.movepick .d8{--move-depth:8}
 .picklist{gap:1px;margin-top:8px;max-height:min(52dvh,360px)}
@@ -837,21 +819,16 @@ main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 .rbtn:hover{background:var(--act)}
 #hbar .rbtn{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--chipbg);color:var(--fg);box-shadow:var(--chsh)}
 #hbar .rbtn svg,#bbar .rbtn svg{width:20px;height:20px}
-#hbar #signin{border:2px solid var(--red)}
 /* Keep the space but hide the account state until it has actually been read. */
 #hbar #signin[data-starting]{visibility:hidden}
-#hbar #signin.on{border-color:var(--ring)}
-#hbar #signin.sync{border-color:transparent}
 #hbar #spin{inset:-2px;width:44px;height:44px}
 /* OneDrive uses the normal teal ring for time left, and a distinct warning ring near renewal. */
-#hbar #signin.on.od-timed{border-color:transparent}
 #hbar #od-clock-ring{position:absolute;inset:-2px;width:44px;height:44px;display:none;pointer-events:none}
-#hbar #od-clock-ring circle{fill:none;stroke-width:2.5;stroke:var(--ring)}
+#hbar #od-clock-ring circle{fill:none;stroke-width:1.2;stroke:var(--ring)}
 #hbar #od-clock-ring .track{opacity:.25}
 #hbar #od-clock-ring .remaining{transform:rotate(-90deg);transform-origin:center}
 #hbar #signin.od-timed:not(.sync) #od-clock-ring,#hbar #signin.od-warning #od-clock-ring{display:block}
 #hbar #signin.od-warning #od-clock-ring .remaining{stroke:var(--err);stroke-dasharray:none}
-#hbar #signin.od-warning.sync #od-clock-ring{transform:scale(.79)}
 #hbar #signin.od-soon #od-clock-ring{animation:od-renew-pulse 1.8s ease-in-out infinite}
 @keyframes od-renew-pulse{50%{opacity:.48}}
 @media (prefers-reduced-motion:reduce){#hbar #signin.od-soon #od-clock-ring{animation:none}}
@@ -944,10 +921,6 @@ body:has(#view>.gwrap)::before{display:none}
 body:has(#view>.gwrap) #bbar{bottom:calc(8px + env(safe-area-inset-bottom))}
 .gwrap{position:relative;height:100%;display:flex;flex-direction:column}
 .gbar{display:flex;flex-wrap:wrap;gap:4px 6px;padding:2px 12px 6px;flex:none}
-/* The graph chips share the filter-chip design (.tkfbtn) with the Search and Tasks bars:
-   a relation chip dims while it is off; the tasks chip lights up while it filters. */
-.gbar .gchip:not(.gtask).on{border-color:var(--line);box-shadow:var(--chsh);color:var(--f2)}
-.gbar .gchip:not(.gtask):not(.on){background:transparent;box-shadow:none;color:var(--muted)}
 .gbar{position:relative;align-items:center}
 .gbar .gtask{margin-left:auto;flex:none}
 .gtmenu{position:absolute;right:12px;top:100%;z-index:5;min-width:170px;margin:8px 0 0}
@@ -970,7 +943,6 @@ body:has(#view>.gwrap) #bbar{bottom:calc(8px + env(safe-area-inset-bottom))}
 #pathbox .psearch::placeholder{color:var(--muted);font-weight:400}
 /* One ring color: the signed-in ring on the user icon and the current-page ring on the bottom bar share it */
 :root{--ring:var(--teal)}
-#hbar #signin.on{border-color:var(--ring)}
 /* Home is the primary navigation button: keep its outline and shadow the same in every view. */
 #bbar #homebtn{border-color:var(--ring);box-shadow:0 0 0 1px var(--ring),var(--chsh)}
 #bbar .rbtn.cur{border-color:var(--ring);box-shadow:0 0 0 1px var(--ring),var(--chsh)}
@@ -1001,8 +973,6 @@ body:has(#view>.gwrap) #bbar{bottom:calc(8px + env(safe-area-inset-bottom))}
 :root{--hh:48px}
 #hbar{background:linear-gradient(to bottom,color-mix(in srgb,var(--bg) 88%,transparent) 0,color-mix(in srgb,var(--bg) 55%,transparent) 70%,transparent 100%)}
 #hbar::after{display:none}
-.tintband{margin-top:calc(-1 * (var(--hh) + env(safe-area-inset-top)));padding-top:calc(var(--hh) + env(safe-area-inset-top))}
-.tintin{padding-top:6px}
 .outline{padding-top:0}
 /* Search box inside the path bar: no square focus box, the whole bar shows focus */
 #pathbox .psearch:focus,#pathbox .psearch:focus-visible{outline:none}
@@ -1039,8 +1009,6 @@ body.selmode .otool{display:none !important}
 
 
 /* Fields section under the page title: part of the page, opens by pushing the content down */
-.fsec{position:relative}
-.fsec.has{height:auto}
 .fshade{display:grid;grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows .22s ease,visibility 0s linear .22s}
 .fshade.open{grid-template-rows:1fr;visibility:visible;transition:grid-template-rows .22s ease,visibility 0s}
 .fsin{min-height:0;overflow:hidden}
@@ -1055,8 +1023,7 @@ body.selmode .otool{display:none !important}
 .tgchip{height:26px;padding:0 12px;font-size:14.5px}
 /* Move popup: real page tree */
 .picklist.tree{gap:1px}
-.pkrow.pktree{flex-direction:row;justify-content:flex-start;align-items:center;gap:4px;min-height:40px;padding:0 8px 0 4px;cursor:pointer;font-size:15px}
-.pkrow.pktree.d1{padding-left:24px}.pkrow.pktree.d2{padding-left:44px}.pkrow.pktree.d3{padding-left:64px}.pkrow.pktree.d4{padding-left:84px}.pkrow.pktree.d5{padding-left:104px}.pkrow.pktree.d6{padding-left:124px}.pkrow.pktree.d7{padding-left:144px}.pkrow.pktree.d8{padding-left:164px}
+.pkrow.pktree{flex-direction:row;justify-content:flex-start;align-items:center;gap:4px;min-height:40px;padding:0 8px;padding-inline-start:min(calc(var(--pkdepth,0)*18px + 4px),28%);cursor:pointer;font-size:15px}
 .pkchev{flex:none;width:24px;height:28px;display:grid;place-items:center;padding:0;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer}
 .pkchev.none{visibility:hidden}
 .pkchev svg{width:16px;height:16px}
@@ -1441,3 +1408,8 @@ body:has(#hbar>.tkbar) .tkhead{display:none}
   #sets.inline-field-review .x{flex:none}
   #sets.inline-field-review .ubtn{height:auto;padding-block:8px;line-height:1.2}
 }
+
+.graph-source {display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 7px;padding:4px 12px 6px;box-sizing:border-box;max-height:min(25vh,100px);overflow:auto;color:var(--fg);font-size:13px;line-height:1.45;}
+.graph-source[hidden] {display:none;}
+.graph-source-caption,.graph-source-sep {color:var(--muted);}
+.graph-source-segment {overflow-wrap:anywhere;min-width:0;}

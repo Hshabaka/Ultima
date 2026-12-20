@@ -299,6 +299,12 @@
     try { localStorage.setItem(RKEY, JSON.stringify(r.slice(0, 8))); } catch (e) { /* storage blocked */ }
   }
 
+  function removeRecent(query) {
+    var history = recents().filter(function (entry) { return entry !== query; });
+    try { localStorage.setItem(RKEY, JSON.stringify(history)); return true; }
+    catch (e) { return false; }
+  }
+
   /* The global listeners of one render (document click/Escape, the shared
      search input, and the address watch below) are registered under an
      AbortController, as in Tasks, and dropped together when the view is
@@ -459,7 +465,8 @@
       var q = inp.value, w = words(q);
       if (!w.length) {
         note.hidden = true;
-        recents().forEach(function (r) {
+        recents().forEach(function (r, index) {
+          var pair = el('div', null, 'srecent-entry');
           var row = el('button', null, 'srow srecent');
           row.type = 'button';
           row.appendChild(el('span', '↺', 'srecent-ico'));
@@ -467,7 +474,16 @@
           main.appendChild(el('span', r, 'stitle'));
           row.appendChild(main);
           row.addEventListener('click', function () { inp.value = r; limit = PAGE; saveQuery(); draw(); });
-          list.appendChild(row);
+          var remove = el('button', null, 'srecent-remove');
+          remove.type = 'button'; remove.setAttribute('aria-label', 'Remove search from history: ' + r);
+          remove.appendChild(U.fields.svg('x'));
+          remove.addEventListener('click', function () {
+            if (!removeRecent(r)) { note.textContent = 'Could not remove this search from history.'; note.hidden = false; return; }
+            draw();
+            var remaining = list.querySelectorAll('.srecent-remove');
+            if (remaining.length) remaining[Math.min(index, remaining.length - 1)].focus({ preventScroll: true });
+          });
+          pair.append(row, remove); list.appendChild(pair);
         });
         return;
       }
