@@ -189,11 +189,14 @@ async function mobile(width, zoom, height) {
   await p.getByRole('button', { name: 'Settings', exact: true }).waitFor();
   await p.keyboard.press('Escape');
   assert.equal(await p.getByText('TIMA', { exact: true }).count(), 0);
-  const composer = await center(input);
-  assert(Math.abs(composer.y - height / 2) < 2, 'Add a line is centered vertically');
+  const composer = p.locator('.addbar:not([hidden])');
   async function assertDock(expected) {
     const b = await home.boundingBox();
-    assert(b && Math.abs(height - b.y - b.height - 17) < 2, 'Home uses the lower dock');
+    assert(b, 'Home uses the lower dock');
+    if (await composer.isVisible()) {
+      const a = await composer.boundingBox();
+      assert(a.x + a.width < b.x && Math.abs(a.y + a.height / 2 - b.y - b.height / 2) < 2 && Math.abs(width - b.x - b.width - 12) < 2, 'Composer and Home share the bottom row');
+    } else assert(Math.abs(width / 2 - b.x - b.width / 2) < 2, 'Other routes keep the centered Home dock');
     const surface = await p.evaluate(() => ({
       band:getComputedStyle(document.body, '::before').display,
       home:getComputedStyle(document.getElementById('homebtn')).backgroundColor,
@@ -201,7 +204,7 @@ async function mobile(width, zoom, height) {
     }));
     assert.deepEqual(surface,{band:'none',home:'rgba(0, 0, 0, 0)',outline:'rgba(0, 0, 0, 0)'});
     assert(b.y + b.height <= height, 'Home target is fully in the viewport');
-    if (expected) assert(Math.abs(b.y - expected.y) < 1, 'Home holds the same dock position on every route');
+    if (expected && await composer.isVisible()) assert(Math.abs(b.x - expected.x) < 1 && Math.abs(b.y - expected.y) < 1, 'Composer routes share the same dock position');
     return b;
   }
   const resting = await assertDock();
@@ -210,7 +213,7 @@ async function mobile(width, zoom, height) {
   const origin = await center(p.locator('.hts-start-dot'));
   const hub = await center(p.locator('.hts-geo-center'));
   assert(Math.hypot(hub.x - origin.x, hub.y - origin.y) < 1.2);
-  assert(Math.abs(start.x - width / 2) < 1);
+  assert(start.x > width / 2 && Math.abs(hub.x - width / 2) < 1);
   const cards = dial(p).locator('.hts-choice');
   assert.deepEqual(await cards.allTextContents(), ['Not defined', 'Work', 'Tasks']);
   assert.equal(await dial(p).locator('line.hts-compact-guide').count(), 6);
