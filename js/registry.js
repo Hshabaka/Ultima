@@ -236,12 +236,16 @@
         var script = document.createElement('script');
         script.integrity = graphIntegrity;
         script.src = 'js/graph.js';
-        script.onload = function () {
+        var timer = setTimeout(function () { finish(false); }, 12000);
+        function finish(loaded) {
+          clearTimeout(timer);
+          script.onload = script.onerror = null;
           script.remove();
-          if (U.graphRender) resolve(U.graphRender);
-          else reject(new Error('Graph did not register'));
-        };
-        script.onerror = function () { script.remove(); reject(new Error('Graph version did not load')); };
+          if (loaded && U.graphRender) resolve(U.graphRender);
+          else reject(new Error('Graph version did not load'));
+        }
+        script.onload = function () { finish(true); };
+        script.onerror = function () { finish(false); };
         document.head.appendChild(script);
       }).catch(function (err) { graphLoad = null; throw err; });
     }
@@ -249,18 +253,26 @@
   }
   U.register({ id: 'graph', title: 'Graph', parent: 'home', render: function (box, ctx) {
     if (U.graphRender) return U.graphRender(box);
-    return loadGraph().then(function (render) {
-      if (ctx.seq === U._renderSeq) return render(box);
-    }, function () {
-      if (ctx.seq !== U._renderSeq) return;
-      var card = el('div', null, 'gate');
-      var text = el('p', 'Graph could not load. Try again, or refresh after saving your edits.');
-      text.setAttribute('role', 'status');
+    /* Swap in an explicit loading state immediately so the Home dial releases
+       its backdrop even when fetching the optional module takes a while. */
+    var card = el('div', null, 'gate'), text = el('p', 'Loading Graph…');
+    text.setAttribute('role', 'status');
+    card.appendChild(text); box.appendChild(card);
+    function active() { return card.isConnected && ctx.seq === U._renderSeq; }
+    function failed() {
+      if (!active()) return;
+      text.textContent = 'Graph could not load. Try again, or refresh after saving your edits.';
       var retry = el('button', 'Try Graph again');
       retry.type = 'button';
       retry.onclick = function () { U.refresh(); };
-      card.appendChild(text); card.appendChild(retry); box.appendChild(card);
-    });
+      card.appendChild(retry);
+    }
+    loadGraph().then(function (render) {
+      if (!active()) return;
+      var ready = document.createDocumentFragment();
+      render(ready);
+      card.replaceWith(ready);
+    }).catch(failed);
   } });
 
   /* The signed-in Home outline is supplied by home.js. */

@@ -1423,7 +1423,7 @@ body:has(#hbar>.tkbar) .tkhead{display:none}
 }
 
 @media (any-pointer:coarse){
-  #hbar .gbar .gchip,.gbar .gchip,.gwrap .gcenter,.gtmenu .gtopt{min-width:44px;min-height:44px;box-sizing:border-box}
+  #hbar .gbar .gchip,.gbar .gchip,.gtmenu .gtopt{min-width:44px;min-height:44px;box-sizing:border-box}
 }
 @media (any-pointer:coarse) and (max-width:430px){
   body:has(#hbar>.gbar){--hh:96px}
