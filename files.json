@@ -1,5 +1,5 @@
 {
- "v": "54afe045eb",
+ "v": "4d11bb8501",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -64,10 +64,10 @@
   "css/app.css": "49a5e98785f67f1b89f04f4bf7cbee04b720a9a214a84e724af6cd51554bb794",
   "css/viewer.css": "c1d4b7814548894827db85db4ac31deb4df3a02cb354aa0e61a4050f61dc19b2",
   "js/alerts.js": "91cefa163148ad8ea8a15b9834d9b1f7e69d168900e9792a04059889ee733728",
-  "js/app.js": "51f8226b4f5ba17cb08bda5638e61e24a0ab5489cd4f616caa8ff6655350a319",
+  "js/app.js": "3fc5a4d1d8c976b0e26b3b332ce4257f56f8ef0ea7f0e1aeaa13f834985e91d5",
   "js/audio.js": "db40df07b95d1c995fae3a7764c2d11a23ff1e63cd29bef9fac7969456fa1be0",
   "js/auth.js": "926739e2ed9465b56dd598f612ad7057dd123e83bb3171513652452a0ade756d",
-  "js/backup.js": "dbcdfbd0c7a7e1c1b60c2fb89944d34647bcda0ea513df9e13b4e42043f15735",
+  "js/backup.js": "154f6d683d7a3c7b9d88ef8ff54b6cd01506522194e7ab06e5d48cb8b852c889",
   "js/bin.js": "e23107a507222ac73995959c64355fe38bc19d9ace5a1cf5a3ed55ac5267cc9d",
   "js/clock.js": "d85a574141c445f4042313a49bbea57840e8474ad4cee1dab2cf8845b40a8021",
   "js/cloud-ui.js": "4993d61d1850346d6c9eda84be082267919876c677579354a4b5d04d3a2f0e59",
@@ -88,7 +88,7 @@
   "js/pathbar.js": "7d41f8cf9e9e4cca73daca91d5da75cdd76abb519260dc7ad5a86133029fa98b",
   "js/pwa.js": "b408b3091c7a44be7deb2029f13bc228a14f978a7bbe7ca1023467948b597360",
   "js/record.js": "d64d0af84a75019943aa32c83f58be75d67ae340e25939b89bc2d777d9d54ea3",
-  "js/registry.js": "e51fb1e3337e7a7857e3d26b735a4ea9dbf5851befe0cb032d807f6181383c1f",
+  "js/registry.js": "69c77b13b555b8d9c1a77ad6654a6868a5e1d1963c49075e33c209547e31cd31",
   "js/remotes.js": "fafa1c08f2a28600ab6450577e6f56c679b75062e947d93553a323ec34d7a08f",
   "js/search.js": "5dcc3d9ebe307523887e546722202c7b8ebb3eec0010b2259059b21be6347761",
   "js/select.js": "53bfc278a53d420ed9b420d3ce76d2787a9f827d11d0ca9ff9d0c266a1ba0c09",
@@ -112,6 +112,6 @@
   "js/vendor/wasm/LICENSE_PDFJS_OPENJPEG": "717fc62da03292dbb4dd0c8280bd4ce7bb8550dcf31d772bc93455fb50313425",
   "js/vendor/wasm/jbig2_nowasm_fallback.js": "70150223396487e1ccfef7eac61fc780074ad7fcc9e843b702a8a3bc23107494",
   "js/vendor/wasm/openjpeg_nowasm_fallback.js": "2855f1590e7fd7abbbf204cd13a5c09d30c92fe2c9313fb72b64aa763fe8b4f3",
-  "./": "b42b117a4c42cd787d0787a2538c165ede26806e4b3996b870722407d8ddc1bb"
+  "./": "6187a3d058192263f41d75c51b26a8785692348e597dbcf6d641a07d8a69af81"
  }
 }
