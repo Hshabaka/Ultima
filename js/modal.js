@@ -158,12 +158,15 @@
     x.focus();
   }
 
-  /* ask(title, text, [{label, value, primary}], valueIfClosed) -> promise of the chosen value. */
+  /* ask(title, text or a locally built detail fragment, buttons, valueIfClosed) -> chosen value. */
   function ask(title, text, buttons, valueIfClosed, cls) {
     return new Promise(function (resolve) {
       var body = el('div'), bar = el('div', null, 'bar'), done = false;
       function finish(v) { if (!done) { done = true; resolve(v); } }
-      body.appendChild(el('p', text, 'ptext'));
+      var structured = text instanceof DocumentFragment;
+      var detail = el('p', structured ? null : text, 'ptext');
+      if (structured) detail.appendChild(text.cloneNode(true));
+      body.appendChild(detail);
       buttons.forEach(function (b) {
         var e = el('button', b.label, 'ubtn' + (b.primary ? ' pri' : ''));
         e.type = 'button';

@@ -934,6 +934,27 @@
       return [r.id, who && (who.id || who.email) || localStorage.getItem('ultima.' + r.id + '.token')];
     }).sort());
   }
+  /* UI-only: keep the English labels outside each user title's direction. */
+  function titleReviewDetails(current, pending, extra) {
+    var detail = document.createDocumentFragment();
+    if (!current) {
+      detail.append('This line is no longer available.');
+      return detail;
+    }
+    function pair(label, value) {
+      if (detail.childNodes.length) detail.append('\n');
+      var line = U.el('span', label + ': ', 'review-title-line');
+      var text = U.el('bdi', value || '(untitled)', 'review-title-value');
+      text.dir = 'auto'; line.appendChild(text); detail.appendChild(line);
+    }
+    pair('Saved title', current.title);
+    pair('Your pending title', pending);
+    if (extra && extra.tag) pair('Tag to create', extra.tag);
+    if (extra && extra.recording) {
+      detail.append('\n', U.el('span', 'Your recording is already saved on this line.', 'review-title-note'));
+    }
+    return detail;
+  }
   function saveDirectTitle(state, id, original, pending, onResolved, visible, outline) {
     var prior = state.tail;
     if (prior && prior.pending === pending) return prior.promise;
@@ -954,7 +975,7 @@
       if (!sameSession()) { finish(original, false); return 'cancel'; }
       var choice = [{ label: 'Cancel and reopen', value: 'cancel' }];
       if (present && !quotaRejected.has(writeTitle)) choice.push({ label: 'Keep saved title', value: 'keep', primary: true });
-      var detail = present ? 'Saved title: ' + (current.title || '(untitled)') + '\nYour pending title: ' + (pending || '(untitled)') : 'This line is no longer available.';
+      var detail = titleReviewDetails(present && current, pending);
       var failedQuota = draft && quotaRejected.has(writeTitle);
       if (failedQuota) quotaTitleReview = sameSession;
       var answer = await U.modal.ask('Review title', detail, choice, 'cancel',
@@ -2090,9 +2111,7 @@
       var current = (await U.tree.load()).get(n.id), available = current && !current.deleted;
       var choices = [{ label: 'Cancel and reopen', value: 'cancel' }];
       if (available) choices.push({ label: block ? 'Keep saved title and ' + (immediate || 'add ' + block.label) : 'Keep saved title', value: 'keep', primary: true });
-      var detail = available ? 'Saved title: ' + (current.title || '(untitled)') + '\nYour pending title: ' + (title || '(untitled)') : 'This line is no longer available.';
-      if (block && block.createTag && available) detail += '\nTag to create: ' + block.createTag;
-      if (recordingSaved && available) detail += '\nYour recording is already saved on this line.';
+      var detail = titleReviewDetails(available && current, title, { tag: block && block.createTag, recording: recordingSaved });
       var answer = await U.modal.ask(block && !immediate ? 'Review title before adding ' + block.label : 'Review title', detail, choices, null, 'inline-field-review reference-title-review');
       if (answer === 'keep') { reviewed = current.title; return 'retry'; }
       if (answer === 'cancel') {
@@ -2607,7 +2626,7 @@
         { label: 'Cancel and reopen', value: 'cancel' },
         { label: 'Keep saved title and add field', value: 'keep', primary: true }
       ] : [{ label: 'Cancel and reopen', value: 'cancel', primary: true }];
-      var detail = latest ? 'Saved title: ' + (current.title || '(untitled)') + '\nYour pending title: ' + (title || '(untitled)') : 'This line is no longer available.';
+      var detail = titleReviewDetails(latest && current, title);
       var choice = await U.modal.ask('Review title before adding field', detail, choices, null, 'inline-field-review');
       if (choice === 'keep') { reviewedTitle = current.title; return 'retry'; }
       if (choice === 'cancel') {
