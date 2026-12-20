@@ -28,7 +28,8 @@ body { font-family:system-ui,-apple-system,"Segoe UI",sans-serif; }
  position:absolute;inset-block-start:50%;left:50%;width:var(--account-face-size);height:var(--account-face-size);transform:translate(-50%,-50%);
  pointer-events:none;display:grid;place-items:center;border-radius:50%;border:1px solid var(--account-frame);background:var(--paper);
 }
-#hbar #signin .ultima-account-mark {width:17px;height:17px;}
+#hbar #signin .ultima-account-mark {width:17px;height:17px;color:var(--qf-ring);}
+:root[data-theme=night] #hbar #signin .ultima-account-mark {color:var(--night-violet);}
 #hbar #hright #signin :is(#spin,#od-clock-ring) {
  inset:auto;top:50%;left:50%;width:calc(var(--account-face-size) + 3px);height:calc(var(--account-face-size) + 3px);transform:translate(-50%,-50%);
 }
@@ -426,25 +427,35 @@ body:has(.hts-dial:not([hidden],.hts-mouse)) #homebtn {opacity:0;}
  mask:no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 20 20%22%3E%3Cpath fill=%22none%22 stroke=%22white%22 stroke-width=%221.35%22 stroke-linejoin=%22round%22 d=%22M8 3.5l1.8 4.7 4.7 1.8-4.7 1.8L8 16.5l-1.8-4.7L1.5 10l4.7-1.8z%22/%3E%3Cpath stroke=%22white%22 stroke-width=%221.25%22 stroke-linecap=%22round%22 d=%22M15.8 2v4.4M13.6 4.2H18%22/%3E%3C/svg%3E");
 }
 :root[data-theme=night] .addbar .abin::placeholder {color:#83889b;opacity:1;}
-/* Night home network, Graph and Settings. Other theme modes do not match these selectors. */
-:root[data-theme=night] #bbar #homebtn .geo-network {
- color:#a2dfff;scale:1.16;
+/* Use the same Home network size, motion geometry and glow in each theme. Only the inks change. */
+:root {
+ --dock-link-ink:var(--qf-ring);--dock-node-ink:var(--qf-active-ink);--dock-node-outline:var(--paper);
+ --dock-node-glow:color-mix(in srgb,var(--qf-ring) 74%,transparent);--dock-node-halo:color-mix(in srgb,var(--qf-ring) 60%,transparent);
+ --dock-aux-ink:color-mix(in srgb,var(--qf-ring) 56%,var(--qf-active-ink));--dock-aux-outline:var(--dock-node-outline);
+ --dock-aux-glow:var(--dock-node-glow);--dock-aux-halo:var(--dock-node-halo);
+ --dock-active-ink:var(--focus);--dock-active-outline:var(--qf-ring);--dock-active-glow:var(--dock-node-glow);--dock-active-halo:var(--dock-node-halo);
 }
-:root[data-theme=night] #bbar #homebtn .geo-network-edge {
- color:#7f9ad9;filter:none;
+:root[data-theme=night] {
+ --dock-link-ink:#7f9ad9;--dock-node-ink:#a3dbff;--dock-node-outline:#d2edff;--dock-node-glow:#9ad4ffbd;--dock-node-halo:#639eff99;
+ --dock-aux-ink:#ae98ff;--dock-aux-outline:#e4d9ff;--dock-aux-glow:#b29cffbd;--dock-aux-halo:#9476ff99;
+ --dock-active-ink:#d8eaff;--dock-active-outline:#f0eaff;--dock-active-glow:#d5e6ffb7;--dock-active-halo:#7fa4ffab;
 }
-:root[data-theme=night] #bbar #homebtn .geo-network .geo-network-front .geo-network-node {
- fill:#a3dbff;stroke:#d2edff;
- filter:drop-shadow(0 0 .9px #9ad4ffbd) drop-shadow(0 0 2.4px #639eff99);
+#bbar #homebtn .geo-network {scale:1.16;}
+#bbar #homebtn .geo-network-edge {color:var(--dock-link-ink);}
+#bbar #homebtn .geo-network .geo-network-front .geo-network-node {
+ fill:var(--dock-node-ink);stroke:var(--dock-node-outline);
+ filter:drop-shadow(0 0 .9px var(--dock-node-glow)) drop-shadow(0 0 2.4px var(--dock-node-halo));
 }
-:root[data-theme=night] #bbar #homebtn .geo-network .geo-network-front [data-route$="tasks"] .geo-network-node, :root[data-theme=night] #bbar #homebtn .geo-network .geo-network-front [data-route$="graph"] .geo-network-node {
- fill:#ae98ff;stroke:#e4d9ff;
- filter:drop-shadow(0 0 .9px #b29cffbd) drop-shadow(0 0 2.4px #9476ff99);
+#bbar #homebtn .geo-network .geo-network-front :is([data-route$="tasks"],[data-route$="graph"]) .geo-network-node {
+ fill:var(--dock-aux-ink);stroke:var(--dock-aux-outline);
+ filter:drop-shadow(0 0 .9px var(--dock-aux-glow)) drop-shadow(0 0 2.4px var(--dock-aux-halo));
 }
-:root[data-theme=night] #bbar #homebtn .geo-network .geo-network-front .geo-home-hot .geo-network-node {
- fill:#d8eaff;stroke:#f0eaff;
- filter:drop-shadow(0 0 1.2px #d5e6ffb7) drop-shadow(0 0 2.7px #9178ffb3);
+#bbar #homebtn .geo-network .geo-network-front .geo-home-hot .geo-network-node {
+ fill:var(--dock-active-ink);stroke:var(--dock-active-outline);
+ filter:drop-shadow(0 0 1.2px var(--dock-active-glow)) drop-shadow(0 0 2.7px var(--dock-active-halo));
 }
+
+/* Night Graph and Settings surfaces. */
 :root[data-theme=night] body:has(.gwrap) {
   background:radial-gradient(ellipse 104% 63% at 50% 48%,#14152d9c,transparent 75%),
     radial-gradient(ellipse 80% 28% at 53% 100%,#8170f223,transparent 76%),var(--bg);
