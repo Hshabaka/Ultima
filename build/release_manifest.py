@@ -22,15 +22,23 @@ def pinned_shell(write=False):
     path = os.path.join(ROOT, 'index.html')
     with open(path, 'rb') as f:
         shell = f.read()
-    with open(os.path.join(ROOT, 'js', 'graph.js'), 'rb') as f:
-        integrity = b'sha384-' + base64.b64encode(hashlib.sha384(f.read()).digest())
-    next_shell, count = re.subn(rb'(<script src="js/registry\.js" data-graph-integrity=")[^"]*("></script>)',
-                                lambda m: m[1] + integrity + m[2], shell)
-    if count != 1:
-        raise ValueError('Expected exactly one Graph version pin on registry.js')
+    scripts = list(re.finditer(rb'<script src="js/registry\.js"[^>]*>', shell))
+    if len(scripts) != 1:
+        raise ValueError('Expected exactly one registry.js script')
+    script = scripts[0]
+    attrs = script[0]
+    for name, label in [('graph', 'Graph'), ('tagpage', 'Tag page')]:
+        with open(os.path.join(ROOT, 'js', name + '.js'), 'rb') as f:
+            integrity = b'sha384-' + base64.b64encode(hashlib.sha384(f.read()).digest())
+        pattern = rb'(\bdata-' + name.encode() + rb'-integrity=")[^"]*(")'
+        following, count = re.subn(pattern, lambda m: m[1] + integrity + m[2], attrs)
+        if count != 1:
+            raise ValueError('Expected exactly one ' + label + ' version pin on registry.js')
+        if following != attrs and not write:
+            raise ValueError('The ' + label + ' version pin is stale: run python3 build/release_manifest.py')
+        attrs = following
+    next_shell = shell[:script.start()] + attrs + shell[script.end():]
     if next_shell != shell:
-        if not write:
-            raise ValueError('The Graph version pin is stale: run python3 build/release_manifest.py')
         with open(path, 'wb') as f:
             f.write(next_shell)
     return next_shell
