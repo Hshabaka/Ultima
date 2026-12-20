@@ -1,5 +1,5 @@
 {
- "v": "7e3688695b",
+ "v": "ba94f1054c",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -61,7 +61,7 @@
   "manifest.webmanifest": "35dfe9052ec78f3668cbf2df5dec5d90413d747838b63e2bf745d464d4ba461e",
   "quiet-focus-network.css": "4037110b7f443e4490c8139ad189b097e5db2a9449496280ffc0d610b61e8f19",
   "viewer.html": "cf5802fea5a1950d7edbcb2df7b54f0024f6e890f9742424a623fa0715cc5887",
-  "css/app.css": "399a46318487ca70881698cd6704bc5c4b480765aad4d0d42b55adadc294b721",
+  "css/app.css": "98c39e830199da067da7f67b7e815e251926ad954b321c0e46eeee08a99fe42d",
   "css/viewer.css": "c1d4b7814548894827db85db4ac31deb4df3a02cb354aa0e61a4050f61dc19b2",
   "js/alerts.js": "91cefa163148ad8ea8a15b9834d9b1f7e69d168900e9792a04059889ee733728",
   "js/app.js": "51f8226b4f5ba17cb08bda5638e61e24a0ab5489cd4f616caa8ff6655350a319",
@@ -87,7 +87,7 @@
   "js/outline-editor.js": "a3d07e5c3030e03075129c589eea35cfba3469888b1bf234fbfa77d61d21ace7",
   "js/pathbar.js": "7d41f8cf9e9e4cca73daca91d5da75cdd76abb519260dc7ad5a86133029fa98b",
   "js/pwa.js": "b408b3091c7a44be7deb2029f13bc228a14f978a7bbe7ca1023467948b597360",
-  "js/record.js": "d8004f4f1e1406cd8fd0e0608ba4e086953659634a6407c2aec3b504ca1e6da3",
+  "js/record.js": "d64d0af84a75019943aa32c83f58be75d67ae340e25939b89bc2d777d9d54ea3",
   "js/registry.js": "ef645a6084d177334be449e78ec9c89ac07d7dbac03d6c991af4515dbbd204cb",
   "js/remotes.js": "fafa1c08f2a28600ab6450577e6f56c679b75062e947d93553a323ec34d7a08f",
   "js/search.js": "5dcc3d9ebe307523887e546722202c7b8ebb3eec0010b2259059b21be6347761",
