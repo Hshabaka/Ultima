@@ -5,7 +5,7 @@
 :root[data-theme=dark]{--fbox:#1f2022;--fbox2:#26272a;--f2:#d3d4d7;--f3:#b4b6ba;--bg:#2a2b2e;--fg:#f2f2f3;--muted:#b4b6ba;--line:#3d3e41;--hov:#333437;--act:#3a3b3e;--ico:#f2f2f3;--shadow:rgba(0,0,0,.35);--err:#f97066;--focus:#5eead4;--chipbg:#1a1b1d;--paper:#1f2022;--teal:#1aa699;color-scheme:dark}
 /* OLED black: the same dark theme on a true black base, so black pixels stay off on OLED screens */
 :root[data-theme=oled]{--fbox:#101113;--fbox2:#151619;--f2:#d3d4d7;--f3:#b4b6ba;--bg:#000000;--fg:#f2f2f3;--muted:#b4b6ba;--line:#242528;--hov:#141518;--act:#1a1b1e;--ico:#f2f2f3;--shadow:rgba(0,0,0,.5);--err:#f97066;--focus:#5eead4;--chipbg:#0b0c0d;--paper:#101113;--teal:#1aa699;color-scheme:dark}
-html,html{background:var(--bg)}
+html{background:var(--bg)}
 html,body{height:100%;overflow:hidden;overscroll-behavior:none}
 body{margin:0}
 body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -259,7 +259,6 @@ textarea.vtxtarea{resize:none;overflow:hidden;height:auto;min-height:32px;line-h
 main#view{display:block;padding:0 0 var(--view-bottom);height:100%;overflow-y:auto;box-sizing:border-box;font-size:13.5px}
 #bbar .rbtn{width:42px;height:42px;border:2px solid transparent}
 #bbar .rbtn svg{width:21px;height:21px}
-#bbar #spin{inset:-2px;width:42px;height:42px}
 #pop{position:fixed;top:auto;right:auto;left:50%;bottom:calc(82px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;z-index:35}
 .dim{color:var(--muted)}
 
