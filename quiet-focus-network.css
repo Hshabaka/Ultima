@@ -112,11 +112,6 @@ body:has(#view>.gwrap) #bbar {bottom:calc(14px + env(safe-area-inset-bottom));}
 .tkitem + .tk-section {margin-top:4px;}
 .tkitem > .oline {padding-block:4px;}
 .srchres .srow:last-child {border-bottom:0;}
-.gcenter {position:absolute;right:12px;bottom:17px;padding:0 10px;min-height:40px;display:flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:9px;background:var(--paper);color:var(--fg);font:inherit;cursor:pointer;}
-.gcenter svg {width:17px;height:17px;}
-.gcenter:disabled {display:none;}
-.gcenter:focus-visible {outline:2px solid var(--focus);outline-offset:2px;}
-.gcenter:hover {background:var(--hov);}
 .fshade,.tag-grid .hrow,.picklist,.omenu {background:var(--paper);}
 .omenu .mi,.omenu.two .mi {min-height:40px;height:auto;}
 .omenu .ml {white-space:normal;overflow-wrap:anywhere;}

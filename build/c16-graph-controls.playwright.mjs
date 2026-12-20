@@ -21,7 +21,7 @@ try{
  const tasks=p.getByRole('button',{name:'Tasks in the graph',exact:true});await p.waitForFunction(()=>document.querySelector('.gtask')?.disabled===false);
  const shot=async name=>{if(process.env.SHOTS)await p.screenshot({path:`${process.env.SHOTS}/${name}-${engine}-${width}.png`,animations:'disabled'});};
  const controls=p.locator('#hbar .gchip'), dims=el=>el.evaluateAll(es=>es.map(e=>{const r=e.getBoundingClientRect();return {label:e.getAttribute('aria-label')||e.textContent,size:[Math.round(r.width),Math.round(r.height)],left:r.left,right:r.right,center:e.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};}));
- const buttons=await dims(controls), recenter=(await dims(p.getByRole('button',{name:'Recenter',exact:true})))[0], cv=p.locator('canvas.gcv'), live=p.locator('.glive');
+ const buttons=await dims(controls), recenter=await p.getByRole('button',{name:'Recenter',exact:true}).count(), cv=p.locator('canvas.gcv'), live=p.locator('.glive');
  await cv.focus();for(let i=0;i<12&&!(await live.textContent()).includes('Review 2026');i++)await p.keyboard.press(']');
  assert.match(await live.textContent(),/Review 2026/);
  const announced=await live.evaluate(e=>({text:e.textContent,child:e.querySelector('bdi')?.textContent||null,childDirection:e.querySelector('bdi')?getComputedStyle(e.querySelector('bdi')).direction:null}));
@@ -37,7 +37,8 @@ try{
  console.log(JSON.stringify({engine,width,touch,buttons,picks,recenter,opened,direction,escaped,first,second,announced,canvasDirections,crumb,overflow,errors}));
  if(!process.env.BASELINE){
   assert.equal(overflow,0);assert.equal(announced.childDirection,'rtl');assert.equal(announced.child,'ملاحظات (Review 2026)');
-  if(touch)assert.ok([...buttons,...picks,recenter].every(v=>v.size.every(n=>n>=44)&&v.center));
+  assert.equal(recenter,0);
+  if(touch)assert.ok([...buttons,...picks].every(v=>v.size.every(n=>n>=44)&&v.center));
   assert.equal(opened,'menuitemradio');assert.equal(direction,'menuitemradio');assert.match(escaped,/gtask/);
   assert.equal(first,0);assert.equal(second,1);
   assert.equal(canvasDirections['ملاحظات (Review 2026)'],'rtl');assert.equal(canvasDirections['Open graph task'],'ltr');
