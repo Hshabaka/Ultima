@@ -13,6 +13,7 @@ try{
  const archiveName='نسخة (Snapshot)', original='قبل المعاينة (Before)', typed='تعديل أحدث (Newer)';
  const archive=await a.evaluate(async ({archiveName,original})=>{
   const U=Ultima;await U.tree.createFromDraft('backup-edit-fixture',{title:archiveName});
+  if(U.loadBackup)await U.loadBackup(true);
   const exported=U.backup.build('raw',await U.data.snapshot());
   await U.tree.patch('backup-edit-fixture',{title:original});return Array.from(exported.bytes);
  },{archiveName,original});

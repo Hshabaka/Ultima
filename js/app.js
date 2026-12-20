@@ -513,7 +513,19 @@
       }, function () {});
     }
   }, {
-    id: 'backup', title: 'Backup', build: function (box) { U.backup.settingsBuild(box, function () { openSettings('backup'); }); }
+    id: 'backup', title: 'Backup', build: function (box) {
+      if (U.backup) { U.backup.settingsBuild(box, function () { openSettings('backup'); }); return; }
+      var status = el('div', 'Loading Backup…', 'note'); status.setAttribute('role', 'status'); box.appendChild(status);
+      U.loadBackup(false).then(function (backup) {
+        if (!status.isConnected) return;
+        status.remove(); backup.settingsBuild(box, function () { openSettings('backup'); });
+      }).catch(function () {
+        if (!status.isConnected) return;
+        status.textContent = 'Backup could not load. ';
+        var retry = el('button', 'Try Backup again'); retry.type = 'button';
+        retry.onclick = function () { openSettings('backup'); }; status.appendChild(retry);
+      });
+    }
   }, {
     id: 'bin', title: 'Delete', build: function (box) { U.bin.build(box, function () { openSettings('bin'); }); }
   }, {
@@ -699,7 +711,7 @@
             [{ label: 'Stay logged in', value: 'stay' }, { label: 'Download and stay logged in', value: 'download', primary: true },
              { label: 'Log out without downloading copies', value: 'out' }], 'stay');
           if (backupChoice === 'download') {
-            try { await U.backup.downloadImportedAudio(); }
+            try { await (await U.loadBackup(true)).downloadImportedAudio(); }
             catch (e) {
               await U.modal.ask('Download failed', String(e && e.message || e) + ' You are still signed in.',
                 [{ label: 'OK', value: true, primary: true }], true);
@@ -753,7 +765,10 @@
     }).then(function () {
       if (manual === true || syncPrefOn()) return U.audio.flush();
     }).then(function () {
-      if (U.backup && U.backup.confirmSnapshotRotation) return U.backup.confirmSnapshotRotation();
+      if (U.backup) return U.backup.confirmSnapshotRotation();
+      return U.store.getMeta('backup.rotation').then(function (pending) {
+        if (pending) return U.loadBackup(false).then(function (backup) { return backup.confirmSnapshotRotation(); });
+      });
     }).catch(function (e) { console.error(e); });
   };
 
@@ -900,10 +915,18 @@
       try { await U.session.loadAccount(); paint(); } catch (e) { /* offline is fine */ }
       await U.sync.recount().catch(function () {});
       /* A paused store is asked first, even with auto sync off; then conflict choices. */
-      if (U.backup && U.backup.maybeAutoSnapshot) {
-        setTimeout(function () { U.backup.maybeAutoSnapshot(); }, 15000);
-        setInterval(function () { U.backup.maybeAutoSnapshot(); }, 3600000);
+      function backgroundBackup() {
+        if (!U.session.signedIn()) return;
+        try {
+          var mode = localStorage.getItem('ultima.autobackup');
+          if (mode === 'off') return;
+          var last = +localStorage.getItem('ultima.autobackup.last') || 0;
+          if (Date.now() - last < (mode === 'daily' ? 86400000 : 7 * 86400000)) return;
+        } catch (e) { /* defer to Backup when preferences are unavailable */ }
+        U.loadBackup(false).then(function (backup) { return backup.maybeAutoSnapshot(); }).catch(function () {});
       }
+      setTimeout(backgroundBackup, 15000);
+      setInterval(backgroundBackup, 3600000);
       U.sync.reviewGuards(false).then(function () {
         if (syncPrefOn()) return U.sync.review(false);                         /* files marked "Decide later" are asked again at each open */
       }).catch(function (e) { console.error(e); });

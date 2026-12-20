@@ -7,9 +7,10 @@ try {
  const ctx=await browser.newContext({serviceWorkers:'block'});
  await ctx.route('**/*',r=>new URL(r.request().url()).origin===base.origin&&r.request().method()==='GET'?r.continue():r.abort());
  await ctx.addInitScript(()=>{localStorage.setItem('ultima.autobackup','off');localStorage.setItem('ultima.sync','0');});
- const both=await ctx.newPage();await both.goto(base.href);await both.waitForFunction(()=>window.Ultima?.backup);
+ const both=await ctx.newPage();await both.goto(base.href);await both.waitForFunction(()=>window.Ultima?.data);
   const snapshot = await both.evaluate(async () => {
     const U = window.Ultima;
+    if (U.loadBackup) await U.loadBackup(false);
     localStorage.setItem('ultima.autobackup', 'off');
     await U.store.clear(); U.runSync=()=>Promise.resolve();
     for (const id of ['od', 'dbx']) {
