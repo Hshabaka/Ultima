@@ -558,7 +558,14 @@ try {
       await p.getByRole('button', {name:'Settings',exact:true}).click();
       await p.locator('#sets').getByRole('button', {name:'View',exact:true}).click();
       await p.locator('#sets').getByText('Home tabs',{exact:true}).waitFor();
-      assert.equal(await p.locator('#sets .stabs').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length), 3);
+      const tabs = p.locator('#sets .stabs .stab');
+      assert.deepEqual(await tabs.allTextContents(), ['Login', 'Sync', 'View', 'Backup', 'Delete', 'Download']);
+      const rail = await tabs.evaluateAll(els => els.map(el => {
+        const r = el.getBoundingClientRect(); return { x: r.x, right: r.right, top: r.top, bottom: r.bottom, height: r.height };
+      }));
+      const panel = await p.locator('#sets .spane').boundingBox();
+      assert(panel && rail.every((r, i) => r.x === rail[0].x && r.right < panel.x && r.height >= 44 && (!i || r.top >= rail[i - 1].bottom)),
+        'Settings tabs are stacked vertically on the left, with a separate panel on the right');
       assert.equal(await p.locator('#sets .shortcut-order').isVisible(), true);
       assert.equal(await p.locator('#sets .navorder').count(), 0);
       await p.keyboard.press('Escape');
