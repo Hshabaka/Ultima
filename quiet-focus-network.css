@@ -84,6 +84,11 @@ body:has(#view>.gwrap) #bbar {bottom:calc(14px + env(safe-area-inset-bottom));}
   #sets.st .stab {gap:4px;padding-inline:3px;font-size:12px;}
   #sets.st .stab svg {width:13px;height:13px;}
 }
+/* Keep the long Download label in its existing 44px rail button. */
+@media (max-width:420px) {
+  #sets.st .stab[data-tab="download"] {flex-direction:column;justify-content:center;gap:2px;padding-inline:0;}
+  #sets.st .stab[data-tab="download"] span {white-space:nowrap;}
+}
 @media (prefers-reduced-motion:reduce) { #bbar .rbtn,#hbar .rbtn {transition:none;} }
 
 /* Home and page tabs share the same outline implementation and the fixed composer. */
