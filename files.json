@@ -1,5 +1,5 @@
 {
- "v": "d711f47464",
+ "v": "54afe045eb",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -88,7 +88,7 @@
   "js/pathbar.js": "7d41f8cf9e9e4cca73daca91d5da75cdd76abb519260dc7ad5a86133029fa98b",
   "js/pwa.js": "b408b3091c7a44be7deb2029f13bc228a14f978a7bbe7ca1023467948b597360",
   "js/record.js": "d64d0af84a75019943aa32c83f58be75d67ae340e25939b89bc2d777d9d54ea3",
-  "js/registry.js": "040aba82419367ccd4e1eb6600041f621915a90022ed3dcbd581aec3b8ac3f05",
+  "js/registry.js": "e51fb1e3337e7a7857e3d26b735a4ea9dbf5851befe0cb032d807f6181383c1f",
   "js/remotes.js": "fafa1c08f2a28600ab6450577e6f56c679b75062e947d93553a323ec34d7a08f",
   "js/search.js": "5dcc3d9ebe307523887e546722202c7b8ebb3eec0010b2259059b21be6347761",
   "js/select.js": "53bfc278a53d420ed9b420d3ce76d2787a9f827d11d0ca9ff9d0c266a1ba0c09",
@@ -112,6 +112,6 @@
   "js/vendor/wasm/LICENSE_PDFJS_OPENJPEG": "717fc62da03292dbb4dd0c8280bd4ce7bb8550dcf31d772bc93455fb50313425",
   "js/vendor/wasm/jbig2_nowasm_fallback.js": "70150223396487e1ccfef7eac61fc780074ad7fcc9e843b702a8a3bc23107494",
   "js/vendor/wasm/openjpeg_nowasm_fallback.js": "2855f1590e7fd7abbbf204cd13a5c09d30c92fe2c9313fb72b64aa763fe8b4f3",
-  "./": "5e6bf9a2030cea9dde2e119e79c06e1d19840b09c8944f872ffb9f0fc2568bfa"
+  "./": "b42b117a4c42cd787d0787a2538c165ede26806e4b3996b870722407d8ddc1bb"
  }
 }
