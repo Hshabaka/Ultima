@@ -246,13 +246,15 @@
       return { mode: 'downloaded', item: d.item };
     });
   }
-  function delLocal(item) {
+  function delLocal(item, guard) {
     var who = account(item.provider);
     return serial(async function () {
+      if (guard) guard();
       if (!who || !('caches' in window) || !(await caches.has(CACHE))) return false;
       /* Deleting a preserved row removes only that exact copy. */
-      var key = exactKey(item, who) || cacheKey(item, who);
-      return (await caches.open(CACHE)).delete(key);
+      var key = exactKey(item, who) || cacheKey(item, who), cache = await caches.open(CACHE);
+      if (guard) guard();
+      return cache.delete(key);
     });
   }
   function clearDevice(provider) {
@@ -679,10 +681,133 @@
       input.focus(); input.select();
     });
   }
+  /* Only direct bulk cloud deletion needs a durable result separate from the
+     app's existing Bin jobs. Recovery may verify or clean up, never delete a cloud original. */
+  var DELETE_JOB = 'cloudDelete.';
+  function cloudDeleteLock(fn) {
+    if (!navigator.locks || !navigator.locks.request) throw new Error('This browser cannot safely track a batch of cloud deletions. No new cloud files were deleted.');
+    return navigator.locks.request('ultima.cloud-delete', fn);
+  }
+  function isOriginalAccount(rows) {
+    return !U.session.changing && rows.every(function (entry) {
+      var R = U.session.get(entry.item.provider), current = R && R.auth.signedIn() && R.auth.identity();
+      return U.guard.compareIdentity(entry.account, current) === 'ok';
+    });
+  }
+  function cloudDeletionCheck(rows, sameView) {
+    if (sameView && !sameView() || !isOriginalAccount(rows)) throw new Error('The cloud session changed. Reconnect the original accounts to check this deletion.');
+  }
+  function pendingCloudDeletions() { return U.store.listMeta(DELETE_JOB); }
+  function cloudDeletionResult(job) {
+    return job.entries.map(function (entry) {
+      var label = { waiting: 'Not attempted', checking: 'Removal not verified', removed: 'Original removed; local cleanup pending', clean: 'Original removed and local cleanup complete', left: 'Original still exists' };
+      if (!entry.checked) {
+        label.removed = 'Original already absent; local cleanup pending';
+        label.clean = 'Original already absent and local cleanup complete';
+      }
+      return { name: entry.item.name, label: label[entry.state] };
+    });
+  }
+  function checkedEntry(tree, entry) {
+    var n = tree.get(entry.id);
+    return n && tree.visible(entry.id) && n.parent === entry.parent && n.t === 'cloud' && same(n.cloud, entry.item) && !tree.children(entry.id).length;
+  }
+  async function transitionCloud(job, entry, state, guard) {
+    var before = entry.state;
+    entry.state = state;
+    try { await U.store.setCloudDeleteJob(DELETE_JOB + job.id, job, guard); }
+    catch (e) { entry.state = before; throw e; }
+  }
+  async function cloudAbsent(entry, guard) {
+    guard();
+    try { await U.cloudFiles.metadata(entry.item, guard); }
+    catch (e) { guard(); if (e && e.kind === 'notfound') return true; throw e; }
+    guard(); return false;
+  }
+  async function finishCloudCleanup(job, entry, guard) {
+    guard();
+    await U.data.markCloudCleanup(entry, guard);
+    guard();
+    await delLocal(entry.item, guard);
+    var path = await linkPath(entry.item);
+    guard();
+    await U.data.change(path, function () { return null; }, false, function () { guard(); return true; });
+    guard();
+    await U.bin.purge(entry.id, null, entry.marker, guard);
+    guard();
+    await transitionCloud(job, entry, 'clean', guard);
+  }
+  async function bulkCloudDelete(entries, checked, sameView, sameSession) {
+    return cloudDeleteLock(async function () {
+      var job = { id: U.tree.rid(), entries: entries.map(function (entry, i) {
+        var r = U.session.get(entry.item.provider), owner = r && r.auth.signedIn() && r.auth.identity();
+        return { id: entry.id, item: entry.item, parent: entry.parent, checked: checked[i] || null,
+          account: owner && { id: owner.id, email: owner.email }, marker: U.tree.rid(), time: Date.now(), state: 'waiting' };
+      }) };
+      function guard() { cloudDeletionCheck(job.entries, sameSession); }
+      cloudDeletionCheck(job.entries, sameView);
+      var tree = await U.tree.load();
+      if (!job.entries.every(function (e) { return checkedEntry(tree, e) && (!e.checked || same(e.checked, e.item)); })) throw new Error('The selected cloud lines changed. Open Delete again.');
+      var pending = await pendingCloudDeletions();
+      if (pending.some(function (j) { return j.entries.some(function (a) { return (a.state === 'checking' || a.state === 'removed') && job.entries.some(function (b) { return a.id === b.id || same(a.item, b.item); }); }); })) {
+        throw new Error('An earlier deletion is still pending for a selected file. Open Settings, Delete, then Data to check its status.');
+      }
+      cloudDeletionCheck(job.entries, sameView);
+      try { await U.store.setCloudDeleteJob(DELETE_JOB + job.id, job, guard); }
+      catch (e) { throw new Error('Could not save cloud deletion status. No cloud files were deleted.'); }
+      for (var entry of job.entries) {
+        try {
+          guard();
+          if (!checkedEntry(await U.tree.load(), entry)) throw new Error('A selected cloud line changed.');
+          var duplicate = job.entries.some(function (prior) { return prior.state === 'clean' && same(prior.item, entry.item); });
+          if (!duplicate) {
+            if (entry.checked) {
+              guard(); await transitionCloud(job, entry, 'checking', guard);
+              await U.cloudFiles.removeReviewed(entry.checked, guard);
+            }
+            if (!await cloudAbsent(entry, guard)) throw new Error('The original removal is not confirmed.');
+          }
+          await transitionCloud(job, entry, 'removed', guard);
+          await finishCloudCleanup(job, entry, guard);
+        } catch (e) { return { complete: false, results: cloudDeletionResult(job) }; }
+      }
+      try { await U.store.removeMeta(DELETE_JOB + job.id); } catch (e) { /* finished report can be dismissed later */ }
+      return { complete: true };
+    });
+  }
+  async function checkCloudDeletion(id) {
+    return cloudDeleteLock(async function () {
+      var job = await U.store.getMeta(DELETE_JOB + id);
+      if (!job) return;
+      var sameSession = U.data.replaceSession();
+      function guard() { cloudDeletionCheck(job.entries, sameSession); }
+      guard();
+      for (var entry of job.entries) {
+        if (entry.state === 'checking') {
+          try { await transitionCloud(job, entry, await cloudAbsent(entry, guard) ? 'removed' : 'left', guard); }
+          catch (e) { /* no proof: the pending entry remains, and no deletion is retried */ }
+        }
+        if (entry.state === 'removed') {
+          try { await finishCloudCleanup(job, entry, guard); } catch (e) { /* keep the durable pending cleanup */ }
+        }
+      }
+      guard();
+      return cloudDeletionResult(job);
+    });
+  }
+  async function dismissCloudDeletion(id) {
+    return cloudDeleteLock(async function () {
+      var job = await U.store.getMeta(DELETE_JOB + id);
+      if (!job) return;
+      cloudDeletionCheck(job.entries);
+      if (job.entries.some(function (entry) { return entry.state === 'checking' || entry.state === 'removed'; })) throw new Error('This deletion still needs a status check.');
+      await U.store.removeMeta(DELETE_JOB + id);
+    });
+  }
   /* The delete choices for selected cloud lines (the selection bar's Delete opens these).
      -> null (cancelled), { scope: 'line' } or { scope: 'device' }, or { scope: 'cloud', items } where items
      parallels entries: a fresh reference, or null when the file is already gone from the cloud. */
-  async function deleteScope(entries, others, cls) {
+  async function deleteScope(entries, others, cls, checkAccount) {
     var one = entries.length === 1, first = entries[0].item;
     var provs = []; entries.forEach(function (e) { if (provs.indexOf(e.item.provider) < 0) provs.push(e.item.provider); });
     var pname = provs.length === 1 ? names[provs[0]] : 'the cloud';
@@ -708,7 +833,9 @@
     var fresh = [];
     for (var i = 0; i < entries.length; i++) {
       var m = null;
-      try { m = await U.cloudFiles.metadata(entries[i].item); } catch (e) { if (!e || e.kind !== 'notfound') throw e; }
+      if (checkAccount) checkAccount();
+      try { m = await U.cloudFiles.metadata(entries[i].item, checkAccount); } catch (e) { if (!e || e.kind !== 'notfound') throw e; }
+      if (checkAccount) checkAccount();
       fresh.push(m);
     }
     /* He asked for no second confirmation: choosing Delete from OneDrive deletes at once.
@@ -806,5 +933,7 @@
     };
     return w;
   }
-  U.cloudUI = { choose: choose, line: line, icon: branded, valid: valid, names: names, downloads: downloads, delLocal: delLocal, clear: clearDevice, remember: remember, forget: forget, deleteScope: deleteScope, openDownload: openDownload };
+  U.cloudUI = { choose: choose, line: line, icon: branded, valid: valid, names: names, downloads: downloads, delLocal: delLocal, clear: clearDevice, remember: remember, forget: forget, deleteScope: deleteScope, bulkDelete: bulkCloudDelete, pendingDeletes: pendingCloudDeletions,
+    deleteResult: cloudDeletionResult, deleteAccountsMatch: isOriginalAccount, checkDeletion: checkCloudDeletion, dismissDeletion: dismissCloudDeletion,
+    openDownload: openDownload };
 })();

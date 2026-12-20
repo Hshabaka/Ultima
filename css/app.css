@@ -64,6 +64,9 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .upd.undobar span{overflow:hidden;text-overflow:ellipsis;max-width:60vw}
 .upd button{height:32px;padding:0 12px;border:0;border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;cursor:pointer}
 .upd .x{width:32px;padding:0;background:transparent;color:var(--bg);font-size:20px;line-height:1}
+.upd.cl-delete-notice{top:auto;bottom:calc(131px + env(safe-area-inset-bottom))}
+.upd.cl-delete-notice span{white-space:normal;min-width:0}
+.upd.cl-delete-notice button{flex:none}
 
 /* Sign-in gate: shown instead of a page when signed out with nothing stored here. */
 .gate{max-width:360px;margin:12vh auto 0;padding:20px;border:1px solid var(--line);border-radius:14px;text-align:center}

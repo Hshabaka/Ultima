@@ -623,7 +623,33 @@
     return moved;
   }
 
+  /* Record a confirmed original removal without creating a restorable broken
+     link, even if cleanup is interrupted before Bin purge stages its job. */
+  async function markCloudCleanup(entry, checkAccount) {
+    return withSyncLock(function () {
+      return store.softDeleteNodes(function (records) {
+        checkAccount();
+        var path = U.tree.path(entry.id), record = records.find(function (r) { return r.path.toLowerCase() === path.toLowerCase(); });
+        if (!record || record.deleted) return [];
+        var node = U.tree.parse(record).node, item = node && node.cloud;
+        if (!node || node.t !== 'cloud' || node.parent !== entry.parent || !item || item.id !== entry.item.id || item.provider !== entry.item.provider ||
+            (record.conflict && Object.keys(record.conflict).length) || (node.deleted && node._x.cloudDeletePending !== entry.marker) || records.some(function (r) {
+              var child = !r.deleted && U.tree.parse(r).node;
+              return child && !child.deleted && child.parent === entry.id;
+            })) throw new Error('The line changed. Its data was left unchanged.');
+        if (node.deleted) return [];
+        var old = record.content, raw = JSON.parse(old);
+        raw.deleted = true; raw.dt = entry.time; raw.trashGroup = entry.marker; raw.cloudDeletePending = entry.marker;
+        var text = U.format.encode(raw);
+        U.format.assertWritable(record.path, old, text);
+        record.content = text; record.v = (record.v || 0) + 1;
+        return [finishRecord(record)];
+      });
+    });
+  }
+
   U.data = {
+    markCloudCleanup: markCloudCleanup,
     moveSelectedNodes: moveSelectedNodes,
     softDeleteSelected: softDeleteSelected,
     mergeImport: mergeImport,

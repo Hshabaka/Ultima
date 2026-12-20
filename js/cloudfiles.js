@@ -45,19 +45,21 @@
     if (r.status === 429 || r.status === 503) throw err('limit', 'The cloud provider is busy. Try again later.');
     throw err('cloud', 'Cloud file request failed (' + r.status + ').');
   }
-  async function authFetch(provider, url, opts) {
+  async function authFetch(provider, url, opts, checkAccount) {
+    if (checkAccount) checkAccount();
     var R = U.session.get(provider);
     if (!R || !R.auth.signedIn()) throw err('auth', 'Connect ' + (provider === 'od' ? 'OneDrive' : 'Dropbox') + ' in Settings first.');
     for (var i = 0; i < 2; i++) {
       var secret = await R.auth.token(i > 0);
+      if (checkAccount) checkAccount();
       if (!secret) throw err('auth', 'Sign in to this cloud account again.');
       var headers = new Headers(opts.headers); headers.set('Authorization', 'Bearer ' + secret);
       var r = await request(url, Object.assign({ redirect: 'error' }, opts, { headers: headers }));
       if (r.status !== 401 || i) return r;
     }
   }
-  async function dbRpc(endpoint, data) {
-    var r = await authFetch('dbx', DB + 'files/' + endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+  async function dbRpc(endpoint, data, checkAccount) {
+    var r = await authFetch('dbx', DB + 'files/' + endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }, checkAccount);
     return (await checked(r)).json();
   }
   function dbContent(endpoint, args, blob, signal) {
@@ -65,11 +67,11 @@
     if (blob) h['Content-Type'] = 'application/octet-stream';
     return authFetch('dbx', CONTENT + 'files/' + endpoint, { method: 'POST', headers: h, body: blob, signal: signal });
   }
-  async function odReq(path, opts) {
-    return checked(await authFetch('od', MS + path, Object.assign({ cache: 'no-store' }, opts || {})));
+  async function odReq(path, opts, checkAccount) {
+    return checked(await authFetch('od', MS + path, Object.assign({ cache: 'no-store' }, opts || {}), checkAccount));
   }
   function json(method, value, signal) { return { method: method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value), signal: signal }; }
-  function odJson(path, opts) { return odReq(path, opts).then(function (r) { return r.json(); }); }
+  function odJson(path, opts, checkAccount) { return odReq(path, opts, checkAccount).then(function (r) { return r.json(); }); }
   function odItem(id) { return '/items/' + encoded(id); }
   function ref(provider, m) {
     var rev = provider === 'od' ? m.eTag : m.rev;
@@ -91,11 +93,11 @@
     if (!m || m['.tag'] !== 'folder') throw err('conflict', 'A file is already named Cloud files. Rename it in Dropbox first.');
     return true;
   }
-  async function odFolder(create) {
-    var root = await odJson('/special/approot?$select=id'), m;
+  async function odFolder(create, checkAccount) {
+    var root = await odJson('/special/approot?$select=id', null, checkAccount), m;
     if (!root.id) throw err('scope', 'Could not open the Ultima app folder.');
     var child = odItem(root.id) + ':/' + encoded(FOLDER) + ':';
-    try { m = await odJson(child + '?$select=id,folder'); }
+    try { m = await odJson(child + '?$select=id,folder', null, checkAccount); }
     catch (e) {
       if (e.kind !== 'notfound') throw e;
       if (!create) return null;
@@ -128,16 +130,16 @@
     }
     return all;
   }
-  async function metadata(item) {
+  async function metadata(item, checkAccount) {
     if (!item || typeof item.id !== 'string' || !item.id) throw err('file', 'Invalid cloud file reference.');
     var m;
     if (item.provider === 'dbx' && /^id:[^/]+$/.test(item.id)) {
-      m = await dbRpc('get_metadata', { path: item.id });
+      m = await dbRpc('get_metadata', { path: item.id }, checkAccount);
       if (!dbIsFile(m) || m.id !== item.id) throw err('scope', 'This file is outside the Ultima Cloud files folder.');
     } else if (item.provider === 'od') {
-      var folder = await odFolder(false);
+      var folder = await odFolder(false, checkAccount);
       if (!folder) throw err('notfound', 'Cloud file not found.');
-      m = await odJson(odItem(item.id) + '?$select=id,name,size,eTag,file,parentReference');
+      m = await odJson(odItem(item.id) + '?$select=id,name,size,eTag,file,parentReference', null, checkAccount);
       if (!m.file || m.id !== item.id || !m.parentReference || m.parentReference.id !== folder) throw err('scope', 'This file is outside the Ultima Cloud files folder.');
     } else throw err('file', 'Invalid cloud file reference.');
     return ref(item.provider, m);
@@ -245,6 +247,14 @@
       var m = await metadata(item);
       if (m.provider === 'dbx') await dbRpc('delete_v2', { path: m.id, parent_rev: m.rev });
       else await odReq(odItem(m.id), { method: 'DELETE', headers: { 'If-Match': m.rev } });
+    },
+    /* Bulk deletion pins the checked version and account before each request. */
+    removeReviewed: async function (item, checkAccount) {
+      var m = await metadata(item, checkAccount);
+      checkAccount();
+      if (m.rev !== item.rev || m.name !== item.name || m.size !== item.size) throw err('conflict', 'A selected cloud file changed. Open Delete again.');
+      if (m.provider === 'dbx') await dbRpc('delete_v2', { path: m.id, parent_rev: m.rev }, checkAccount);
+      else await odReq(odItem(m.id), { method: 'DELETE', headers: { 'If-Match': m.rev } }, checkAccount);
     }
   };
 })();

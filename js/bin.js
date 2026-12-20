@@ -188,6 +188,7 @@
         var pending = await pendingPurges();
         if (pending.some(function (job) { return job.ids.some(function (x) { return x === id || ids.indexOf(x) >= 0; }); })) throw pendingError();
         if (!root || !ids.length) return;
+        if (ids.some(function (key) { return t.get(key)._x.cloudDeletePending; })) throw new Error('A removed cloud file cannot be restored. Check cloud deletion in the Data tab.');
         var mediaIds = ids.filter(function (x) { return t.get(x).a; });
         await U.audio.withRestoreProof(mediaIds, async function (proof, proofStillValid) {
           var parts = await groupParts(t, ids, proof);
@@ -248,6 +249,7 @@
     for (var audioId of parts.audio) audio.push(await U.audio.reviewPurge(audioId, parts.accounts.map(function (entry) { return entry.provider; }), verifyOrigin));
     var job = { id: id, ids: ids, dt: root.dt, title: root.title || 'Untitled', keys: parts.keys, owner: nonce, accounts: parts.accounts, audio: audio,
       files: parts.files.map(function (f) { return { path: f.path, version: f.version }; }) };
+    if (root._x.cloudDeletePending) job.cloudMarker = root._x.cloudDeletePending;
     return { job: job, parts: parts };
   }
   async function preparePurge(id) {
@@ -261,7 +263,7 @@
     var stillHere = U.data.replaceSession();
     var t = await U.tree.load(), pending = await pendingPurges(), entries = [];
     var protectedIds = new Set(pending.flatMap(function (j) { return j.ids; }));
-    for (var item of t.bin()) if (!protectedIds.has(item.id)) {
+    for (var item of t.bin()) if (!protectedIds.has(item.id) && !t.get(item.id)._x.cloudDeletePending) {
       var entry = await reviewPurgeGroup(t, item.id, pending);
       if (entry) entries.push(entry);
     }
@@ -277,16 +279,27 @@
     });
   }
 
-  function purge(id, reviewedOwner) {
+  function purge(id, reviewedOwner, cloudMarker, cloudGuard) {
     if (!navigator.locks || !navigator.locks.request) return Promise.reject(new Error('Permanent deletion is unavailable in this browser.'));
     return purgeLock(async function () {
       var job;
       await navigator.locks.request('ultima.sync', async function () {
+        if (cloudGuard) cloudGuard();
         job = await U.store.getMeta(PURGE + id);
         if (reviewedOwner) {
           if (!job || job.owner !== reviewedOwner) throw reviewedChanged();
-        } else if (!job) job = await preparePurge(id);
+        } else if (!job) {
+          if (cloudMarker) {
+            var line = (await U.tree.load()).get(id);
+            if (!line) return;
+            if (line._x.cloudDeletePending !== cloudMarker) throw reviewedChanged();
+            if (cloudGuard) cloudGuard();
+          }
+          job = await preparePurge(id);
+        }
         if (!job) return;
+        if (cloudMarker && job.cloudMarker !== cloudMarker) throw reviewedChanged();
+        if (cloudGuard) cloudGuard();
         await assertAccounts(job.accounts);
         await checkFileStates(job);
         if (!job.keys || !job.owner) throw unverifiedError();
@@ -296,6 +309,7 @@
           throw e;
         }
         await checkFileStates(job);
+        if (cloudGuard) cloudGuard();
         if (!job.started) { job.started = true; await U.store.setMeta(PURGE + id, job); }
         while (job.audio.length) {
           await assertAccounts(job.accounts);
@@ -304,11 +318,13 @@
           await U.store.setMeta(PURGE + id, job);
         }
         for (var i = 0; i < job.files.length; i++) {
+          if (cloudGuard) cloudGuard();
           var f = job.files[i];
           await U.data.removeReviewed(f.path, f.version);
         }
       });
       if (!job) return;
+      if (cloudGuard) cloudGuard();
       if (job.accounts.length) await U.sync.run();
       await assertAccounts(job.accounts);
       for (var f of job.files) {
@@ -358,6 +374,7 @@
   }
 
   /* The Delete tab: Pages and Data panes. again() reopens this tab after a dialog has replaced the window. */
+  U.bin.selectData = function () { lastPane = 'data'; };
   U.bin.build = function (box, again) {
     var h = box.querySelector('h3');
     if (h) h.remove();
@@ -397,7 +414,7 @@
       async function draw() {
         var t = await U.tree.load(), pending = await pendingPurges();
         var protectedIds = new Set(pending.flatMap(function (job) { return job.ids; }));
-        var items = t.bin().filter(function (item) { return !protectedIds.has(item.id); });
+        var items = t.bin().filter(function (item) { return !protectedIds.has(item.id) && !t.get(item.id)._x.cloudDeletePending; });
         list.textContent = '';
         pending.forEach(function (job) {
           var row = el('div', null, 'brow'), txt = el('div', null, 'btxt');
@@ -491,13 +508,41 @@
 
     /* Data: cloud files downloaded on this device. Removing one frees space only. */
     function dataPane(pane) {
-      var top = el('div', null, 'btop'), list = el('div', null, 'binlist');
+      var top = el('div', null, 'btop'), list = el('div', null, 'binlist'), jobs = el('div');
+      pane.appendChild(jobs);
       pane.appendChild(el('div', 'Downloaded on this device', 'blab'));
       pane.appendChild(top);
       pane.appendChild(list);
       pane.appendChild(el('div', 'Frees space. Keeps links and cloud files.', 'note'));
       if (!U.cloudUI) { list.appendChild(el('div', 'Nothing here.', 'note')); return; }
       async function draw() {
+        var pending = await U.cloudUI.pendingDeletes();
+        jobs.textContent = '';
+        if (pending.length) jobs.appendChild(el('div', 'Cloud deletion status', 'blab'));
+        pending.forEach(function (job) {
+          var row = el('div', null, 'brow'), text = el('div', null, 'btxt');
+          row.appendChild(text);
+          if (!U.cloudUI.deleteAccountsMatch(job.entries)) {
+            text.appendChild(el('span', 'Connect the original accounts to check a cloud deletion.', 'bs'));
+          } else {
+            U.cloudUI.deleteResult(job).forEach(function (file) { text.appendChild(el('span', file.name + ': ' + file.label, 'bs')); });
+            var needsCheck = job.entries.some(function (entry) { return entry.state === 'checking' || entry.state === 'removed'; });
+            var button = el('button', needsCheck ? 'Check status' : 'Dismiss report', 'ubtn');
+            button.type = 'button'; row.appendChild(button);
+            button.addEventListener('click', async function () {
+              button.disabled = true;
+              try {
+                if (needsCheck) await U.cloudUI.checkDeletion(job.id);
+                else await U.cloudUI.dismissDeletion(job.id);
+              } catch (e) {
+                await U.modal.ask('Cloud deletion status', e.message, [{ label: 'OK', value: true, primary: true }], true);
+                again(); return;
+              }
+              await draw(); U.refresh();
+            });
+          }
+          jobs.appendChild(row);
+        });
         var items = await U.cloudUI.downloads();
         list.textContent = '';
         top.textContent = '';

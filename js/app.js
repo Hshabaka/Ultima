@@ -855,6 +855,23 @@
     }
   })();
 
+  async function showCloudDeletionNotice() {
+    if (!U.cloudUI || !U.cloudUI.pendingDeletes) return;
+    var pending = await U.cloudUI.pendingDeletes();
+    if (!U.session.signedIn() || !pending.some(function (job) {
+      return job.entries.some(function (entry) { return entry.state === 'checking' || entry.state === 'removed'; });
+    })) return;
+    var bar = el('div', null, 'upd cl-delete-notice');
+    bar.setAttribute('role', 'status');
+    bar.appendChild(el('span', 'Cloud deletion needs a status check.'));
+    var check = el('button', 'Check status'), dismiss = el('button', '×', 'x');
+    check.type = dismiss.type = 'button';
+    dismiss.setAttribute('aria-label', 'Hide cloud deletion notice');
+    check.onclick = function () { bar.remove(); U.bin.selectData(); openSettings('bin'); };
+    dismiss.onclick = function () { bar.remove(); };
+    bar.append(check, dismiss); document.body.appendChild(bar);
+  }
+
   /* ============ Start ============ */
   async function init() {
     var bar = document.getElementById('bbar'), fin = 'none';
@@ -877,6 +894,7 @@
     schedule();
     if (U.session.signedIn()) {
       U.store.persist();                            /* ask the browser not to clear our data */
+      showCloudDeletionNotice().catch(function () {});
       try { await U.session.loadAccount(); paint(); } catch (e) { /* offline is fine */ }
       await U.sync.recount().catch(function () {});
       /* A paused store is asked first, even with auto sync off; then conflict choices. */

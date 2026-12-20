@@ -83,27 +83,15 @@
   }
   function note(title, text) { return U.modal.ask(title, text, [{ label: 'OK', value: 1, primary: true }], 1); }
 
-  async function doDelete() {
-    var o = cur(); if (!o) return;
-    var c = chosen(o); if (!c.ids.length) return;
-    /* Cloud file lines in the selection: Delete first asks what happens to their files. */
-    var cloudIds = U.cloudUI ? c.ids.filter(function (id) { return o.nodes[id].t === 'cloud' && U.cloudUI.valid(o.nodes[id].cloud); }) : [];
-    if (cloudIds.length) return doDeleteCloud(o, c, cloudIds);
-    var groups = [], seen = new Set(), sameSession = U.data.replaceSession();
-    function stillHere() { return cur() === o && sameSession(); }
-    var n = c.ids.length;
-    /* Keep the current single-line behavior; a branch with children still spans files. */
-    var bulk = n > 1 || o.kids(c.ids[0]).length > 0;
-    if (bulk && !o.hub && !await U.outline.flushAndCheck()) throw new Error('Save pending edits and open Delete again. No selected lines moved to the Bin.');
-    if (!stillHere()) return;
-    var kids = 0, byParent = new Map();
-    if (bulk) Object.keys(o.nodes).forEach(function (id) {
+  function reviewTrashGroups(o, ids) {
+    var seen = new Set(), byParent = new Map();
+    Object.keys(o.nodes).forEach(function (id) {
       var row = o.nodes[id];
       if (!row.parent || row.deleted || row._recovered) return;
       if (!byParent.has(row.parent)) byParent.set(row.parent, []);
       byParent.get(row.parent).push(id);
     });
-    c.ids.forEach(function (id) {
+    return ids.map(function (id) {
       var group = [], stack = [id];
       while (stack.length) {
         var key = stack.pop(), row = o.nodes[key];
@@ -112,26 +100,41 @@
         var children = byParent.get(key) || [];
         for (var i = children.length - 1; i >= 0; i--) stack.push(children[i]);
       }
-      kids += group.length - 1; groups.push(group);
+      return group;
     });
+  }
+  async function saveTrashGroups(o, groups, stillHere) {
+    var removed = await U.data.softDeleteSelected(groups, stillHere);
+    if (!stillHere()) return;
+    if (!o.hub) removed.forEach(function (id) {
+      if (o.nodes[id]) o.nodes[id].deleted = true;
+      if (o.tdata && o.tdata[id]) delete o.tdata[id];
+      if (o.timers) delete o.timers[id];
+      if (o.sel === id) o.sel = null;
+    });
+    await o.draw();
+  }
+  async function doDelete() {
+    var o = cur(); if (!o) return;
+    var c = chosen(o); if (!c.ids.length) return;
+    /* Cloud file lines in the selection: Delete first asks what happens to their files. */
+    var cloudIds = U.cloudUI ? c.ids.filter(function (id) { return o.nodes[id].t === 'cloud' && U.cloudUI.valid(o.nodes[id].cloud); }) : [];
+    if (cloudIds.length) return doDeleteCloud(o, c, cloudIds);
+    var sameSession = U.data.replaceSession();
+    function stillHere() { return cur() === o && sameSession(); }
+    var n = c.ids.length;
+    /* Keep the current single-line behavior; a branch with children still spans files. */
+    var bulk = n > 1 || o.kids(c.ids[0]).length > 0;
+    if (bulk && !o.hub && !await U.outline.flushAndCheck()) throw new Error('Save pending edits and open Delete again. No selected lines moved to the Bin.');
+    if (!stillHere()) return;
+    var groups = bulk ? reviewTrashGroups(o, c.ids) : [], kids = groups.reduce(function (total, group) { return total + group.length - 1; }, 0);
     var txt = n === 1 ? 'Delete this line' : 'Delete these ' + n + ' lines';
     txt += kids ? ' and the ' + kids + ' line' + (kids === 1 ? '' : 's') + ' under ' + (n === 1 ? 'it' : 'them') + '?' : '?';
     txt += ' They go to the Bin in Settings, where you can restore them.';
     var v = await U.modal.ask('Delete lines', txt, [{ label: 'Cancel', value: 'no' }, { label: 'Delete', value: 'yes', primary: true }], 'no', o.hub ? 'selectpick' : '');
     if (v !== 'yes' || !stillHere()) return;
-    if (!bulk) await o.removeLine(c.ids[0]);
-    else {
-      var removed = await U.data.softDeleteSelected(groups, stillHere);
-      if (!stillHere()) return;
-      if (!o.hub) removed.forEach(function (id) {
-        if (o.nodes[id]) o.nodes[id].deleted = true;
-        if (o.tdata && o.tdata[id]) delete o.tdata[id];
-        if (o.timers) delete o.timers[id];
-        if (o.sel === id) o.sel = null;
-      });
-      await o.draw();
-    }
-    if (o.hub && !bulk) await o.draw();
+    if (bulk) await saveTrashGroups(o, groups, stillHere);
+    else { await o.removeLine(c.ids[0]); if (o.hub) await o.draw(); }
     sel = Object.create(null); paint();
   }
 
@@ -139,6 +142,13 @@
      Only "from the cloud" is final: the file is gone, so the line does not go to Deleted pages - it is removed for good. */
   async function doDeleteCloud(o, c, cloudIds) {
     var plainIds = c.ids.filter(function (id) { return cloudIds.indexOf(id) < 0; });
+    var bulk = c.ids.length > 1, sameSession = U.data.replaceSession(), groups = [];
+    function stillHere() { return cur() === o && sameSession() && !U.session.changing; }
+    function assertHere() { if (!stillHere()) throw new Error('The selection or cloud account changed. Open Delete again.'); }
+    if (bulk && plainIds.length) {
+      if (!o.hub && !await U.outline.flushAndCheck()) throw new Error('Save pending edits and open Delete again.');
+      assertHere(); groups = reviewTrashGroups(o, plainIds);
+    }
     var i;
     for (i = 0; i < cloudIds.length; i++) {
       if (o.kids(cloudIds[i]).length) { note('Not yet', 'Move the child pages out of the file line first.'); return; }
@@ -149,11 +159,24 @@
       if (!n.parent && n.tab && o.opts && o.opts.tabName) p += ' › ' + o.opts.tabName;
       return p;
     }
-    var entries = cloudIds.map(function (id) { return { id: id, item: U.cloudUI.valid(o.nodes[id].cloud), place: placeOf(id) }; });
+    var entries = cloudIds.map(function (id) { return { id: id, parent: o.nodes[id].parent || null, item: U.cloudUI.valid(o.nodes[id].cloud), place: placeOf(id) }; });
     var pick;
-    try { pick = await U.cloudUI.deleteScope(entries, plainIds.length, o.hub ? 'selectpick' : ''); }
+    try { pick = await U.cloudUI.deleteScope(entries, plainIds.length, o.hub ? 'selectpick' : '', bulk ? assertHere : null); }
     catch (e) { note('Could not delete', (e && e.message) || 'Try again.'); return; }
     if (!pick) return;
+    if (bulk && pick.scope === 'cloud') {
+      var result = await U.cloudUI.bulkDelete(entries, pick.items || [], stillHere, sameSession);
+      if (!stillHere()) return;
+      sel = Object.create(null); paint();
+      if (!result.complete) {
+        var detail = result.results.map(function (row) { return row.name + ': ' + row.label; }).join('\n');
+        await note('Cloud deletion paused', detail + (plainIds.length ? '\nOther selected lines were not moved to the Bin.' : '') + '\nCheck this deletion in Settings, Delete, then Data. Checking status will not retry deleting originals.');
+      } else if (groups.length) {
+        try { await saveTrashGroups(o, groups, stillHere); }
+        catch (e) { await note('Cloud files removed', 'The other selected lines were not moved to the Bin. Open Delete again to review them.'); }
+      }
+      U.refresh(); return;
+    }
     var fresh = {};
     if (pick.scope === 'cloud') entries.forEach(function (e, idx) { fresh[e.item.id] = (pick.items || [])[idx] || null; });
     for (i = 0; i < entries.length; i++) {

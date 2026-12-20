@@ -532,6 +532,19 @@
         .then(function (rows) { return rows.map(function (r) { return r.v; }).filter(Boolean); });
     },
     setMeta: function (k, v) { return run('meta', 'readwrite', function (s) { return s.put({ k: k, v: v }); }); },
+    /* The record must survive a close or interruption before a cloud original is removed. */
+    setCloudDeleteJob: async function (k, v, guard) {
+      var db = await open();
+      return new Promise(function (resolve, reject) {
+        var tx = db.transaction('meta', 'readwrite', { durability: 'strict' }), error;
+        tx.oncomplete = function () { resolve(); };
+        tx.onabort = function () { reject(error || tx.error || new Error('Cloud deletion status could not be saved.')); };
+        try {
+          if (tx.durability !== 'strict') throw new Error('This browser cannot safely save cloud deletion status.');
+          guard(); tx.objectStore('meta').put({ k: k, v: v });
+        } catch (e) { error = e; tx.abort(); }
+      });
+    },
     removeMeta: function (k) { return run('meta', 'readwrite', function (s) { return s.delete(k); }); },
     addQueue: function (item) { return run('queue', 'readwrite', function (s) { return s.add(item); }); },
     queueAll: function () { return run('queue', 'readonly', function (s) { return s.getAll(); }); },
