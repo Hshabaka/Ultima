@@ -192,7 +192,7 @@
       inp.placeholder = 'Item name';
       b.replaceWith(inp);
       inp.focus();
-      var done = false, note = el('span', '', 'note');
+      var done = false, note = el('span', '', 'note'), binding = U.outline.recoveryContext();
       note.setAttribute('role', 'status'); inp.after(note);
       async function commit() {
         if (done) return;
@@ -200,7 +200,7 @@
         var t = inp.value.trim();
         if (!t) { U.refresh(); return; }
         inp.disabled = true;
-        if (await onCreate(t)) return;
+        if (await onCreate(t, binding, inp)) return;
         if (inp.isConnected) {
           note.textContent = 'No page or tag was saved. Press Enter to retry.';
           inp.disabled = false; done = false; inp.focus();
@@ -258,25 +258,41 @@
         box.appendChild(gh);
         if (!collapsed) {
           g.items.forEach(function (it) { box.appendChild(itemRow(def0, view, it, expandedIds)); });
-          box.appendChild(newItemRow(function (title) { return createItem(def0, view, gf ? g.key : undefined, title); }));
+          box.appendChild(newItemRow(function (title, binding, input) { return createItem(def0, view, gf ? g.key : undefined, title, binding, input); }));
         }
       } else {
         g.items.forEach(function (it) { box.appendChild(itemRow(def0, view, it, expandedIds)); });
-        box.appendChild(newItemRow(function (title) { return createItem(def0, view, undefined, title); }));
+        box.appendChild(newItemRow(function (title, binding, input) { return createItem(def0, view, undefined, title, binding, input); }));
       }
       host.appendChild(box);
     });
-    if (!groups.length) host.appendChild(newItemRow(function (title) { return createItem(def0, view, undefined, title); }));
+    if (!groups.length) host.appendChild(newItemRow(function (title, binding, input) { return createItem(def0, view, undefined, title, binding, input); }));
   }
 
-  async function createItem(def0, view, groupKey, title) {
+  async function writeRecoverableItem(opts, binding, input) {
+    function check() { U.outline.checkRecoveryAccount(binding); }
+    try {
+      check();
+      return await U.tags.createItem(Object.assign({}, opts, { check: check }));
+    } catch (e) {
+      await U.outline.keepItemCopyAfterQuota(binding, {
+        label: 'New Item name', text: opts.title,
+        visible: function () { return input.isConnected; },
+        redact: function (accountChanged) {
+          if (accountChanged || input.value.trim() === opts.title) input.value = '';
+        }
+      }, e);
+      throw e;
+    }
+  }
+  async function createItem(def0, view, groupKey, title, binding, input) {
     var preset = null;
     if (groupKey !== undefined && view.groupBy) {
       var gf = fieldById(def0, view.groupBy);
       if (gf && groupKey) { preset = {}; preset[gf.id] = gf.type === 'checkbox' ? groupKey === 'true' : groupKey; }
     }
     try {
-      await U.tags.createItem({ tagId: def0.id, title: title, preset: preset });
+      await writeRecoverableItem({ tagId: def0.id, title: title, preset: preset }, binding, input);
       U.refresh();
       return true;
     } catch (e) {
@@ -296,7 +312,7 @@
     cancel.onclick = function () { U.modal.close(); };
     field.addEventListener('input', function () { save.disabled = !field.value.trim(); });
     bar.append(cancel, save); form.append(field, note, bar);
-    var route = location.hash, closed = false;
+    var route = location.hash, closed = false, binding = U.outline.recoveryContext();
     var leave = function () { if (location.hash !== route) U.modal.close(); };
     U.modal.open('Create item', form, { onClose: function () { closed = true; removeEventListener('hashchange', leave); } });
     addEventListener('hashchange', leave);
@@ -308,7 +324,7 @@
       if (closed || saving || !title) return;
       saving = true; field.disabled = save.disabled = cancel.disabled = true;
       try {
-        var node = await U.tags.createItem({ tagId: def0.id, title: title });
+        var node = await writeRecoverableItem({ tagId: def0.id, title: title }, binding, field);
         if (!closed) { U.modal.close(); U.go('p/' + node.id); }
       } catch (e) {
         note.textContent = 'No page or tag was saved. Try again.';
@@ -452,7 +468,7 @@
       grid.appendChild(c);
     });
     host.appendChild(grid);
-    host.appendChild(newItemRow(function (title) { return createItem(def0, view, undefined, title); }));
+    host.appendChild(newItemRow(function (title, binding, input) { return createItem(def0, view, undefined, title, binding, input); }));
   }
 
   /* ============ Panels ============ */

@@ -15,7 +15,7 @@
     node.style.setProperty('--tintc', c);
   }
 
-  function fileEditor(f, value, onSet, redraw) {
+  function fileEditor(f, value, onSet, redraw, attachFile) {
     var w = el('span', null, 'pfile');
     var action = el('button', value ? 'Replace' : 'Choose file', 'pfilebtn');
     action.type = 'button';
@@ -67,10 +67,12 @@
       try {
         var m = await U.outline.readMedia(file);
         if (!w.isConnected) return;
-        var id = await U.outline.saveMedia(m);
-        if (await onSet(id) !== false) redraw();
+        await attachFile(m);
+        redraw();
       } catch (e) {
-        await showError(e.code === 'MEDIA_TOO_BIG' ? e.message : 'The file could not be attached.');
+        if (!w.isConnected) return;
+        await showError(e.name === 'QuotaExceededError' ? 'Not enough browser storage. The attachment was not changed. Keep the original file, free up space, then choose it again.' :
+          e.code === 'MEDIA_TOO_BIG' || e.kind === 'inline-field-state' ? e.message : 'The file could not be attached. Nothing was changed.');
       } finally {
         action.disabled = false;
         if (remove) remove.disabled = false;
@@ -282,7 +284,7 @@
       }
       return nw;
     }
-    if (f.type === 'file') return ctx && ctx.pageFields ? fileEditor(f, v, onSet, redraw) : null;
+    if (f.type === 'file') return ctx && ctx.attachFile ? fileEditor(f, v, onSet, redraw, ctx.attachFile) : null;
     if (f.type === 'od' || f.type === 'dbx') return cloudEditor(f, v, onSet, redraw);
     /* Text: a box that grows with its content, every line visible, no cropping (same as the outline's text fields). */
     ctl = el('textarea', null, 'vctl vtxtarea');
@@ -326,8 +328,47 @@
       var d0 = await U.tags.get(data.tags[i]);
       if (d0) defs.push(d0);
     }
-    var redraw = function () { U.refresh(); };
+    var redraw = function () { U.refresh(); }, recoveryContext = U.outline.recoveryContext();
     var lane = function (fn, retryPending) { return U.outline.saveTask(node.id, fn, retryPending); };
+    function scalarText(value, type) {
+      return type === 'checkbox' ? value ? 'Checked' : 'Unchecked' : value == null ? '' : String(value);
+    }
+    function compareItemText(latest, baseline, pending, type) {
+      var current = scalarText(latest, type);
+      if (current === baseline || current === pending) return;
+      var error = new Error('The saved field changed. Reopen the Item before replacing it.');
+      error.kind = 'inline-field-state'; throw error;
+    }
+    function dateCopy(value, reminder, repeat) {
+      return 'Date: ' + (value || 'none') + '\nReminder: ' + (reminder === 'at' ? 'on' : 'none') + '\nRepeat: ' + (repeat || 'none');
+    }
+    function saveCopyableDate(key, field, element, text, write) {
+      return U.outline.saveCopyableItemField(recoveryContext, {
+        lane: key, retry: true, label: field.name || 'Date field', text: text,
+        visible: function () { return !!(element && element.isConnected); },
+        redact: function (accountChanged) {
+          if (accountChanged && element) { element.textContent = ''; element.disabled = true; }
+        }
+      }, write);
+    }
+    function saveCopyableText(key, field, element, value, saved, write, copyText) {
+      var started = false, expected;
+      return U.outline.saveCopyableItemField(recoveryContext, {
+        lane: key, label: field.name || 'Text field', text: copyText === undefined ? value : copyText,
+        visible: function () { return !!(element && element.isConnected); },
+        redact: function (accountChanged) {
+          if (!element) return;
+          if (field.type === 'checkbox') {
+            if (accountChanged || scalarText(element.checked, field.type) === value) element.checked = saved() === 'Checked';
+          } else if (field.type === 'url' || field.type === 'options') {
+            if (accountChanged) { element.textContent = ''; element.disabled = true; }
+          } else if (accountChanged || element.value === value) element.value = saved();
+        }
+      }, function (check) {
+        if (!started) { expected = saved(); started = true; }
+        return write(check, expected);
+      });
+    }
     function patchPage(patch) { return lane(function () { return U.tree.change(node.id, function () { return patch; }); }); }
     function saveInline(id, raw, retryPending) {
       var value = raw == null ? '' : raw;
@@ -373,7 +414,14 @@
         if (title.value.replace(/\n/g, ' ').trim() !== pending) return;
         title.value = saved;
         grow.setAttribute('data-v', saved + ' ');
-      }, function () { return title.isConnected; });
+      }, function () { return title.isConnected; }, {
+        owner: recoveryContext.owner, session: recoveryContext.session, item: true,
+        redact: function (pending, accountChanged) {
+          if (!accountChanged && title.value.replace(/\n/g, ' ').trim() !== pending) return;
+          title.value = node.title;
+          grow.setAttribute('data-v', node.title + ' ');
+        }
+      });
     });
     grow.appendChild(title);
     trow.appendChild(grow);
@@ -480,14 +528,44 @@
       var vals = data.values[d.id] || {};
       var cx = { pageFields: true, done: U.fields.isDone(d, vals, node), hasDate: d.fields.some(function (g) { return g.type === 'date'; }), vals: vals };
       d.fields.forEach(function (f) {
+        var fieldKey = JSON.stringify(['item-field', node.id, d.id, f.id]);
+        var savedText = scalarText(vals[f.id], f.type);
+        var dateCommitted = f.type === 'date' ? [vals[f.id], vals[U.fields.remKey(f)], vals[U.fields.repKey(f)]] : null;
         function saveTag(val) {
           var snapshot = structuredClone(val);
-          return lane(function () { return U.tags.setValue(node.id, d.id, f.id, snapshot); });
+          if (['text', 'url', 'number', 'checkbox', 'options'].indexOf(f.type) < 0) return lane(function () { return U.tags.setValue(node.id, d.id, f.id, snapshot); });
+          var pending = scalarText(val, f.type), display;
+          if (f.type === 'options') {
+            var option = (f.options || []).find(function (o) { return o.id === pending; });
+            display = option ? option.label : pending || 'Not set';
+          }
+          return saveCopyableText(fieldKey, f, ctl, pending, function () { return savedText; }, async function (check, before) {
+            await U.tags.setValue(node.id, d.id, f.id, snapshot, function (latest) {
+              check();
+              compareItemText(latest.values[d.id] && latest.values[d.id][f.id], before, pending, f.type);
+            });
+            savedText = pending;
+          }, display);
         }
-        var fieldContext = Object.assign({}, cx, { setDate: function (value, reminder, repeat) {
+        var fieldContext = Object.assign({}, cx, { attachFile: function (media) {
+          return U.tags.attachFile(node.id, d.id, f.id, vals[f.id], media, function () {
+            U.outline.checkRecoveryAccount(recoveryContext);
+          });
+        }, setDate: function (value, reminder, repeat) {
           var patch = Object.create(null);
           patch[f.id] = value; patch[U.fields.remKey(f)] = reminder; patch[U.fields.repKey(f)] = repeat;
-          return lane(function () { return U.tags.setValues(node.id, d.id, patch); }, true);
+          var attempt, expected;
+          return saveCopyableDate(fieldKey, f, ctl, dateCopy(value, reminder, repeat), async function (check) {
+            if (!attempt) { expected = dateCommitted; attempt = true; }
+            await U.tags.setValues(node.id, d.id, patch, function (latest) {
+              check();
+              var current = latest.values[d.id] || {};
+              compareItemText(current[f.id], expected[0] == null ? '' : String(expected[0]), value == null ? '' : String(value));
+              compareItemText(current[U.fields.remKey(f)], expected[1] || '', reminder || '');
+              compareItemText(current[U.fields.repKey(f)], expected[2] || '', repeat || '');
+            });
+            dateCommitted = [value, reminder, repeat];
+          });
         } });
         var ctl = editor(f, vals[f.id], node.id, saveTag, redraw, fieldContext);
         /* lit date icons take the owning tag's color (the same color the field's label gets) */
@@ -497,7 +575,7 @@
     });
     /* Fields typed on the line itself */
     (node.fl || []).forEach(function (f) {
-      var ctl;
+      var ctl, fieldKey = JSON.stringify(['item-inline', node.id, f.id]);
       if (f.type === 'text') {
         /* Line Text fields hold multiple lines: a growing box like the outline's, never a single-line input
            (an <input> cannot keep line breaks; editing there would silently drop them). */
@@ -508,11 +586,53 @@
         ctl.setAttribute('aria-label', f.name || 'Text');
         var grow2 = function () { ctl.style.height = 'auto'; ctl.style.height = ctl.scrollHeight + 'px'; };
         ctl.addEventListener('input', grow2);
-        ctl.addEventListener('change', function () { saveInline(f.id, ctl.value); });
+        var savedText = ctl.value;
+        ctl.addEventListener('change', function () {
+          var value = ctl.value;
+          saveCopyableText(fieldKey, f, ctl, value, function () { return savedText; }, async function (check, before) {
+            var saved = await U.tree.change(node.id, function (latest) {
+              check();
+              var current = latest.fl.find(function (x) { return x.id === f.id && x.type === 'text'; });
+              if (latest.deleted || !current) throw new Error('This field is no longer available.');
+              compareItemText(current.value, before, value);
+              return { fl: latest.fl.map(function (x) { return x.id === f.id ? Object.assign({}, x, { value: value }) : x; }) };
+            });
+            if (!saved) throw new Error('This field is no longer available.');
+            savedText = value;
+          });
+        });
         setTimeout(grow2, 0);
       } else {
+        var dateCommitted = scalarText(f.value, f.type);
         ctl = editor({ type: f.type, name: f.name }, f.value, node.id, function (val) {
-          return saveInline(f.id, val, f.type === 'date');
+          if (f.type === 'url' || f.type === 'number') {
+            var pendingText = scalarText(val, f.type);
+            return saveCopyableText(fieldKey, f, ctl, pendingText, function () { return dateCommitted; }, async function (check, expected) {
+              var saved = await U.tree.change(node.id, function (latest) {
+                check();
+                var current = latest.fl.find(function (x) { return x.id === f.id && x.type === f.type; });
+                if (latest.deleted || !current) throw new Error('This field is no longer available.');
+                compareItemText(current.value, expected, pendingText, f.type);
+                return { fl: latest.fl.map(function (x) { return x.id === f.id ? Object.assign({}, x, { value: val == null ? '' : val }) : x; }) };
+              });
+              if (!saved) throw new Error('This field is no longer available.');
+              dateCommitted = pendingText;
+            });
+          }
+          if (f.type !== 'date') return saveInline(f.id, val, false);
+          var attempt, expected, pending = val == null ? '' : String(val);
+          return saveCopyableDate(fieldKey, f, ctl, dateCopy(pending, null, null), async function (check) {
+            if (!attempt) { expected = dateCommitted; attempt = true; }
+            var saved = await U.tree.change(node.id, function (latest) {
+              check();
+              var current = latest.fl.find(function (x) { return x.id === f.id && x.type === 'date'; });
+              if (latest.deleted || !current) throw new Error('This date field is no longer available.');
+              compareItemText(current.value, expected, pending);
+              return { fl: latest.fl.map(function (x) { return x.id === f.id ? Object.assign({}, x, { value: pending }) : x; }) };
+            });
+            if (!saved) throw new Error('This date field is no longer available.');
+            dateCommitted = pending;
+          });
         }, redraw);
       }
       if (ctl) fields.appendChild(frow(f, ctl));

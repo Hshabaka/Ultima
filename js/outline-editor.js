@@ -499,11 +499,6 @@
   function mediaRecord(id, m) {
     return { path: '/media/' + id + '.json', content: U.format.encode({ id: id, name: m.name, mime: m.mime, data: m.data }) };
   }
-  async function saveMedia(m) {
-    var id = U.tree.rid(), record = mediaRecord(id, m);
-    await U.data.save(record.path, record.content);
-    return id;
-  }
 
   /* ============ The outline ============ */
   function Outline(host, rootId) {
@@ -541,8 +536,8 @@
      same record wait, so retrying an older edit cannot overwrite a newer one. */
   var queue = Promise.resolve(), failures = new Map(), unsavedSplitText = new Map();
   var quotaLeaveGuard = false, quotaRejected = new WeakSet();
-  /* E08 covers the plain text of already-saved Outline lines only. Identity
-     comes from the same provider bindings as sync, never from the token value. */
+  /* Recovery is local to the current account. Durable ownership comes from
+     the same provider bindings as sync, never from a token value. */
   function outlineOwner() {
     var active = U.session.active().map(function (r) {
       var who = r.auth.identity && r.auth.identity();
@@ -566,7 +561,8 @@
   function allowedDraft(draft) { return !!draft && sameOwner(draft.owner, outlineOwner()); }
   function sameDraft(expected, actual) {
     return !!actual && actual.key === expected.key && actual.id === expected.id &&
-      actual.from === expected.from && actual.text === expected.text && allowedDraft(actual);
+      actual.from === expected.from && actual.text === expected.text && actual.kind === expected.kind &&
+      actual.label === expected.label && allowedDraft(actual);
   }
   var durableCount = 0, recoveryScope = null, recoveryScan = 0, recoveryDialog = null, quotaTitleReview;
   var draftChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('ultima.outline.recovery') : null;
@@ -679,6 +675,8 @@
     });
     return Array.from(eligible.values()).reverse();
   }
+  function itemDraft(draft) { return draft.kind === 'item-title' || draft.kind === 'copy-item-field'; }
+  function copyOnlyDraft(draft) { return draft.kind === 'copy-item-field' || draft.kind === 'copy-outline-text'; }
   async function reviewRecovery() {
     var owner = outlineOwner(), ephemeral = titleAccountSnapshot();
     var choices = await availableRecovery();
@@ -692,14 +690,15 @@
       var excerpt = choice.draft.text.trim().slice(0, 72) || '(empty text)';
       body.appendChild(recoveryButton(excerpt, function () { previewRecovery(choice.draft.key); }));
     });
-    openRecoveryDialog('Review unsaved Outline text', body, canShow);
+    var itemEdits = choices.filter(function (choice) { return itemDraft(choice.draft); }).length;
+    openRecoveryDialog(!itemEdits ? 'Review unsaved Outline text' : itemEdits === choices.length ? 'Review unsaved Item edits' : 'Review unsaved text', body, canShow);
   }
   async function previewRecovery(key) {
     var item = (await availableRecovery()).find(function (choice) { return choice.draft.key === key; });
     if (!item) { clearRecoveryDialog(); syncRecovery(true); return; }
     var draft = item.draft, current;
     try {
-      var text = await U.data.read(U.tree.path(draft.id));
+      var text = copyOnlyDraft(draft) ? null : await U.data.read(U.tree.path(draft.id));
       var parsed = text !== null && U.tree.parse({ path: U.tree.path(draft.id), content: text });
       current = parsed && parsed.node;
     } catch (e) { /* Cannot check the line: copy only. */ }
@@ -709,13 +708,15 @@
     }
     if (!mayUse()) return;
     var available = !!current && !current.deleted, title = available ? current.title : null;
-    var canRestore = available && (title === draft.from || title === draft.text) && !!draft.owner;
+    var copyOnly = copyOnlyDraft(draft);
+    var canRestore = !copyOnly && available && (title === draft.from || title === draft.text) && !!draft.owner;
     var body = U.el('div'), controls = U.el('div', null, 'bar'), status = U.el('p', '', 'ptext');
     status.setAttribute('role', 'status');
     var field = U.el('textarea', null, 'outline-recovery-text');
-    field.setAttribute('aria-label', 'Unsaved Outline text'); field.readOnly = true; field.value = draft.text;
+    field.setAttribute('aria-label', itemDraft(draft) ? 'Unsaved Item text' : 'Unsaved Outline text'); field.readOnly = true; field.dir = 'auto'; field.value = draft.text;
     body.append(U.el('p', item.durable ? 'A copy is saved on this browser only.' : 'No recovery copy is confirmed. Keep this tab open and copy the text to a safe place.', 'ptext'),
-      U.el('p', available ? 'Saved text: ' + (title || '(empty text)') : 'The saved line is not available.', 'ptext'), field,
+      U.el('p', copyOnly ? 'Copy-only recovery for ' + draft.label + '. It will not change anything saved.' :
+        available ? 'Saved text: ' + (title || '(empty text)') : 'The saved line is not available.', 'ptext'), field,
       U.el('p', available && !canRestore && draft.owner ? 'The saved text has changed. Restore will not replace it. Copy your text to keep it.' : '', 'ptext'),
       status, controls);
     controls.appendChild(recoveryButton('Copy text', async function () {
@@ -761,7 +762,7 @@
         status.textContent = 'Not restored. The saved text may have changed or storage may still be full. Copy your text or review again before retrying.';
       }
     }, true));
-    openRecoveryDialog('Preview unsaved Outline text', body, mayUse, key);
+    openRecoveryDialog(itemDraft(draft) ? 'Preview unsaved Item text' : 'Preview unsaved Outline text', body, mayUse, key);
   }
   if (draftChannel) draftChannel.onmessage = function () { clearRecoveryDialog(); syncRecovery(true); };
   addEventListener('storage', function (e) {
@@ -784,6 +785,10 @@
     if (needed) window.addEventListener('beforeunload', warnBeforeLeavingQuota);
     else window.removeEventListener('beforeunload', warnBeforeLeavingQuota);
   }
+  function copyOnlyLane(lane) {
+    var job = lane.jobs[0];
+    return !!job && !!job.outlineText && job.outlineText.draft.kind === 'copy-item-field' && quotaRejected.has(job);
+  }
   function saveMsg() {
     syncQuotaLeaveGuard();
     var m = document.getElementById('savemsg');
@@ -801,14 +806,14 @@
     failures.forEach(function (lane) {
       count += lane.jobs.length;
       reviewing = reviewing || lane.reviewing;
-      ready = ready || (!lane.running && !lane.review);
+      ready = ready || (!lane.running && !lane.review && !copyOnlyLane(lane));
       if (lane.note) note = lane.note;
     });
     m.hidden = !!reviewing;
     if (reviewing) return;
     m.textContent = '';
-    m.appendChild(U.el('span', note || (quotaLeaveGuard ? 'Browser storage is full. Stay on this tab, copy your changes or free space and retry.' :
-      count ? count + (count === 1 ? ' change not saved.' : ' changes not saved.') : 'Unsaved Outline text found on this browser.')));
+    m.appendChild(U.el('span', note || (quotaLeaveGuard ? (!ready && canReviewText ? 'Browser storage is full. Review and copy your unsaved text before leaving.' : 'Browser storage is full. Stay on this tab, copy your changes or free space and retry.') :
+      count ? count + (count === 1 ? ' change not saved.' : ' changes not saved.') : 'Unsaved text found on this browser.')));
     if (canReviewText) {
       var recovery = recoveryButton('Review text', reviewRecovery);
       recovery.classList.add('recovery-trigger');
@@ -819,7 +824,7 @@
       b.type = 'button';
       b.addEventListener('click', function () {
         failures.forEach(function (lane, key) {
-          if (!lane.running && !lane.review) restartLane(key, lane);
+          if (!lane.running && !lane.review && !copyOnlyLane(lane)) restartLane(key, lane);
         });
         saveMsg();
       });
@@ -860,6 +865,18 @@
     lane.note = err && (err.kind === 'format' || err.kind === 'inline-field-state') ? err.message : '';
     lane.review = err && err.review;
     if (err && err.name === 'QuotaExceededError') {
+      if (job.outlineText && job.outlineText.draft.kind === 'copy-item-field') {
+        // Recovery copies are never queued for replay, including older edits
+        // that were already waiting behind the failed write.
+        failures.delete(key);
+        for (var pending of lane.jobs) {
+          var copyKey = pending.outlineText.draft.key;
+          quotaRejected.add(pending);
+          failures.set(copyKey, { jobs: [pending], running: false });
+          await keepRejectedText(pending, copyKey);
+        }
+        return;
+      }
       quotaRejected.add(job);
       saveMsg();
       await keepRejectedText(job, key);
@@ -906,7 +923,8 @@
       if (lane && retryPending && !lane.running && !lane.review) {
         while (lane.jobs.length && await trySave(lane.jobs[0])) lane.jobs.shift();
         if (lane.jobs.length) await recordLaneError(lane, lane.jobs[0], key);
-        if (!lane.jobs.length) { failures.delete(key); saveMsg(); lane = null; }
+        if (failures.get(key) !== lane) lane = null;
+        else if (!lane.jobs.length) { failures.delete(key); saveMsg(); lane = null; }
       }
       if (!lane && await trySave(fn)) return true;
       if (!lane) {
@@ -961,6 +979,7 @@
     if (!prior && original === pending) return Promise.resolve(true);
     var credentials = titleAccountSnapshot(), job = state.tail = { pending: pending }, reviewed;
     var draft = outline && (outline.owner || (credentials && outline.session === credentials)) && { key: U.tree.rid(), id: id, owner: outline.owner, from: original, text: pending };
+    if (draft && outline.item) draft.kind = 'item-title';
     function sameSession() {
       return draft && draft.owner ? allowedDraft(draft) : !!credentials && titleAccountSnapshot() === credentials;
     }
@@ -1024,6 +1043,52 @@
     return job.promise;
   }
 
+  function itemRecoveryContext() {
+    var owner = outlineOwner();
+    return { owner: owner, session: owner ? null : titleAccountSnapshot() };
+  }
+  function itemRecoveryCurrent(binding) {
+    return !U.session.changing && (binding.owner ? sameOwner(binding.owner, outlineOwner()) :
+      !!binding.session && binding.session === titleAccountSnapshot());
+  }
+  function checkItemRecoveryAccount(binding) {
+    if (!itemRecoveryCurrent(binding)) {
+      var error = new Error('The account changed. Reopen the Item before editing.');
+      error.kind = 'inline-field-state'; throw error;
+    }
+  }
+  function itemCopyEntry(binding, field, key, kind) {
+    // Legacy versions can read this copy, but any matching stored title would
+    // already equal the copied text, so their recovery cannot write a title.
+    return {
+      draft: { key: key, id: '', owner: binding.owner, from: null, text: field.text, kind: kind || 'copy-item-field', label: field.label },
+      visible: function () { return itemRecoveryCurrent(binding) && field.visible(); },
+      redact: field.redact,
+      drop: function () {}
+    };
+  }
+  function saveCopyableItemField(binding, field, write) {
+    if (!itemRecoveryCurrent(binding)) return Promise.resolve(false);
+    function check() { checkItemRecoveryAccount(binding); }
+    function run() { check(); return write(check); }
+    var key = U.tree.rid();
+    run.outlineText = itemCopyEntry(binding, field, key);
+    return saveTask(field.lane || key, run, field.retry);
+  }
+  function keepItemCopyAfterQuota(binding, field, refusal) {
+    if (!refusal || refusal.name !== 'QuotaExceededError' || !itemRecoveryCurrent(binding)) return Promise.resolve(false);
+    return append(async function () {
+      if (!itemRecoveryCurrent(binding)) return false;
+      var key = U.tree.rid();
+      function neverRetry() { throw refusal; }
+      neverRetry.outlineText = itemCopyEntry(binding, field, key);
+      failures.set(key, { jobs: [neverRetry], running: false });
+      quotaRejected.add(neverRetry);
+      await keepRejectedText(neverRetry, key);
+      return true;
+    });
+  }
+
   async function flushAndCheck(allowRecovery) {
     flushCurrent();
     var last;
@@ -1050,13 +1115,38 @@
     var patch = {}, firstWrite = !!n._new;
     if (firstWrite) { fields = ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'a', 'cloud', 'plain', 'tab']; delete n._new; }
     fields.forEach(function (k) { if (n[k] !== undefined) patch[k] = structuredClone(n[k]); });
-    return this.bg(async function () {
-      var saved = await (firstWrite ? U.tree.createFromDraft(id, patch) : U.tree.patch(id, patch));
+    var me = this, binding = { owner: me.recoveryOwner, session: me.recoverySession };
+    function check() { checkItemRecoveryAccount(binding); }
+    var protect = (firstWrite || n._storedTitle === undefined) && typeof patch.title === 'string' && !!patch.title && itemRecoveryCurrent(binding);
+    async function write() {
+      if (protect) check();
+      var saved = await (firstWrite ? U.tree.createFromDraft(id, patch, protect ? check : null) : U.tree.patch(id, patch, protect ? check : null));
       if (saved && patch.title !== undefined) {
         n._storedTitle = saved.title;
         if (n.title === saved.title) unsavedSplitText.delete(n);
       }
-    }, id);
+      var entry = write.outlineText;
+      if (entry && memoryDrafts.has(entry.draft.key)) {
+        memoryDrafts.delete(entry.draft.key);
+        if (entry.kept) {
+          try { await U.store.removeOutlineDrafts(function (row) { return sameDraft(entry.draft, row); }, true); }
+          catch (e) { /* A confirmed write must not be treated as a failed create. */ }
+          changedDrafts();
+        }
+      }
+    }
+    if (protect) write.outlineText = itemCopyEntry(binding, {
+      label: 'new Outline line', text: patch.title,
+      visible: function () { return me.host.isConnected && U.outline.current === me; },
+      redact: function (accountChanged) {
+        var ta = me.taOf(id);
+        if (accountChanged || n.title === patch.title) n.title = n._storedTitle || '';
+        if (ta && (accountChanged || ta.value === patch.title)) {
+          ta.value = n._storedTitle || ''; ta.parentNode.setAttribute('data-v', ta.value + ' ');
+        }
+      }
+    }, U.tree.rid(), 'copy-outline-text');
+    return this.bg(write, id);
   };
 
   P.savePlainTitle = function (id) {
@@ -2954,6 +3044,10 @@
     connectRows: connectRows,
     saveTask: saveTask,
     saveDirectTitle: saveDirectTitle,
+    recoveryContext: itemRecoveryContext,
+    saveCopyableItemField: saveCopyableItemField,
+    keepItemCopyAfterQuota: keepItemCopyAfterQuota,
+    checkRecoveryAccount: checkItemRecoveryAccount,
     flushAndCheck: flushAndCheck,
     syncRecovery: syncRecovery,
     finishRecoveryLogout: async function () {
@@ -2985,7 +3079,6 @@
     isRealPage: isRealPage,
     pickPage: pickPage,
     readMedia: readMedia,
-    saveMedia: saveMedia,
     recRow: recRow
   };
 })();

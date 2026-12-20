@@ -179,17 +179,34 @@
     return rec ? parseData({ content: rec, path: tpath(nodeId) }) : { id: nodeId, tags: [], values: {} };
   }
 
-  async function changeTags(nodeId, update) {
+  async function changeTags(nodeId, update, localAttachment) {
     var path = tpath(nodeId), d;
-    await U.data.change(path, function (text) {
+    var edit = function (text) {
       d = parseData({ content: text, path: path });
       /* A corrupt tagdata file reads as empty but is never overwritten by an edit:
          the original may be repairable, and it stays visible in the raw export. */
       if (d._bad) throw new Error('"' + path.replace(/^\//, '') + '" is unreadable, so it was not overwritten. Nothing was changed.');
       if (update(d) === false) return;
       return d.tags.length ? encodeData(d) : null;
-    });
+    };
+    if (localAttachment) await U.data.changeTagAttachment(path, edit, localAttachment);
+    else await U.data.change(path, edit);
     return d;
+  }
+
+  function attachFile(nodeId, tagId, fieldId, previous, media, check) {
+    var id = U.tree.rid();
+    var attachment = { path: '/media/' + id + '.json', content: U.format.encode({ id: id, name: media.name, mime: media.mime, data: media.data }) };
+    return changeTags(nodeId, function (d) {
+      check();
+      var fields = d.values[tagId];
+      if (d.tags.indexOf(tagId) < 0 || ((fields && fields[fieldId]) || null) !== (previous || null)) {
+        var error = new Error('The saved attachment changed. Reopen the Item before replacing it.');
+        error.kind = 'inline-field-state'; throw error;
+      }
+      if (!fields) fields = d.values[tagId] = {};
+      fields[fieldId] = id;
+    }, attachment);
   }
 
   /* Add a tag to an item. The content template applies: every field starts at its empty value. */
@@ -212,18 +229,19 @@
     });
   }
 
-  async function setValues(nodeId, tagId, values) {
+  async function setValues(nodeId, tagId, values, check) {
     await changeTags(nodeId, function (d) {
+      if (check) check(d);
       if (d.tags.indexOf(tagId) < 0) throw new Error('item does not carry tag ' + tagId);
       if (!d.values[tagId]) d.values[tagId] = {};
       Object.keys(values).forEach(function (id) { d.values[tagId][id] = values[id]; });
     });
   }
 
-  function setValue(nodeId, tagId, fieldId, value) {
+  function setValue(nodeId, tagId, fieldId, value, check) {
     var values = Object.create(null);
     values[fieldId] = value;
-    return setValues(nodeId, tagId, values);
+    return setValues(nodeId, tagId, values, check);
   }
 
   function carried(d, id) {
@@ -307,7 +325,7 @@
     FMT: FMT, DIR: DIR, TDIR: TDIR,
     saveDef: saveDef, saveData: saveData, parseDef: parseDef, encodeDef: encodeDef,
     parseData: parseData, encodeData: encodeData, tpath: tpath, path: path,
-    list: list, get: get, items: items, editDef: editDef, dataOf: dataOf, tag: tag, untag: untag, setValue: setValue, setValues: setValues,
+    list: list, get: get, items: items, editDef: editDef, dataOf: dataOf, tag: tag, untag: untag, setValue: setValue, setValues: setValues, attachFile: attachFile,
 
     /* New tag with one default List view, placed after its siblings. */
     create: async function (opts) {
@@ -356,6 +374,7 @@
       var title = String(opts.title || '').trim(), id = rid(), node;
       if (!title) throw new Error('Enter a title before creating the item.');
       await U.data.createTaggedPair(path(opts.tagId), function (def, siblings) {
+        if (opts.check) opts.check();
         var definition = def && !def.deleted && parseDef(def), parent = opts.parent || null;
         var parentOk = !parent, order = 0;
         siblings.forEach(function (r) {

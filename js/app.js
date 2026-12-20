@@ -710,7 +710,7 @@
         }
         if (state.edits || state.recordings || state.drafts) {
           var waiting = 'Waiting to sync: ' + state.edits + ' edit(s) and ' + state.recordings + ' recording(s).';
-          var recovery = state.drafts ? ' Unsaved Outline recovery copies will also be removed.' : '';
+          var recovery = state.drafts ? ' Unsaved recovery copies will also be removed.' : '';
           var answer = await U.modal.ask('Log out',
             waiting + ' Logging out removes the local copies.' + recovery,
             [{ label: 'Stay logged in', value: 'stay', primary: true }, { label: 'Log out anyway', value: 'out' }], 'stay');

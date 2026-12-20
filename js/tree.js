@@ -389,10 +389,10 @@
     },
 
     /* Change only the selected fields in one device-store transaction. */
-    patch: function (id, patch) { return changeNode(id, function () { return patch; }, 'patch'); },
+    patch: function (id, patch, check) { return changeNode(id, function () { if (check) check(); return patch; }, 'patch'); },
 
     /* Initial writes only: no existing page or pending deletion can be overwritten. */
-    createFromDraft: function (id, fields) { return changeNode(id, function () { return fields; }, 'create'); },
+    createFromDraft: function (id, fields, check) { return changeNode(id, function () { if (check) check(); return fields; }, 'create'); },
 
     /* Reuse an existing blank row only if it still has no content. Read its
        own bytes, tag data and children in the same IndexedDB transaction. */

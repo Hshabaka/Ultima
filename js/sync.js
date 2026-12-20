@@ -714,6 +714,12 @@
     read: function (path) { return store.get(path).then(function (r) { return r && !r.deleted ? r.content : null; }); },
     list: function (prefix) { return store.list(prefix).then(function (a) { return a.filter(function (r) { return !r.deleted; }); }); },
     change: changeFile,
+    changeTagAttachment: function (path, editor, media) {
+      if (!/^\/tagdata\/[\w-]+\.json$/i.test(path) || !/^\/media\/[\w-]+\.json$/i.test(media.path)) throw new Error('Invalid tag attachment');
+      U.format.assertWritable(media.path, null, media.content);
+      var local = finishRecord({ path: media.path, content: media.content, revs: {}, sv: {}, pulled: null, v: 1, deleted: false });
+      return changeFile(path, editor, false, null, null, local);
+    },
     changeEmptyBlock: function (id, editor, media) {
       if (!/^[\w-]+$/.test(id) || media && !/^\/media\/[\w-]+\.json$/.test(media.path)) throw new Error('Invalid block');
       if (media) {
