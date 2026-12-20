@@ -469,6 +469,43 @@
     return report;
   }
 
+  /* Keyboard and drag moves depend on the source position, the displayed
+     anchors and an unbroken destination chain. Validate them before writing. */
+  async function moveOneOutlineNode(id, previous, parent, order, anchors, stillHere) {
+    var ids = anchors.map(function (n) { return n.id; });
+    if (![id].concat(ids, parent ? [parent] : []).every(function (key) { return typeof key === 'string' && /^[\w-]+$/.test(key); }) || !Number.isFinite(order)) {
+      throw new Error('The line position could not be checked. No move was saved.');
+    }
+    var path = U.tree.path(id), dest = parent ? U.tree.path(parent) : null;
+    function node(rec) {
+      if (!rec || rec.deleted) return null;
+      var n = U.tree.parse(rec).node;
+      return n && n.fmt <= U.format.FMT && U.tree.path(n.id).toLowerCase() === rec.path.toLowerCase() ? n : null;
+    }
+    function parentPath(rec) {
+      var n = node(rec);
+      if (!n || n.deleted) return undefined;
+      if (!n.parent) return null;
+      return /^[\w-]+$/.test(n.parent) ? U.tree.path(n.parent) : undefined;
+    }
+    function matches(n, p) { return n && !n.deleted && n.parent === p.parent && n.order === p.order && n.tab === p.tab; }
+    var result = await store.moveOneOutlineNode(path, ids.map(U.tree.path), dest, parentPath, function (rows, reachable) {
+      var rec = rows.get(path.toLowerCase()), current = node(rec);
+      if (!U.session.signedIn() || U.session.changing || !stillHere() || !reachable || !matches(current, previous) || !anchors.every(function (a) {
+        return matches(node(rows.get(U.tree.path(a.id).toLowerCase())), a);
+      })) return { applied: false, current: current };
+      if (current.parent === parent && current.order === order) return { applied: true, current: current };
+      var before = rec.content, raw = JSON.parse(before);
+      raw.parent = parent; raw.order = order;
+      var text = U.format.encode(raw);
+      U.format.assertWritable(path, before, text);
+      rec.content = text; rec.v = (rec.v || 0) + 1;
+      return { applied: true, current: current, record: finishRecord(rec) };
+    });
+    if (result.record) { S.soon(); scheduleCounts(); }
+    return result;
+  }
+
   /* The Outline and Tasks pickers commit a batch for a page, Home or a Home tab.
      Read current titles and unrelated fields without overwriting them. */
   async function moveSelectedNodes(expected, dest, stillHere, targetTab, taskMove) {
@@ -704,6 +741,7 @@
   U.data = {
     markCloudCleanup: markCloudCleanup,
     moveSelectedNodes: moveSelectedNodes,
+    moveOneOutlineNode: moveOneOutlineNode,
     softDeleteSelected: softDeleteSelected,
     deviceDeleteSelected: deviceDeleteSelected,
     mergeImport: mergeImport,

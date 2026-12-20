@@ -203,6 +203,47 @@
     });
   }
 
+  /* Read only the source, visible anchors and destination ancestry. Keep
+     that validation and the single write in one device-store transaction. */
+  async function moveOneOutlineNode(path, anchors, dest, getParent, update) {
+    var db = await open();
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
+      var rows = new Map(), queue = [path].concat(anchors), seen = new Set([keyOf(path)]), result, failure;
+      function read(key, next) {
+        if (rows.has(key)) { next(rows.get(key)); return; }
+        var req = files.get(key);
+        req.onsuccess = function () {
+          try {
+            var row = req.result ? norm(req.result) : null;
+            rows.set(key, row); next(row);
+          } catch (e) { failure = e; tx.abort(); }
+        };
+      }
+      function finish(reachable) {
+        result = update(rows, reachable);
+        if (result.record) {
+          result.record.key = keyOf(path);
+          files.put(result.record);
+        }
+      }
+      function ascend(next) {
+        if (next === null) { finish(true); return; }
+        if (!next || seen.has(keyOf(next)) || seen.size > 1000) { finish(false); return; }
+        var key = keyOf(next);
+        seen.add(key);
+        read(key, function (row) { ascend(getParent(row)); });
+      }
+      function prepare(i) {
+        if (i >= queue.length) { ascend(dest); return; }
+        read(keyOf(queue[i]), function () { prepare(i + 1); });
+      }
+      prepare(0);
+      tx.oncomplete = function () { resolve(result); };
+      tx.onabort = function () { reject(failure || tx.error || new Error('The line move was not saved')); };
+    });
+  }
+
   /* A selected Outline move checks the current node set and writes every moved
      root in one transaction. A failed write must leave all parents as they were. */
   async function moveOutlineNodes(update, tabsPath) {
@@ -499,6 +540,7 @@
     restoreTrash: function (paths, update) { return applyTrashNodes(paths, update, 'Restore stopped. No pages were restored.'); },
     softDeleteNodes: function (update, links, device) { return applyTrashNodes(links || [], update, 'Delete stopped. No selected lines moved to the Bin.', device); },
     moveOutlineNodes: moveOutlineNodes,
+    moveOneOutlineNode: moveOneOutlineNode,
     stageTrash: stageTrash,
     createTaggedPair: createTaggedPair,
     addLineTag: addLineTag,

@@ -1271,11 +1271,15 @@
   };
 
   /* Order number that puts a node right after `after` (null = first) among the children of `parent`. */
-  P.orderAfter = function (parent, after, excludeId) {
+  P.orderAfter = function (parent, after, excludeId, noReindex) {
     var sibs = this.kids(parent).filter(function (s) { return s.id !== excludeId; });
     var i = after ? sibs.findIndex(function (s) { return s.id === after; }) : -1;
     var a = i >= 0 ? sibs[i].order : null, b = i + 1 < sibs.length ? sibs[i + 1].order : null;
     if (a != null && b != null && b - a < 1e-7) {
+      if (noReindex) {
+        var middle = a + (b - a) / 2;
+        return a < middle && middle < b ? middle : NaN;
+      }
       var me = this;
       sibs.forEach(function (s, k) { if (s.order !== k) { s.order = k; me.save(s.id, ['order']); } });
       return this.orderAfter(parent, after, excludeId);
@@ -2474,34 +2478,69 @@
     this.draw(focusId ? { id: focusId } : null);
   };
 
+  /* A move is computed from the position the person saw, not from a
+     different parent or order that arrived after this Outline was drawn. */
+  function shownPosition(n) { return { id: n.id, parent: n.parent, order: n.order, tab: n.tab }; }
+  P.savePosition = function (n, previous, moveParent, anchors) {
+    var me = this, parent = n.parent, order = n.order, binding = { owner: me.recoveryOwner, session: me.recoverySession };
+    function notice(text) {
+      var old = me.host.querySelector('.position-status'); if (old) old.remove();
+      var note = el('p', text, 'split-status position-status');
+      note.setAttribute('role', 'alert'); me.host.prepend(note);
+    }
+    if (!Number.isFinite(order)) {
+      n.parent = previous.parent; n.order = previous.order;
+      queueMicrotask(function () { if (me.host.isConnected) notice('The lines at that position are too close together. No move was saved. Try another position.'); });
+      return Promise.resolve(false);
+    }
+    if (n._new || n._storedTitle === undefined) return this.save(n.id, moveParent ? ['parent', 'order'] : ['order']);
+    return this.bg(async function () {
+      var result = await U.data.moveOneOutlineNode(n.id, previous, parent, order, anchors, function () { return itemRecoveryCurrent(binding); });
+      var current = result.current;
+      if (result.applied || !me.host.isConnected || !itemRecoveryCurrent(binding)) return;
+      if (n.parent === parent && n.order === order) {
+        if (!current || current.deleted) n.deleted = true;
+        else { n.parent = current.parent; n.order = current.order; n.tab = current.tab; }
+        me.draw();
+      }
+      notice('The line position changed in another tab. Your move was not applied. Refresh the outline before trying again.');
+    }, n.id);
+  };
+
   /* Structural moves: in (Tab), out (Shift+Tab), up, down. */
   P.move = function (id, how) {
     var n = this.nodes[id];
     if (!n) return;
+    var previous = shownPosition(n), anchors = [];
     var sibs = this.kids(n.parent), i = sibs.findIndex(function (s) { return s.id === id; });
     this.flush(id);
     if (how === 'in') {
       if (i <= 0) return;
       var up = sibs[i - 1];
       var last = this.kids(up.id).pop();
-      n.order = this.orderAfter(up.id, last ? last.id : null, id);
+      anchors.push(shownPosition(up)); if (last) anchors.push(shownPosition(last));
+      n.order = this.orderAfter(up.id, last ? last.id : null, id, true);
       n.parent = up.id;
       if (fold(up.id) === 2) setFold(up.id, 0);
     } else if (how === 'out') {
       if (!n.parent || n.parent === this.root) return;
       var par = this.nodes[n.parent];
-      n.order = this.orderAfter(par.parent, par.id, id);
+      if (!par) return;
+      anchors.push(shownPosition(par));
+      n.order = this.orderAfter(par.parent, par.id, id, true);
       n.parent = par.parent;
     } else if (how === 'up') {
       if (i <= 0) return;
-      n.order = this.orderAfter(n.parent, i >= 2 ? sibs[i - 2].id : null, id);
+      anchors.push(shownPosition(sibs[i - 1])); if (i >= 2) anchors.push(shownPosition(sibs[i - 2]));
+      n.order = this.orderAfter(n.parent, i >= 2 ? sibs[i - 2].id : null, id, true);
     } else if (how === 'down') {
       if (i < 0 || i >= sibs.length - 1) return;
-      n.order = this.orderAfter(n.parent, sibs[i + 1].id, id);
+      anchors.push(shownPosition(sibs[i + 1]));
+      n.order = this.orderAfter(n.parent, sibs[i + 1].id, id, true);
     } else return;
     /* flush() handles an actual title edit. The outline snapshot may have an
        old title (or, for a reorder, an old parent) written by another tab. */
-    this.save(id, how === 'in' || how === 'out' ? ['parent', 'order'] : ['order']);
+    this.savePosition(n, previous, how === 'in' || how === 'out', anchors);
     if (U.select && U.select.on()) { this.draw(); return; }   /* select mode: no focus, so no keyboard */
     var pos = null, ta = this.taOf(id);
     if (ta && document.activeElement === ta) pos = ta.selectionStart;
@@ -2630,17 +2669,24 @@
     var n = this.nodes[d.id], to = d.to;
     if (apply && to && n) {
       var t = this.nodes[to.id];
-      if (!this.inSubtree(to.id, d.id)) {
-        if (to.mode === 'child') { var last = this.kids(t.id).pop(); n.order = this.orderAfter(t.id, last && last.id !== d.id ? last.id : null, d.id); n.parent = t.id; if (fold(t.id) === 2) setFold(t.id, 0); }
-        else if (to.mode === 'first') { n.order = this.orderAfter(t.id, null, d.id); n.parent = t.id; }
-        else if (to.mode === 'after') { n.order = this.orderAfter(t.parent, t.id, d.id); n.parent = t.parent; }
+      if (t && !this.inSubtree(to.id, d.id)) {
+        var previous = shownPosition(n), anchors = [shownPosition(t)];
+        if (to.mode === 'child') {
+          var last = this.kids(t.id).filter(function (child) { return child.id !== n.id; }).pop();
+          if (last) anchors.push(shownPosition(last));
+          n.order = this.orderAfter(t.id, last ? last.id : null, d.id, true); n.parent = t.id;
+          if (fold(t.id) === 2) setFold(t.id, 0);
+        }
+        else if (to.mode === 'first') { n.order = this.orderAfter(t.id, null, d.id, true); n.parent = t.id; }
+        else if (to.mode === 'after') { n.order = this.orderAfter(t.parent, t.id, d.id, true); n.parent = t.parent; }
         else {
           var sibs = this.kids(t.parent).filter(function (s) { return s.id !== d.id; });
           var i = sibs.findIndex(function (s) { return s.id === t.id; });
-          n.order = this.orderAfter(t.parent, i > 0 ? sibs[i - 1].id : null, d.id);
+          if (i > 0) anchors.push(shownPosition(sibs[i - 1]));
+          n.order = this.orderAfter(t.parent, i > 0 ? sibs[i - 1].id : null, d.id, true);
           n.parent = t.parent;
         }
-        this.save(d.id, ['parent', 'order']);
+        this.savePosition(n, previous, true, anchors);
       }
     }
     this.draw();
