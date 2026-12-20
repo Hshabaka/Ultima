@@ -36,7 +36,9 @@ try{
  const from=await xy(p.locator('#homebtn')), target=p.locator('.hts-dial').getByRole('button',{name:'Graph',exact:true});
  await td('touchStart',from);await target.waitFor();const to=await xy(target);
  for(let i=1;i<=8;i++)await td('touchMove',{x:from.x+(to.x-from.x)*i/8,y:from.y+(to.y-from.y)*i/8});
- await td('touchEnd');const path=p.locator('.graph-source');await path.waitFor({timeout:6500});
- assert.deepEqual(await path.locator('bdi').allTextContents(),['Home','Not defined','Offline sample page']);
- console.log({manifest:manifest.v,offlineBeforeFirstGraphVisit:true,realTouch:true,fullContextPath:true});
+ await td('touchEnd');const cv=p.locator('.gcv');
+ await p.waitForFunction(()=>/^Graph, 3 nodes/.test(document.querySelector('.gcv')?.getAttribute('aria-label')));
+ assert.equal(await cv.evaluate(e=>e.getBoundingClientRect().top===e.parentElement.getBoundingClientRect().top),true);
+ assert.equal(await p.locator('.graph-source').count(),0);
+ console.log({manifest:manifest.v,offlineBeforeFirstGraphVisit:true,realTouch:true,contextIsolated:true,noPathRow:true});
 }finally{await b.close();}

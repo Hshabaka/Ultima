@@ -35,8 +35,11 @@ try{
    await dial.waitFor({state:'hidden'});await p.locator('.gtask:enabled').waitFor();
   }
   await viaDial();
-  const path=p.locator('.graph-source'); const cv=p.locator('.gcv');
-  await path.waitFor();assert.deepEqual(await path.locator('bdi').allTextContents(),['Home','Work','Campaigns',leaf]);
+  const cv=p.locator('.gcv');
+  await p.waitForFunction(()=>/^Graph, 6 nodes/.test(document.querySelector('.gcv')?.getAttribute('aria-label')));
+  assert.equal(await p.locator('.graph-source').count(),0);
+  const [canvasTop,wrapTop]=await cv.evaluate(e=>[e.getBoundingClientRect().top,e.parentElement.getBoundingClientRect().top]);
+  assert.equal(canvasTop,wrapTop,'Canvas starts at the top of Graph without a blank row');
   const isIso=await cv.getAttribute('aria-label');assert.match(isIso,/^Graph, 6 nodes/);
   assert.equal(await p.getByRole('button',{name:/^(Recenter|Reset)$/i}).count(),0);
   if(process.env.SHOTS&&theme==='night')await p.screenshot({path:`${process.env.SHOTS}/ultima-graph-context-night-390.png`});
@@ -44,14 +47,15 @@ try{
   assert.equal(await p.evaluate(({x,y})=>document.elementFromPoint(x,y).className,empty),'gcv');
   if(touch){for(let i=0;i<2;i++){await td('touchStart',empty);await td('touchMove',{x:empty.x+6,y:empty.y+3});await td('touchEnd');}}
   else await p.mouse.dblclick(empty.x,empty.y);
-  await path.waitFor({state:'hidden'});await p.locator('.gtask:enabled').waitFor();
+  await p.waitForFunction(()=>/^Graph, 7 nodes/.test(document.querySelector('.gcv')?.getAttribute('aria-label')));
+  await p.locator('.gtask:enabled').waitFor();
   assert.match(await cv.getAttribute('aria-label'),/^Graph, 7 nodes/); // unrelated returns, hidden task stays hidden
   assert.equal(await p.evaluate(()=>localStorage.getItem('ultima.graph.tasks')),'none');
   if(process.env.SHOTS&&theme==='night')await p.screenshot({path:`${process.env.SHOTS}/ultima-graph-reset-night-390.png`});
   await p.goBack();await p.locator('#hbar .ptitle').waitFor();
-  await viaDial();await path.waitFor();
+  await viaDial();await p.waitForFunction(()=>/^Graph, 6 nodes/.test(document.querySelector('.gcv')?.getAttribute('aria-label')));
   await p.evaluate(()=>Ultima.go('home'));await p.locator('.home-composer .abin').waitFor();
-  await viaDial();assert.equal(await path.isVisible(),false);
+  await viaDial();assert.match(await cv.getAttribute('aria-label'),/^Graph, 7 nodes/);
   assert.deepEqual(errors,[]);console.log({theme,touch,context:true,reset:true,preservedTaskMode:true,ordinaryGraphUnaffected:true});
   await c.close();
  }
