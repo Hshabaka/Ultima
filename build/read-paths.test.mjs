@@ -60,7 +60,7 @@ test('when switching recordings, only the newest completion gets a player', asyn
     pause() {}
   }
   const Ultima = { audio: { url(id) { return new Promise(r => pending.set(id, r)); } } };
-  runInNewContext(script('record'), { window: { Ultima }, URL: { revokeObjectURL: u => revoked.push(u) }, Audio });
+  runInNewContext(script('record'), { window: { Ultima, addEventListener() {} }, document: { addEventListener() {} }, URL: { revokeObjectURL: u => revoked.push(u) }, Audio });
   const hooks = { redraw() {} };
   Ultima.record.play({ id: 'old' }, hooks);
   Ultima.record.play({ id: 'new' }, hooks);
