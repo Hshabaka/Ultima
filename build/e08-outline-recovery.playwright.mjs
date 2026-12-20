@@ -155,7 +155,7 @@ try {
   await logoutTab.getByRole('button',{name:'Settings',exact:true}).click();
   await logoutTab.getByRole('button',{name:'Log out',exact:true}).click();
   const warning = logoutTab.getByRole('dialog',{name:'Log out',exact:true});
-  await warning.getByText('Unsaved Outline recovery copies will also be removed.',{exact:false}).waitFor();
+  await warning.getByText('Unsaved recovery copies will also be removed.',{exact:false}).waitFor();
   await warning.getByRole('button',{name:'Log out anyway'}).click();
   await dialog.waitFor({state:'detached'}); await entries(logoutTab,0);
   await review(renewalTab).waitFor({state:'hidden'});
