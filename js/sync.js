@@ -270,12 +270,12 @@
     return (isSynced(path) && !/^\/cloud files(?:\/|$)/i.test(path)) || /^\/records\/[\w-]+\.webm$/i.test(path);
   }
 
-  async function changeFile(path, edit, raw, allow, blockTagsPath, addedMedia, outlineDraft) {
+  async function changeFile(path, edit, raw, allow, blockTagsPath, addedMedia, outlineDraft, linkedPath) {
     if (raw ? !isRestorable(path) : !isSynced(path)) throw new Error('only .json files are synced');
-    var result = await store.mutateFile(path, function (r, related) {
+    var result = await store.mutateFile(path, function (r, related, linked) {
       if (allow && !allow(r)) return;
       if (!U.session.signedIn()) throw new Error('Sign in before editing');
-      var next = edit(r && !r.deleted ? r.content : null, r, related);
+      var next = edit(r && !r.deleted ? r.content : null, r, related, linked);
       if (next === undefined || (next === null && (!r || r.deleted))) return;
       /* Never downgrade, checked against the freshest record in this transaction:
          a newer-format file refuses edits, deletes and older restores alike. */
@@ -286,7 +286,7 @@
       if (next !== null) r.content = next;
       r.v = (r.v || 0) + 1;
       return finishRecord(r);
-    }, blockTagsPath, addedMedia, outlineDraft);
+    }, blockTagsPath, addedMedia, outlineDraft, linkedPath);
     if (result !== undefined) { S.soon(); scheduleCounts(); }
     return result;
   }
@@ -320,7 +320,7 @@
     S.soon(); scheduleCounts();
   }
 
-  async function addLineTag(id, tagId, edit) {
+  async function addLineTag(id, tagId, edit, existing) {
     if (!/^[\w-]+$/.test(id) || !/^[\w-]+$/.test(tagId)) throw new Error('Invalid tag or line');
     var nodePath = U.tree.path(id), dataPath = U.tags.tpath(id), defPath = U.tags.path(tagId);
     function write(path, rec, text) {
@@ -330,12 +330,33 @@
       rec.content = text; rec.deleted = false; rec.v = (rec.v || 0) + 1;
       return finishRecord(rec);
     }
-    await store.addLineTag(nodePath, dataPath, function (node, tagData) {
-      if (!U.session.signedIn()) throw new Error('Sign in before editing');
-      var result = edit(node, tagData);
-      return [write(nodePath, node, result.node), write(dataPath, tagData, result.tags), write(defPath, null, result.def)];
+    await store.addLineTag(nodePath, dataPath, existing ? defPath : null, function (node, tagData, definition) {
+      if (!U.session.signedIn() || U.session.changing) throw new Error('Sign in before editing');
+      var result = edit(node, tagData, definition);
+      return [write(nodePath, node, result.node), write(dataPath, tagData, result.tags), existing ? undefined : write(defPath, null, result.def)];
     });
     S.soon(); scheduleCounts();
+  }
+
+  async function tagSelection(ids, tagId, inspect) {
+    if (!/^[\w-]+$/.test(tagId) || !ids.length || new Set(ids).size !== ids.length || ids.some(function (id) { return !/^[\w-]+$/.test(id); })) {
+      throw new Error('Select existing lines and a tag.');
+    }
+    var dataPaths = ids.map(U.tags.tpath), writes = 0;
+    await store.tagSelection(ids.map(U.tree.path), dataPaths, U.tags.path(tagId), function (definition, nodes, data) {
+      if (!U.session.signedIn() || U.session.changing) throw new Error('Sign in before editing');
+      var edited = inspect(definition, nodes, data);
+      return edited.reduce(function (out, text, i) {
+        if (text === undefined) return out;
+        var path = dataPaths[i], record = data[i], previous = record && !record.deleted ? record.content : null;
+        U.format.assertWritable(path, previous, text);
+        record = record || { path: path, revs: {}, sv: {}, pulled: null, v: 0 };
+        record.content = text; record.deleted = false; record.v = (record.v || 0) + 1;
+        out.push(finishRecord(record)); writes++;
+        return out;
+      }, []);
+    });
+    if (writes) { S.soon(); scheduleCounts(); }
   }
 
   var countTimer;
@@ -471,7 +492,7 @@
 
   /* Keyboard and drag moves depend on the source position, the displayed
      anchors and an unbroken destination chain. Validate them before writing. */
-  async function moveOneOutlineNode(id, previous, parent, order, anchors, stillHere) {
+  async function moveOneOutlineNode(id, previous, parent, order, anchors, stillHere, requireUnplaced) {
     var ids = anchors.map(function (n) { return n.id; });
     if (![id].concat(ids, parent ? [parent] : []).every(function (key) { return typeof key === 'string' && /^[\w-]+$/.test(key); }) || !Number.isFinite(order)) {
       throw new Error('The line position could not be checked. No move was saved.');
@@ -483,15 +504,17 @@
       return n && n.fmt <= U.format.FMT && U.tree.path(n.id).toLowerCase() === rec.path.toLowerCase() ? n : null;
     }
     function parentPath(rec) {
+      if (!rec || rec.deleted) return false;
       var n = node(rec);
-      if (!n || n.deleted) return undefined;
+      if (!n) return undefined;
+      if (n.deleted) return false;
       if (!n.parent) return null;
       return /^[\w-]+$/.test(n.parent) ? U.tree.path(n.parent) : undefined;
     }
     function matches(n, p) { return n && !n.deleted && n.parent === p.parent && n.order === p.order && n.tab === p.tab; }
-    var result = await store.moveOneOutlineNode(path, ids.map(U.tree.path), dest, parentPath, function (rows, reachable) {
+    var result = await store.moveOneOutlineNode(path, ids.map(U.tree.path), dest, parentPath, function (rows, reachable, unplaced) {
       var rec = rows.get(path.toLowerCase()), current = node(rec);
-      if (!U.session.signedIn() || U.session.changing || !stillHere() || !reachable || !matches(current, previous) || !anchors.every(function (a) {
+      if (!U.session.signedIn() || U.session.changing || !stillHere() || !reachable || (requireUnplaced && !unplaced) || !matches(current, previous) || !anchors.every(function (a) {
         return matches(node(rows.get(U.tree.path(a.id).toLowerCase())), a);
       })) return { applied: false, current: current };
       if (current.parent === parent && current.order === order) return { applied: true, current: current };
@@ -501,7 +524,7 @@
       U.format.assertWritable(path, before, text);
       rec.content = text; rec.v = (rec.v || 0) + 1;
       return { applied: true, current: current, record: finishRecord(rec) };
-    });
+    }, requireUnplaced);
     if (result.record) { S.soon(); scheduleCounts(); }
     return result;
   }
@@ -587,6 +610,81 @@
     return moves;
   }
 
+  /* Delete the reviewed Home tab and move its current root lines together.
+     A line added before the transaction belongs to the tab and moves too. */
+  async function deleteHomeTab(source, destination, check) {
+    function changed() {
+      var error = new Error('Home tabs changed. Reopen Delete to review the destination. No lines moved.');
+      error.kind = 'move-stale'; throw error;
+    }
+    var path = U.home.TPATH;
+    await withSyncLock(function () {
+      return store.moveOutlineNodes(function (records, current) {
+        if (!U.session.signedIn() || U.session.changing || !check()) changed();
+        if (!current || current.deleted || (current.conflict && Object.keys(current.conflict).length)) changed();
+        var before = current.content, rawTabs;
+        try { rawTabs = JSON.parse(before); } catch (e) { changed(); }
+        if (!rawTabs || !Array.isArray(rawTabs.tabs)) changed();
+        var data = U.home.decode(before), tabs = data.tabs;
+        var shown = tabs.filter(function (t) { return t.id === source.id; });
+        var replacement = tabs.find(function (t) { return t.id !== source.id; });
+        if (shown.length !== 1 || shown[0].name !== source.name || shown[0].icon !== source.icon || shown[0].tint !== source.tint ||
+            !replacement || replacement.id !== destination.id || replacement.name !== destination.name ||
+            tabs.filter(function (t) { return t.id === replacement.id; }).length !== 1) changed();
+        data.tabs = tabs.filter(function (t) { return t.id !== source.id; });
+        data.tabs.forEach(function (t, i) { t.order = i; });
+        var next = U.home.encodeTabs(data);
+        U.format.assertWritable(path, before, next);
+        var from = source.id === 'nd' ? '' : source.id, to = destination.id === 'nd' ? '' : destination.id;
+        var writes = [];
+        records.forEach(function (record) {
+          if (record.deleted) return;
+          var n = U.tree.parse(record).node;
+          if (!n || n.deleted || n.parent || n.tab !== from) return;
+          if (U.tree.path(n.id).toLowerCase() !== record.path.toLowerCase() || (record.conflict && Object.keys(record.conflict).length)) changed();
+          var old = record.content, raw = JSON.parse(old);
+          if (to) raw.tab = to; else delete raw.tab;
+          var text = U.format.encode(raw);
+          U.format.assertWritable(record.path, old, text);
+          record.content = text; record.v = (record.v || 0) + 1;
+          writes.push(finishRecord(record));
+        });
+        current.content = next; current.v = (current.v || 0) + 1;
+        writes.push(finishRecord(current));
+        return { records: writes };
+      }, path, 'No lines moved and no tab was deleted.');
+    });
+    S.soon(); scheduleCounts();
+  }
+
+  /* A drag-free Tasks reorder is a patch to ranks, not a replay of whole notes. */
+  async function rankTasks(plan, stillHere) {
+    function changed() {
+      var error = new Error('Tasks changed in another tab. Their order was not changed.');
+      error.kind = 'rank-stale'; throw error;
+    }
+    var count = await withSyncLock(function () {
+      return store.rankTasks([U.tree.DIR, U.tags.DIR, U.tags.TDIR], U.home.TPATH, function (snapshot, tabs) {
+        if (!U.session.signedIn() || U.session.changing || !stillHere()) changed();
+        var updates = plan(snapshot, tabs && !tabs.deleted ? tabs.content : null);
+        if (!updates) changed();
+        var nodes = new Map(snapshot[0].map(function (r) { return [r.path.toLowerCase(), r]; }));
+        return updates.map(function (update) {
+          var path = U.tree.path(update.id), record = nodes.get(path.toLowerCase());
+          var n = record && !record.deleted && U.tree.parse(record).node;
+          if (!n || n.id !== update.id || n.deleted || (record.conflict && Object.keys(record.conflict).length)) changed();
+          var before = record.content, raw = JSON.parse(before);
+          raw.tk = update.tk;
+          var text = U.format.encode(raw);
+          U.format.assertWritable(path, before, text);
+          record.content = text; record.v = (record.v || 0) + 1;
+          return finishRecord(record);
+        });
+      });
+    });
+    if (count) { S.soon(); scheduleCounts(); }
+  }
+
   /* Soft delete only the reviewed active trees. Keep all other note bytes, tags
      and media. A scheduled sync can see either the old trees or all tombstones. */
   function reviewedTrash(groups, stillHere, links, deviceRows) {
@@ -594,18 +692,23 @@
       var e = new Error('The selection or its child lines changed. Open Delete again. No selected lines moved to the Bin.');
       e.kind = 'trash-stale'; throw e;
     }
-    var linkedRoots = new Map(), savedPaths = new Map();
+    var linkedRoots = new Map(), savedPaths = new Map(), blankTags = new Map();
+    groups.forEach(function (group) {
+      group.forEach(function (entry) { if (entry.blank) blankTags.set(entry.id, U.tags.tpath(entry.id).toLowerCase()); });
+    });
     (deviceRows || []).forEach(function (r) { linkedRoots.set(r.id, r.item); });
     (links || []).forEach(function (e) {
       if (!/^\/cloud-links\/(od|dbx)-[a-f0-9]{64}\.json$/.test(e.path) || linkedRoots.has(e.id)) changed();
       linkedRoots.set(e.id, e.item);
       savedPaths.set(e.path, e);  /* like saving in selection order, the last reference writes the shared link */
     });
-    return { paths: Array.from(savedPaths.keys()), plan: function (current) {
+    return { paths: Array.from(savedPaths.keys()).concat(Array.from(blankTags.values())), plan: function (current) {
       if (!U.session.signedIn() || U.session.changing || !stillHere()) changed();
-      var moved = [], entries = new Map(), occupied = new Set(), children = new Map(), visited = new Set(), writes = [];
+      var moved = [], entries = new Map(), children = new Map(), occupied = new Set(), visited = new Set(), writes = [], tags = new Map();
       current.forEach(function (r) {
-        occupied.add(r.path.toLowerCase());
+        var path = r.path.toLowerCase();
+        occupied.add(path);
+        if (!r.deleted && path.indexOf(U.tags.TDIR) === 0) tags.set(path, r);
         if (r.deleted || !/^\/nodes\//i.test(r.path)) return;
         var n = U.tree.parse(r).node;
         if (!n || n.deleted || r.path.toLowerCase() !== U.tree.path(n.id).toLowerCase()) return;
@@ -628,7 +731,16 @@
           if (e.draft) {
             if (occupied.has(U.tree.path(e.id).toLowerCase()) || children.has(e.id)) changed();
           } else if (!entry || entry.n.parent !== e.parent || entry.n.t !== e.type ||
+              (e.content !== undefined && entry.r.content !== e.content) || (e.title !== undefined && entry.n.title !== e.title) ||
+              (e.snapshot !== undefined && U.tree.encode(entry.n) !== e.snapshot) ||
               entry.r.conflict && Object.keys(entry.r.conflict).length) changed();
+          if (e.blank && entry) {
+            var n = entry.n, tagRecord = tags.get(blankTags.get(e.id));
+            var data = tagRecord && U.tags.parseData(tagRecord);
+            if (n.title !== '' || n.cb || n.t || n.a || n.fl.length || n.ref || n.img || n.cloud || n.url || n.lk ||
+                n.order !== e.order || n.tab !== e.tab || children.has(e.id) ||
+                (data && (data._bad || data.fmt > U.format.FMT || data.tags.length || Object.keys(data.values).length))) changed();
+          }
         });
         var up = root.parent, chain = new Set([root.id]);
         while (up) {
@@ -741,6 +853,8 @@
   U.data = {
     markCloudCleanup: markCloudCleanup,
     moveSelectedNodes: moveSelectedNodes,
+    deleteHomeTab: deleteHomeTab,
+    rankTasks: rankTasks,
     moveOneOutlineNode: moveOneOutlineNode,
     softDeleteSelected: softDeleteSelected,
     deviceDeleteSelected: deviceDeleteSelected,
@@ -752,11 +866,21 @@
     read: function (path) { return store.get(path).then(function (r) { return r && !r.deleted ? r.content : null; }); },
     list: function (prefix) { return store.list(prefix).then(function (a) { return a.filter(function (r) { return !r.deleted; }); }); },
     change: changeFile,
-    changeTagAttachment: function (path, editor, media) {
-      if (!/^\/tagdata\/[\w-]+\.json$/i.test(path) || !/^\/media\/[\w-]+\.json$/i.test(media.path)) throw new Error('Invalid tag attachment');
-      U.format.assertWritable(media.path, null, media.content);
-      var local = finishRecord({ path: media.path, content: media.content, revs: {}, sv: {}, pulled: null, v: 1, deleted: false });
-      return changeFile(path, editor, false, null, null, local);
+    changeTagField: function (path, tagPath, edit, media) {
+      if (!/^\/tagdata\/[\w-]+\.json$/i.test(path) || !/^\/tags\/[\w-]+\.json$/i.test(tagPath) || media && !/^\/media\/[\w-]+\.json$/i.test(media.path)) throw new Error('Invalid tag field');
+      var local;
+      if (media) {
+        U.format.assertWritable(media.path, null, media.content);
+        local = finishRecord({ path: media.path, content: media.content, revs: {}, sv: {}, pulled: null, v: 1, deleted: false });
+      }
+      return changeFile(path, function (text, record, related, definition) {
+        return edit(text, definition);
+      }, false, null, null, local, null, tagPath);
+    },
+    changeNewBlock: function (path, editor, media, homePath) {
+      if (!/^\/nodes\/[\w-]+\.json$/.test(path) || !/^\/media\/[\w-]+\.json$/.test(media.path)) throw new Error('Invalid new attachment');
+      var file = finishRecord({ path: media.path, content: media.content, revs: {}, sv: {}, pulled: null, v: 1, deleted: false });
+      return changeFile(path, editor, false, null, null, file, null, homePath);
     },
     changeEmptyBlock: function (id, editor, media) {
       if (!/^[\w-]+$/.test(id) || media && !/^\/media\/[\w-]+\.json$/.test(media.path)) throw new Error('Invalid block');
@@ -777,6 +901,7 @@
     },
     createTaggedPair: createTaggedPair,
     addLineTag: addLineTag,
+    tagSelection: tagSelection,
     splitLine: splitLine,
     applyReviewedTagEdit: applyReviewedTagEdit,
     save: function (path, text) { return changeFile(path, function () { return text; }); },

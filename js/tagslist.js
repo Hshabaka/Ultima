@@ -24,7 +24,7 @@
       var dw = el('span', null, 'gdotw');
       dw.appendChild(U.fields.dot(d.color, 'dotsvg'));
       row.appendChild(dw);
-      row.appendChild(el('span', d.name, 'hname'));
+      row.appendChild(el('bdi', d.name, 'hname'));
       row.appendChild(el('span', String(counts[d.id] || 0), 'hcount'));
       row.addEventListener('click', function () { U.go('t/' + d.id); });
       grid.appendChild(row);
