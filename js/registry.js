@@ -223,6 +223,46 @@
     U.go(dest.hash.slice(2));
   }, true);
 
+  /* Preserve the route and its place in the path bar without loading the Graph
+     screen for Home, sign-in or any other view. The shell pins the bytes it
+     expects, so an already-open tab cannot execute a different Graph version. */
+  var graphIntegrity = document.currentScript && document.currentScript.dataset.graphIntegrity;
+  var graphLoad;
+  function loadGraph() {
+    if (U.graphRender) return Promise.resolve(U.graphRender);
+    if (!graphLoad) {
+      graphLoad = new Promise(function (resolve, reject) {
+        if (!graphIntegrity) { reject(new Error('Graph version is missing')); return; }
+        var script = document.createElement('script');
+        script.integrity = graphIntegrity;
+        script.src = 'js/graph.js';
+        script.onload = function () {
+          script.remove();
+          if (U.graphRender) resolve(U.graphRender);
+          else reject(new Error('Graph did not register'));
+        };
+        script.onerror = function () { script.remove(); reject(new Error('Graph version did not load')); };
+        document.head.appendChild(script);
+      }).catch(function (err) { graphLoad = null; throw err; });
+    }
+    return graphLoad;
+  }
+  U.register({ id: 'graph', title: 'Graph', parent: 'home', render: function (box, ctx) {
+    if (U.graphRender) return U.graphRender(box);
+    return loadGraph().then(function (render) {
+      if (ctx.seq === U._renderSeq) return render(box);
+    }, function () {
+      if (ctx.seq !== U._renderSeq) return;
+      var card = el('div', null, 'gate');
+      var text = el('p', 'Graph could not load. Try again, or refresh after saving your edits.');
+      text.setAttribute('role', 'status');
+      var retry = el('button', 'Try Graph again');
+      retry.type = 'button';
+      retry.onclick = function () { U.refresh(); };
+      card.appendChild(text); card.appendChild(retry); box.appendChild(card);
+    });
+  } });
+
   /* The signed-in Home outline is supplied by home.js. */
   U.register({ id: 'home', title: 'Home', parent: null, render: function (box, ctx) { if (U.home && U.home.render) return U.home.render(box, ctx); } });
 })();
