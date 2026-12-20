@@ -552,12 +552,18 @@
 
   /* Soft delete only the reviewed active trees. Keep all other note bytes, tags
      and media. A scheduled sync can see either the old trees or all tombstones. */
-  async function softDeleteSelected(groups, stillHere) {
+  async function softDeleteSelected(groups, stillHere, links) {
     function changed() {
       var e = new Error('The selection or its child lines changed. Open Delete again. No selected lines moved to the Bin.');
       e.kind = 'trash-stale'; throw e;
     }
     if (!navigator.locks || !navigator.locks.request) throw new Error('This browser cannot pause sync during this deletion. No selected lines moved to the Bin.');
+    var linkedRoots = new Map(), savedPaths = new Map();
+    (links || []).forEach(function (e) {
+      if (!/^\/cloud-links\/(od|dbx)-[a-f0-9]{64}\.json$/.test(e.path) || linkedRoots.has(e.id)) changed();
+      linkedRoots.set(e.id, e.item);
+      savedPaths.set(e.path, e);  /* like saving in selection order, the last reference writes the shared link */
+    });
     var moved = [];
     try {
       await withSyncLock(function () {
@@ -566,7 +572,7 @@
           var entries = new Map(), occupied = new Set(), children = new Map(), visited = new Set(), writes = [];
           current.forEach(function (r) {
             occupied.add(r.path.toLowerCase());
-            if (r.deleted) return;
+            if (r.deleted || !/^\/nodes\//i.test(r.path)) return;
             var n = U.tree.parse(r).node;
             if (!n || n.deleted || r.path.toLowerCase() !== U.tree.path(n.id).toLowerCase()) return;
             entries.set(n.id, { n: n, r: r });
@@ -597,7 +603,11 @@
               chain.add(up); up = parent.n.parent;
             }
             var rootEntry = entries.get(root.id);
-            if (rootEntry && rootEntry.n.t === 'cloud' && U.cloudUI && U.cloudUI.valid(rootEntry.n.cloud)) changed();
+            var item = rootEntry && rootEntry.n.t === 'cloud' && U.cloudUI && U.cloudUI.valid(rootEntry.n.cloud);
+            var linked = linkedRoots.get(root.id);
+            if (linked) {
+              if (!item || Object.keys(linked).some(function (k) { return item[k] !== linked[k]; }) || group.length !== 1) changed();
+            } else if (item) changed();
             var trash = U.tree.trashPatch();
             group.forEach(function (e, index) {
               if ((index && !byId.has(e.parent)) || (children.get(e.id) || []).some(function (id) { return !byId.has(id); })) changed();
@@ -612,8 +622,19 @@
               moved.push(e.id);
             });
           });
+          if (Array.from(linkedRoots.keys()).some(function (id) { return !visited.has(id); })) changed();
+          var prior = new Map(current.filter(function (r) { return savedPaths.has(r.path.toLowerCase()); }).map(function (r) { return [r.path.toLowerCase(), r]; }));
+          savedPaths.forEach(function (e, path) {
+            var r = prior.get(path);
+            if (r && r.conflict && Object.keys(r.conflict).length) changed();
+            var old = r && !r.deleted ? r.content : null, text = e.text(old);
+            U.format.assertWritable(path, old, text);
+            r = r || { path: path, revs: {}, sv: {}, pulled: null, v: 0 };
+            r.deleted = false; r.content = text; r.v = (r.v || 0) + 1;
+            writes.push(finishRecord(r));
+          });
           return writes;
-        });
+        }, Array.from(savedPaths.keys()));
       });
     } catch (e) {
       if (e && ['trash-stale', 'soft-delete-limit', 'format'].indexOf(e.kind) >= 0) throw e;
