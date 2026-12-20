@@ -131,7 +131,7 @@
       var choices = [{ id: '', label: 'Not set' }].concat(f.options || []);
       return U.modal.fieldPicker('vctl', f.name || 'Options', choices, v || '', function (id) {
         Promise.resolve(onSet(id || null)).then(function (ok) { if (ok !== false) redraw(); });
-      });
+      }, { userLabels: true });
     }
     if (f.type === 'checkbox') {
       ctl = el('input', null, 'vctl vcheck');
@@ -288,6 +288,7 @@
     ctl = el('textarea', null, 'vctl vtxtarea');
     ctl.rows = 1;
     ctl.placeholder = 'Add text';
+    ctl.dir = 'auto';
     ctl.value = v == null ? '' : v;
     ctl.setAttribute('aria-label', f.name || 'Text');
     var growT = function () { ctl.style.height = 'auto'; ctl.style.height = ctl.scrollHeight + 'px'; };
@@ -302,7 +303,8 @@
     var nm = el('span', null, 'pfname');
     if (/^#[0-9a-f]{6}$/i.test(color || '')) nm.style.setProperty('--field-tag', color);
     nm.appendChild(icon(f.type, 'ic'));
-    nm.appendChild(el('span', f.name || 'Field'));
+    var caption = el('span', f.name || 'Field'); caption.dir = 'auto';
+    nm.appendChild(caption);
     row.appendChild(nm);
     var val = el('span', null, 'pfval');
     val.appendChild(ctl);

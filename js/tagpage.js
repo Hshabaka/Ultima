@@ -565,6 +565,7 @@
     var nm = el('input');
     nm.className = 'fname';
     nm.value = f.name;
+    nm.dir = 'auto';
     nm.setAttribute('aria-label', 'Field name');
     nm.addEventListener('change', function () {
       var v = nm.value.trim();
@@ -596,6 +597,7 @@
         var ol = el('input');
         ol.className = 'oname';
         ol.value = o.label;
+        ol.dir = 'auto';
         ol.setAttribute('aria-label', 'Option name');
         ol.addEventListener('change', function () {
           var v = ol.value.trim();
