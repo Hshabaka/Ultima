@@ -198,7 +198,9 @@
     return { nodes: nodes, edges: E };
   }
 
+  var restoreTaskFocus = false;
   function render(box) {
+    var refocusTasks = restoreTaskFocus; restoreTaskFocus = false;
     var wrap = el('div', null, 'gwrap');
     var bar = el('div', null, 'gbar');
     var show = relationMode(), chips = {}, repaint;
@@ -230,12 +232,13 @@
     menu.setAttribute('aria-label', 'Tasks in the graph');
     var opts = {};
     [['all', 'All tasks'], ['none', 'Hide tasks'], ['open', 'Remaining only']].forEach(function (p) {
-      var o = el('button', null, 'abp-row gtopt'); o.type = 'button'; o.setAttribute('role', 'menuitemradio'); opts[p[0]] = o;
+      var o = el('button', null, 'abp-row gtopt'); o.type = 'button'; o.tabIndex = -1; o.setAttribute('role', 'menuitemradio'); opts[p[0]] = o;
       o.appendChild(el('span', null, 'abp-dot'));
       o.appendChild(el('span', p[1], 'abp-lab'));
       o.addEventListener('click', function () {
-        closeMenu();
+        closeMenu(true);
         if (p[0] === mode) return;
+        restoreTaskFocus = document.activeElement === tb;
         setTaskMode(p[0]);
         U.refresh();                      /* draw the page again, the same way a visit does */
       });
@@ -247,14 +250,37 @@
       tb.title = 'Tasks in the graph: ' + (mode === 'all' ? 'all' : mode === 'none' ? 'hidden' : 'remaining only');
     }
     var releaseMenuLayer = null;   /* B22 */
-    function closeMenu() { menu.hidden = true; tb.setAttribute('aria-expanded', 'false'); document.removeEventListener('pointerdown', away, true); if (releaseMenuLayer) { releaseMenuLayer(); releaseMenuLayer = null; } }
-    function away(ev) { if (!menu.contains(ev.target) && !tb.contains(ev.target)) closeMenu(); }
-    tb.addEventListener('click', function () {
-      if (!menu.hidden) { closeMenu(); return; }
+    function closeMenu(returnFocus) {
+      if (menu.hidden) return;
+      menu.hidden = true; tb.setAttribute('aria-expanded', 'false');
+      document.removeEventListener('pointerdown', away, true);
+      if (releaseMenuLayer) { releaseMenuLayer(); releaseMenuLayer = null; }
+      if (returnFocus && tb.isConnected) tb.focus({ preventScroll: true });
+    }
+    function away(ev) { if (!menu.contains(ev.target) && !tb.contains(ev.target)) closeMenu(false); }
+    function openMenu(key) {
       menu.hidden = false; tb.setAttribute('aria-expanded', 'true');
       document.addEventListener('pointerdown', away, true);
-      releaseMenuLayer = U.layers.push(closeMenu, { isOpen: function () { return !menu.hidden && menu.isConnected; } });
+      releaseMenuLayer = U.layers.push(function () { closeMenu(true); }, { isOpen: function () { return !menu.hidden && menu.isConnected; } });
+      opts[key || mode].focus({ preventScroll: true });
+    }
+    tb.addEventListener('click', function () { if (!menu.hidden) closeMenu(true); else openMenu(); });
+    tb.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp') return;
+      ev.preventDefault();
+      if (menu.hidden) openMenu(TMODES[ev.key === 'ArrowUp' ? TMODES.length - 1 : 0]);
     });
+    menu.addEventListener('keydown', function (ev) {
+      var at = TMODES.findIndex(function (key) { return opts[key] === ev.target; }), next;
+      if (at < 0) return;
+      if (ev.key === 'ArrowDown') next = (at + 1) % TMODES.length;
+      else if (ev.key === 'ArrowUp') next = (at + TMODES.length - 1) % TMODES.length;
+      else if (ev.key === 'Home') next = 0;
+      else if (ev.key === 'End') next = TMODES.length - 1;
+      else return;
+      ev.preventDefault(); opts[TMODES[next]].focus({ preventScroll: true });
+    });
+    menu.addEventListener('focusout', function (ev) { if (ev.relatedTarget && !menu.contains(ev.relatedTarget)) closeMenu(false); });
     mark();
     var taskAnchor = el('div', null, 'tool-anchor');
     taskAnchor.appendChild(tb); taskAnchor.appendChild(menu); bar.appendChild(taskAnchor);
@@ -301,6 +327,7 @@
           repaint = mount(cv, G, show, closeMenu, zone, center, live);
           Object.keys(chips).forEach(function (key) { chips[key].disabled = false; });
           tb.disabled = false;
+          if (refocusTasks && document.activeElement === document.body) tb.focus({ preventScroll: true });
         } catch (e) {
           if (!cv.isConnected) return;
           cv.hidden = true; cap.hidden = false; cap.textContent = 'Graph could not load.';
@@ -325,12 +352,16 @@
       wake();
     }
 
+    var directionProbe = el('bdi'); directionProbe.dir = 'auto';
+    var hasDirSelector = window.CSS && CSS.supports && CSS.supports('selector(:dir(rtl))');
     /* Deterministic starting positions are useful immediately. Settle them across paints, not while routing. */
     N.forEach(function (n, i) {
       var a = i * 2.399963, r = 14 * Math.sqrt(i + 1);
       n.x = Math.cos(a) * r; n.y = Math.sin(a) * r; n.vx = 0; n.vy = 0;
       n.r = n.kind === 'root' ? 10 : n.kind === 'tab' ? 8 : n.kind === 'tag' ? 6 : 4 + Math.min(7, Math.sqrt(n.deg) * 2);
       n.text = n.label.length > 22 ? n.label.slice(0, 21) + '\u2026' : n.label;
+      directionProbe.textContent = n.label;
+      n.direction = hasDirSelector && directionProbe.matches(':dir(rtl)') ? 'rtl' : 'ltr';
     });
     var ctx = cv.getContext('2d'), W = 0, H = 0, dpr = Math.min(2, window.devicePixelRatio || 1);
     var view = { x: 0, y: 0, k: 1 }, alpha = 0.72, raf = 0, drag = null;
@@ -354,8 +385,9 @@
       if (kb < 0 || !visible(kb)) { live.textContent = ''; return; }
       var pos = 0, total = 0;
       N.forEach(function (n, i) { if (visible(i)) { total++; if (i <= kb) pos = total; } });
-      live.textContent = N[kb].label + ', ' + (N[kb].kind === 'root' ? 'home' : N[kb].kind) + ', ' +
-        pos + ' of ' + total + '. Press Enter to open.';
+      var label = el('bdi', N[kb].label); label.dir = 'auto';
+      live.replaceChildren(label, ', ' + (N[kb].kind === 'root' ? 'home' : N[kb].kind) + ', ' +
+        pos + ' of ' + total + '. Press Enter to open.');
     }
     function viewTo(k, px, py, wx, wy) {
       if (reducedMotion()) { view.k = k; view.x = px - wx * k; view.y = py - wy * k; zt = null; }
@@ -542,10 +574,11 @@
           if (!visible(i) || n.x < x0 - 145 / k || n.x > x1 + 145 / k || n.y < y0 - margin || n.y > y1) return;
           ctx.globalAlpha = labelOpacity * (!focusSet || focusSet.has(i) ? 1 : 1 - 0.9 * focusAmt);
           var y = n.y + rr(n) + 2;
+          ctx.direction = n.direction;
           ctx.strokeText(n.text, n.x, y);
           ctx.fillStyle = n.kind === 'tag' ? n.color : fg; ctx.fillText(n.text, n.x, y);
         });
-        ctx.globalAlpha = 1;
+        ctx.direction = 'inherit'; ctx.globalAlpha = 1;
       }
     }
     /* One paint at most per frame; never do a long pre-settle loop on the Home-to-Graph path. */
