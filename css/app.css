@@ -1408,3 +1408,13 @@ body:has(#hbar>.tkbar) .tkhead{display:none}
   .tpl2 .fwrap>.frow2>.typesel{grid-column:2;max-width:100%;justify-self:start}
   .tpl2 .fwrap>.frow2>.gbtn.delb{grid-column:3}
 }
+
+@media (any-pointer:coarse){
+  #hbar .gbar .gchip,.gbar .gchip,.gwrap .gcenter,.gtmenu .gtopt{min-width:44px;min-height:44px;box-sizing:border-box}
+}
+@media (any-pointer:coarse) and (max-width:430px){
+  body:has(#hbar>.gbar){--hh:96px}
+  #hbar:has(>.gbar){display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-rows:48px 44px;gap:0 6px}
+  #hbar>.gbar{grid-column:1 / -1;grid-row:2;justify-content:center}
+  #hbar:has(>.gbar)>#hright{grid-column:2;grid-row:1}
+}
