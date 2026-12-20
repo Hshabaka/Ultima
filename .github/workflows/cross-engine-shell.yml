@@ -1,0 +1,52 @@
+name: synthetic-cross-engine-shell
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  shell:
+    name: shell-${{ matrix.engine }}
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [firefox, webkit]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22.24.0'
+      - name: Install pinned Playwright and the selected Linux browser
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          set -euo pipefail
+          TESTS="$RUNNER_TEMP/ultima-cross-engine"
+          npm install --prefix "$TESTS" --no-audit --no-fund playwright@1.58.2
+          "$TESTS/node_modules/.bin/playwright" install --with-deps "$ENGINE"
+      - name: Check the synthetic shell on the allowlisted artifact
+        env:
+          ENGINE: ${{ matrix.engine }}
+          BASE: http://127.0.0.1:8901/
+          WIDTH: '390'
+        run: |
+          set -euo pipefail
+          TESTS="$RUNNER_TEMP/ultima-cross-engine"
+          ARTIFACT="$RUNNER_TEMP/ultima-cross-engine-public"
+          python3 build/pages-artifact.py --out "$ARTIFACT"
+          cp build/c13-shell-css.playwright.mjs "$TESTS/"
+          MANIFEST="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["v"])' "$ARTIFACT/files.json")"
+          export MANIFEST
+          python3 -m http.server 8901 --bind 127.0.0.1 --directory "$ARTIFACT" > "$TESTS/http.log" 2>&1 &
+          SERVER=$!
+          trap 'kill "$SERVER"' EXIT
+          curl --fail --silent --show-error --retry 8 --retry-connrefused --output "$TESTS/served-manifest.json" "${BASE}files.json"
+          cmp "$TESTS/served-manifest.json" "$ARTIFACT/files.json"
+          node "$TESTS/c13-shell-css.playwright.mjs"
