@@ -1,5 +1,5 @@
 {
- "v": "7579e59a74",
+ "v": "41db2d2d3d",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -17,6 +17,7 @@
   "js/backup.js",
   "js/bin.js",
   "js/clock.js",
+  "js/cloud-picker.js",
   "js/cloud-ui.js",
   "js/cloudfiles.js",
   "js/datepick.js",
@@ -76,7 +77,8 @@
   "js/backup.js": "154f6d683d7a3c7b9d88ef8ff54b6cd01506522194e7ab06e5d48cb8b852c889",
   "js/bin.js": "e23107a507222ac73995959c64355fe38bc19d9ace5a1cf5a3ed55ac5267cc9d",
   "js/clock.js": "d85a574141c445f4042313a49bbea57840e8474ad4cee1dab2cf8845b40a8021",
-  "js/cloud-ui.js": "4993d61d1850346d6c9eda84be082267919876c677579354a4b5d04d3a2f0e59",
+  "js/cloud-picker.js": "3e4c30560a8bef4bd082f1b3d9a8ccc4e9b86b617917a56f38a5192246530fb1",
+  "js/cloud-ui.js": "1d814eaac82e001c0c90d57438f0fdfa62924b64df45576a8504d0b9cec40407",
   "js/cloudfiles.js": "b86a7317deb3020fbf0e6f67b676876423a47ce8d76933a70755828a325b79d0",
   "js/datepick.js": "e1ea7c482c430d0a8cb077717ec7956cb0792ad8cf9b1427dd99f95245e5d109",
   "js/dropbox.js": "79e42b1629be8eef7285548d8ebe897dfbd7409962e671c9540f73277fd7e009",
@@ -86,15 +88,15 @@
   "js/guard.js": "6ab99602fe5c7e89516298532a8b8c052a2fb16bdfa12066e569480ca9a3f01e",
   "js/home-network-dock.js": "25c9f5cbf68b1dce95b879e76d5301f825c3fa09c861e8df80873ad5a2d9fde1",
   "js/home-tabs-view.js": "9326438ade1f3961f123a99aae9e45b9298544ac363daf733fb4f21d9711579d",
-  "js/itempage.js": "9c97cf3a413454a2131e0bc7df69514f1c06f8138befc6fd6d3f16599f4e6045",
+  "js/itempage.js": "686106d16bd342f6432df5604c2d27ec6b1bda4180beaf9d32fefe8740db089c",
   "js/modal.js": "41a21916f508397c3c9b43b5f3b9b947bd19ddf01e2dcba47571ac87c0c29615",
   "js/onedrive-auth.js": "b00202b9d11b47dece7a7219f3815c15e6f9bfe0ada9fff5a1acfbfdfdb88cea",
   "js/onedrive.js": "0735823bc4f1f4e252951dae383fefd1344e80ee25d0287f115d0bd261cb9348",
-  "js/outline-editor.js": "73419f4b2dde24a50ccde6c6490d59793ea409dc520ced0fee8702c0a9d803a6",
+  "js/outline-editor.js": "2435bd5778c77f37b477c11e4d3a0cddc29eaf5b508d50236b0109467b810204",
   "js/pathbar.js": "7d41f8cf9e9e4cca73daca91d5da75cdd76abb519260dc7ad5a86133029fa98b",
   "js/pwa.js": "b408b3091c7a44be7deb2029f13bc228a14f978a7bbe7ca1023467948b597360",
   "js/record.js": "d64d0af84a75019943aa32c83f58be75d67ae340e25939b89bc2d777d9d54ea3",
-  "js/registry.js": "69c77b13b555b8d9c1a77ad6654a6868a5e1d1963c49075e33c209547e31cd31",
+  "js/registry.js": "3dba28c01c88379a02fb9c202eeb8471ee0246ba3d56a928956281cbd5e002f3",
   "js/remotes.js": "fafa1c08f2a28600ab6450577e6f56c679b75062e947d93553a323ec34d7a08f",
   "js/search.js": "5dcc3d9ebe307523887e546722202c7b8ebb3eec0010b2259059b21be6347761",
   "js/select.js": "53bfc278a53d420ed9b420d3ce76d2787a9f827d11d0ca9ff9d0c266a1ba0c09",
@@ -118,6 +120,6 @@
   "js/vendor/wasm/LICENSE_PDFJS_OPENJPEG": "717fc62da03292dbb4dd0c8280bd4ce7bb8550dcf31d772bc93455fb50313425",
   "js/vendor/wasm/jbig2_nowasm_fallback.js": "70150223396487e1ccfef7eac61fc780074ad7fcc9e843b702a8a3bc23107494",
   "js/vendor/wasm/openjpeg_nowasm_fallback.js": "2855f1590e7fd7abbbf204cd13a5c09d30c92fe2c9313fb72b64aa763fe8b4f3",
-  "./": "1816f71303123eb40ffc7dcac1f5eb8e4305715825eb424e716c15c87493857e"
+  "./": "30dade16c708d67608b6470e08cec15a40f7f8d575a56c251ef4eb4bb68355fd"
  }
 }
