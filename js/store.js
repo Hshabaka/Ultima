@@ -491,7 +491,7 @@
     splitLine: splitLine,
     reviewTagBatch: reviewTagBatch,
     restoreTrash: function (paths, update) { return applyTrashNodes(paths, update, 'Restore stopped. No pages were restored.'); },
-    softDeleteNodes: function (update) { return applyTrashNodes([], update, 'Delete stopped. No selected lines moved to the Bin.'); },
+    softDeleteNodes: function (update, links) { return applyTrashNodes(links || [], update, 'Delete stopped. No selected lines moved to the Bin.'); },
     moveOutlineNodes: moveOutlineNodes,
     stageTrash: stageTrash,
     createTaggedPair: createTaggedPair,
