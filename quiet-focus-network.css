@@ -239,6 +239,29 @@ body:has(#signin.on) #bbar:has(#homebtn > .geo-network) > .rbtn:not(#homebtn),
 body:has(#signin.on) #view {padding-bottom:calc(var(--view-bottom) + var(--compact-dock-lift) - env(safe-area-inset-bottom));}
 body:has(#signin.on) #view:has(>.gwrap) {padding-bottom:calc(var(--compact-dock-bottom) + var(--nav-home-height));}
 
+/* On touch phones, turn the existing composer and Home button into one row. */
+@media (max-width:600px) and (pointer:coarse) {
+  body:not(.kbopen):has(#signin.on):has(#homebtn > .geo-network):has(.addbar:not([hidden])) {
+    --composer-edge:calc(12px * var(--hts-inverse,1));
+    --composer-gap:calc(8px * var(--hts-inverse,1));
+    --composer-row-height:max(46px,var(--nav-home-height));
+    --composer-floor:calc(var(--composer-edge) + env(safe-area-inset-bottom));
+  }
+  body:not(.kbopen):has(#signin.on):has(#homebtn > .geo-network):has(.addbar:not([hidden])) #bbar {
+    left:auto;right:var(--composer-edge);transform:none;
+    bottom:calc(var(--composer-floor) + (var(--composer-row-height) - var(--nav-home-height)) / 2);
+  }
+  body:not(.kbopen):has(#signin.on):has(#homebtn > .geo-network) .addbar:not([hidden]) {
+    left:var(--composer-edge);right:calc(var(--composer-edge) + var(--nav-home-height) + var(--composer-gap));
+    top:auto;bottom:calc(var(--composer-floor) + (var(--composer-row-height) - 46px) / 2)!important;
+    margin:0;max-width:none;transform:none;
+  }
+  body:not(.kbopen):has(#signin.on):has(#homebtn > .geo-network):has(.addbar:not([hidden])) #view {
+    padding-bottom:calc(var(--composer-floor) + var(--composer-row-height) + var(--composer-gap));
+  }
+  .home-composer .addbar .abgo {max-width:51%;}
+}
+
 /* Geometric Home: the dock button keeps its full target without a visible bar. */
 #bbar #homebtn .geo-home {width:75%;height:75%;overflow:visible;}
 .geo-home {display:block;overflow:visible;color:var(--qf-active-ink);}
