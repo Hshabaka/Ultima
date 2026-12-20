@@ -103,8 +103,8 @@
       return group;
     });
   }
-  async function saveTrashGroups(o, groups, stillHere) {
-    var removed = await U.data.softDeleteSelected(groups, stillHere);
+  async function saveTrashGroups(o, groups, stillHere, links) {
+    var removed = await U.data.softDeleteSelected(groups, stillHere, links);
     if (!stillHere()) return;
     if (!o.hub) removed.forEach(function (id) {
       if (o.nodes[id]) o.nodes[id].deleted = true;
@@ -160,10 +160,23 @@
       return p;
     }
     var entries = cloudIds.map(function (id) { return { id: id, parent: o.nodes[id].parent || null, item: U.cloudUI.valid(o.nodes[id].cloud), place: placeOf(id) }; });
+    var lineGroups = bulk ? groups.concat(reviewTrashGroups(o, cloudIds)) : [];
+    var lineOnly = bulk && U.cloudUI.lineOnlyReview(entries);
+    function lineReviewCurrent() {
+      return stillHere() && JSON.stringify(chosen(o).ids) === JSON.stringify(c.ids);
+    }
     var pick;
     try { pick = await U.cloudUI.deleteScope(entries, plainIds.length, o.hub ? 'selectpick' : '', bulk ? assertHere : null); }
     catch (e) { note('Could not delete', (e && e.message) || 'Try again.'); return; }
     if (!pick) return;
+    if (bulk && pick.scope === 'line') {
+      if (!lineReviewCurrent() || !o.hub && !await U.outline.flushAndCheck()) {
+        throw new Error('The selection changed or edits could not be saved. Open Delete again. No selected lines moved to the Bin.');
+      }
+      await lineOnly(function (links, validReview) { return saveTrashGroups(o, lineGroups, validReview, links); }, lineReviewCurrent);
+      if (stillHere()) { sel = Object.create(null); paint(); }
+      return;
+    }
     if (bulk && pick.scope === 'cloud') {
       var result = await U.cloudUI.bulkDelete(entries, pick.items || [], stillHere, sameSession);
       if (!stillHere()) return;
