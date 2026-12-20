@@ -91,7 +91,7 @@
     function pick(btn) {
       if (!U.cloudUI) return;
       btn.disabled = true;
-      U.cloudUI.choose(provider).then(function (picked) {
+      U.cloudUI.choose(provider, function () { return btn.isConnected; }).then(function (picked) {
         btn.disabled = false;
         if (!picked) return;
         Promise.resolve(onSet(picked)).then(function (ok) { if (ok !== false) redraw(); });

@@ -2576,7 +2576,8 @@
     var n = this.nodes[id];
     if (!n) return;
     n._pendingBlock = true;
-    var value = await U.cloudUI.choose(provider);
+    var me = this;
+    var value = await U.cloudUI.choose(provider, function () { return me.host.isConnected && me.nodes[id] === n && !n.deleted; });
     if (!value || !this.host.isConnected || this.nodes[id] !== n || n.deleted) { this.finishBlock(id, false); return; }
     await this.savePickedBlock(n, { label: 'cloud link', fields: { t: 'cloud', cloud: value, title: value.name } });
   };
