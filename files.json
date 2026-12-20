@@ -1,8 +1,11 @@
 {
- "v": "eef4be8179",
+ "v": "7579e59a74",
  "files": [
   "./",
   "manifest.webmanifest",
+  "icons/ultima-192.png",
+  "icons/ultima-512.png",
+  "icons/ultima-maskable-512.png",
   "quiet-focus-network.css",
   "viewer.html",
   "css/app.css",
@@ -58,8 +61,11 @@
   "js/vendor/wasm/openjpeg_nowasm_fallback.js"
  ],
  "sha256": {
-  "manifest.webmanifest": "35dfe9052ec78f3668cbf2df5dec5d90413d747838b63e2bf745d464d4ba461e",
-  "quiet-focus-network.css": "f97bb5aae616a398ef894be088c1de26b8bdfb6e01bbb820015ef0bd4a5c6212",
+  "manifest.webmanifest": "32b188eda270f6f5cdb14632925fc649819cc717ed695cd4b02f320a993ccb72",
+  "icons/ultima-192.png": "0b19beaa073c2e758b2f5771fc955ea41dd9b8d6f4712c8d1926b1bd78da1796",
+  "icons/ultima-512.png": "95158ce0897f16e460a32fe929b1ced812099352cdc72f505a4fc517c5b9eff0",
+  "icons/ultima-maskable-512.png": "dd3842eb5f984eec6e8f731f40f0ad86c722894460aaeed308b20a6bcc7e23dc",
+  "quiet-focus-network.css": "8e6d17265f45d03d25550e2792f75ac7f1fc0f538c23c0a2dc8f3568b2b6c6fa",
   "viewer.html": "cf5802fea5a1950d7edbcb2df7b54f0024f6e890f9742424a623fa0715cc5887",
   "css/app.css": "49a5e98785f67f1b89f04f4bf7cbee04b720a9a214a84e724af6cd51554bb794",
   "css/viewer.css": "c1d4b7814548894827db85db4ac31deb4df3a02cb354aa0e61a4050f61dc19b2",

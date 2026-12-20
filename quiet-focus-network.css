@@ -20,7 +20,12 @@ body { font-family:system-ui,-apple-system,"Segoe UI",sans-serif; }
 #hbar #pathbox:not(:has(.psearch)) {background:transparent;border:0;box-shadow:none;padding-inline:0;}
 #hbar #bellbtn {background:none;border-color:transparent;}
 #hbar #bellbtn:hover {background:var(--hov);}
-#hbar #signin {background:var(--paper);}
+/* Full-bleed User art stays inside the existing state ring and overlays. */
+#hbar #signin {
+  --user-art:url('icons/ultima-192.png');
+  background:var(--user-art) center / 108% 108% no-repeat padding-box var(--paper);
+}
+#hbar #signin .ultima-account-mark {opacity:0;}
 #hbar #pathbox:not(:has(.psearch)) .pseg:first-child {padding-inline-start:2px;}
 /* High in-app zoom can leave the tool headers less effective width than a mobile media query reports. */
 @container hb (max-width:270px) {
