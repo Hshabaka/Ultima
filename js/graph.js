@@ -290,8 +290,6 @@
     mark();
     var taskAnchor = el('div', null, 'tool-anchor');
     taskAnchor.appendChild(tb); taskAnchor.appendChild(menu); bar.appendChild(taskAnchor);
-    var source = el('div', null, 'graph-source');
-    source.hidden = true; source.setAttribute('aria-label', 'Filtered graph path');
     var cv = el('canvas', null, 'gcv');
     cv.tabIndex = 0;
     cv.setAttribute('role', 'application');
@@ -316,7 +314,7 @@
     } else {
       wrap.appendChild(bar);
     }
-    wrap.append(source, cv, zone, cap, live);
+    wrap.append(cv, zone, cap, live);
     box.appendChild(wrap);
     /* Give the route a paint before reading the local graph, including on large stores. */
     requestAnimationFrame(function () {
@@ -334,7 +332,7 @@
             var seed = G.nodes.find(function (n) { return n.link === visit.origin; });
             visit.isolation = seed ? seed.key : null;
           }
-          repaint = mount(cv, G, show, closeMenu, zone, live, source, visit);
+          repaint = mount(cv, G, show, closeMenu, zone, live, visit);
           Object.keys(chips).forEach(function (key) { chips[key].disabled = false; });
           tb.disabled = false;
           if (refocusTasks && document.activeElement === document.body) tb.focus({ preventScroll: true });
@@ -349,7 +347,7 @@
     });
   }
 
-  function mount(cv, G, show, closeMenu, zone, live, source, visit) {
+  function mount(cv, G, show, closeMenu, zone, live, visit) {
     var N = G.nodes, E = G.edges;
     var structural = new Set(E.filter(function (e) { return e.type === 'parent'; }).map(function (e) {
       return Math.min(e.a, e.b) + ':' + Math.max(e.a, e.b);
@@ -393,22 +391,6 @@
       cv.setAttribute('aria-label', 'Graph, ' + (iso ? iso.size : N.length) + ' nodes. Double-click or double-tap empty space to recenter. Arrow keys move between nodes, bracket keys cycle through all nodes, Enter opens the selected node, plus and minus zoom, 0 recenters.');
     }
     labelCanvas();
-    var parents = new Map(E.filter(function (e) { return e.type === 'parent'; }).map(function (e) { return [e.a, e.b]; }));
-    function showPath(seed) {
-      source.replaceChildren();
-      source.hidden = seed === undefined;
-      if (source.hidden) return;
-      var path = [], seen = new Set();
-      for (var i = seed; i !== undefined && !seen.has(i); i = parents.get(i)) {
-        seen.add(i); path.unshift(N[i].label);
-      }
-      if (N[seed].kind === 'tag') path.unshift('Home', 'Tags');
-      source.appendChild(el('span', 'Filtered:', 'graph-source-caption'));
-      path.forEach(function (segment, index) {
-        if (index) source.appendChild(el('span', '›', 'graph-source-sep'));
-        source.appendChild(el('bdi', segment, 'graph-source-segment'));
-      });
-    }
     /* Keyboard selection: index into N, or -1. Highlight reuses the hover focus. */
     var kb = -1, cvFocused = false;
     function firstVisible() { for (var i = 0; i < N.length; i++) if (visible(i)) return i; return -1; }
@@ -442,7 +424,7 @@
       var byKey = {}; N.forEach(function (n, i) { byKey[n.key] = i; });
       iso = new Set(set.keys.map(function (k) { return byKey[k]; }));
       visit.isolation = key;
-      showPath(byKey[key]); labelCanvas();
+      labelCanvas();
       if (kb >= 0 && !visible(kb)) kb = byKey[key];
       setFocus(null); alpha = Math.max(alpha, 0.35);
       if (reducedMotion()) settle();
@@ -453,7 +435,7 @@
     function clearIsolation() {
       iso = null; visit.isolation = null; visit.origin = null;
       if (G.pathPinned) { U.refresh(); return; }
-      showPath(); labelCanvas(); size();
+      labelCanvas(); size();
       setFocus(null); alpha = Math.max(alpha, 0.35);
       if (reducedMotion()) settle();
       if (cvFocused && kb >= 0) { setFocus(N[kb]); announce(); }
