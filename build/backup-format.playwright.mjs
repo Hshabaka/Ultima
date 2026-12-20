@@ -10,8 +10,9 @@ try {
   const ctx = await browser.newContext({ serviceWorkers: 'block' });
   const page = await ctx.newPage();
   await page.goto(base.href);
-  const out = await page.evaluate(() => {
+  const out = await page.evaluate(async () => {
     const U = window.Ultima;
+    if (U.loadBackup) await U.loadBackup(true);
     const mp4 = new Uint8Array([0, 0, 0, 24, 0x66, 0x74, 0x79, 0x70, 0x4d, 0x34, 0x41, 0x20, 1, 2, 3]); /* ....ftypM4A */
     const webm = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 9, 9]);
     const du = (mime, b) => 'data:' + mime + ';base64,' + btoa(String.fromCharCode(...b));
