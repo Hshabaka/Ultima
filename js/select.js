@@ -89,15 +89,49 @@
     /* Cloud file lines in the selection: Delete first asks what happens to their files. */
     var cloudIds = U.cloudUI ? c.ids.filter(function (id) { return o.nodes[id].t === 'cloud' && U.cloudUI.valid(o.nodes[id].cloud); }) : [];
     if (cloudIds.length) return doDeleteCloud(o, c, cloudIds);
+    var groups = [], seen = new Set(), sameSession = U.data.replaceSession();
+    function stillHere() { return cur() === o && sameSession(); }
     var n = c.ids.length;
-    var kids = 0; c.ids.forEach(function (id) { (function w(x) { o.kids(x).forEach(function (k) { kids++; w(k.id); }); })(id); });
+    /* Keep the current single-line behavior; a branch with children still spans files. */
+    var bulk = n > 1 || o.kids(c.ids[0]).length > 0;
+    if (bulk && !o.hub && !await U.outline.flushAndCheck()) throw new Error('Save pending edits and open Delete again. No selected lines moved to the Bin.');
+    if (!stillHere()) return;
+    var kids = 0, byParent = new Map();
+    if (bulk) Object.keys(o.nodes).forEach(function (id) {
+      var row = o.nodes[id];
+      if (!row.parent || row.deleted || row._recovered) return;
+      if (!byParent.has(row.parent)) byParent.set(row.parent, []);
+      byParent.get(row.parent).push(id);
+    });
+    c.ids.forEach(function (id) {
+      var group = [], stack = [id];
+      while (stack.length) {
+        var key = stack.pop(), row = o.nodes[key];
+        if (!row || row.deleted || seen.has(key)) throw new Error('The selected lines changed. Open Delete again. No selected lines moved to the Bin.');
+        seen.add(key); group.push({ id: key, parent: row.parent || null, type: row.t || '', draft: !!row._new });
+        var children = byParent.get(key) || [];
+        for (var i = children.length - 1; i >= 0; i--) stack.push(children[i]);
+      }
+      kids += group.length - 1; groups.push(group);
+    });
     var txt = n === 1 ? 'Delete this line' : 'Delete these ' + n + ' lines';
     txt += kids ? ' and the ' + kids + ' line' + (kids === 1 ? '' : 's') + ' under ' + (n === 1 ? 'it' : 'them') + '?' : '?';
     txt += ' They go to the Bin in Settings, where you can restore them.';
     var v = await U.modal.ask('Delete lines', txt, [{ label: 'Cancel', value: 'no' }, { label: 'Delete', value: 'yes', primary: true }], 'no', o.hub ? 'selectpick' : '');
-    if (v !== 'yes') return;
-    for (var i = 0; i < c.ids.length; i++) await o.removeLine(c.ids[i]);
-    if (o.hub) await o.draw();
+    if (v !== 'yes' || !stillHere()) return;
+    if (!bulk) await o.removeLine(c.ids[0]);
+    else {
+      var removed = await U.data.softDeleteSelected(groups, stillHere);
+      if (!stillHere()) return;
+      if (!o.hub) removed.forEach(function (id) {
+        if (o.nodes[id]) o.nodes[id].deleted = true;
+        if (o.tdata && o.tdata[id]) delete o.tdata[id];
+        if (o.timers) delete o.timers[id];
+        if (o.sel === id) o.sel = null;
+      });
+      await o.draw();
+    }
+    if (o.hub && !bulk) await o.draw();
     sel = Object.create(null); paint();
   }
 
