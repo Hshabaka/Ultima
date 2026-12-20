@@ -107,8 +107,9 @@ with tempfile.TemporaryDirectory() as path:
     (root / 'build').mkdir()
     (root / 'js').mkdir()
     (root / 'js' / 'graph.js').write_text('// synthetic graph')
-    (root / 'build' / 'published-files.json').write_text('{"cache": ["js/graph.js"]}')
-    (root / 'index.html').write_text('<script src="js/registry.js" data-graph-integrity=""></script>')
+    (root / 'js' / 'tagpage.js').write_text('// synthetic tag page')
+    (root / 'build' / 'published-files.json').write_text('{"cache": ["js/graph.js", "js/tagpage.js"]}')
+    (root / 'index.html').write_text('<script src="js/registry.js" data-graph-integrity="" data-tagpage-integrity=""></script>')
     mod.pinned_shell(write=True)
     (root / 'sw.js').write_text('// synthetic worker 1')
     first = mod.build()
@@ -116,11 +117,11 @@ with tempfile.TemporaryDirectory() as path:
     print(json.dumps([first, mod.build()]))
 `], { cwd: root, encoding: 'utf8' }));
   assert.notEqual(states[0].v, states[1].v);
-  assert.deepEqual(states[0].files, ['./', 'js/graph.js']);
+  assert.deepEqual(states[0].files, ['./', 'js/graph.js', 'js/tagpage.js']);
   assert.deepEqual(states[1].sha256, states[0].sha256);
 });
 
-test('C06: a Graph change updates the pin and release, and a stale shell is refused', () => {
+test('C06: Graph and tag page changes update their pins, and stale shells are refused', () => {
   const states = JSON.parse(execFileSync('python3', ['-c', `
 import importlib.util, json, pathlib, sys, tempfile
 sys.dont_write_bytecode = True
@@ -133,8 +134,9 @@ with tempfile.TemporaryDirectory() as path:
     (root / 'js').mkdir()
     graph = root / 'js' / 'graph.js'
     graph.write_text('// synthetic graph v1')
-    (root / 'build' / 'published-files.json').write_text('{"cache": ["js/graph.js"]}')
-    (root / 'index.html').write_text('<script src="js/registry.js" data-graph-integrity=""></script>')
+    (root / 'js' / 'tagpage.js').write_text('// synthetic tag page')
+    (root / 'build' / 'published-files.json').write_text('{"cache": ["js/graph.js", "js/tagpage.js"]}')
+    (root / 'index.html').write_text('<script src="js/registry.js" data-graph-integrity="" data-tagpage-integrity=""></script>')
     (root / 'sw.js').write_text('// synthetic worker')
     mod.pinned_shell(write=True)
     first = mod.build()
@@ -145,10 +147,23 @@ with tempfile.TemporaryDirectory() as path:
     except ValueError as exc:
         error = str(exc)
     mod.pinned_shell(write=True)
-    print(json.dumps([error, first, mod.build()]))
+    second = mod.build()
+    (root / 'js' / 'tagpage.js').write_text('// synthetic tag page v2')
+    tag_error = None
+    try:
+        mod.build()
+    except ValueError as exc:
+        tag_error = str(exc)
+    mod.pinned_shell(write=True)
+    print(json.dumps([error, first, second, tag_error, mod.build()]))
 `], { cwd: root, encoding: 'utf8' }));
   assert.match(states[0], /Graph version pin is stale/);
   assert.notEqual(states[1].v, states[2].v);
   assert.notEqual(states[1].sha256['./'], states[2].sha256['./']);
   assert.notEqual(states[1].sha256['js/graph.js'], states[2].sha256['js/graph.js']);
+  assert.match(states[3], /Tag page version pin is stale/);
+  assert.notEqual(states[2].v, states[4].v);
+  assert.notEqual(states[2].sha256['./'], states[4].sha256['./']);
+  assert.notEqual(states[2].sha256['js/tagpage.js'], states[4].sha256['js/tagpage.js']);
+  assert.equal(states[2].sha256['js/graph.js'], states[4].sha256['js/graph.js']);
 });
