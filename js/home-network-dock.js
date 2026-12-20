@@ -327,18 +327,20 @@
     highlight = null; picks = []; prev = next = null;
     var r = trigger.getBoundingClientRect(), cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
     var width = Math.min(440, window.innerWidth), mid = width / 2;
+    /* Keep every destination reachable when the resting trigger sits at screen right. */
+    var left = Math.max(0, Math.min(cx - mid, window.innerWidth - width)), hubX = left + mid;
     var ceiling = document.getElementById('hbar').getBoundingClientRect().bottom;
     var radius = Math.max(50, Math.min(127, mid - 49, (cy - ceiling - 132) / 2));
     var h = radius * 2 + 70, y0 = radius + 26, top = Math.max(ceiling + 23, cy - h - 12);
     var part = pageEntries(allTabs, page);
     var tabCount = part.filter(function (d) { return d.tab; }).length;
-    compactGeo = {x:cx,y:top+y0,r:radius};
+    compactGeo = {x:hubX,y:top+y0,r:radius};
     drawOpenGraph(part);
     var face = svg('svg', { viewBox:'0 0 ' + width + ' ' + h, class:'hts-face', 'aria-hidden':'true' });
     dial.style.width = width + 'px'; dial.style.height = h + 'px';
-    dial.style.left = (cx - mid) + 'px'; dial.style.top = top + 'px';
+    dial.style.left = left + 'px'; dial.style.top = top + 'px';
     dial.style.setProperty('--hts-card-max', (width < 360 ? 73 : 85) + 'px');
-    startMarker.style.left = cx + 'px'; startMarker.style.top = (top + y0) + 'px';
+    startMarker.style.left = hubX + 'px'; startMarker.style.top = (top + y0) + 'px';
     dial.replaceChildren(face);
     var polygon = svg('polygon', {class:'hts-geo-perimeter'});
     face.appendChild(polygon);
@@ -493,9 +495,11 @@
   function update(x, y) {
     if (dial.hidden) return;
     var dx = x - origin[0], dy = y - origin[1];
-    var nearPager = Math.abs(dx) > dial.offsetWidth * .40 && dy >= -24;
-    var direction = inside(prev,x,y) || (prev && nearPager && dx < 0) ? -1 :
-      inside(next,x,y) || (next && nearPager && dx > 0) ? 1 : 0;
+    var fromHub = x - compactGeo.x;
+    /* The edge shortcut stays relative to the dial, even when the trigger is beside the edge. */
+    var nearPager = Math.abs(fromHub) > dial.offsetWidth * .40 && Math.abs(dx) > 8 && dy >= -24;
+    var direction = inside(prev,x,y) || (prev && nearPager && fromHub < 0) ? -1 :
+      inside(next,x,y) || (next && nearPager && fromHub > 0) ? 1 : 0;
     if (!direction) pageLock = false;
     if (prev) prev.classList.toggle('hts-edge-hot', direction === -1);
     if (next) next.classList.toggle('hts-edge-hot', direction === 1);
