@@ -20,15 +20,15 @@ body { font-family:system-ui,-apple-system,"Segoe UI",sans-serif; }
 #hbar #pathbox:not(:has(.psearch)) {background:transparent;border:0;box-shadow:none;padding-inline:0;}
 #hbar #bellbtn {background:none;border-color:transparent;}
 #hbar #bellbtn:hover {background:var(--hov);}
-/* Keep the same app artwork, with a smaller face inside the full button target. */
-#hbar #signin {--account-face-size:29px;--account-frame:var(--red);--user-art:url('icons/ultima-192.png');background:transparent;border-color:transparent;box-shadow:none;}
+/* The Account glyph is smaller than its full button target. App artwork is external chrome only. */
+#hbar #signin {--account-face-size:29px;--account-frame:var(--red);background:transparent;border-color:transparent;box-shadow:none;}
 #hbar #signin.on {--account-frame:var(--ring);}
 #hbar #signin:is(.sync,.od-timed) {--account-frame:transparent;}
 #hbar #signin .account-face {
  position:absolute;inset-block-start:50%;left:50%;width:var(--account-face-size);height:var(--account-face-size);transform:translate(-50%,-50%);
- pointer-events:none;border-radius:50%;border:1px solid var(--account-frame);background:var(--user-art) center / 108% 108% no-repeat padding-box var(--paper);
+ pointer-events:none;display:grid;place-items:center;border-radius:50%;border:1px solid var(--account-frame);background:var(--paper);
 }
-#hbar #signin .ultima-account-mark {opacity:0;}
+#hbar #signin .ultima-account-mark {width:17px;height:17px;}
 #hbar #hright #signin :is(#spin,#od-clock-ring) {
  inset:auto;top:50%;left:50%;width:calc(var(--account-face-size) + 3px);height:calc(var(--account-face-size) + 3px);transform:translate(-50%,-50%);
 }
@@ -412,7 +412,7 @@ body:has(.hts-dial:not([hidden],.hts-mouse)) #homebtn {opacity:0;}
 :root[data-theme=night] #hbar #signin.on .account-face {box-shadow:0 0 6px #8e8bff2b;}
 :root[data-theme=night] #hbar #signin.on:not(.sync,.od-timed,.od-warning) .account-face {
  border-color:transparent;
- background:var(--user-art) center / 108% 108% no-repeat padding-box,linear-gradient(135deg,#8bd5ff,#a48bff 76%,#7478d6) border-box;
+ background:linear-gradient(var(--paper),var(--paper)) padding-box,linear-gradient(135deg,#8bd5ff,#a48bff 76%,#7478d6) border-box;
 }
 :root[data-theme=night] :is(#hbar,#view) :is(.gtmenu,.tkmenu,.srchmenu) .abp-row.on {
  background:var(--night-fill-on);border-radius:7px;box-shadow:inset 0 0 0 1px var(--night-frame-on);color:#d3e7ff;

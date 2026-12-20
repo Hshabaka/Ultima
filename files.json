@@ -1,5 +1,5 @@
 {
- "v": "bd7b9ddc6e",
+ "v": "c7fee2cd93",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -66,7 +66,7 @@
   "icons/ultima-192.png": "0b19beaa073c2e758b2f5771fc955ea41dd9b8d6f4712c8d1926b1bd78da1796",
   "icons/ultima-512.png": "95158ce0897f16e460a32fe929b1ced812099352cdc72f505a4fc517c5b9eff0",
   "icons/ultima-maskable-512.png": "dd3842eb5f984eec6e8f731f40f0ad86c722894460aaeed308b20a6bcc7e23dc",
-  "quiet-focus-network.css": "638cd23d5817fe857f01d41cf28c6d309ec9af955d2d2a36aa7bb43d6c99b739",
+  "quiet-focus-network.css": "309d3d8358882c924b81e5ab3d0e0287334f11240ae20c78bca2a7fd59a8ca9a",
   "viewer.html": "cf5802fea5a1950d7edbcb2df7b54f0024f6e890f9742424a623fa0715cc5887",
   "css/app.css": "1c71b31d01385de68fe36caddcca1006b94f48fb52fd71d707bcd3a50b3fa1de",
   "css/viewer.css": "c1d4b7814548894827db85db4ac31deb4df3a02cb354aa0e61a4050f61dc19b2",
@@ -120,6 +120,6 @@
   "js/vendor/wasm/LICENSE_PDFJS_OPENJPEG": "717fc62da03292dbb4dd0c8280bd4ce7bb8550dcf31d772bc93455fb50313425",
   "js/vendor/wasm/jbig2_nowasm_fallback.js": "70150223396487e1ccfef7eac61fc780074ad7fcc9e843b702a8a3bc23107494",
   "js/vendor/wasm/openjpeg_nowasm_fallback.js": "2855f1590e7fd7abbbf204cd13a5c09d30c92fe2c9313fb72b64aa763fe8b4f3",
-  "./": "682c5c676aa62b6bb057bfd4cb048fb66728e49a0103361db2bd55b11d34d6e3"
+  "./": "1d8a9ccc8c2800ca1607ed4e09bc2b151ef173da03f687fb90d8f2566ffbbcb9"
  }
 }
