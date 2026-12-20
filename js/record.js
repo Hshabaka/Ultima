@@ -41,31 +41,70 @@
     r.settled = true;
     var hooks = r.hooks;
     cleanup(r);
+    if (r.release) r.release();
     hooks.fail();
+  }
+
+  function captureLock(id) { return 'ultima.record.capture.' + id; }
+
+  async function assertNoCapture(ids) {
+    if (!navigator.locks || !navigator.locks.query) throw new Error('Could not check for recordings in other tabs. Nothing was deleted.');
+    var names = new Set(ids.map(captureLock)), state = await navigator.locks.query();
+    if ((state.held || []).concat(state.pending || []).some(function (lock) { return names.has(lock.name); })) {
+      throw new Error('A recording is still running or saving on one of these lines. Finish it before deleting. Nothing was deleted.');
+    }
   }
 
   /* Start recording into line node. hooks: { redraw, done(a), fail() } */
   function start(node, hooks) {
-    if (rec || acquiring || U.session.changing) return hooks.fail();
+    if (rec || acquiring || writing || U.session.changing) return hooks.fail();
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') return hooks.fail();
     acquiring = true;
-    navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } }).then(function (stream) {
+    function refused(reason, release) {
+      if (release) release();
       acquiring = false;
-      var mr;
+      hooks.fail(reason);
+    }
+    async function acquire(release) {
+      var stream, r;
       try {
-        mr = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 24000 });
+        var reason = hooks.prepare && await hooks.prepare();
+        if (reason) { refused(reason, release); return; }
+        stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
+        if (U.session.changing || hooks.stillHere && !hooks.stillHere()) {
+          stream.getTracks().forEach(function (t) { t.stop(); });
+          refused('The recording location changed before the microphone opened.', release); return;
+        }
+        acquiring = false;
+        var mr;
+        try { mr = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus', audioBitsPerSecond: 24000 }); }
+        catch (e) { mr = new MediaRecorder(stream); }
+        r = { id: node.id, fresh: !!node._new, mr: mr, stream: stream, chunks: [], t0: Date.now(), hooks: hooks, timer: null, settled: false, release: release };
+        rec = r;
+        mr.ondataavailable = function (e) { if (rec === r && !r.settled && e.data && e.data.size) r.chunks.push(e.data); };
+        mr.onstop = function () { finish(r); };
+        mr.onerror = function () { failRecording(r); };
+        mr.start(1000);
+        r.timer = setInterval(function () { tick(r); }, 500);
+        hooks.redraw();
       } catch (e) {
-        try { mr = new MediaRecorder(stream); } catch (e2) { stream.getTracks().forEach(function (t) { t.stop(); }); return hooks.fail(); }
+        if (r) { failRecording(r); return; }
+        if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
+        refused(null, release);
       }
-      var r = { id: node.id, fresh: !!node._new, mr: mr, stream: stream, chunks: [], t0: Date.now(), hooks: hooks, timer: null, settled: false };
-      rec = r;
-      mr.ondataavailable = function (e) { if (rec === r && !r.settled && e.data && e.data.size) r.chunks.push(e.data); };
-      mr.onstop = function () { finish(r); };
-      mr.onerror = function () { failRecording(r); };
-      try { mr.start(1000); } catch (e) { failRecording(r); return; }
-      r.timer = setInterval(function () { tick(r); }, 500);
-      hooks.redraw();
-    }, function () { acquiring = false; hooks.fail(); });
+    }
+    if (!hooks.prepare) { acquire(); return; }
+    if (!navigator.locks || !navigator.locks.request) {
+      if (node._new) acquire();
+      else refused('This browser cannot check for another tab recording on this line. Add a new line to record safely.');
+      return;
+    }
+    navigator.locks.request(captureLock(node.id), { ifAvailable: true }, function (lock) {
+      if (!lock) { refused('This line is recording in another tab. Nothing was recorded here.'); return; }
+      /* A separate lock stays held through the queue and line saves. The
+         audio upload lock is acquired only by audio.js, under its own name. */
+      return new Promise(function (release) { acquire(release); });
+    }).catch(function () { refused('Could not check recording in other tabs. Try again.'); });
   }
 
   function finish(r) {
@@ -75,12 +114,12 @@
     var dur = Math.round((Date.now() - r.t0) / 1000);
     var hooks = r.hooks, id = r.id;
     cleanup(r);
-    if (!blob.size || dur < 1) return hooks.fail();
+    if (!blob.size || dur < 1) { if (r.release) r.release(); return hooks.fail(); }
     writing = true;
     U.blob.fromBlob(blob).then(function (dataUrl) {
       return U.audio.save(id, dataUrl, r.fresh);
     }).then(function () { return hooks.done({ dur: dur }); })
-      .catch(function () { hooks.fail(); }).finally(function () { writing = false; });
+      .catch(function () { hooks.fail(); }).finally(function () { writing = false; if (r.release) r.release(); });
   }
 
   function stop() { if (rec) { try { rec.mr.stop(); } catch (e) { failRecording(rec); } } }
@@ -135,6 +174,7 @@
   U.record = {
     isBusy: function () { return acquiring || !!rec || writing; },
     recording: function () { return rec ? rec.id : null; },
+    assertNoCapture: assertNoCapture,
     start: start,
     stop: stop,
     playing: function () { return play ? play.id : null; },

@@ -140,16 +140,17 @@
     card.tabIndex = -1;
     var heading = el('h2', title);
     if (opts && opts.userTitle) heading.dir = 'auto';
+    if (opts && opts.subject) heading.appendChild(el('bdi', opts.subject));
     top.appendChild(heading);
     var x = el('button', '\u00d7', 'x');
     x.type = 'button';
-    x.setAttribute('aria-label', 'Close ' + title.toLowerCase());
+    x.setAttribute('aria-label', 'Close ' + heading.textContent.toLowerCase());
     x.onclick = close;
     top.appendChild(x);
     card.appendChild(top);
     card.appendChild(body);
     box.appendChild(card);
-    box.setAttribute('aria-label', title);
+    box.setAttribute('aria-label', heading.textContent);
     box.className = (opts && opts.cls) || '';
     box.hidden = false;
     releaseLayer = U.layers.push(close, { isOpen: function () { return !box.hidden; } });
@@ -168,7 +169,8 @@
       if (structured) detail.appendChild(text.cloneNode(true));
       body.appendChild(detail);
       buttons.forEach(function (b) {
-        var e = el('button', b.label, 'ubtn' + (b.primary ? ' pri' : ''));
+        var e = el('button', b.userLabel ? null : b.label, 'ubtn' + (b.primary ? ' pri' : ''));
+        if (b.userLabel) e.appendChild(el('bdi', b.label));
         e.type = 'button';
         e.onclick = function () { finish(b.value); close(); };
         bar.appendChild(e);

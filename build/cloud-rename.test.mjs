@@ -109,11 +109,13 @@ function harness(opts = {}) {
     },
     data: {
       list: async () => [],
+      replaceSession: () => () => true,
       change: async (path, fn) => { const out = fn(state.saved.get(path) || ''); if (out !== undefined) state.saved.set(path, out); },
       remove: async path => { state.saved.delete(path); }
     },
     cloudFiles: {
       splitName(name) { const d = name.lastIndexOf('.'); return d <= 0 ? { base: name, ext: '' } : { base: name.slice(0, d), ext: name.slice(d + 1) }; },
+      metadata: async () => ({ provider: 'od', id: OLD.id, name: state.cloudName, rev: state.cloudRev, size: OLD.size }),
       rename: async (item, name) => {
         state.renameCalls++;
         if (state.renameFailures > 0) { state.renameFailures--; const e = new Error('Could not reach the cloud.'); e.kind = 'network'; throw e; }
@@ -139,7 +141,8 @@ function harness(opts = {}) {
       state.win = win; return win;
     } },
     document: { querySelector: () => null, createElement: t => new El(t), body: new El('body') },
-    location: { href: 'https://local.invalid/Ultima/' }, caches, crypto: webcrypto, navigator: { onLine: opts.onLine !== false },
+    location: { href: 'https://local.invalid/Ultima/' }, caches, crypto: webcrypto,
+    navigator: { onLine: opts.onLine !== false, locks: { request: async (_name, fn) => fn() } },
     TextEncoder, Response, Blob, URL: TestURL, URLSearchParams, setInterval, clearInterval, setTimeout: (fn, ms) => setTimeout(fn, Math.min(ms || 0, 50))
   };
   runInNewContext(readFileSync(new URL('../js/cloud-ui.js', import.meta.url), 'utf8'), context);

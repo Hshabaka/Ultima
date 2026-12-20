@@ -1159,7 +1159,7 @@
       if (kids.length && !seen[n.id]) {
         var det = el('details');
         det.open = true;
-        var sum = el('summary', label);
+        var sum = el('summary'); sum.appendChild(el('bdi', label, 'ro-title'));
         if (m) sum.appendChild(el('span', ' — ' + m, 'ro-meta'));
         det.appendChild(sum);
         var ul = el('ul', null, 'ro-tree');
@@ -1169,7 +1169,7 @@
         det.appendChild(ul);
         li.appendChild(det);
       } else {
-        var div = el('div', label);
+        var div = el('div'); div.appendChild(el('bdi', label, 'ro-title'));
         if (m) div.appendChild(el('span', ' — ' + m, 'ro-meta'));
         li.appendChild(div);
       }
@@ -1188,7 +1188,8 @@
     var tabName = {};
     p.tabs.forEach(function (t) { tabName[t.id] = t.name; });
     order.forEach(function (key) {
-      wrap.appendChild(el('h3', key === 'tasks' ? 'Tasks' : key ? (tabName[key] || 'Tab ' + key) : (tabName.nd || 'Not defined'), 'ro-h'));
+      var head = el('h3', key === 'tasks' ? 'Tasks' : key ? (tabName[key] || 'Tab ' + key) : (tabName.nd || 'Not defined'), 'ro-h');
+      head.dir = 'auto'; wrap.appendChild(head);
       var ul = el('ul', null, 'ro-tree');
       byTab[key].forEach(function (n) { ul.appendChild(item(n, {})); });
       wrap.appendChild(ul);
@@ -1206,7 +1207,7 @@
       var det = el('details', null, 'ro-deleted');
       det.appendChild(el('summary', 'Deleted pages (' + deleted.length + ')'));
       var dul = el('ul', null, 'ro-tree');
-      deleted.forEach(function (n) { dul.appendChild(el('li', titleOf(p, n))); });
+      deleted.forEach(function (n) { var li = el('li'); li.appendChild(el('bdi', titleOf(p, n), 'ro-title')); dul.appendChild(li); });
       det.appendChild(dul);
       wrap.appendChild(det);
     }

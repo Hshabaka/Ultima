@@ -188,6 +188,20 @@
     return 'This group contains more than 10,000 pages. Nothing was moved to the Recycle Bin. Move smaller groups separately.';
   }
 
+  async function reviewDeleteGroup(id) {
+    var records = await U.store.list(DIR), tree = fromRecords(records), root = tree.get(id);
+    if (!root || !tree.visible(id)) return null;
+    var ids = tree.subtree(id);
+    if (ids.length > REMOVE_LIMIT) {
+      var error = new Error(removeLimitMessage()); error.kind = 'soft-delete-limit'; throw error;
+    }
+    var byPath = new Map(records.map(function (r) { return [r.path.toLowerCase(), r]; }));
+    return { root: root, entries: ids.map(function (key) {
+      var n = tree.get(key), record = byPath.get(nodePath(key).toLowerCase());
+      return { id: key, parent: n.parent, type: n.t, content: record && !record.deleted ? record.content : null };
+    }) };
+  }
+
   var legacyAudio = new Set(), legacyScope;
   function storageSession() {
     try { return JSON.stringify([localStorage.getItem('ultima.dbx.token'), localStorage.getItem('ultima.od.token')]); }
@@ -202,8 +216,13 @@
   async function load() {
     var scope = storageSession();
     rescopeLegacy(scope);
-    var recs = await U.store.list(DIR), nodes = {}, problems = [], orphans = [], newer = [];
+    var recs = await U.store.list(DIR);
     var discover = scope !== null && storageSession() === scope && legacyScope === scope;
+    return fromRecords(recs, discover ? function (path) { legacyAudio.add(path); } : null);
+  }
+
+  function fromRecords(recs, discover) {
+    var nodes = {}, problems = [], orphans = [], newer = [];
     for (var i = 0; i < recs.length; i++) {
       var r = recs[i];
       if (r.deleted) continue;                       // file-level delete not yet synced
@@ -213,7 +232,7 @@
         problems.push('newer format v' + p.node.fmt + ' in ' + r.path + ' (read-only; update Ultima to edit it)');
         newer.push({ id: p.node.id, reason: 'newer-format', v: p.node.fmt });
       }
-      if (discover && p.node._strip && p.node.fmt <= FMT) legacyAudio.add(r.path);
+      if (discover && p.node._strip && p.node.fmt <= FMT) discover(r.path);
       nodes[p.node.id] = p.node;
     }
     /* Detach nodes whose chain to the top is missing or loops. Each chain is
@@ -300,9 +319,9 @@
     return U.data.save(nodePath(n.id), encodeNode(n));
   }
 
-  async function changeNode(id, edit, intent, outlineDraft) {
-    var path = nodePath(id), n;
-    await U.data.change(path, function (text, record) {
+  async function changeNode(id, edit, intent, outlineDraft, checkHomeDestination, media, parentId) {
+    var path = nodePath(id), n, relatedPath = parentId ? nodePath(parentId) : checkHomeDestination && U.home.TPATH;
+    function prepare(text, record, related, witness) {
       var p = text !== null ? parse({ path: path, content: text }) : null;
       if (p && p.problem) throw new Error(p.problem);
       if (intent === 'create' && record) {
@@ -318,13 +337,21 @@
       n = p ? p.node : { id: id, parent: null, title: '', order: 0, deleted: false, cb: 0, t: '', ref: '', url: '', img: '', fl: [], tab: '', _x: {} };
       var patch = edit(n);
       if (!patch) return;
+      if (parentId) {
+        var parent = witness && !witness.deleted && !(witness.conflict && Object.keys(witness.conflict).length) && parse(witness).node;
+        if (!parent || parent.id !== parentId || parent.deleted) {
+          var stale = new Error('The parent page is no longer available to file under.'); stale.kind = 'parent-composer-stale'; throw stale;
+        }
+      } else if (checkHomeDestination) checkHomeDestination(witness);
       if (patch.deleted === false) delete n._x.trashGroup;
       else if (patch.deleted === true && /^[A-Za-z0-9_-]{12}$/.test(patch.trashGroup || '')) n._x.trashGroup = patch.trashGroup;
       ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'deleted', 'lk', 'dt', 'a', 'cloud', 'plain', 'tab', 'tk'].forEach(function (k) {
         if (patch[k] !== undefined) n[k] = patch[k];
       });
       return encodeNode(n);
-    }, false, null, null, null, outlineDraft);
+    }
+    if (media) await U.data.changeNewBlock(path, prepare, media, relatedPath);
+    else await U.data.change(path, prepare, false, null, null, null, outlineDraft, relatedPath);
     return n;
   }
 
@@ -335,6 +362,7 @@
     path: nodePath,
     trashPatch: trashPatch,
     load: load,
+    fromRecords: fromRecords,
     cleanLegacyAudio: cleanLegacyAudio,
     parse: parse,          // one stored record -> { node } or { problem }; encode is its inverse
     encode: encodeNode,
@@ -392,7 +420,9 @@
     patch: function (id, patch, check) { return changeNode(id, function () { if (check) check(); return patch; }, 'patch'); },
 
     /* Initial writes only: no existing page or pending deletion can be overwritten. */
-    createFromDraft: function (id, fields, check) { return changeNode(id, function () { if (check) check(); return fields; }, 'create'); },
+    createFromDraft: function (id, fields, check, checkHomeDestination, media, verifyParent) {
+      return changeNode(id, function () { if (check) check(); return fields; }, 'create', null, checkHomeDestination, media, verifyParent && fields.parent);
+    },
 
     /* Reuse an existing blank row only if it still has no content. Read its
        own bytes, tag data and children in the same IndexedDB transaction. */
@@ -421,6 +451,7 @@
 
     /* Soft delete id and everything under it. Returns how many nodes were marked,
        so the caller can ask "delete N items?" first via count(). */
+    reviewDeleteGroup: reviewDeleteGroup,
     remove: async function (id) {
       var t = await load(), ids = t.subtree(id);
       if (ids.length > REMOVE_LIMIT) {

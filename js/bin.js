@@ -111,9 +111,12 @@
     return JSON.stringify(pending.map(function (j) { return [j.id, j.owner, j.started, j.ids]; })
       .sort(function (a, b) { return a[0].localeCompare(b[0]); }));
   }
-  function stagePreparedJobs(jobs, reviews, bulk, stillHere) {
-    var paths = new Set();
+  async function stagePreparedJobs(jobs, reviews, bulk, stillHere) {
+    var paths = new Set(), ids = jobs.flatMap(function (job) { return job.ids; });
     reviews.forEach(function (r) { r.files.forEach(function (file) { paths.add(file.path); }); });
+    /* An already-deleted line cannot start a new capture. Check for ones
+       that began earlier; the transaction still rechecks the deleted group. */
+    await U.record.assertNoCapture(ids);
     return U.store.stageTrash(Array.from(paths), function (records, pending, queue) {
       if (!U.session.signedIn() || U.session.changing || !stillHere()) throw unverifiedError();
       if (bulk && bulk.pendingStamp !== pendingStamp(pending)) throw reviewedChanged();
@@ -136,7 +139,13 @@
         var stored = byPath.get(file.path.toLowerCase());
         if (recordSnapshot(stored) !== file.view || (stored && !stored.deleted ? stored.content : null) !== file.content || (stored && stored.conflict && Object.keys(stored.conflict).length)) throw reviewedChanged();
       }
-      for (var job of jobs) for (var clip of job.audio) if (clip.queue && JSON.stringify((byAudio.get(clip.id) || []).sort()) !== JSON.stringify(clip.queue)) throw reviewedChanged();
+      for (var job of jobs) {
+        var reviewedClips = new Set(job.audio.map(function (clip) { return clip.id; }));
+        if (job.ids.some(function (id) { return byAudio.has(id) && !reviewedClips.has(id); })) {
+          throw new Error('A waiting recording is not linked to its line yet. The recording and pages were kept.');
+        }
+        for (var clip of job.audio) if (clip.queue && JSON.stringify((byAudio.get(clip.id) || []).sort()) !== JSON.stringify(clip.queue)) throw reviewedChanged();
+      }
       return jobs;
     });
   }
@@ -306,6 +315,7 @@
         if (!job) return;
         if (cloudMarker && job.cloudMarker !== cloudMarker) throw reviewedChanged();
         if (cloudGuard) cloudGuard();
+        await U.record.assertNoCapture(job.ids);
         await assertAccounts(job.accounts);
         await checkFileStates(job);
         if (!job.keys || !job.owner) throw unverifiedError();
@@ -348,7 +358,9 @@
     clearTimeout(undoTimer);
     var bar = el('div', null, 'upd undobar');
     bar.setAttribute('role', 'status');
-    bar.appendChild(el('span', 'Deleted' + (title ? ' “' + title + '”' : '')));
+    var summary = el('span', 'Deleted');
+    if (title) summary.append(document.createTextNode(' “'), el('bdi', title), document.createTextNode('”'));
+    bar.appendChild(summary);
     var b = el('button', 'Undo');
     b.type = 'button';
     b.addEventListener('click', async function () {
@@ -424,7 +436,7 @@
         list.textContent = '';
         pending.forEach(function (job) {
           var row = el('div', null, 'brow'), txt = el('div', null, 'btxt');
-          txt.appendChild(el('span', job.title, 'bt'));
+          var title = el('span', job.title, 'bt'); title.dir = 'auto'; txt.appendChild(title);
           txt.appendChild(el('span', 'Permanent deletion pending. Restore is unavailable.', 'bs'));
           row.appendChild(txt);
           var retry = el('button', 'Retry deletion', 'ubtn'); retry.type = 'button';
@@ -445,10 +457,15 @@
             var review = await previewBulkPurge();
             var count = review.entries.reduce(function (sum, e) { return sum + e.job.ids.length; }, 0);
             if (!count) { await draw(); return; }
-            var shown = review.entries.slice(0, 6).map(function (e) { return e.job.title; }).join(', ');
-            if (review.entries.length > 6) shown += ' and ' + (review.entries.length - 6) + ' more groups';
-            var yes = await U.modal.ask('Delete all',
-              'Delete ' + count + (count === 1 ? ' page' : ' pages') + ' forever from these groups: ' + shown + '? This cannot be undone.',
+            var shown = document.createDocumentFragment();
+            shown.append('Delete ' + count + (count === 1 ? ' page' : ' pages') + ' forever from these groups: ');
+            review.entries.slice(0, 6).forEach(function (entry, i) {
+              if (i) shown.append(', ');
+              shown.appendChild(el('bdi', entry.job.title));
+            });
+            if (review.entries.length > 6) shown.append(' and ' + (review.entries.length - 6) + ' more groups');
+            shown.append('? This cannot be undone.');
+            var yes = await U.modal.ask('Delete all', shown,
               [{ label: 'Cancel', value: false }, { label: 'Delete all', value: true, primary: true }], false);
             if (!yes) { again(); return; }
             await stageBulkPurge(review);
@@ -528,6 +545,11 @@
       pane.appendChild(list);
       pane.appendChild(el('div', 'Frees space. Keeps links and cloud files.', 'note'));
       if (!U.cloudUI) { list.appendChild(el('div', 'Nothing here.', 'note')); return; }
+      function resultRow(parent, file) {
+        var entry = el('span', null, 'bs'), name = el('bdi');
+        U.cloudUI.fileName(name, file.name);
+        entry.append(name, ': ' + file.label); parent.appendChild(entry);
+      }
       function deviceReport(job) {
         var row = el('div', null, 'brow'), body = el('div', null, 'btxt');
         row.appendChild(body); jobs.appendChild(row);
@@ -537,9 +559,7 @@
           return;
         }
         var checks = deviceViews.get(job.id);
-        (checks ? checks.results : U.cloudUI.deviceResult(job)).forEach(function (f) {
-          body.appendChild(el('span', f.name + ': ' + f.label, 'bs'));
-        });
+        (checks ? checks.results : U.cloudUI.deviceResult(job)).forEach(function (f) { resultRow(body, f); });
         body.appendChild(el('span', job.finished ? 'The reviewed lines moved to the Bin.' : 'Checking status does not remove any downloads.', 'bs'));
         if (checks && !checks.ready && !job.finished) body.appendChild(el('span', 'To try deleting again, dismiss this report and review Delete again.', 'bs'));
         var actions = el('div', null, 'btop device-delete-actions'); body.appendChild(actions);
@@ -568,7 +588,7 @@
           if (!U.cloudUI.deleteAccountsMatch(job.entries)) {
             text.appendChild(el('span', 'Connect the original accounts to check a cloud deletion.', 'bs'));
           } else {
-            U.cloudUI.deleteResult(job).forEach(function (file) { text.appendChild(el('span', file.name + ': ' + file.label, 'bs')); });
+            U.cloudUI.deleteResult(job).forEach(function (file) { resultRow(text, file); });
             var needsCheck = job.entries.some(function (entry) { return entry.state === 'checking' || entry.state === 'removed'; });
             var button = el('button', needsCheck ? 'Check status' : 'Dismiss report', 'ubtn');
             button.type = 'button'; row.appendChild(button);
@@ -611,7 +631,9 @@
           ico.appendChild(U.cloudUI.icon(it.provider));
           row.appendChild(ico);
           var txt = el('div', null, 'btxt');
-          txt.appendChild(el('span', it.name, 'bt'));
+          var name = el('span', it.name, 'bt'); name.dir = 'auto';
+          if (U.cloudUI.fileName) U.cloudUI.fileName(name, it.name);
+          txt.appendChild(name);
           /* Version shown so copies of one file can be told apart; a preserved
              differing copy (exact device key) is named as such. Only a copy
              distinguishable as uncertain-version (its size disagrees with
@@ -680,7 +702,7 @@
         back.addEventListener('click', function () { again(); });
         bar.appendChild(back);
         body.appendChild(bar);
-        U.modal.open(title, body);
+        U.modal.open(title, body, { userTitle: true });
       }
       function backupText(b) {
         if (b.deleted) return 'This kept copy is a deletion: restoring it deletes the file again.';
@@ -714,7 +736,7 @@
         if (!backups.length && !orphans.length && !newer.length) { list.appendChild(el('div', 'Nothing here.', 'note')); return; }
         backups.forEach(function (b) {
           var row = el('div', null, 'brow'), txt = el('div', null, 'btxt');
-          txt.appendChild(el('span', U.guard.backupTitle(b) || 'Untitled', 'bt'));
+          var title = el('span', U.guard.backupTitle(b) || 'Untitled', 'bt'); title.dir = 'auto'; txt.appendChild(title);
           txt.appendChild(el('span', keptLabel(b), 'bs'));
           row.appendChild(txt);
           row.appendChild(iconButton('eye', 'View kept copy', 'bres', function () {
@@ -736,7 +758,7 @@
         });
         orphans.forEach(function (o) {
           var node = t.get(o.id), row = el('div', null, 'brow'), txt = el('div', null, 'btxt');
-          txt.appendChild(el('span', (node && (node.title || node.url)) || o.id, 'bt'));
+          var title = el('span', (node && (node.title || node.url)) || o.id, 'bt'); title.dir = 'auto'; txt.appendChild(title);
           txt.appendChild(el('span', o.reason === 'unreadable' ? 'Unreadable file' :
             o.reason === 'loop' ? 'Parent chain loops' : 'Parent page is missing', 'bs'));
           row.appendChild(txt);
@@ -744,9 +766,24 @@
             var raw = await U.data.read(norm(o.id));
             viewCopy((node && node.title) || o.id, raw == null ? 'The file is no longer on this device.' : backupText({ content: raw, deleted: false }));
           }));
-          if (node) {
+          if (node && !node.deleted) {
+            var expected = { parent: node.parent, order: node.order, tab: node.tab };
+            var binding = U.outline.recoveryContext();
             row.appendChild(iconButton('undo', 'Restore to Home', 'bres', async function () {
-              try { await U.tree.patch(o.id, { parent: null, deleted: false, dt: 0 }); } catch (e) { /* shown again by the list */ }
+              function stillHere() {
+                try { U.outline.checkRecoveryAccount(binding); return row.isConnected; }
+                catch (e) { return false; }
+              }
+              var result;
+              try { result = await U.data.moveOneOutlineNode(o.id, expected, null, node.order, [], stillHere, true); }
+              catch (e) { /* No unconditional recovery write after a failed check. */ }
+              if (!stillHere()) return;
+              if (!result || !result.applied) {
+                await U.modal.ask('Page was not moved', result ? 'The saved page or its parent changed since this list opened. Nothing was changed.' : 'The page could not be moved. Nothing was changed.',
+                  [{ label: 'Back to Recovered', value: true, primary: true }], true);
+                if (U.session.signedIn()) again();
+                return;
+              }
               await draw();
               U.refresh();
             }));

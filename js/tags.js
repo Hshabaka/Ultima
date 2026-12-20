@@ -179,18 +179,40 @@
     return rec ? parseData({ content: rec, path: tpath(nodeId) }) : { id: nodeId, tags: [], values: {} };
   }
 
-  async function changeTags(nodeId, update, localAttachment) {
-    var path = tpath(nodeId), d;
-    var edit = function (text) {
-      d = parseData({ content: text, path: path });
+  function checkFieldDefinition(record, witness) {
+    var def = record && !record.deleted && !U.format.isNewer(record.content) && parseDef(record);
+    var field = def && !def.deleted && def.id === witness.tag && def.fields.find(function (f) { return f.id === witness.id && f.type === witness.type; });
+    var missingOption = field && field.type === 'options' && witness.value != null && witness.value !== '' &&
+      !(field.options || []).some(function (o) { return o.id === witness.value; });
+    if (field && !missingOption) return;
+    var message = missingOption ? 'That option was removed in another tab. The stored value was not changed.' :
+      'This field was changed or removed. The stored value was not changed.';
+    var error = new Error(message); error.kind = 'inline-field-state';
+    error.review = async function () {
+      var choice = await U.modal.ask('Field changed', message, [{ label: 'Refresh field', value: 'cancel', primary: true }], null);
+      return choice === 'cancel' ? 'cancel' : undefined;
+    };
+    error.review.label = 'Reopen field';
+    throw error;
+  }
+
+  async function changeTags(nodeId, update, localAttachment, witness, guardNode) {
+    var target = tpath(nodeId), d;
+    var edit = function (text, liveDef) {
+      if (witness) checkFieldDefinition(liveDef, witness);
+      d = parseData({ content: text, path: target });
       /* A corrupt tagdata file reads as empty but is never overwritten by an edit:
          the original may be repairable, and it stays visible in the raw export. */
-      if (d._bad) throw new Error('"' + path.replace(/^\//, '') + '" is unreadable, so it was not overwritten. Nothing was changed.');
+      if (d._bad) throw new Error('"' + target.replace(/^\//, '') + '" is unreadable, so it was not overwritten. Nothing was changed.');
       if (update(d) === false) return;
       return d.tags.length ? encodeData(d) : null;
     };
-    if (localAttachment) await U.data.changeTagAttachment(path, edit, localAttachment);
-    else await U.data.change(path, edit);
+    if (witness) await U.data.changeTagField(target, path(witness.tag), edit, localAttachment);
+    else if (guardNode) await U.data.change(target, function (text, record, related, linked) {
+      if (!guardNode(linked)) return;
+      return edit(text);
+    }, false, null, null, null, null, U.tree.path(nodeId));
+    else await U.data.change(target, edit);
     return d;
   }
 
@@ -206,42 +228,131 @@
       }
       if (!fields) fields = d.values[tagId] = {};
       fields[fieldId] = id;
-    }, attachment);
+    }, attachment, { tag: tagId, id: fieldId, type: 'file' });
   }
 
-  /* Add a tag to an item. The content template applies: every field starts at its empty value. */
-  async function tag(nodeId, tagId) {
-    var def0 = await get(tagId);
-    if (!def0) throw new Error('unknown tag ' + tagId);
-    return changeTags(nodeId, function (d) {
-      if (d.tags.indexOf(tagId) < 0) d.tags.push(tagId);
-      if (!d.values[tagId]) d.values[tagId] = {};
-      def0.fields.forEach(function (f) {
-        if (d.values[tagId][f.id] === undefined) d.values[tagId][f.id] = U.fields.empty(f.type);
+  function tagChoiceUnavailable(message, reason) {
+    var error = new Error(message); error.kind = 'tag-choice-stale'; error.reason = reason; throw error;
+  }
+
+  function liveTagChoice(nodeRecord, tagRecord, nodeId, tagId) {
+    function available(r) { return r && !r.deleted && !(r.conflict && Object.keys(r.conflict).length); }
+    var node = available(nodeRecord) && U.tree.parse(nodeRecord), def = available(tagRecord) && parseDef(tagRecord);
+    if (U.session.changing || !node || node.problem || !node.node || node.node.id !== nodeId || node.node.deleted) {
+      tagChoiceUnavailable('This item is no longer available for editing. Nothing was changed.', 'item');
+    }
+    if (!def || def.deleted || def.id !== tagId || def.fmt > FMT) {
+      tagChoiceUnavailable('This tag is no longer available. Choose a current tag.', 'tag');
+    }
+    return { node: node.node, def: def };
+  }
+
+  function tagDataForEdit(target, text) {
+    var data = parseData({ content: text, path: target });
+    if (data._bad) throw new Error('"' + target.replace(/^\//, '') + '" is unreadable, so it was not overwritten. Nothing was changed.');
+    return data;
+  }
+
+  function chooseTag(data, def) {
+    var tagId = def.id, changed = false;
+    if (data.tags.indexOf(tagId) < 0) { data.tags.push(tagId); changed = true; }
+    if (!data.values[tagId]) { data.values[tagId] = {}; changed = true; }
+    def.fields.forEach(function (f) {
+      if (data.values[tagId][f.id] === undefined) { data.values[tagId][f.id] = U.fields.empty(f.type); changed = true; }
+    });
+    if (changed) return encodeData(data);
+  }
+
+  /* A picker can outlive either record. Read the current line, definition,
+     and tagdata in the same write transaction, using only live field defaults. */
+  async function tag(nodeId, tagId, check) {
+    var target = tpath(nodeId);
+    return U.data.change(target, function (text, record, related, linked) {
+      if (check) check();
+      var data = tagDataForEdit(target, text), current = liveTagChoice(linked[0], linked[1], nodeId, tagId);
+      return chooseTag(data, current.def);
+    }, false, null, null, null, null, [U.tree.path(nodeId), path(tagId)]);
+  }
+
+  async function tagOnLine(id, tagId, checkTitle, checkAccount) {
+    var saved;
+    await U.data.addLineTag(id, tagId, function (nodeRecord, tagData, definition) {
+      checkAccount();
+      var current = liveTagChoice(nodeRecord, definition, id, tagId);
+      saved = current.node;
+      var patch = checkTitle(saved), next;
+      if (patch && patch.title !== undefined) { saved.title = patch.title; next = U.tree.encode(saved); }
+      var data = tagDataForEdit(tpath(id), tagData && !tagData.deleted ? tagData.content : null);
+      return { node: next, tags: chooseTag(data, current.def) };
+    }, true);
+    return saved;
+  }
+
+  async function tagSelection(ids, tagId, stillHere) {
+    return U.data.tagSelection(ids, tagId, function (definition, nodes, records) {
+      if (!stillHere()) tagChoiceUnavailable('The selection changed. Choose the lines again.');
+      return ids.map(function (id, i) {
+        var current = liveTagChoice(nodes[i], definition, id, tagId), r = records[i];
+        var data = tagDataForEdit(tpath(id), r && !r.deleted ? r.content : null);
+        return chooseTag(data, current.def);
       });
     });
   }
 
-  async function untag(nodeId, tagId) {
-    await changeTags(nodeId, function (d) {
+  async function untag(nodeId, tagId, displayedValues, check) {
+    var refused = false;
+    function shape(values) {
+      return JSON.stringify(Object.keys(values || {}).sort().map(function (key) { return [key, values[key]]; }));
+    }
+    var data = await changeTags(nodeId, function (d) {
+      if (d.tags.indexOf(tagId) < 0) return false;
+      if (shape(d.values[tagId]) !== shape(displayedValues)) { refused = true; return false; }
       d.tags = d.tags.filter(function (t) { return t !== tagId; });
       delete d.values[tagId];
+    }, null, null, function (r) {
+      check();
+      var node = r && !r.deleted && U.tree.parse(r).node;
+      if (!node || node.id !== nodeId || node.deleted) { refused = true; return false; }
+      return true;
     });
+    return refused ? null : data;
   }
 
-  async function setValues(nodeId, tagId, values, check) {
+  /* Changing a checkbox exposed by a task tag depends on both the node and
+     the task tag still being present when the write runs. */
+  async function setItemDone(nodeId, displayedTags, before, desired, check) {
+    var nodePath = U.tree.path(nodeId), witnesses = [tpath(nodeId)].concat(displayedTags.map(path)), stale = false;
+    function available(r) { return r && !r.deleted && !(r.conflict && Object.keys(r.conflict).length); }
+    await U.data.change(nodePath, function (text, record, related, linked) {
+      check();
+      var node = available(record) && U.tree.parse(record).node;
+      var tags = available(linked[0]) && parseData(linked[0]);
+      var sameTask = tags && !tags._bad && tags.fmt <= FMT && displayedTags.some(function (id, i) {
+        var def = available(linked[i + 1]) && parseDef(linked[i + 1]);
+        return tags.tags.indexOf(id) >= 0 && def && def.id === id && !def.deleted && def.fmt <= FMT && def.task;
+      });
+      if (!node || node.id !== nodeId || node.deleted || !sameTask || (node.cb !== before && node.cb !== desired)) { stale = true; return; }
+      if (node.cb === desired) return;
+      var raw = JSON.parse(text); raw.cb = desired;
+      return U.format.encode(raw);
+    }, false, null, null, null, null, witnesses);
+    return !stale;
+  }
+
+  async function setValues(nodeId, tagId, values, check, seenField) {
+    var witness = seenField && { tag: tagId, id: seenField.id, type: seenField.type, value: values[seenField.id] };
     await changeTags(nodeId, function (d) {
-      if (check) check(d);
+      if (check && check(d) === false) return false;
       if (d.tags.indexOf(tagId) < 0) throw new Error('item does not carry tag ' + tagId);
       if (!d.values[tagId]) d.values[tagId] = {};
       Object.keys(values).forEach(function (id) { d.values[tagId][id] = values[id]; });
-    });
+    }, null, witness);
   }
 
-  function setValue(nodeId, tagId, fieldId, value, check) {
+  function setValue(nodeId, tagId, fieldId, value, check, seenField) {
     var values = Object.create(null);
     values[fieldId] = value;
-    return setValues(nodeId, tagId, values, check);
+    return setValues(nodeId, tagId, values, check, seenField);
   }
 
   function carried(d, id) {
@@ -306,11 +417,11 @@
       if (!await U.outline.flushAndCheck()) return false;
       var preview = await reviewRemoval(id), definition = preview.definition.def;
       var title = definition.deleted ? 'Finish tag cleanup' : 'Delete tag';
-      var n = preview.related.length, values = preview.values;
-      var answer = await U.modal.ask(title,
-        '"' + definition.name + '": removes this tag from ' + n + (n === 1 ? ' page' : ' pages') +
+      var n = preview.related.length, values = preview.values, details = document.createDocumentFragment();
+      details.append('"', U.el('bdi', definition.name), '": removes this tag from ' + n + (n === 1 ? ' page' : ' pages') +
         ' and removes ' + values + (values === 1 ? ' stored field value.' : ' stored field values.') +
-        ' The pages, other tags, and their values stay.',
+        ' The pages, other tags, and their values stay.');
+      var answer = await U.modal.ask(title, details,
         [{ label: 'Cancel', value: 'cancel', primary: true }, { label: title, value: 'delete' }], 'cancel');
       if (answer !== 'delete') return false;
       await removeReviewed(preview);
@@ -325,7 +436,7 @@
     FMT: FMT, DIR: DIR, TDIR: TDIR,
     saveDef: saveDef, saveData: saveData, parseDef: parseDef, encodeDef: encodeDef,
     parseData: parseData, encodeData: encodeData, tpath: tpath, path: path,
-    list: list, get: get, items: items, editDef: editDef, dataOf: dataOf, tag: tag, untag: untag, setValue: setValue, setValues: setValues, attachFile: attachFile,
+    list: list, get: get, items: items, editDef: editDef, dataOf: dataOf, tag: tag, tagOnLine: tagOnLine, tagSelection: tagSelection, untag: untag, setValue: setValue, setValues: setValues, attachFile: attachFile, setItemDone: setItemDone,
 
     /* New tag with one default List view, placed after its siblings. */
     create: async function (opts) {
@@ -383,7 +494,21 @@
           if (n.id === parent) parentOk = true;
           if (n.parent === parent) order = Math.max(order, n.order + 1);
         });
-        if (!parentOk || !definition || definition.deleted) throw new Error('This tag or parent is no longer available. Nothing was saved.');
+        function refuse(message) { var e = new Error(message); e.kind = 'tag-create-stale'; throw e; }
+        if (!parentOk || !definition || definition.deleted || definition.fmt > FMT) {
+          refuse('This tag or parent is no longer available. Nothing was saved. Your typed name is still here.');
+        }
+        var group = opts.reviewGroup;
+        if (group) {
+          var view = definition.views.find(function (v) { return v.id === group.view; });
+          var field = definition.fields.find(function (f) { return f.id === group.field; });
+          var matchingOption = field && (field.type !== 'options' || !group.key || (field.options || []).some(function (o) {
+            return o.id === group.key && o.label === group.label;
+          }));
+          if (!view || view.groupBy !== group.field || !field || field.type !== group.type || field.name !== group.name || !matchingOption) {
+            refuse('This group changed. Nothing was saved. Your typed name is still here; copy it before reopening the view.');
+          }
+        }
         node = { id: id, parent: parent, title: title, order: order, fl: [] };
         var vals = Object.create(null);
         definition.fields.forEach(function (f) {

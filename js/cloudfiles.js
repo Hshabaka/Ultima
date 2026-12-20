@@ -62,10 +62,10 @@
     var r = await authFetch('dbx', DB + 'files/' + endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }, checkAccount);
     return (await checked(r)).json();
   }
-  function dbContent(endpoint, args, blob, signal) {
+  function dbContent(endpoint, args, blob, signal, checkAccount) {
     var h = { 'Dropbox-API-Arg': dbArg(args) };
     if (blob) h['Content-Type'] = 'application/octet-stream';
-    return authFetch('dbx', CONTENT + 'files/' + endpoint, { method: 'POST', headers: h, body: blob, signal: signal });
+    return authFetch('dbx', CONTENT + 'files/' + endpoint, { method: 'POST', headers: h, body: blob, signal: signal }, checkAccount);
   }
   async function odReq(path, opts, checkAccount) {
     return checked(await authFetch('od', MS + path, Object.assign({ cache: 'no-store' }, opts || {}), checkAccount));
@@ -79,14 +79,14 @@
     return { provider: provider, id: m.id, name: display(m.name), size: m.size, rev: rev };
   }
 
-  async function dbFolder(create) {
+  async function dbFolder(create, checkAccount) {
     var m;
-    try { m = await dbRpc('get_metadata', { path: '/' + FOLDER }); }
+    try { m = await dbRpc('get_metadata', { path: '/' + FOLDER }, checkAccount); }
     catch (e) {
       if (e.kind !== 'notfound') throw e;
       if (!create) return false;
-      try { m = (await dbRpc('create_folder_v2', { path: '/' + FOLDER, autorename: false })).metadata; }
-      catch (x) { if (x.kind !== 'conflict') throw x; m = await dbRpc('get_metadata', { path: '/' + FOLDER }); }
+      try { m = (await dbRpc('create_folder_v2', { path: '/' + FOLDER, autorename: false }, checkAccount)).metadata; }
+      catch (x) { if (x.kind !== 'conflict') throw x; m = await dbRpc('get_metadata', { path: '/' + FOLDER }, checkAccount); }
       /* create_folder_v2 returns FolderMetadata without a union tag. */
       if (m && !m['.tag'] && m.id) return true;
     }
@@ -101,8 +101,8 @@
     catch (e) {
       if (e.kind !== 'notfound') throw e;
       if (!create) return null;
-      try { m = await odJson(odItem(root.id) + '/children', json('POST', { name: FOLDER, folder: {}, '@microsoft.graph.conflictBehavior': 'fail' })); }
-      catch (x) { if (x.kind !== 'conflict') throw x; m = await odJson(child + '?$select=id,folder'); }
+      try { m = await odJson(odItem(root.id) + '/children', json('POST', { name: FOLDER, folder: {}, '@microsoft.graph.conflictBehavior': 'fail' }), checkAccount); }
+      catch (x) { if (x.kind !== 'conflict') throw x; m = await odJson(child + '?$select=id,folder', null, checkAccount); }
     }
     if (!m || !m.id || !m.folder) throw err('conflict', 'A file is already named Cloud files. Rename it in OneDrive first.');
     return m.id;
@@ -145,18 +145,18 @@
     return ref(item.provider, m);
   }
 
-  async function uploadDropbox(file, name, progress, signal) {
-    await dbFolder(true);
+  async function uploadDropbox(file, name, progress, signal, checkAccount) {
+    await dbFolder(true, checkAccount);
     var first = file.slice(0, DB_CHUNK), off = first.size;
-    var j = await (await checked(await dbContent('upload_session/start', { close: false }, first, signal))).json();
+    var j = await (await checked(await dbContent('upload_session/start', { close: false }, first, signal, checkAccount))).json();
     if (!j.session_id) throw err('cloud', 'Dropbox did not open an upload session.');
     if (progress && off < file.size) progress(off, file.size);
     while (off + DB_CHUNK < file.size) {
-      await checked(await dbContent('upload_session/append_v2', { close: false, cursor: { session_id: j.session_id, offset: off } }, file.slice(off, off + DB_CHUNK), signal));
+      await checked(await dbContent('upload_session/append_v2', { close: false, cursor: { session_id: j.session_id, offset: off } }, file.slice(off, off + DB_CHUNK), signal, checkAccount));
       off += DB_CHUNK; if (progress) progress(off, file.size);
     }
     var commit = { path: '/' + FOLDER + '/' + name, mode: { '.tag': 'add' }, autorename: false, mute: true, strict_conflict: true };
-    var m = await (await checked(await dbContent('upload_session/finish', { cursor: { session_id: j.session_id, offset: off }, commit: commit }, file.slice(off), signal))).json();
+    var m = await (await checked(await dbContent('upload_session/finish', { cursor: { session_id: j.session_id, offset: off }, commit: commit }, file.slice(off), signal, checkAccount))).json();
     if (m.size !== file.size || !dbIsFile(Object.assign({ '.tag': 'file' }, m))) throw err('cloud', 'Could not verify the uploaded Dropbox file.');
     return ref('dbx', m);
   }
@@ -166,15 +166,16 @@
     if (u.protocol !== 'https:' || u.username || u.password || u.port || !/(?:^|\.)(?:1drv\.com|sharepoint\.com|microsoftpersonalcontent\.com)$/.test(u.hostname)) throw err('cloud', what === 'download' ? 'OneDrive returned an unexpected download host.' : 'OneDrive returned an unexpected upload host.');
     return u.href;
   }
-  async function uploadOneDrive(file, name, progress, signal) {
-    var folder = await odFolder(true), base = odItem(folder) + ':/' + encoded(name) + ':', m;
+  async function uploadOneDrive(file, name, progress, signal, checkAccount) {
+    var folder = await odFolder(true, checkAccount), base = odItem(folder) + ':/' + encoded(name) + ':', m;
     if (!file.size) {
-      m = await odJson(base + '/content?@microsoft.graph.conflictBehavior=fail', { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream', 'If-None-Match': '*' }, body: file, signal: signal });
+      m = await odJson(base + '/content?@microsoft.graph.conflictBehavior=fail', { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream', 'If-None-Match': '*' }, body: file, signal: signal }, checkAccount);
     } else {
-      var q = await odJson(base + '/createUploadSession', json('POST', { item: { '@microsoft.graph.conflictBehavior': 'fail' } }, signal));
+      var q = await odJson(base + '/createUploadSession', json('POST', { item: { '@microsoft.graph.conflictBehavior': 'fail' } }, signal), checkAccount);
       var url = verifiedUploadUrl(q.uploadUrl);
       for (var off = 0; off < file.size; off += OD_CHUNK) {
         var to = Math.min(off + OD_CHUNK, file.size);
+        if (checkAccount) checkAccount();
         var r = await checked(await request(url, { method: 'PUT', redirect: 'error', credentials: 'omit', signal: signal, headers: { 'Content-Range': 'bytes ' + off + '-' + (to - 1) + '/' + file.size }, body: file.slice(off, to) }));
         var result = await r.json();
         if (to === file.size && (r.status === 200 || r.status === 201)) m = result;
@@ -193,12 +194,13 @@
       return Promise.reject(err('file', 'Unknown cloud provider.'));
     },
     metadata: metadata,
-    upload: async function (provider, file, progress, signal) {
+    upload: async function (provider, file, progress, signal, checkAccount) {
+      if (checkAccount) checkAccount();
       if (!(file instanceof Blob) || !file.name) throw err('file', 'Choose a file first.');
       var name = safeName(file.name), m;
       if (signal && signal.aborted) throw new DOMException('Upload cancelled', 'AbortError');
-      if (provider === 'dbx') m = await uploadDropbox(file, name, progress, signal);
-      else if (provider === 'od') m = await uploadOneDrive(file, name, progress, signal);
+      if (provider === 'dbx') m = await uploadDropbox(file, name, progress, signal, checkAccount);
+      else if (provider === 'od') m = await uploadOneDrive(file, name, progress, signal, checkAccount);
       else throw err('file', 'Unknown cloud provider.');
       if (progress) progress(file.size, file.size);
       return m;
@@ -223,19 +225,24 @@
        The stored link's version must not gate this: OneDrive rotates eTags on its own background
        metadata updates, so that check blocked every old link. The write is still protected - it
        carries If-Match with the just-read version, so a real change between read and write fails. */
-    rename: async function (item, name) {
-      var m = await metadata(item);
+    rename: async function (item, name, checkAccount) {
+      var m = await metadata(item, checkAccount);
+      if (checkAccount) checkAccount();
       var target = safeName(name);
       if (display(target) === m.name) return m;
+      if (m.name !== item.name) {
+        var changed = err('rename-stale', 'The cloud file name changed after this dialog opened. Review the current name before renaming.');
+        changed.current = m; throw changed;
+      }
       var out;
       if (m.provider === 'dbx') {
-        var mv = await dbRpc('move_v2', { from_path: m.id, to_path: '/' + FOLDER + '/' + target, autorename: false });
+        var mv = await dbRpc('move_v2', { from_path: m.id, to_path: '/' + FOLDER + '/' + target, autorename: false }, checkAccount);
         out = mv && mv.metadata ? mv.metadata : mv;
         if (!dbIsFile(out)) throw err('cloud', 'Could not verify the renamed Dropbox file.');
       } else {
         var opts = json('PATCH', { name: target });
         opts.headers['If-Match'] = m.rev;
-        out = await odJson(odItem(m.id), opts);
+        out = await odJson(odItem(m.id), opts, checkAccount);
         if (!out || !out.file || !out.name) throw err('cloud', 'Could not verify the renamed OneDrive file.');
       }
       return ref(m.provider, out);

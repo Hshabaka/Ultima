@@ -253,6 +253,7 @@
 
     /* The one-line message for audio that is not in the cloud yet ('' when there is nothing to say). */
     note: function (id) {
+      if (pend[id] && navigator.onLine === false) return 'Waiting to upload. Kept on this device.';
       return errs[id] || (pend[id] ? 'Uploading' : '');
     },
 

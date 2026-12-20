@@ -129,6 +129,31 @@
     return rows.map(function (r, k) { return { id: r.id, tk: k }; }).filter(function (p, k) { return rows[k].tk !== p.tk; });
   }
 
+  function matchesFilter(it, filter) {
+    if (filter.status === 'open' && it.done) return false;
+    if (filter.status === 'done' && !it.done) return false;
+    if (filter.due !== 'all' && it.state !== filter.due) return false;
+    if (filter.source !== 'all') {
+      var tab = filter.source.indexOf('home:') === 0;
+      var want = filter.source.slice(tab ? 5 : 4);
+      if (tab ? it.tabId !== want : !it.tags.some(function (t) { return t.id === want; })) return false;
+    }
+    return true;
+  }
+
+  function rankGroupState(rows) {
+    return JSON.stringify(rows.map(function (r) { return [r.id, r.parent, r.tabId, r.order, r.tk, r.done, r.state]; }));
+  }
+
+  function rankCurrentGroups(snapshot, tabs, filter) {
+    var tree = U.tree.fromRecords(snapshot[0]), tagData = Object.create(null);
+    var defs = snapshot[1].filter(function (r) { return !r.deleted; }).map(U.tags.parseDef).filter(function (d) { return d && !d.deleted; });
+    defs.sort(function (a, b) { return a.order - b.order || (a.id < b.id ? -1 : 1); });
+    snapshot[2].forEach(function (r) { if (!r.deleted) { var d = U.tags.parseData(r); tagData[d.id] = d; } });
+    var rows = buildFrom(tree, defs, tagData, U.home.decode(tabs).tabs);
+    return groupsOf(rows.filter(function (it) { return matchesFilter(it, filter); }));
+  }
+
   /* Which filter drop list a tap leaves open: tapping the open one closes it. */
   function menuToggle(open, key) { return open === key ? null : key; }
 
@@ -256,17 +281,7 @@
       data.defs.forEach(function (t) { if (!t.deleted) add('tag:' + t.id, '# ' + t.name); });
       return out;
     }
-    function shown(it) {
-      if (filter.status === 'open' && it.done) return false;
-      if (filter.status === 'done' && !it.done) return false;
-      if (filter.due !== 'all' && it.state !== filter.due) return false;
-      if (filter.source !== 'all') {
-        var tab = filter.source.indexOf('home:') === 0;
-        var want = filter.source.slice(tab ? 5 : 4);
-        if (tab ? it.tabId !== want : !it.tags.some(function (t) { return t.id === want; })) return false;
-      }
-      return true;
-    }
+    function shown(it) { return matchesFilter(it, filter); }
     function groups() {
       return [
         { key: 'status', label: 'Show', icon: 'checkbox', opts: [
@@ -378,17 +393,21 @@
       });
       (bar.parentNode === hbarEl && activeAnchor ? activeAnchor : menuSlot).appendChild(menu);
     }
-    function rankUpdates(ids, dir) {
-      var updates = [];
-      visibleGroups.forEach(function (rows) { updates = updates.concat(rankStep(rows, ids, dir)); });
-      return updates;
+    function rankPlan(ids, dir) {
+      var updates = [], expected = new Map();
+      visibleGroups.forEach(function (rows, key) {
+        var groupUpdates = rankStep(rows, ids, dir);
+        if (!groupUpdates.length) return;
+        expected.set(key, rankGroupState(rows));
+        updates = updates.concat(groupUpdates);
+      });
+      return { updates: updates, expected: expected };
     }
     ctx = {
       hub: true, host: list,
       kids: function (id) { return tree.children(id); },
       draw: reload,
       removeLine: function (id) { return U.tree.remove(id); },
-      addTag: function (id, def) { return U.tags.tag(id, def.id); },
       moveTo: async function (expected, dest, tab, stillHere) {
         var batch = expected.map(function (e) {
           var it = byId.get(e.id);
@@ -400,16 +419,29 @@
       },
       arrow: async function (name, ids) {
         if (name !== 'up' && name !== 'down') return;
-        var updates = rankUpdates(ids, name === 'up' ? -1 : 1);
-        for (var i = 0; i < updates.length; i++) {
-          var p = updates[i];
-          await U.tree.change(p.id, function (n) { return !n.deleted ? { tk: p.tk } : null; });
-        }
+        var currentFilter = Object.assign({}, filter), plan = rankPlan(ids, name === 'up' ? -1 : 1);
+        if (!plan.updates.length) return;
+        function stillHere() { return seq === U._renderSeq && list.isConnected; }
+        var error;
+        try {
+          await U.data.rankTasks(function (snapshot, tabs) {
+            var groups = rankCurrentGroups(snapshot, tabs, currentFilter);
+            var unchanged = Array.from(plan.expected).every(function (pair) {
+              return groups.has(pair[0]) && rankGroupState(groups.get(pair[0])) === pair[1];
+            });
+            return unchanged ? plan.updates : null;
+          }, stillHere);
+        } catch (e) { error = e; }
+        if (!stillHere()) return;
         await reload();
+        if (error && stillHere()) {
+          var warning = el('p', error.message, 'split-status');
+          warning.setAttribute('role', 'alert'); list.prepend(warning);
+        }
       },
       refreshButtons: function (toolbar, ids) {
-        toolbar.querySelector('#sel_up').disabled = !rankUpdates(ids, -1).length;
-        toolbar.querySelector('#sel_down').disabled = !rankUpdates(ids, 1).length;
+        toolbar.querySelector('#sel_up').disabled = !rankPlan(ids, -1).updates.length;
+        toolbar.querySelector('#sel_down').disabled = !rankPlan(ids, 1).updates.length;
       }
     };
     list.taskSelection = ctx;

@@ -119,6 +119,11 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .crnew{flex:none;display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 14px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--fg);font-size:13.5px;font-family:inherit;cursor:pointer}
 .crnew:hover{background:var(--hov)}
 .crnew svg{width:15px;height:15px}
+@media (max-width:360px){
+  .ttitle{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px}
+  .ttitle .tname{font-size:21px;text-wrap:balance}
+  .ttitle .crnew{grid-column:2;justify-self:end}
+}
 
 /* View tabs; the filter and "..." buttons sit at the right edge of the same row. */
 .vtabs{display:flex;align-items:center;gap:4px;margin:14px 0 12px;border-bottom:1px solid var(--line)}
@@ -613,7 +618,7 @@ body:has(#sets.outline-recovery:not([hidden])) #savemsg{visibility:hidden}
 #sets .btab{flex:1;height:38px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--muted);font:inherit;font-size:15px;font-weight:600;cursor:pointer}
 #sets .btab.on{color:var(--fg);border-color:var(--teal);box-shadow:0 2px 0 var(--teal)}
 #sets .note.guardwarn{color:var(--err)}
-#sets .bview{white-space:pre-wrap;word-break:break-word;max-height:50vh;overflow:auto;font-size:14px;line-height:1.45}
+#sets .bview{white-space:pre-wrap;word-break:break-word;max-height:50vh;overflow:auto;font-size:14px;line-height:1.45;unicode-bidi:plaintext}
 #sets .bico{flex:none;width:26px;height:26px;display:grid;place-items:center}
 #sets .bico svg{width:22px;height:22px}
 #sets .bbody{min-height:60px}
@@ -728,6 +733,8 @@ body:has(#sets.outline-recovery:not([hidden])) #savemsg{visibility:hidden}
 .rectime{font-size:14px;color:var(--muted);font-variant-numeric:tabular-nums}
 .recerr{color:var(--err);background:none;border:0;padding:2px 0;font:inherit;font-size:13px;cursor:pointer;text-align:start}
 .recfail .recerr{cursor:default;flex:1;min-width:0}
+.recguard{flex-wrap:wrap;gap:4px 8px;padding-block:6px}
+.recguard .recerr{flex-basis:100%}
 .recretry{flex:none;height:28px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:var(--bg);color:var(--fg);font:inherit;font-size:13px;cursor:pointer}
 .recretry:hover{background:var(--act)}
 .recwrap{flex-basis:100%;min-width:0}
@@ -1022,6 +1029,10 @@ body.selmode .otool{display:none !important}
 .addbar .abdot i{width:12px;height:12px;border-radius:50%;background:#9aa0a6;display:block}
 .addbar .abin{flex:1;min-width:0;height:100%;border:0;outline:0;background:transparent;color:var(--fg);font:inherit;font-size:16px}
 .addbar .abin::placeholder{color:var(--muted)}
+.addbar .home-composer-status{position:absolute;inset:auto 0 calc(100% + 8px);padding:12px;border:1px solid var(--line);border-radius:13px;background:var(--paper);color:var(--fg);box-shadow:0 6px 18px var(--shadow);box-sizing:border-box;font-size:14px}
+.home-composer-status p{margin:0 0 8px}
+.home-composer-status .ubtn{min-height:44px;padding:4px 12px;border:1px solid var(--line);border-radius:9px;background:var(--chipbg);color:var(--fg);font:inherit;cursor:pointer}
+.home-composer-status .ubtn:hover{background:var(--hov)}
 
 
 /* Fields section under the page title: part of the page, opens by pushing the content down */

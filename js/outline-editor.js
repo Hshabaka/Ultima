@@ -564,7 +564,7 @@
       actual.from === expected.from && actual.text === expected.text && actual.kind === expected.kind &&
       actual.label === expected.label && allowedDraft(actual);
   }
-  var durableCount = 0, recoveryScope = null, recoveryScan = 0, recoveryDialog = null, quotaTitleReview;
+  var durableCount = 0, recoveryScope = null, recoveryScan = 0, recoveryDialog = null, quotaTitleReview, activeFieldReview;
   var draftChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('ultima.outline.recovery') : null;
   var memoryDrafts = new Map();
   function changedDrafts() {
@@ -576,6 +576,11 @@
     recoveryDialog = null;
   }
   function syncRecovery(force) {
+    if (addbar && addbar.rejected && !itemRecoveryCurrent(addbar.rejected.binding)) {
+      addbar.inp.value = '';
+      if (addbar.rejected.note) addbar.rejected.note.remove();
+      addbar.rejected = null;
+    }
     var owner = outlineOwner(), snapshot = JSON.stringify(owner);
     if (!force && recoveryScope === snapshot) return;
     if (recoveryScope !== snapshot) { durableCount = 0; saveMsg(); }
@@ -593,6 +598,7 @@
     }
     if (recoveryDialog && !recoveryDialog.canShow()) clearRecoveryDialog();
     if (quotaTitleReview && !quotaTitleReview() && document.querySelector('#sets.outline-quota-title:not([hidden])')) U.modal.close();
+    if (activeFieldReview && !activeFieldReview() && document.querySelector('#sets.outline-field-review:not([hidden])')) U.modal.close();
     if (!owner || U.session.changing) {
       durableCount = 0;
       saveMsg();
@@ -832,19 +838,25 @@
     }
     failures.forEach(function (lane, key) {
       if (lane.running || !lane.review) return;
-      var btn = U.el('button', 'Review title');
+      var label = lane.review.label || 'Review title';
+      var btn = U.el('button', label);
       btn.type = 'button';
       btn.onclick = async function () {
         lane.running = lane.reviewing = true; saveMsg();
         var resume;
         try { resume = await lane.review(); }
-        catch (e) { lane.note = 'Could not check the saved title. Try Review title again.'; }
+        catch (e) { lane.note = 'Could not check the saved change. Try ' + label + ' again.'; }
         lane.running = lane.reviewing = false;
         if (!resume) { saveMsg(); return; }
         if (resume === 'cancel') {
           var droppedJob = lane.jobs.shift(), dropped = droppedJob.inlineField;
           if (droppedJob.outlineText) memoryDrafts.delete(droppedJob.outlineText.draft.key);
-          if (dropped !== undefined) lane.jobs = lane.jobs.filter(function (job) { return job.inlineField !== dropped; });
+          if (!droppedJob.preserveQueued && dropped !== undefined) lane.jobs = lane.jobs.filter(function (job) { return job.inlineField !== dropped; });
+          if (!lane.jobs.length && lane.review.reconcilesOnCancel) {
+            failures.delete(key);
+            saveMsg();
+            return;
+          }
         }
         lane.review = null;
         restartLane(key, lane);
@@ -1108,19 +1120,66 @@
     return saveTask(key === undefined ? this : key, fn);
   };
 
+  /* Reassigning a draft is a separate choice. Never let a missing tab silently
+     become the view's first tab, even when the original flavor was a block. */
+  function reviewHomeDraft(n, check, approve, fromParent) {
+    async function review() {
+      check();
+      var tabs = await U.home.load();
+      check();
+      var distinct = tabs.filter(function (tab) {
+        return tabs.filter(function (other) { return other.name === tab.name; }).length === 1;
+      });
+      var detail = document.createDocumentFragment();
+      detail.append(document.createTextNode(distinct.length ? (fromParent ? 'The parent page is no longer available. Choose a current Home tab to keep this draft. Keep this browser tab open until it saves.' :
+        'This draft is not saved. Choose a current Home tab. Keep this browser tab open until it saves.') :
+        'No current Home tab can be identified by a unique name. Keep this browser tab open and give the tabs distinct names in Settings before trying again.'));
+      if (n.title) {
+        var label = el('bdi', n.title);
+        if ((n.img || n.cloud) && U.cloudUI && U.cloudUI.fileName) U.cloudUI.fileName(label, n.title);
+        detail.append(document.createElement('br'), label);
+      }
+      var choices = distinct.map(function (tab, i) { return { label: tab.name, value: i, userLabel: true }; });
+      choices.push({ label: 'Keep draft here', value: null });
+      var picked = await U.modal.ask('Choose where to save the draft', detail, choices, null, 'inline-field-review');
+      check();
+      if (picked === null || !distinct[picked]) return;
+      approve(distinct[picked]);
+      return 'retry';
+    }
+    review.label = 'Review Home destination';
+    return review;
+  }
+
   /* Save some fields of a line. A line that was never saved is written in full the first time. */
-  P.save = function (id, fields) {
+  P.save = function (id, fields, homeComposer, media) {
     var n = this.nodes[id];
     if (!n) return;
     var patch = {}, firstWrite = !!n._new;
     if (firstWrite) { fields = ['title', 'parent', 'order', 'cb', 't', 'ref', 'url', 'img', 'fl', 'a', 'cloud', 'plain', 'tab']; delete n._new; }
     fields.forEach(function (k) { if (n[k] !== undefined) patch[k] = structuredClone(n[k]); });
     var me = this, binding = { owner: me.recoveryOwner, session: me.recoverySession };
+    var homeLine = firstWrite && !patch.parent && typeof patch.tab === 'string' && patch.tab !== 'tasks';
+    var childLine = firstWrite && !!patch.parent, reviewedName;
     function check() { checkItemRecoveryAccount(binding); }
+    var review = (homeLine || childLine) && !homeComposer && reviewHomeDraft(n, check, function (t) {
+      patch.parent = null; patch.tab = t.id === 'nd' ? '' : t.id;
+      reviewedName = t.name; homeLine = true;
+    }, childLine);
     var protect = (firstWrite || n._storedTitle === undefined) && typeof patch.title === 'string' && !!patch.title && itemRecoveryCurrent(binding);
     async function write() {
-      if (protect) check();
-      var saved = await (firstWrite ? U.tree.createFromDraft(id, patch, protect ? check : null) : U.tree.patch(id, patch, protect ? check : null));
+      if (protect || homeLine || childLine) check();
+      var saved;
+      function checkHome(record) { U.home.checkComposerTab(record, patch.tab, reviewedName); }
+      try {
+        saved = await (firstWrite ? U.tree.createFromDraft(id, patch, protect || homeLine || childLine ? check : null, homeLine && checkHome, media, childLine && !homeLine) : U.tree.patch(id, patch, protect ? check : null));
+      } catch (e) {
+        if (e.kind !== 'home-composer-stale' && e.kind !== 'parent-composer-stale') throw e;
+        if (review) throw inlineStateError(e.message + ' The draft was not saved.', review);
+        if (!homeComposer) throw e;
+        delete me.nodes[id]; homeComposer(e.message); return;
+      }
+      if (homeLine && saved) { n.tab = saved.tab; n.parent = saved.parent; }
       if (saved && patch.title !== undefined) {
         n._storedTitle = saved.title;
         if (n.title === saved.title) unsavedSplitText.delete(n);
@@ -1486,8 +1545,9 @@
       cb.setAttribute('aria-label', 'Done');
       cb.appendChild(icon('check'));
       cb.addEventListener('click', function () {
+        var before = n.cb;
         n.cb = n.cb === 2 ? 1 : 2;
-        Promise.resolve(me.save(n.id, ['cb'])).then(function () { if (U.alerts) U.alerts.refresh(); });
+        Promise.resolve(me.saveCheckbox(n, before, false)).then(function () { if (U.alerts) U.alerts.refresh(); });
         me.redrawRow(n.id);
       });
       line.appendChild(cb);
@@ -1498,8 +1558,12 @@
       var place = ['Home'].concat(this.tree.path(n.parent || '').map(function (id) { return me.nodes[id] && me.nodes[id].title || 'Untitled'; })).join(' › ');
       if (!n.parent && n.tab && me.opts && me.opts.tabName) place += ' › ' + me.opts.tabName;
       main.appendChild(U.cloudUI.line(n.cloud, place, async function (fresh) {
-        /* a rename already stored the new reference everywhere (cloud-ui relink); the open row follows here */
-        n.cloud = fresh; n.title = fresh.name;
+        /* Relink kept any independent title edit. Read that state instead of
+           assigning the filename to the line title from this stale editor. */
+        var current = (await U.tree.load()).get(n.id);
+        if (!me.host.isConnected || !current || current.deleted || current.t !== 'cloud' ||
+            !current.cloud || current.cloud.id !== fresh.id || current.cloud.provider !== fresh.provider) return;
+        n.cloud = current.cloud; n.title = n._storedTitle = current.title;
         me.redrawRow(n.id);
       }));
     } else if (n.t === 'ref' || n.t === 'link' || n.t === 'img') main.appendChild(this.special(n));
@@ -1645,19 +1709,33 @@
     var x = el('button', '\u00d7', 'cx');
     x.type = 'button';
     x.setAttribute('aria-label', 'Remove tag from item');
-    x.addEventListener('click', function (e) {
+    x.addEventListener('click', async function (e) {
       e.stopPropagation();
-      var d = me.tdata[n.id];
+      var d = me.tdata[n.id]; if (!d) return;
+      var shown = structuredClone(d.values[def.id] || {}), result;
+      var binding = { owner: me.recoveryOwner, session: me.recoverySession };
+      x.disabled = true;
+      var saved = await me.bg(async function () {
+        result = await U.tags.untag(n.id, def.id, shown, function () { checkItemRecoveryAccount(binding); });
+      }, n.id);
+      x.disabled = false;
+      if (!saved || !me.host.isConnected || !itemRecoveryCurrent(binding)) return;
+      if (!result) {
+        await U.modal.ask('Tag changed', 'This line or its tagged values changed in another tab. The tag was not removed.',
+          [{ label: 'OK', value: true, primary: true }], true);
+        if (me.host.isConnected && itemRecoveryCurrent(binding)) U.refresh();
+        return;
+      }
+      d = me.tdata[n.id];
       if (d) {
         d.tags = d.tags.filter(function (t) { return t !== def.id; });
         delete d.values[def.id];
         if (!d.tags.length) delete me.tdata[n.id];
-        me.bg(function () { return U.tags.untag(n.id, def.id); }, n.id);
       }
       me.redrawRow(n.id);
     });
     c.appendChild(x);
-    var nm = el('button', '# ' + def.name, 'cname');
+    var nm = el('button', null, 'cname'); nm.append(document.createTextNode('# '), el('bdi', def.name));
     nm.type = 'button';
     nm.addEventListener('click', function (e) { e.stopPropagation(); U.go('t/' + def.id); });
     c.appendChild(nm);
@@ -1723,8 +1801,8 @@
        failure is stated where the recording was, with Retry in the same place
        (B18: silently restoring the line left the user no way to know or retry). */
     if (n._recError) {
-      var fr = el('div', null, 'recline recfail');
-      var msg = el('span', 'Recording failed. You can try again.', 'recerr');
+      var fr = el('div', null, 'recline recfail' + (typeof n._recError === 'string' ? ' recguard' : ''));
+      var msg = el('span', typeof n._recError === 'string' ? n._recError : 'Recording failed. You can try again.', 'recerr');
       msg.setAttribute('role', 'alert');
       fr.appendChild(msg);
       var retry = el('button', 'Retry', 'recretry');
@@ -1786,12 +1864,13 @@
       var a = el('button', null, 'refline');
       a.type = 'button';
       a.appendChild(icon('node', 'ic'));
-      a.appendChild(el('span', t && !t.deleted ? t.title || 'Untitled' : 'Missing page'));
+      var refLabel = el('span', t && !t.deleted ? t.title || 'Untitled' : 'Missing page');
+      refLabel.dir = 'auto'; a.appendChild(refLabel);
       a.addEventListener('click', function () { if (t && !t.deleted) U.go('p/' + t.id); });
       w.appendChild(a);
     } else if (n.t === 'link') {
       var l = U.fields.link(n.url);
-      l.textContent = n.title || n.url;
+      l.textContent = n.title || n.url; l.dir = 'auto';
       l.classList.add('linkline');
       w.appendChild(l);
     } else {
@@ -1800,7 +1879,7 @@
       U.data.read('/media/' + n.img + '.json').then(function (txt) {
         var m = null;
         try { m = JSON.parse(txt); } catch (e) { /* broken file */ }
-        if (!m || !m.data) { box.appendChild(el('span', 'File not found', 'dim')); return; }
+        if (!m || !m.data) { box.appendChild(el('span', n._storedTitle === undefined ? 'File not saved yet' : 'File not found', 'dim')); return; }
         if (/^image\//.test(m.mime)) {
           var im = document.createElement('img');
           im.src = m.data;
@@ -1811,13 +1890,20 @@
           a2.href = m.data;
           a2.download = m.name || 'file';
           a2.className = 'ulink';
-          a2.textContent = m.name || 'File';
+          a2.textContent = m.name || 'File'; a2.dir = 'auto';
+          if (U.cloudUI && U.cloudUI.fileName) U.cloudUI.fileName(a2, m.name || 'File');
           box.appendChild(a2);
         }
       });
     }
     w.addEventListener('keydown', function (e) {
-      if (e.key === 'Backspace' || e.key === 'Delete') { e.preventDefault(); me.removeLine(n.id); }
+      if (e.key !== 'Backspace' && e.key !== 'Delete') return;
+      e.preventDefault();
+      if (n._new) { me.removeLine(n.id); return; }
+      if (me.kids(n.id).length) {
+        me.keyboardDeleteNotice('This line has child pages. Use Select and Delete to review them.'); return;
+      }
+      me.removeKeyboardLine(n, { id: n.id, parent: n.parent, type: n.t, snapshot: U.tree.encode(n) });
     });
     return w;
   };
@@ -2109,9 +2195,14 @@
     var writing = { h: 'h', c: 'c', bl: 'ul', ol: 'ol' };
     if (!n._new && n._storedTitle !== undefined && (writing[it.id] || it.id === 'cb')) {
       var isCheckbox = it.id === 'cb', mode = writing[it.id];
-      var selected = isCheckbox ? (n.cb ? 0 : 1) : (n.t === mode ? '' : mode);
+      var seen = isCheckbox ? n.cb : n.t;
+      var selected = isCheckbox ? (seen ? 0 : 1) : (seen === mode ? '' : mode);
       this.applyImmediateChoice(n, {
         verb: (selected ? 'apply ' : 'remove ') + it.label,
+        styleGuard: function (current) {
+          var value = isCheckbox ? current.cb : current.t;
+          return value === seen || value === selected;
+        },
         change: function (current) {
           /* The menu edits one kind of styling, not a snapshot of both. */
           var type = isCheckbox ? current.t : selected, checkbox = isCheckbox ? selected : current.cb;
@@ -2166,24 +2257,54 @@
     if (!t) return;
     if (t.a && t.a.dur) { this.finishBlock(id, false); return; }   /* a line holds one record; delete its audio first */
     delete t._recError;   /* a fresh attempt (or Retry) clears the failure row */
+    var binding = { owner: me.recoveryOwner, session: me.recoverySession };
+    function stillHere() { return me.host.isConnected && me.nodes[id] === t && itemRecoveryCurrent(binding); }
     t._pendingBlock = true;
     this.draw();
     U.record.start(t, {
+      stillHere: stillHere,
+      prepare: async function () {
+        if (!stillHere()) return 'The recording location changed. Open the line again.';
+        var record = await U.store.get(U.tree.path(id));
+        var latest = record && !record.deleted && U.tree.parse(record).node;
+        if (!stillHere() || !t._new && (!latest || latest.deleted)) return 'This line is no longer available for recording.';
+        if (latest && latest.a && latest.a.dur || (await U.store.queueAll()).some(function (entry) { return entry.nid === id; })) {
+          return 'This line already has a recording or a waiting audio copy. Add a new line to keep both.';
+        }
+        if (!stillHere()) return 'The recording location changed. Open the line again.';
+      },
       redraw: function () { me.redrawRow(t.id); },
       done: function (a) {
         t.a = { dur: a.dur };
         me.markPlain(t);
-        var editedTitle = t.title !== t._storedTitle, isNew = t._new;
+        var editedTitle = t.title !== t._storedTitle, isNew = t._new, shownTitle = t.title;
+        var binding = { owner: me.recoveryOwner, session: me.recoverySession };
         clearTimeout(me.timers[id]); delete me.timers[id];
         me.finishBlock(id, true);
         var saved = me.save(t.id, isNew ? ['title', 'a', 'plain'] : ['a', 'plain']);
         if (!isNew && editedTitle) me.saveBlockChoice(t, null, true);
         if (me.host.isConnected) me.redrawRow(t.id);
         me.hideSavedHomeBlock(t);
-        return saved;
+        if (isNew || editedTitle) return saved;
+        /* Recording changes audio only. Bring the visible title forward after
+           saving, unless this tab has typed anything since the recording ended. */
+        return saved.then(async function (ok) {
+          function current() {
+            return me.host.isConnected && me.nodes[id] === t && itemRecoveryCurrent(binding) &&
+              t.title === shownTitle && t._storedTitle === shownTitle && !me.timers[id];
+          }
+          if (!ok || !current()) return;
+          var record;
+          try { record = await U.store.get(U.tree.path(id)); } catch (e) { return; }
+          if (!record || record.deleted || !current()) return;
+          var latest = U.tree.parse(record).node, ta = me.taOf(id);
+          if (!latest || latest.deleted || latest.title === shownTitle || ta && ta.value !== shownTitle) return;
+          t.title = t._storedTitle = latest.title;
+          if (ta) { ta.value = latest.title; ta.parentNode.setAttribute('data-v', latest.title + ' '); }
+        });
       },
-      fail: function () {
-        t._recError = true;   /* shown on the line with Retry; finishBlock keeps the line for it */
+      fail: function (reason) {
+        t._recError = reason || true;   /* shown on the line with Retry; finishBlock keeps the line for it */
         me.finishBlock(id, false);
         if (me.nodes[id] && me.host.isConnected) me.redrawRow(id);
       }   /* no microphone or recording failed: say so on the line, retryable in place */
@@ -2199,7 +2320,8 @@
 
   P.saveBlockChoice = function (n, block, recordingSaved) {
     var me = this, original = n._storedTitle, title = n.title, editTitle = title !== original;
-    var reviewed, target, savedTitle, styling, createdTag;
+    var reviewed, target, savedTitle, styling, styleRefused, createdTag, replacement, homeReview, titleOnly = false;
+    var binding = { owner: me.recoveryOwner, session: me.recoverySession };
     var immediate = block && block.verb;
     async function review() {
       var current = (await U.tree.load()).get(n.id), available = current && !current.deleted;
@@ -2220,7 +2342,8 @@
         if (!latest || latest.deleted) throw inlineStateError('This line is no longer available.', review);
         var conflict = reviewed !== undefined ? latest.title !== reviewed : editTitle && latest.title !== original && latest.title !== title;
         if (conflict) throw inlineStateError('The title changed in another tab. ' + (immediate ? 'Your choice was not applied.' : block ? 'The ' + block.label + ' was not added.' : 'Your title was not saved.'), review);
-        styling = immediate && block.change ? block.change(latest) : null;
+        styleRefused = immediate && block.styleGuard && !block.styleGuard(latest);
+        styling = immediate && block.change && !styleRefused ? block.change(latest) : null;
         var changes = Object.assign({}, styling);
         if (reviewed === undefined && editTitle && latest.title !== title) changes.title = title;
         if (Object.keys(changes).length) return changes;
@@ -2235,27 +2358,56 @@
         me.defs[createdTag.id] = createdTag;
         if (!me.defList.some(function (def) { return def.id === createdTag.id; })) me.defList.push(createdTag);
         me.tdata[n.id] = await U.tags.dataOf(n.id);
+      } else if (immediate && block.tag && !titleOnly) {
+        try { saved = await U.tags.tagOnLine(n.id, block.tag, checked, function () { checkItemRecoveryAccount(binding); }); }
+        catch (e) {
+          if (e.kind !== 'tag-choice-stale') throw e;
+          var tagReview = async function () {
+            var options = [{ label: editTitle ? 'Keep editing' : 'OK', value: 'cancel' }];
+            if (editTitle) options.push({ label: 'Save title only', value: 'title', primary: true });
+            var choice = await U.modal.ask('Tag not added', e.message + (editTitle ? ' The typed title was not saved.' : ''), options, 'cancel');
+            if (choice === 'title') { titleOnly = true; return 'retry'; }
+            if (editTitle && me.host.isConnected) me.focusLine(n.id);
+            return 'cancel';
+          };
+          tagReview.label = 'Review tag choice';
+          tagReview.auto = function () { return me.host.isConnected; };
+          throw inlineStateError(e.message, tagReview);
+        }
+        me.tdata[n.id] = await U.tags.dataOf(n.id);
       } else saved = await U.tree.change(n.id, checked);
       if (!saved) throw inlineStateError('This line is no longer available.', review);
       savedTitle = saved.title;
-      if (styling) Object.assign(n, { t:saved.t, cb:saved.cb, plain:saved.plain });
-      if (immediate && block.tag) {
-        await U.tags.tag(n.id, block.tag);
-        me.tdata[n.id] = await U.tags.dataOf(n.id);
-      }
+      if (styling || styleRefused) Object.assign(n, { t:saved.t, cb:saved.cb, plain:saved.plain });
       if (block && !immediate) {
         if (!target) target = me.newNode(n.parent, n.id, '', n._homeBlock ? { _homeBlock: true } : null);
         var patch = Object.assign({ title: '', parent: target.parent, order: target.order, tab: target.tab, plain: true }, block.fields);
-        if (block.media) await U.data.save(block.media.path, block.media.content);
-        if (target._new) await U.tree.createFromDraft(target.id, patch);
-        else await U.tree.patch(target.id, patch);
+        var home = target._new && (replacement || !patch.parent && typeof patch.tab === 'string' && patch.tab !== 'tasks');
+        if (target._new && replacement) { patch.parent = null; patch.tab = replacement.id === 'nd' ? '' : replacement.id; }
+        function check() { checkItemRecoveryAccount(binding); }
+        function verifyHome(record) { U.home.checkComposerTab(record, patch.tab, replacement ? replacement.name : undefined); }
+        try {
+          if (target._new) await U.tree.createFromDraft(target.id, patch, check, home && verifyHome, block.media, !!patch.parent);
+          else await U.tree.patch(target.id, patch, check);
+        } catch (e) {
+          if (e.kind !== 'home-composer-stale' && e.kind !== 'parent-composer-stale') throw e;
+          if (!homeReview) homeReview = reviewHomeDraft({ title: patch.title || 'New ' + block.label, img: patch.img, cloud: patch.cloud }, check, function (tab) { replacement = tab; }, e.kind === 'parent-composer-stale');
+          throw inlineStateError(e.message + ' The draft was not saved.', homeReview);
+        }
         Object.assign(target, patch);
         delete target._new;
       }
       if (n.title === title) n.title = n._storedTitle = savedTitle;
     }, n.id).then(async function (saved) {
       if (!saved || !me.host.isConnected) return;
-      if (immediate) { me.draw({ id:n.id, pos:n.title.length }); return; }
+      if (immediate) {
+        me.draw({ id:n.id, pos:n.title.length });
+        if (styleRefused) {
+          var note = el('p', 'The formatting changed in another tab. Your style change was not applied.', 'split-status');
+          note.setAttribute('role', 'alert'); me.host.prepend(note);
+        }
+        return;
+      }
       await me.hideSavedHomeBlock(n);
       if (target) await me.hideSavedHomeBlock(target);
       me.draw();
@@ -2285,11 +2437,10 @@
       if (converted && this.host.isConnected) this.draw();
       return;
     }
-    if (block.media) await U.data.save(block.media.path, block.media.content);
     var t = this.special_at(id, block.fields);
     this.finishBlock(id, true);
     this.markPlain(t);
-    this.save(t.id, ['title', 't', 'ref', 'img', 'cloud', 'parent', 'order', 'plain']);
+    this.save(t.id, ['title', 't', 'ref', 'img', 'cloud', 'parent', 'order', 'plain'], null, block.media);
     await this.hideSavedHomeBlock(n);
     if (n !== t) await this.hideSavedHomeBlock(t);
     this.draw();
@@ -2425,6 +2576,17 @@
     if (e.key === 'Backspace' && pos === 0 && end === 0) {
       if (n.t || n.cb) {
         e.preventDefault();
+        if (!n._new && n._storedTitle !== undefined) {
+          var seenStyle = n.t, seenCheckbox = n.cb;
+          this.applyImmediateChoice(n, {
+            verb: 'remove formatting',
+            styleGuard: function (current) {
+              return (current.t === seenStyle && current.cb === seenCheckbox) || (!current.t && !current.cb);
+            },
+            change: function (current) { return { t: '', cb: 0, plain: current.fl.length ? current.plain : false }; }
+          });
+          return;
+        }
         n.t = ''; n.cb = 0;
         /* same rule as the slash menu: with the style gone the line is normal text again, so the dot opens its page (unless it still carries fields) */
         if (!(n.fl || []).length) n.plain = false;
@@ -2432,10 +2594,11 @@
         this.draw({ id: id, pos: 0 });
         return;
       }
-      if (ta.value === '' && !this.kids(id).length && !(n.fl && n.fl.length) && !n.a) {
+      if (ta.value === '' && !this.kids(id).length && !this.tagsOf(id).length && !(n.fl && n.fl.length) && !n.a) {
         e.preventDefault();
         var prev = this.prevLine(id);
-        this.removeLine(id, prev);
+        if (n._new) this.removeLine(id, prev);
+        else this.removeKeyboardLine(n, { id: n.id, parent: n.parent, type: n.t, tab: n.tab || '', order: n.order, blank: true }, prev, ta);
       }
       return;
     }
@@ -2457,6 +2620,31 @@
   };
   P.prevLine = function (id) { var l = this.lineIds(), i = l.indexOf(id); return i > 0 ? l[i - 1] : null; };
   P.nextLine = function (id) { var l = this.lineIds(), i = l.indexOf(id); return i >= 0 && i + 1 < l.length ? l[i + 1] : null; };
+
+  P.keyboardDeleteNotice = function (message) {
+    var old = this.host.querySelector('.keyboard-delete-status'); if (old) old.remove();
+    var note = el('p', message, 'split-status keyboard-delete-status'); note.setAttribute('role', 'alert'); this.host.prepend(note);
+  };
+
+  P.removeKeyboardLine = function (n, expected, focusId, input) {
+    if (n._removingKey) return;
+    var me = this, binding = { owner: me.recoveryOwner, session: me.recoverySession };
+    function visible() { return me.host.isConnected && U.outline.current === me && itemRecoveryCurrent(binding); }
+    n._removingKey = true;
+    append(async function () {
+      try {
+        await U.data.softDeleteSelected([[expected]], function () {
+          return visible() && !failures.has(n.id) && (expected.blank ? n.title === '' : U.tree.encode(n) === expected.snapshot);
+        });
+        n.deleted = true;
+        if (me.sel === n.id) me.sel = null;
+        if (visible()) me.draw(focusId && document.activeElement === input ? { id: focusId } : null);
+      } catch (e) {
+        if (!visible()) return;
+        me.keyboardDeleteNotice(e.kind === 'trash-stale' ? 'The line changed in another tab. It was not deleted.' : 'The line could not be moved to the Bin.');
+      } finally { delete n._removingKey; }
+    });
+  };
 
   P.removeLine = function (id, focusId) {
     var me = this, n = this.nodes[id];
@@ -2548,20 +2736,58 @@
     if (pos == null) { var r = this.rowOf(id); if (r) r.classList.add('sel'); }
   };
 
+  P.saveCheckbox = function (n, before, style) {
+    if (n._new || n._storedTitle === undefined) return this.save(n.id, style ? ['cb', 'plain'] : ['cb']);
+    var me = this, desired = n.cb, binding = { owner: me.recoveryOwner, session: me.recoverySession };
+    var taskTags = !before && !style ? this.tagsOf(n.id).filter(function (d) { return d.task; }).map(function (d) { return d.id; }) : [];
+    if (taskTags.length) {
+      var current;
+      return this.bg(async function () {
+        current = await U.tags.setItemDone(n.id, taskTags, before, desired, function () { checkItemRecoveryAccount(binding); });
+      }, n.id).then(async function (saved) {
+        if (!saved || current || !me.host.isConnected || !itemRecoveryCurrent(binding)) return;
+        if (n.cb === desired) { n.cb = before; me.redrawRow(n.id); }
+        await U.modal.ask('Task status changed', 'This line or its task tag changed in another tab. The checkbox was not updated.',
+          [{ label: 'OK', value: true, primary: true }], true);
+        if (me.host.isConnected && itemRecoveryCurrent(binding)) U.refresh();
+      });
+    }
+    return this.bg(async function () {
+      var refused = false;
+      var current = await U.tree.change(n.id, function (latest) {
+        if (!itemRecoveryCurrent(binding) || latest.deleted || (latest.cb !== before && latest.cb !== desired)) { refused = true; return; }
+        if (latest.cb === desired) return;
+        var patch = { cb: desired };
+        if (style && desired) patch.plain = true;
+        else if (style && !latest.fl.length && !latest.t) patch.plain = false;
+        return patch;
+      });
+      if ((!refused && current) || !me.host.isConnected || !itemRecoveryCurrent(binding)) return;
+      if (n.cb === desired) {
+        if (!current || current.deleted) { n.deleted = true; me.draw(); }
+        else { n.cb = current.cb; n.plain = current.plain; me.redrawRow(n.id); }
+      }
+      var old = me.host.querySelector('.checkbox-status'); if (old) old.remove();
+      var note = el('p', 'The checkbox changed in another tab. Your change was not applied.', 'split-status checkbox-status');
+      note.setAttribute('role', 'alert'); me.host.prepend(note);
+    }, n.id);
+  };
+
   /* Action of the phone actions bar, on the selected line. */
   P.act = function (name) {
     var id = this.sel;
     if (!id || !this.nodes[id] || this.nodes[id].deleted) { this.pendingAct = name; U.outline.tool.setPending(name); return; }
     var n = this.nodes[id];
     if (name === 'chk') {
-      if (this.isTask(id)) n.cb = n.cb === 2 ? 1 : 2;
+      var before = n.cb, task = this.isTask(id);
+      if (task) n.cb = n.cb === 2 ? 1 : 2;
       else {
         n.cb = n.cb ? 0 : 1;
         /* same rule as the slash menu and Backspace: a checkbox line's dot opens no page; taking the checkbox off frees the dot, unless the line still carries fields */
         if (n.cb) this.markPlain(n);
         else if (!(n.fl || []).length) n.plain = false;
       }
-      Promise.resolve(this.save(id, ['cb', 'plain'])).then(function () { if (U.alerts) U.alerts.refresh(); });
+      Promise.resolve(this.saveCheckbox(n, before, !task)).then(function () { if (U.alerts) U.alerts.refresh(); });
       this.draw({ id: id });
     } else if (name === 'in') this.move(id, 'in');
     else if (name === 'out') this.move(id, 'out');
@@ -2733,11 +2959,32 @@
     function set(values, retryPending) {
       var d = me.tdata[n.id];
       if (!d || d.tags.indexOf(row.tag) < 0) return false;
-      var local = d.values[row.tag] || (d.values[row.tag] = {});
-      Object.keys(values).forEach(function (id) { local[id] = values[id]; });
-      var snapshot = structuredClone(values);
+      var local = d.values[row.tag] || (d.values[row.tag] = {}), previous = {};
+      var keys = Object.keys(values), snapshot = structuredClone(values);
+      keys.forEach(function (id) { previous[id] = local[id]; local[id] = values[id]; });
+      function field(data) { return data.tags.indexOf(row.tag) >= 0 ? data.values[row.tag] || {} : null; }
+      function describe(fields) {
+        var value = fields[row.def.id];
+        if (row.type === 'checkbox') return value ? 'Checked' : 'Unchecked';
+        if (row.type === 'options') {
+          var o = (row.def.options || []).find(function (option) { return option.id === value; });
+          return o ? o.label : value ? 'Selected option' : 'Not set';
+        }
+        if (row.type === 'node') {
+          var node = value && me.nodes[value];
+          return node ? node.title || 'Untitled page' : value ? 'Selected page' : 'Not set';
+        }
+        if (row.type === 'date') return (value || 'No date') + ' | Reminder: ' + (fields[U.fields.remKey(row.def)] === 'at' ? 'on' : 'off') + ' | Repeat: ' + (fields[U.fields.repKey(row.def)] || 'none');
+        if (value && typeof value === 'object') return value.name || 'Selected file';
+        return value == null ? '' : String(value);
+      }
+      var check = checkFieldChange({ owner: me.recoveryOwner, session: me.recoverySession }, async function () { return field(await U.tags.dataOf(n.id)); }, previous, snapshot, function (saved) {
+        if (saved) keys.forEach(function (id) { if (sameFieldValue(local[id], snapshot[id])) local[id] = saved[id]; });
+        else if (me.tdata[n.id] === d) { d.tags = d.tags.filter(function (id) { return id !== row.tag; }); delete d.values[row.tag]; }
+        if (me.host.isConnected) me.redrawRow(n.id);
+      }, describe);
       return saveTask(n.id, async function () {
-        await U.tags.setValues(n.id, row.tag, snapshot);
+        await U.tags.setValues(n.id, row.tag, snapshot, function (latest) { check(field(latest)); }, row.def);
         if (U.alerts) U.alerts.refresh();
       }, retryPending);
     }
@@ -2792,19 +3039,98 @@
     var err = new Error(message); err.kind = 'inline-field-state'; err.review = review; return err;
   }
 
-  P.saveInlineField = function (n, fid, type, edit) {
+  function sameFieldValue(a, b) {
+    return JSON.stringify(a == null ? null : a) === JSON.stringify(b == null ? null : b);
+  }
+  function checkFieldChange(binding, load, expected, pending, onCancel, describe) {
+    var keys = Object.keys(pending);
+    var now = function () { return itemRecoveryCurrent(binding); };
+    var approved = false;
+    function details(saved) {
+      var detail = document.createDocumentFragment();
+      if (!saved) detail.append('This field is no longer available.');
+      function line(label, value) {
+        if (detail.childNodes.length) detail.append('\n');
+        var row = U.el('span', label + ': ', 'review-title-line');
+        var text = U.el('bdi', value || '(empty)', 'review-title-value');
+        text.dir = 'auto'; row.appendChild(text); detail.appendChild(row);
+      }
+      if (saved) line('Saved value', describe(saved));
+      line('Your pending change', describe(pending));
+      return detail;
+    }
+    async function review() {
+      if (!now()) return 'cancel';
+      var saved = await load();
+      if (!now()) return 'cancel';
+      var choices = [{ label: saved ? 'Keep saved value' : 'Close without saving', value: 'cancel', primary: true }];
+      if (saved) choices.push({ label: 'Apply my change', value: 'replace' });
+      var allowed = function () { return now(); };
+      activeFieldReview = allowed;
+      try {
+        var choice = await U.modal.ask('Review field change', details(saved), choices, null, 'inline-field-review outline-field-review');
+        if (!now()) return 'cancel';
+        if (choice === 'replace') { expected = saved; approved = true; return 'retry'; }
+        if (choice === 'cancel') {
+          var current = await load();
+          if (now()) onCancel(current);
+          return 'cancel';
+        }
+      } finally { if (activeFieldReview === allowed) activeFieldReview = null; }
+    }
+    review.label = 'Review field change'; review.reconcilesOnCancel = true;
+    return function (current) {
+      if (!now()) throw inlineStateError('The account changed. Reopen the page before editing.', review);
+      if (!current) throw inlineStateError('This field is no longer available.', review);
+      if (!keys.every(function (k) { return sameFieldValue(current[k], expected[k]) || (!approved && sameFieldValue(current[k], pending[k])); })) {
+        throw inlineStateError('The saved field changed in another tab. Your change was not saved.', review);
+      }
+    };
+  }
+
+  async function saveReviewedName(binding, before, pending, load, write) {
+    var check = checkFieldChange(binding, async function () {
+      var current = await load();
+      return current == null ? null : { value: current };
+    }, { value: before }, { value: pending }, function () {}, function (x) { return x.value; });
+    // A choice is valid only against the very value shown in its review.
+    for (;;) {
+      try {
+        await write(function (value) { check(value == null ? null : { value: value }); });
+        return true;
+      } catch (e) {
+        if (!e || !e.review) throw e;
+        if (await e.review() !== 'retry') return false;
+      }
+    }
+  }
+
+  P.saveInlineField = function (n, fid, type, edit, previous) {
     if (n._new) return this.save(n.id, ['fl']);
+    var me = this;
+    function field(latest) {
+      return latest && !latest.deleted && latest.fl.find(function (f) { return f.id === fid && f.type === type; });
+    }
+    function display(f) { var k = Object.keys(edit)[0]; return f[k] == null ? '' : String(f[k]); }
+    var check = checkFieldChange({ owner: me.recoveryOwner, session: me.recoverySession }, async function () { return field((await U.tree.load()).get(n.id)); }, previous, edit, function (current) {
+      var local = field(n), k = Object.keys(edit)[0];
+      if (current && local && local[k] === edit[k]) local[k] = current[k];
+      if (!current && local) n.fl = n.fl.filter(function (f) { return f !== local; });
+      if (me.host.isConnected) me.redrawRow(n.id);
+    }, display);
     // Save only the edited property of the current field. A stale outline
     // must not replace other fields, or recreate a removed field or page.
     async function update() {
       var saved = await U.tree.change(n.id, function (latest) {
-        var found = !latest.deleted && latest.fl.some(function (f) { return f.id === fid && f.type === type; });
-        if (!found) throw inlineStateError('This field is no longer available.');
-        return { fl: latest.fl.map(function (f) { return f.id === fid && f.type === type ? Object.assign({}, f, edit) : f; }) };
+        var current = field(latest);
+        if (!current) throw inlineStateError('This field is no longer available.');
+        check(current);
+        return { fl: latest.fl.map(function (f) { return f === current ? Object.assign({}, f, edit) : f; }) };
       });
       if (!saved) throw inlineStateError('This field is no longer available.');
     }
     update.inlineField = fid;
+    update.preserveQueued = true;
     return this.bg(update, n.id);
   };
 
@@ -2824,8 +3150,11 @@
     fn.className = 'fn';
     fn.value = f.name;
     fn.placeholder = 'Name';
-    fn.setAttribute('aria-label', 'Field name');
-    fn.addEventListener('change', function () { f.name = fn.value.trim(); me.saveInlineField(n, fid, f.type, { name: f.name }); });
+    fn.setAttribute('aria-label', 'Field name'); fn.dir = 'auto';
+    fn.addEventListener('change', function () {
+      var before = f.name; f.name = fn.value.trim();
+      me.saveInlineField(n, fid, f.type, { name: f.name }, { name: before });
+    });
     /* The label hugs its text pixel-exact (measured by the shared mirror span, not guessed), so the
        bar sits one space after it. The row is detached while it is built, so the first measure runs after it lands. */
     var fitName = function () { if (filled) fn.style.width = measureFn(fn.value || '') + 4 + 'px'; };
@@ -2843,12 +3172,12 @@
       ta.rows = 1;
       ta.value = f.value == null ? '' : f.value;
       ta.placeholder = 'Empty';
-      ta.setAttribute('aria-label', 'Field value');
+      ta.setAttribute('aria-label', 'Field value'); ta.dir = 'auto';
       var grow = function () { ta.style.height = 'auto'; ta.style.height = ta.scrollHeight + 'px'; };
       ta.addEventListener('input', grow);
       ta.addEventListener('change', function () {
-        f.value = ta.value;
-        me.saveInlineField(n, fid, f.type, { value: f.value });
+        var before = f.value; f.value = ta.value;
+        me.saveInlineField(n, fid, f.type, { value: f.value }, { value: before });
         if ((f.value.trim() !== '') !== filled) me.redrawRow(n.id);
       });
       v.appendChild(ta);
@@ -2861,8 +3190,8 @@
       inp.placeholder = f.type === 'url' ? 'https://' : 'Empty';
       inp.setAttribute('aria-label', 'Field value');
       inp.addEventListener('change', function () {
-        f.value = f.type === 'number' && inp.value !== '' ? +inp.value : inp.value;
-        me.saveInlineField(n, fid, f.type, { value: f.value });
+        var before = f.value; f.value = f.type === 'number' && inp.value !== '' ? +inp.value : inp.value;
+        me.saveInlineField(n, fid, f.type, { value: f.value }, { value: before });
         var now = f.value != null && String(f.value).trim() !== '';
         if (f.type === 'date' || now !== filled) me.redrawRow(n.id);
       });
@@ -2989,7 +3318,7 @@
       dot.addEventListener('click', function () { addbar.blocks(dot); });
       var inp = el('input', null, 'abin');
       inp.type = 'text';
-      inp.placeholder = 'Add a line';
+      inp.placeholder = 'Add a line'; inp.dir = 'auto';
       inp.setAttribute('aria-label', 'Add a line at the end of this page');
       inp.autocomplete = 'off';
       inp.enterKeyHint = 'done';
@@ -3015,12 +3344,39 @@
     },
     last: function (o) { var k = o.kids(o.root); return k.length ? k[k.length - 1].id : null; },
     /* Enter: the typed text becomes the last line of the page. */
-    add: function () {
+    add: async function () {
       var o = addbar.cur(), v = addbar.inp.value;
-      if (!o || v.trim() === '') return;
+      if (!o || addbar.committing || v.trim() === '') return;
+      if (addbar.rejected && addbar.rejected.note) addbar.rejected.note.remove();
+      addbar.rejected = null;
       var n = o.newNode(o.root, addbar.last(o), v);
-      o.save(n.id, ['title']);
-      addbar.inp.value = '';
+      if (!o.root && o.opts && o.opts.tab != null && o.opts.tab !== 'tasks') {
+        var moved, binding = { owner: o.recoveryOwner, session: o.recoverySession };
+        addbar.committing = true; addbar.inp.readOnly = true;
+        try { await o.save(n.id, ['title'], function (message) { moved = message; }); }
+        finally { addbar.committing = false; addbar.inp.readOnly = false; }
+        if (addbar.inp.value === v && (!moved || !itemRecoveryCurrent(binding))) addbar.inp.value = '';
+        if (moved) {
+          if (itemRecoveryCurrent(binding) && o.host.isConnected && addbar.cur() === o) {
+            o.draw();
+            var note = el('div', null, 'home-composer-status');
+            var text = el('p', moved + ' Your text is still in the composer.');
+            text.setAttribute('role', 'alert'); note.appendChild(text);
+            var reopen = recoveryButton('Reload Home tabs', function () {
+              if (!itemRecoveryCurrent(binding)) { addbar.inp.value = ''; return; }
+              note.remove(); U.refresh();
+            });
+            note.appendChild(reopen);
+            addbar.rejected = { binding: binding, note: note, outline: o };
+            addbar.el.appendChild(note);
+          }
+          return;
+        }
+        if (!o.host.isConnected || addbar.cur() !== o) return;
+      } else {
+        o.save(n.id, ['title']);
+        addbar.inp.value = '';
+      }
       o.draw();
       var r = o.rowOf(n.id);
       if (r && r.scrollIntoView) r.scrollIntoView({ block: 'nearest' });
@@ -3028,7 +3384,7 @@
     /* The gray dot works like typing "/": the keyboard closes and the blocks menu opens for a new last line. */
     blocks: function (control) {
       var o = addbar.cur();
-      if (!o) return;
+      if (!o || addbar.committing || (addbar.rejected && addbar.rejected.note && addbar.rejected.note.isConnected)) return;
       var v = addbar.inp.value;
       addbar.inp.value = '';
       addbar.inp.blur();
@@ -3072,7 +3428,9 @@
     },
     sync: function () {
       if (!addbar.el) addbar.build();
-      var show = !!addbar.cur() && !(tool.on && tool.el && !tool.el.hidden);
+      var o = addbar.cur();
+      if (addbar.rejected && addbar.rejected.note && o !== addbar.rejected.outline) addbar.rejected.note.remove();
+      var show = !!o && !(tool.on && tool.el && !tool.el.hidden);
       addbar.el.hidden = !show;
       if (show) addbar.place();
     }
@@ -3091,6 +3449,7 @@
     saveTask: saveTask,
     saveDirectTitle: saveDirectTitle,
     recoveryContext: itemRecoveryContext,
+    saveReviewedName: saveReviewedName,
     saveCopyableItemField: saveCopyableItemField,
     keepItemCopyAfterQuota: keepItemCopyAfterQuota,
     checkRecoveryAccount: checkItemRecoveryAccount,
