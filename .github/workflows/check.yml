@@ -12,6 +12,8 @@ jobs:
           node-version: '22'
       - name: unit tests
         run: node --test build/*.test.mjs
+      - name: shipped HTML/CSS/manifest structure and size snapshot (C19)
+        run: node build/build-checks.mjs --sizes
       - name: files.json is current
         run: python3 build/release_manifest.py --check
       - name: every served file exists, is not empty and JS parses
