@@ -419,6 +419,7 @@
     if (choice) choice.classList.add('hts-chosen');
     // Keep the dial painted while the outgoing view is still mounted. The router
     // swaps the content before calling back, so the fade can only reveal the new view.
+    var origin = route === 'graph' && /^#\/(?:p|h|t)\/[\w-]+$/.test(location.hash) ? location.hash.slice(2) : null;
     U.go(route, function () {
       if (token !== pendingReveal) return;
       if (matchMedia('(prefers-reduced-motion: reduce)').matches) { finishDial(); return; }
@@ -426,7 +427,7 @@
       dial.classList.add('hts-reveal');
       startMarker.classList.add('hts-reveal');
       fadeTimer = setTimeout(finishDial, 140);
-    });
+    }, { graphOrigin: origin });
   }
   function finishDial() {
     pendingReveal = null;

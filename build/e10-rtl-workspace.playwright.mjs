@@ -41,7 +41,7 @@ try{
  await check('LTR-first mixed Outline title',p.locator('.oitem[data-id="e10-latin"]').getByRole('textbox',{name:'Line',exact:true}),tx.latin,'ltr');await shot('outline');
  await go('#/p/e10-child');await check('Item title',p.getByRole('textbox',{name:'Page title',exact:true}),tx.child);
  await check('Item tagged value',p.getByRole('textbox',{name:tx.field,exact:true}).first(),tx.value);await shot('item');
- await go('#/tags');await check('Tags index',p.locator('.tag-grid .hname').filter({hasText:tx.tag}),tx.tag);await shot('tags');
+ await go('#/tags');await check('Tags index',p.locator('.tag-list .hname').filter({hasText:tx.tag}),tx.tag);await shot('tags');
  await go('#/t/e10-tag');await check('Tag detail title',p.locator('.tname'),tx.tag);
  await check('Tag list row',p.locator('.irow .ititle').filter({hasText:tx.child}),tx.child);
  await p.getByRole('button',{name:'Expand',exact:true}).click();
