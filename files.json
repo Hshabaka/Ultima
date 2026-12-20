@@ -1,5 +1,5 @@
 {
- "v": "e1ad8715b5",
+ "v": "9412341b5d",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -84,7 +84,7 @@
   "js/modal.js": "40c280a03ab71d821b87e1964dcad06d8ca53d31149c2d6f21b788cab6d3df07",
   "js/onedrive-auth.js": "b00202b9d11b47dece7a7219f3815c15e6f9bfe0ada9fff5a1acfbfdfdb88cea",
   "js/onedrive.js": "0735823bc4f1f4e252951dae383fefd1344e80ee25d0287f115d0bd261cb9348",
-  "js/outline-editor.js": "31c6b0b31335d702cebbc1f3d9d7e2f74368010cca028f38d3f3ef1e2d5c29ee",
+  "js/outline-editor.js": "69a9162ab86594a0bb5a2c0a21d328c53c1274cb6c33e94f6dc92dda90820e33",
   "js/pathbar.js": "7d41f8cf9e9e4cca73daca91d5da75cdd76abb519260dc7ad5a86133029fa98b",
   "js/pwa.js": "b408b3091c7a44be7deb2029f13bc228a14f978a7bbe7ca1023467948b597360",
   "js/record.js": "c4b652e5fa5b5d8968898c82e5ffffe73d3a2187a115d697ba3b26416fbed78a",
@@ -92,8 +92,8 @@
   "js/remotes.js": "fafa1c08f2a28600ab6450577e6f56c679b75062e947d93553a323ec34d7a08f",
   "js/search.js": "61f088722e165c41401a663c96bf604d2e556fe874de2f83af39e5321fb28c82",
   "js/select.js": "e04b721c491bb612b6853aaa69bf7e3b7d4d8a978eede4201832f4ecfc1b0456",
-  "js/store.js": "6b58efb52acb8ba5d286c22542033d11cd5694f40794125fceb41c5d12b1e8c8",
-  "js/sync.js": "5a99438f0c5b33806e3124eca2bef8b5e453ee5fa57abce59a9dc086ce62d40f",
+  "js/store.js": "959f4a97484f003c5b92cd83f25067cfc00d2a81e1d6ee1eb6152355961cd7b9",
+  "js/sync.js": "63395ae1720aa5854e7e98d542b4ddeb2fd2aeb13ef0618531c260a0447f5dc8",
   "js/tagpage.js": "adbb705d77bdae61b983c5c878c8d4d2970ee9e1a50354d18d784da8d534f095",
   "js/tags.js": "f90d05d4485772855c2334e0bff4afeffcdf158bef5bf5b312d82fa5a33dd546",
   "js/tagslist.js": "6c87ee9cce14f9b13503f4b69ff90d2f1f415025c0b82dcf523813d49a862a95",
