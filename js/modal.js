@@ -138,7 +138,9 @@
     box.textContent = '';
     var card = el('div', null, 'card'), top = el('div', null, 'top');
     card.tabIndex = -1;
-    top.appendChild(el('h2', title));
+    var heading = el('h2', title);
+    if (opts && opts.userTitle) heading.dir = 'auto';
+    top.appendChild(heading);
     var x = el('button', '\u00d7', 'x');
     x.type = 'button';
     x.setAttribute('aria-label', 'Close ' + title.toLowerCase());
@@ -182,7 +184,12 @@
     var current = choices.find(function (o) { return o.id === value; });
     var text = current ? current.label : '';
     trigger.setAttribute('aria-label', text ? title + ': ' + text : title);
-    trigger.appendChild(el('span', text, 'pkt'));
+    function caption(text) {
+      var label = el('span', text, 'pkt');
+      if (opts && opts.userLabels) label.dir = 'auto';
+      return label;
+    }
+    trigger.appendChild(caption(text));
     trigger.appendChild(U.fields.svg('chevd', 'fpkicon'));
     trigger.addEventListener('click', function () {
       var list = el('div', null, 'picklist fpklist' + (opts && opts.columns ? ' fpkcolumns' : '')), active;
@@ -194,7 +201,7 @@
           bd.appendChild(U.cloudUI.icon(o.id));
           row.appendChild(bd);
         }
-        row.appendChild(el('span', o.label, 'pkt'));
+        row.appendChild(caption(o.label));
         if (o === current) {
           row.setAttribute('aria-current', 'true');
           row.appendChild(U.fields.svg('check', 'fpkicon'));
@@ -206,7 +213,7 @@
         });
         list.appendChild(row);
       });
-      open(title, list, { cls: 'pick', onClose: function () {
+      open(title, list, { cls: 'pick', userTitle: opts && opts.userLabels, onClose: function () {
         trigger.setAttribute('aria-expanded', 'false');
         if (trigger.isConnected) trigger.focus({ preventScroll: true });
       } });
