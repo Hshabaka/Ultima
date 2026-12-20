@@ -45,6 +45,8 @@
           filename.textContent = 'File not found'; return;
         }
         var download = el('a', m.name || 'Download file', 'pfilename');
+        download.dir = 'auto';
+        if (U.cloudUI && U.cloudUI.fileName) U.cloudUI.fileName(download, m.name || 'Download file');
         download.href = m.data;
         download.download = m.name || 'file';
         download.title = 'Download ' + (m.name || 'file');
@@ -99,7 +101,9 @@
       var ico = el('span', null, 'pcl-ico');
       ico.appendChild(U.cloudUI.icon(provider));
       w.appendChild(ico);
-      w.appendChild(el('span', item.name, 'pfilename'));
+      var label = el('span', item.name, 'pfilename'); label.dir = 'auto';
+      if (U.cloudUI.fileName) U.cloudUI.fileName(label, item.name);
+      w.appendChild(label);
       var remove = el('button', 'Remove', 'pfilebtn');
       remove.type = 'button';
       remove.setAttribute('aria-label', 'Remove ' + item.name + ' from ' + (f.name || U.cloudUI.names[provider]));
@@ -246,7 +250,8 @@
       ctl = el('button', null, 'vctl nodelink');
       ctl.type = 'button';
       ctl.appendChild(icon('node', 'ic'));
-      ctl.appendChild(el('span', v ? '' : 'Choose page', 'nlt'));
+      var referenceLabel = el('span', v ? '' : 'Choose page', 'nlt'); referenceLabel.dir = 'auto';
+      ctl.appendChild(referenceLabel);
       if (v) {
         U.tree.load().then(function (t) {
           var n = t.get(v);
@@ -390,7 +395,8 @@
     title.dir = 'auto';
     var grow = el('div', null, 'agrow titlegrow');
     grow.setAttribute('data-v', node.title + ' ');
-    if (defs.some(function (d) { return d.task; })) {
+    var taskTags = defs.filter(function (d) { return d.task; }).map(function (d) { return d.id; });
+    if (taskTags.length) {
       /* a Task page: the checkbox sits in front of the title */
       var cbx = el('button', null, 'cbx' + (node.cb === 2 ? ' on' : ''));
       cbx.type = 'button';
@@ -398,9 +404,20 @@
       cbx.setAttribute('aria-checked', node.cb === 2 ? 'true' : 'false');
       cbx.setAttribute('aria-label', 'Done');
       cbx.appendChild(icon('check'));
-      cbx.addEventListener('click', function () {
-        node.cb = node.cb === 2 ? 1 : 2;
-        patchPage({ cb: node.cb }).then(function (ok) { if (ok) { if (U.alerts) U.alerts.refresh(); redraw(); } });
+      cbx.addEventListener('click', async function () {
+        var before = node.cb, desired = before === 2 ? 1 : 2, current;
+        cbx.disabled = true;
+        var saved = await lane(async function () {
+          current = await U.tags.setItemDone(node.id, taskTags, before, desired, function () { U.outline.checkRecoveryAccount(recoveryContext); });
+        });
+        if (!cbx.isConnected) return;
+        cbx.disabled = false;
+        if (!saved) return;
+        if (!current) {
+          await U.modal.ask('Task status changed', 'This item or its task tag changed in another tab. The checkbox was not updated.',
+            [{ label: 'OK', value: true, primary: true }], true);
+        } else if (U.alerts) U.alerts.refresh();
+        if (cbx.isConnected) redraw();
       });
       trow.appendChild(cbx);
     }
@@ -452,25 +469,32 @@
     del.setAttribute('aria-label', 'Delete page');
     del.appendChild(icon('trash'));
     del.addEventListener('click', async function () {
-      var n = await U.tree.count(node.id);
-      if (n > U.tree.removeLimit) {
-        await U.modal.ask('Delete page', U.tree.removeLimitMessage(),
-          [{ label: 'OK', value: 'ok', primary: true }], 'ok');
-        return;
+      var sameSession = U.data.replaceSession();
+      function stillHere() { return del.isConnected && sameSession(); }
+      async function notice(message) {
+        if (stillHere()) await U.modal.ask('Delete page', message, [{ label: 'OK', value: 'ok', primary: true }], 'ok');
       }
-      var answer = await U.modal.ask('Delete page',
-        n > 1 ? 'This page and ' + (n - 1) + ' under it will be deleted.' : 'This page will be deleted.',
-        [{ label: 'Cancel', value: 'cancel', primary: true }, { label: 'Delete', value: 'del' }], 'cancel');
-      if (answer !== 'del') return;
       try {
-        await U.tree.remove(node.id);          /* this explicit confirmation is not replayed in a background queue */
+        if (!await U.outline.flushAndCheck()) { await notice('Save pending edits and open Delete again. Nothing moved to the Bin.'); return; }
+        var review = await U.tree.reviewDeleteGroup(node.id);
+        if (!stillHere()) return;
+        if (!review) { await notice('This page is no longer available. Nothing moved to the Bin.'); return; }
+        var details = document.createDocumentFragment(), kids = review.entries.length - 1;
+        details.append(document.createTextNode('Delete '), el('bdi', review.root.title || 'Untitled'),
+          document.createTextNode(kids ? ' and ' + kids + ' under it?' : '?'));
+        var answer = await U.modal.ask('Delete page', details,
+          [{ label: 'Cancel', value: 'cancel', primary: true }, { label: 'Delete', value: 'del' }], 'cancel');
+        if (answer !== 'del' || !stillHere()) return;
+        await U.data.softDeleteSelected([review.entries], stillHere);
+        if (!stillHere()) return;
+        U.go(review.root.parent ? 'p/' + review.root.parent : 'home');
+        if (U.bin && U.bin.undoToast) U.bin.undoToast(review.root.id, review.root.title || '');
       } catch (e) {
-        await U.modal.ask('Delete page', e.kind === 'soft-delete-limit' ? e.message : 'The page could not be moved to the Recycle Bin. Try again.',
-          [{ label: 'OK', value: 'ok', primary: true }], 'ok');
-        return;
+        await notice(e.kind === 'soft-delete-limit' || e.kind === 'format' ? e.message :
+          e.kind === 'trash-stale' ? 'This page or its child lines changed. Open Delete to review them again. Nothing moved to the Bin.' :
+          'The page could not be moved to the Recycle Bin. Try again.');
+        if (stillHere() && e.kind === 'trash-stale') redraw();
       }
-      U.go(node.parent ? 'p/' + node.parent : 'home');
-      if (U.bin && U.bin.undoToast) U.bin.undoToast(node.id, node.title || '');
     });
     trow.appendChild(del);
     tin.appendChild(trow);
@@ -485,9 +509,22 @@
       var x = el('button', '\u00d7', 'cx');
       x.type = 'button';
       x.setAttribute('aria-label', 'Remove tag from item');
-      x.addEventListener('click', function (e) { e.stopPropagation(); lane(function () { return U.tags.untag(node.id, d.id); }).then(function (ok) { if (ok) redraw(); }); });
+      x.addEventListener('click', async function (e) {
+        e.stopPropagation(); x.disabled = true;
+        var shown = structuredClone(data.values[d.id] || {}), result;
+        var saved = await lane(async function () {
+          result = await U.tags.untag(node.id, d.id, shown, function () { U.outline.checkRecoveryAccount(recoveryContext); });
+        });
+        if (!x.isConnected) return;
+        x.disabled = false;
+        if (!saved) return;
+        if (!result) await U.modal.ask('Tag changed', 'This item or its tagged values changed in another tab. The tag was not removed.',
+          [{ label: 'OK', value: true, primary: true }], true);
+        if (x.isConnected) redraw();
+      });
       c.appendChild(el('span', 'Remove tag from item', 'tip')); c.appendChild(x);
-      var nm = el('button', '# ' + d.name, 'cname');
+      var nm = el('button', null, 'cname');
+      nm.append(document.createTextNode('# '), el('bdi', d.name));
       nm.type = 'button';
       nm.addEventListener('click', function (e) { e.stopPropagation(); U.go('t/' + d.id); });
       c.appendChild(nm);
@@ -508,8 +545,17 @@
           var b = el('button', null, 'ubtn tagpick');
           b.type = 'button';
           b.appendChild(U.fields.dot(d.color, 'dotsvg'));
-          b.appendChild(el('span', d.name));
-          b.addEventListener('click', function () { U.modal.close(); lane(function () { return U.tags.tag(node.id, d.id); }).then(function (ok) { if (ok) redraw(); }); });
+          b.appendChild(el('bdi', d.name));
+          b.addEventListener('click', async function () {
+            U.modal.close();
+            var refused, saved = await lane(async function () {
+              try { await U.tags.tag(node.id, d.id, function () { U.outline.checkRecoveryAccount(recoveryContext); }); }
+              catch (e) { if (e.kind !== 'tag-choice-stale') throw e; refused = e.message; }
+            });
+            if (!saved || !at.isConnected) return;
+            if (refused) await U.modal.ask('Tag not added', refused, [{ label: 'OK', value: true, primary: true }], true);
+            if (at.isConnected) redraw();
+          });
           body.appendChild(b);
         });
         U.modal.open('Add tag', body);
@@ -525,7 +571,7 @@
 
     /* Every field of every tag: filled or empty */
     defs.forEach(function (d) {
-      var vals = data.values[d.id] || {};
+      var vals = data.values[d.id] || (data.values[d.id] = {});
       var cx = { pageFields: true, done: U.fields.isDone(d, vals, node), hasDate: d.fields.some(function (g) { return g.type === 'date'; }), vals: vals };
       d.fields.forEach(function (f) {
         var fieldKey = JSON.stringify(['item-field', node.id, d.id, f.id]);
@@ -533,7 +579,29 @@
         var dateCommitted = f.type === 'date' ? [vals[f.id], vals[U.fields.remKey(f)], vals[U.fields.repKey(f)]] : null;
         function saveTag(val) {
           var snapshot = structuredClone(val);
-          if (['text', 'url', 'number', 'checkbox', 'options'].indexOf(f.type) < 0) return lane(function () { return U.tags.setValue(node.id, d.id, f.id, snapshot); });
+          if (['text', 'url', 'number', 'checkbox', 'options'].indexOf(f.type) < 0) {
+            var refused = false;
+            function comparable(value) { return JSON.stringify(value == null || value === '' ? null : value); }
+            return U.outline.saveTask(fieldKey, async function () {
+              await U.tags.setValue(node.id, d.id, f.id, snapshot, function (latest) {
+                U.outline.checkRecoveryAccount(recoveryContext);
+                var current = latest.values[d.id] && latest.values[d.id][f.id];
+                if (latest.tags.indexOf(d.id) < 0 || (comparable(current) !== comparable(vals[f.id]) && comparable(current) !== comparable(snapshot))) {
+                  refused = true; return false;
+                }
+                if (comparable(current) === comparable(snapshot)) return false;
+              }, f);
+            }).then(async function (saved) {
+              if (!saved) return false;
+              if (!refused) { vals[f.id] = snapshot; return true; }
+              if (ctl && ctl.isConnected) {
+                await U.modal.ask('Field changed', 'The saved file or reference changed in another tab. Your change was not saved.',
+                  [{ label: 'OK', value: true, primary: true }], true);
+                if (ctl.isConnected) redraw();
+              }
+              return false;
+            });
+          }
           var pending = scalarText(val, f.type), display;
           if (f.type === 'options') {
             var option = (f.options || []).find(function (o) { return o.id === pending; });
@@ -543,8 +611,8 @@
             await U.tags.setValue(node.id, d.id, f.id, snapshot, function (latest) {
               check();
               compareItemText(latest.values[d.id] && latest.values[d.id][f.id], before, pending, f.type);
-            });
-            savedText = pending;
+            }, f);
+            savedText = pending; vals[f.id] = snapshot;
           }, display);
         }
         var fieldContext = Object.assign({}, cx, { attachFile: function (media) {
@@ -563,8 +631,8 @@
               compareItemText(current[f.id], expected[0] == null ? '' : String(expected[0]), value == null ? '' : String(value));
               compareItemText(current[U.fields.remKey(f)], expected[1] || '', reminder || '');
               compareItemText(current[U.fields.repKey(f)], expected[2] || '', repeat || '');
-            });
-            dateCommitted = [value, reminder, repeat];
+            }, f);
+            dateCommitted = [value, reminder, repeat]; Object.assign(vals, patch);
           });
         } });
         var ctl = editor(f, vals[f.id], node.id, saveTag, redraw, fieldContext);

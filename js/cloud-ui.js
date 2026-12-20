@@ -25,7 +25,19 @@
   function ibtn(label, icon) {
     var b = button('', 'cl-ibtn'); b.title = label; b.setAttribute('aria-label', label); b.appendChild(icons[icon] ? branded(icon) : U.fields.svg(icon, 'ic cl-icon')); return b;
   }
-  function words(label, sub) { var w = el('span', null, 'cl-words'); w.appendChild(el('span', label, 'cl-label')); if (sub) w.appendChild(el('span', sub, 'cl-detail')); return w; }
+  function fileName(label, name) {
+    label.dir = 'auto';
+    var ext = /\.[A-Za-z0-9]{1,12}$/.exec(name);
+    if (!ext || !ext.index) { label.textContent = name; return; }
+    var suffix = el('bdi', ext[0]); suffix.dir = 'ltr';
+    var base = name.slice(0, ext.index), tail = /(\([A-Za-z][A-Za-z0-9 _+-]*\)|[A-Za-z0-9][A-Za-z0-9_+-]*)$/.exec(base);
+    if (tail && /[\u0590-\u08ff]/.test(base.slice(0, tail.index))) {
+      /* Keep a final Latin word and the extension together inside an RTL filename. */
+      var latin = el('span', tail[0]); latin.dir = 'ltr';
+      latin.appendChild(suffix); label.textContent = base.slice(0, tail.index); label.appendChild(latin);
+    } else { label.textContent = base; label.appendChild(suffix); }
+  }
+  function words(label, sub) { var w = el('span', null, 'cl-words'), title = el('span', label, 'cl-label'); title.dir = 'auto'; w.appendChild(title); if (sub) w.appendChild(el('span', sub, 'cl-detail')); return w; }
   function option(label, sub, icon, fn, danger) {
     var b = button('', 'cl-action' + (danger ? ' cl-danger' : ''));
     b.appendChild(icons[icon] ? branded(icon) : U.fields.svg(icon, 'ic cl-icon'));
@@ -64,12 +76,25 @@
   async function remember(item, place) {
     await U.data.change(await linkPath(item), function (text) { return savedLinkText(text, item, place); });
   }
-  async function forget(item) {
-    try { await U.data.remove(await linkPath(item)); } catch (e) { /* no saved link */ }
+  async function forgetReviewed(row, check) {
+    if (row.path !== await linkPath(row.item)) return false;
+    var removed = false;
+    await U.data.change(row.path, function (text, record) {
+      check();
+      if (!record || record.v !== row.version || text !== row.text || record.conflict && Object.keys(record.conflict).length) return;
+      removed = true;
+      return null;
+    });
+    return removed;
   }
   async function saved(provider) {
     var records = await U.data.list(SAVED + provider + '-'), rows = [];
-    records.forEach(function (r) { try { var j = JSON.parse(r.content), v = valid(j.item); if (v && v.provider === provider) rows.push({ item: v, place: String(j.place || 'Home') }); } catch (e) { /* invalid record */ } });
+    records.forEach(function (r) {
+      try {
+        var j = JSON.parse(r.content), v = valid(j.item);
+        if (v && v.provider === provider) rows.push({ item: v, place: String(j.place || 'Home'), path: r.path, version: r.v, text: r.content });
+      } catch (e) { /* invalid record */ }
+    });
     return rows;
   }
   function account(provider) {
@@ -413,21 +438,40 @@
   }
   function choose(provider) {
     return new Promise(function (resolve) {
-      var flow = 0, done = false;
+      var flow = 0, done = false, sameSession = U.data.replaceSession();
+      function accountCurrent() {
+        if (U.session.changing || !sameSession()) {
+          var error = new Error('The cloud account changed. Open the file picker again.'); error.kind = 'picker-account'; throw error;
+        }
+      }
       function finish(item) { if (done) return; done = true; resolve(item || null); }
       function screen(title, body, onCancel, extra) { var f = ++flow; heading(title, provider, body, function () { if (flow === f) { if (onCancel) onCancel(); finish(); } }, extra); }
       function picked(item) { if (done) return; finish(item); ++flow; U.modal.close(); }
       function startUpload(file) {
         if (done || !file) return;
+        try { accountCurrent(); }
+        catch (e) { ++flow; U.modal.close(); finish(); warn('Upload not started', e.message); return; }
         var body = el('div'), meter = el('progress', null, 'cl-meter'), ctl = new AbortController();
         meter.max = 100; meter.value = 0; meter.setAttribute('aria-label', 'Upload progress');
-        body.appendChild(el('p', file.name, 'cl-current')); body.appendChild(meter);
+        var filename = el('p', null, 'cl-current'); fileName(filename, file.name);
+        body.appendChild(filename); body.appendChild(meter);
         var cancel = button('Cancel upload', 'ubtn'); cancel.onclick = function () { U.modal.close(); }; body.appendChild(cancel);
         screen('Uploading to ' + names[provider], body, function () { ctl.abort(); });
-        U.cloudFiles.upload(provider, file, function (n, total) { meter.value = total ? 100 * n / total : 100; }, ctl.signal)
-          .then(picked).catch(function (e) {
+        U.cloudFiles.upload(provider, file, function (n, total) { meter.value = total ? 100 * n / total : 100; }, ctl.signal, accountCurrent)
+          .then(function (item) {
             if (done) return;
-            ++flow; U.modal.close(); finish(); warn('Upload did not finish', reason(e, 'The file was not linked. Check the app folder before trying again.'));
+            try { accountCurrent(); }
+            catch (e) {
+              ++flow; U.modal.close(); finish();
+              warn('Uploaded file not linked', 'The cloud account changed. The file was uploaded to the original account, but it was not linked here.'); return;
+            }
+            picked(item);
+          }).catch(function (e) {
+            if (done) return;
+            ++flow; U.modal.close(); finish();
+            warn('Upload did not finish', e && e.kind === 'picker-account' ?
+              'The cloud account changed. The file was not linked. Check the app folder in the original account before trying again.' :
+              reason(e, 'The file was not linked. Check the app folder before trying again.'));
           });
       }
       /* The provider window: the app's cloud folder and the saved links, with Upload file beside the close X. */
@@ -451,22 +495,41 @@
             if (!rows.length) list.appendChild(el('p', showSaved ? 'No saved links.' : 'No files in the Ultima Cloud files folder.', 'cl-current'));
             rows.forEach(function (r) {
               var link = option(r.item.name, showSaved ? 'Last linked in ' + r.place : 'Link file', provider, function () {
-                if (!showSaved) { picked(r.item); return; }
+                function check() {
+                  accountCurrent();
+                  if (done || id !== serialId) throw new Error('The file picker was closed.');
+                }
+                if (!showSaved) {
+                  try { check(); picked(r.item); }
+                  catch (e) { list.replaceChildren(el('p', reason(e, 'Could not link this file.'), 'cl-error')); }
+                  return;
+                }
                 link.disabled = true;
-                U.cloudFiles.metadata(r.item).then(picked).catch(async function (e) {
-                  link.disabled = false; if (done || id !== serialId) return;
-                  var old = list.querySelector('.cl-error'); if (old) old.remove();   /* one notice at a time */
-                  if (e && e.kind === 'notfound') {
-                    /* the file is gone for good: the saved link goes with it */
-                    await forget(r.item);
-                    link.remove();
-                    if (!list.querySelector('.cl-action')) list.appendChild(el('p', 'No saved links.', 'cl-current'));
-                    list.appendChild(el('p', 'Cloud file not found. The saved link was removed.', 'cl-error'));
-                  } else {
-                    list.appendChild(el('p', reason(e, 'Could not link this file.'), 'cl-error'));
-                  }
-                });
+                (async function () {
+                  try {
+                    check(); var item = await U.cloudFiles.metadata(r.item, check); check(); picked(item);
+                  } catch (e) {
+                    if (done || id !== serialId) return;
+                    var old = list.querySelector('.cl-error'); if (old) old.remove();
+                    if (e && e.kind === 'notfound') {
+                      var removed;
+                      try { removed = await forgetReviewed(r, check); }
+                      catch (err) { if (!done && id === serialId) list.appendChild(el('p', reason(err, 'Could not update the saved link. It was kept.'), 'cl-error')); return; }
+                      if (done || id !== serialId) return;
+                      if (removed) {
+                        link.remove();
+                        if (!list.querySelector('.cl-action')) list.appendChild(el('p', 'No saved links.', 'cl-current'));
+                      }
+                      list.appendChild(el('p', removed ? 'Cloud file not found. The saved link was removed.' : 'Cloud file not found. The saved link changed and was kept. Reopen Saved links to review it.', 'cl-error'));
+                    } else list.appendChild(el('p', reason(e, 'Could not link this file.'), 'cl-error'));
+                  } finally { link.disabled = false; }
+                })();
               });
+              fileName(link.querySelector('.cl-label'), r.item.name);
+              if (showSaved) {
+                var place = link.querySelector('.cl-detail');
+                place.replaceChildren('Last linked in ', el('bdi', r.place));
+              }
               link.appendChild(el('span', 'Link', 'cl-link-hint'));
               link.setAttribute('aria-label', r.item.name + ' ' + (showSaved ? 'Last linked in ' + r.place : 'Link file'));
               list.appendChild(link);
@@ -483,12 +546,15 @@
     });
   }
   /* After a rename every stored copy of the reference (lines, tag fields, the saved link, this device's download) follows the new name and version. */
-  async function relink(oldItem, newItem) {
-    var jobs = [], t = await U.tree.load();
+  async function relink(oldItem, newItem, check) {
+    check();
+    var jobs = [], t = await U.tree.load(), rows = await U.data.list('/tagdata/');
+    check();
     Object.keys(t.nodes).forEach(function (id) {
       if (!same(t.nodes[id].cloud, oldItem)) return;
       jobs.push(U.tree.change(id, function (n) {
-        if (same(n.cloud, oldItem)) return { cloud: newItem, title: n.title === oldItem.name ? newItem.name : n.title };
+        check();
+        if (same(n.cloud, oldItem)) return { cloud: newItem, title: n.title === n.cloud.name ? newItem.name : n.title };
       }));
     });
     function replaceLinks(j, apply) {
@@ -501,11 +567,11 @@
       return hit;
     }
     function parse(text) { try { return JSON.parse(text); } catch (e) { return null; } }
-    var rows = await U.data.list('/tagdata/');
     rows.forEach(function (r) {
       var snapshot = parse(r.content);
       if (!snapshot || !replaceLinks(snapshot, false)) return;
       jobs.push(U.data.change(r.path, function (text) {
+        check();
         var current = parse(text);
         if (current && replaceLinks(current, true)) return U.format.encode(current);
       }));
@@ -515,6 +581,7 @@
     var settled = await Promise.allSettled(jobs);
     var refused = settled.filter(function (x) { return x.status === 'rejected'; });
     await U.data.change(await linkPath(oldItem), function (text) {
+      check();
       var current = parse(text);
       if (current && same(current.item, oldItem)) { current.item = newItem; return U.format.encode(current); }
     }).catch(function (e) { refused.push({ status: 'rejected', reason: e }); });
@@ -525,7 +592,7 @@
        Differing copies are preserved by migrateDownload and reported to the
        dialog either way, so a refusal never hides them. */
     var localError = null, preserved = [];
-    try { preserved = await migrateDownload(oldItem, newItem); } catch (e) { localError = e; }
+    try { preserved = await migrateDownload(oldItem, newItem, check); } catch (e) { localError = e; }
     var failure = refused.length ? refused[0].reason : localError;
     if (failure) { failure.preservedCopies = preserved; throw failure; }
     return preserved;
@@ -541,7 +608,8 @@
      runs before the refusal is reported and never deletes a differing copy.
      Retry is idempotent: the canonical copy is rewritten in place, proven
      duplicates stay gone, differing copies stay preserved. */
-  async function migrateDownload(oldItem, newItem) {
+  async function migrateDownload(oldItem, newItem, check) {
+    check();
     var who = account(oldItem.provider);
     if (!who || !('caches' in window) || !(await caches.has(CACHE))) return [];
     return serial(async function () {
@@ -579,6 +647,7 @@
          old bytes with the new cloud version made the normal opener serve
          them as current. The opener refreshes a stale copy instead. */
       var keptItem = { provider: newItem.provider, id: newItem.id, name: newItem.name, rev: kept.held.rev, size: keptBlob.size };
+      check();
       await c.put(target, new Response(keptBlob, { headers: { 'X-Ultima-File': encodeURIComponent(JSON.stringify(keptItem)), 'Content-Type': kept.response.headers.get('Content-Type') || 'application/octet-stream' } }));
       var preserved = [];
       preserved.kept = keptItem;
@@ -588,11 +657,11 @@
           /* The kept copy moved to the canonical key: its original key now
              holds identical bytes already written above, so removing it
              loses nothing. */
-          if (other.key.url !== target) await c.delete(other.key);
+          if (other.key.url !== target) { check(); await c.delete(other.key); }
           continue;
         }
         var blob = await other.response.blob();
-        if (await provenDuplicate(other, blob)) await c.delete(other.key);
+        if (await provenDuplicate(other, blob)) { check(); await c.delete(other.key); }
         else preserved.push({ name: other.held.name, rev: other.held.rev, size: blob.size });
       }
       return preserved;
@@ -620,14 +689,21 @@
      extension stays as it is unless it is edited on purpose. -> fresh reference or null */
   function renameAsk(item) {
     return new Promise(function (resolve) {
-      var body = el('div'), done = false, pending = null, warned = false;
+      var body = el('div'), done = false, pending = null, warned = false, reviewed = item, latest;
+      var sameSession = U.data.replaceSession();
+      function guard() {
+        if (U.session.changing || !sameSession()) {
+          var error = new Error('The cloud account changed. Open Rename again in the original account.');
+          error.kind = 'rename-account'; throw error;
+        }
+      }
       function finish(v) { if (done) return; done = true; resolve(v || null); }
       body.appendChild(el('p', 'The file is renamed in ' + names[item.provider] + ' too, and every link to it follows. The extension stays unless you change it.', 'cl-current'));
       var parts = U.cloudFiles.splitName(item.name);
       var row = el('div', null, 'cl-renrow');
       var input = el('input', null, 'cl-rename');
       input.type = 'text'; input.value = parts.base; input.maxLength = 160; input.spellcheck = false;
-      input.setAttribute('aria-label', 'File name');
+      input.setAttribute('aria-label', 'File name'); input.dir = 'auto';
       var ext = el('input', null, 'cl-rename cl-renext');
       ext.type = 'text'; ext.value = parts.ext; ext.maxLength = 20; ext.spellcheck = false;
       ext.setAttribute('aria-label', 'File extension');
@@ -638,6 +714,13 @@
       var save = button('Rename', 'ubtn pri');
       save.onclick = function () {
         if (warned) { U.modal.close(); return; }   /* warning shown: this button is Close */
+        if (latest) {
+          reviewed = latest; latest = null; pending = null;
+          var reviewedName = el('bdi'); fileName(reviewedName, reviewed.name);
+          msg.replaceChildren('Current cloud name: ', reviewedName, '. Your typed name is still here.');
+          save.textContent = 'Rename';
+          input.focus(); return;
+        }
         var base = input.value.trim(), suffix = ext.value.trim().replace(/^\.+/, '').replace(/\s+/g, '');
         if (!base) { msg.textContent = 'Enter a file name.'; msg.hidden = false; return; }
         var target = suffix ? base + '.' + suffix : base;
@@ -651,8 +734,22 @@
            target. A preserved differing copy is warned about precisely in
            this dialog and never silently closed over. */
         (async function () {
-          if (!pending || pending.name !== target) pending = await U.cloudFiles.rename(pending || item, target);
-          var preserved = await relink(item, pending);
+          if (!navigator.locks || !navigator.locks.request) {
+            var unavailable = new Error('This browser cannot safely coordinate cloud renames across tabs. Nothing was renamed.');
+            unavailable.kind = 'rename-lock'; throw unavailable;
+          }
+          var preserved = await navigator.locks.request('ultima.cloud-delete', async function () {
+            guard();
+            if (!pending || pending.name !== target) pending = await U.cloudFiles.rename(pending || reviewed, target, guard);
+            else {
+              var current = await U.cloudFiles.metadata(pending, guard);
+              if (current.name !== pending.name) {
+                var moved = new Error('The cloud file name changed.'); moved.kind = 'rename-stale'; moved.current = current; throw moved;
+              }
+              pending = current;
+            }
+            return relink(item, pending, guard);
+          });
           if (preserved && preserved.length) {
             warned = true;
             save.disabled = false; cancel.disabled = false;
@@ -665,7 +762,12 @@
           finish(pending); U.modal.close();
         })().catch(function (e) {
           save.disabled = false; cancel.disabled = false;
-          if (pending) {
+          if (e && e.kind === 'rename-stale' && e.current) {
+            latest = e.current;
+            var name = el('bdi'); fileName(name, latest.name);
+            msg.replaceChildren('The cloud file is now named ', name, '. Review that name before renaming.');
+            save.textContent = 'Review current name';
+          } else if (pending) {
             save.textContent = 'Retry';
             /* The cloud rename did happen, so a stored-file refusal must not
                claim "Nothing was changed": scope it to the stored link. */
@@ -685,8 +787,9 @@
       input.focus(); input.select();
     });
   }
-  /* Only direct bulk cloud deletion needs a durable result separate from the
-     app's existing Bin jobs. Recovery may verify or clean up, never delete a cloud original. */
+  /* Direct cloud deletion needs a durable result separate from the app's
+     existing Bin jobs, even for one file. Recovery may verify or clean up,
+     never delete a cloud original. */
   var DELETE_JOB = 'cloudDelete.';
   function cloudDeleteLock(fn) {
     if (!navigator.locks || !navigator.locks.request) throw new Error('This browser cannot safely track a batch of cloud deletions. No new cloud files were deleted.');
@@ -739,8 +842,9 @@
     });
   }
   function checkedEntry(tree, entry) {
-    var n = tree.get(entry.id);
-    return n && tree.visible(entry.id) && n.parent === entry.parent && n.t === 'cloud' && same(n.cloud, entry.item) && !tree.children(entry.id).length;
+    var n = tree.get(entry.id), item = n && valid(n.cloud);
+    return n && tree.visible(entry.id) && n.parent === entry.parent && n.t === 'cloud' && item &&
+      Object.keys(entry.item).every(function (key) { return item[key] === entry.item[key]; }) && !tree.children(entry.id).length;
   }
   async function transitionCloud(job, entry, state, guard) {
     var before = entry.state;
@@ -1005,7 +1109,9 @@
     var pick = await new Promise(function (resolve) {
       var body = el('div'), done = false;
       function finish(v) { if (done) return; done = true; resolve(v || null); }
-      body.appendChild(el('p', one ? first.name : entries.length + ' cloud files', 'cl-current'));
+      var chosen = el('p', one ? null : entries.length + ' cloud files', 'cl-current');
+      if (one) fileName(chosen, first.name);
+      body.appendChild(chosen);
       if (others) body.appendChild(el('p', 'The other selected line' + (others === 1 ? ' goes' : 's go') + ' to Deleted pages.', 'cl-current'));
       function add(label, detail, iconName, value, danger) {
         body.appendChild(option(label, detail, iconName, function () { finish(value); U.modal.close(); }, danger));
@@ -1036,7 +1142,7 @@
     var item = valid(raw), w = el('div', null, 'cl-line');
     if (!item) { w.textContent = 'Missing cloud file link'; return w; }
     w.appendChild(branded(item.provider));
-    var open = button('', 'cl-open'), label = el('span', item.name, 'cl-label');
+    var open = button('', 'cl-open'), label = el('span', null, 'cl-label'); fileName(label, item.name);
     open.setAttribute('aria-label', 'Open ' + item.name); open.appendChild(label); w.appendChild(open);
     var dl = ibtn('Download for offline use', 'dl'), rn = ibtn('Rename ' + item.name, 'edit');
     /* The rename pencil carries the state: a ring around it with a small cloud while the file is
@@ -1113,7 +1219,7 @@
         var fresh = await renameAsk(item);
         if (!fresh) return;
         item = fresh;
-        label.textContent = fresh.name;
+        fileName(label, fresh.name);
         open.setAttribute('aria-label', 'Open ' + fresh.name);
         rn.setAttribute('aria-label', 'Rename ' + fresh.name);
         rn.title = 'Rename ' + fresh.name;
@@ -1123,7 +1229,7 @@
     };
     return w;
   }
-  U.cloudUI = { choose: choose, line: line, icon: branded, valid: valid, names: names, downloads: downloads, delLocal: delLocal, clear: clearDevice, remember: remember, forget: forget, deleteScope: deleteScope, lineOnlyReview: lineOnlyReview, bulkDelete: bulkCloudDelete, pendingDeletes: pendingCloudDeletions,
+  U.cloudUI = { choose: choose, line: line, fileName: fileName, icon: branded, valid: valid, names: names, downloads: downloads, delLocal: delLocal, clear: clearDevice, remember: remember, deleteScope: deleteScope, lineOnlyReview: lineOnlyReview, bulkDelete: bulkCloudDelete, pendingDeletes: pendingCloudDeletions,
     deleteResult: cloudDeletionResult, deleteAccountsMatch: isOriginalAccount, checkDeletion: checkCloudDeletion, dismissDeletion: dismissCloudDeletion,
     pendingDeviceDeletes: pendingDeviceDeletes, deviceReview: deviceReview, bulkDeviceDelete: bulkDeviceDelete, deviceAccountsMatch: deviceAccountsMatch,
     deviceResult: deviceResult, checkDeviceDelete: checkDeviceDelete, finishDeviceDelete: finishDeviceDelete, dismissDeviceDelete: dismissDeviceDelete,

@@ -98,7 +98,7 @@
 
   /* Keep the read, merge and write in one transaction, including across tabs.
      An attachment converting an existing blank row commits its bytes with the row. */
-  async function mutateFile(path, update, blockTagsPath, addedMedia, draft) {
+  async function mutateFile(path, update, blockTagsPath, addedMedia, draft, linkedPath) {
     var db = await open(), key = keyOf(path);
     return new Promise(function (resolve, reject) {
       var tx = draft ? db.transaction(['files', 'meta'], 'readwrite', { durability: 'strict' }) : db.transaction('files', 'readwrite');
@@ -108,14 +108,17 @@
         tags: files.get(keyOf(blockTagsPath)),
         nodes: files.getAll(IDBKeyRange.bound('/nodes/', '/nodes/\uffff'))
       };
-      var left = (related ? 3 : 1) + (recovery ? 1 : 0);
+      var multi = Array.isArray(linkedPath);
+      var linked = (multi ? linkedPath : linkedPath ? [linkedPath] : []).map(function (p) { return files.get(keyOf(p)); });
+      var left = (related ? 3 : 1) + (recovery ? 1 : 0) + linked.length;
       function ready() {
         if (--left) return;
         try {
           if (recovery && (tx.durability !== 'strict' || !draft.check(recovery.result && recovery.result.v))) {
             throw new Error('The recovery copy changed or is no longer available.');
           }
-          next = update(norm(req.result), related && { tags: norm(related.tags.result), nodes: related.nodes.result.map(norm) });
+          var witnesses = linked.map(function (read) { return norm(read.result); });
+          next = update(norm(req.result), related && { tags: norm(related.tags.result), nodes: related.nodes.result.map(norm) }, multi ? witnesses : witnesses[0]);
           if (next === null) files.delete(key);
           else if (next !== undefined) {
             next.key = key; files.put(next);
@@ -126,6 +129,7 @@
       }
       req.onsuccess = ready;
       if (recovery) recovery.onsuccess = ready;
+      linked.forEach(function (read) { read.onsuccess = ready; });
       if (related) related.tags.onsuccess = related.nodes.onsuccess = ready;
       tx.oncomplete = function () { resolve(next); };
       tx.onabort = function () { reject(fail || tx.error || new Error('File write aborted')); };
@@ -205,11 +209,11 @@
 
   /* Read only the source, visible anchors and destination ancestry. Keep
      that validation and the single write in one device-store transaction. */
-  async function moveOneOutlineNode(path, anchors, dest, getParent, update) {
+  async function moveOneOutlineNode(path, anchors, dest, getParent, update, requireUnplaced) {
     var db = await open();
     return new Promise(function (resolve, reject) {
       var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
-      var rows = new Map(), queue = [path].concat(anchors), seen = new Set([keyOf(path)]), result, failure;
+      var rows = new Map(), queue = [path].concat(anchors), result, failure;
       function read(key, next) {
         if (rows.has(key)) { next(rows.get(key)); return; }
         var req = files.get(key);
@@ -220,22 +224,32 @@
           } catch (e) { failure = e; tx.abort(); }
         };
       }
-      function finish(reachable) {
-        result = update(rows, reachable);
+      function finish(reachable, unplaced) {
+        result = update(rows, reachable, unplaced);
         if (result.record) {
           result.record.key = keyOf(path);
           files.put(result.record);
         }
       }
-      function ascend(next) {
-        if (next === null) { finish(true); return; }
-        if (!next || seen.has(keyOf(next)) || seen.size > 1000) { finish(false); return; }
+      function ascend(next, seen, done) {
+        if (next === null) { done('reachable'); return; }
+        if (next === false) { done('missing'); return; }
+        if (!next || seen.size > 1000) { done('unknown'); return; }
         var key = keyOf(next);
+        if (seen.has(key)) { done('cycle'); return; }
         seen.add(key);
-        read(key, function (row) { ascend(getParent(row)); });
+        read(key, function (row) { ascend(getParent(row), seen, done); });
       }
       function prepare(i) {
-        if (i >= queue.length) { ascend(dest); return; }
+        if (i >= queue.length) {
+          ascend(dest, new Set([keyOf(path)]), function (destination) {
+            if (!requireUnplaced || destination !== 'reachable') { finish(destination === 'reachable', false); return; }
+            ascend(getParent(rows.get(keyOf(path))), new Set([keyOf(path)]), function (source) {
+              finish(true, source === 'missing' || source === 'cycle');
+            });
+          });
+          return;
+        }
         read(keyOf(queue[i]), function () { prepare(i + 1); });
       }
       prepare(0);
@@ -246,7 +260,7 @@
 
   /* A selected Outline move checks the current node set and writes every moved
      root in one transaction. A failed write must leave all parents as they were. */
-  async function moveOutlineNodes(update, tabsPath) {
+  async function moveOutlineNodes(update, tabsPath, noChange) {
     var db = await open();
     return new Promise(function (resolve, reject) {
       var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
@@ -264,8 +278,38 @@
       tx.oncomplete = function () { resolve(result.moves); };
       tx.onabort = function () {
         if (failure && failure.kind === 'move-stale') return reject(failure);
-        if (failure && failure.kind === 'format') return reject(new Error(failure.message + ' No selected lines moved.'));
-        reject(new Error('Could not save the move. No selected lines moved.'));
+        if (failure && failure.kind === 'format') return reject(new Error(failure.message + (noChange ? ' ' + noChange : ' No selected lines moved.')));
+        if (!noChange) return reject(new Error('Could not save the move. No selected lines moved.'));
+        var error = new Error('Could not delete the Home tab. ' + noChange);
+        error.kind = 'home-delete'; reject(error);
+      };
+    });
+  }
+
+  /* Rebuild the displayed task group from one current snapshot and commit
+     its rank changes together. Do not read media or other unrelated files. */
+  async function rankTasks(prefixes, tabsPath, update) {
+    var db = await open();
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
+      var requests = prefixes.map(function (prefix) {
+        var key = keyOf(prefix);
+        return files.getAll(IDBKeyRange.bound(key, key + '\uffff'));
+      });
+      var tabs = files.get(keyOf(tabsPath)), left = requests.length + 1, count, failure;
+      function ready() {
+        if (--left) return;
+        try {
+          var records = update(requests.map(function (req) { return req.result.map(norm); }), tabs.result ? norm(tabs.result) : null);
+          records.forEach(function (record) { files.put(record); });
+          count = records.length;
+        } catch (e) { failure = e; tx.abort(); }
+      }
+      requests.forEach(function (req) { req.onsuccess = ready; });
+      tabs.onsuccess = ready;
+      tx.oncomplete = function () { resolve(count); };
+      tx.onabort = function () {
+        reject(failure && failure.kind === 'rank-stale' ? failure : new Error('Could not change the task order. No ranks were saved.'));
       };
     });
   }
@@ -324,22 +368,48 @@
 
   /* Create a definition and apply it to an existing line. The current
      title and tag data are checked in the transaction that writes them. */
-  async function addLineTag(nodePath, dataPath, edit) {
+  async function addLineTag(nodePath, dataPath, defPath, edit) {
     var db = await open();
     return new Promise(function (resolve, reject) {
       var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
-      var node = files.get(keyOf(nodePath)), tagData = files.get(keyOf(dataPath)), left = 2, error;
+      var node = files.get(keyOf(nodePath)), tagData = files.get(keyOf(dataPath));
+      var existingDef = defPath && files.get(keyOf(defPath)), left = existingDef ? 3 : 2, error;
       function ready() {
         if (--left) return;
         try {
-          var changes = edit(norm(node.result), norm(tagData.result));
+          var changes = edit(norm(node.result), norm(tagData.result), existingDef && norm(existingDef.result));
           changes.slice(0, 2).forEach(function (r) { if (r) { r.key = keyOf(r.path); files.put(r); } });
-          var def = changes[2]; def.key = keyOf(def.path); files.add(def);
+          var def = changes[2];
+          if (def) { def.key = keyOf(def.path); files.add(def); }
         } catch (e) { error = e; tx.abort(); }
       }
       node.onsuccess = tagData.onsuccess = ready;
+      if (existingDef) existingDef.onsuccess = ready;
       tx.oncomplete = function () { resolve(); };
-      tx.onabort = function () { reject(error || tx.error || new Error('The tag was not created.')); };
+      tx.onabort = function () { reject(error || tx.error || new Error('The tag was not applied.')); };
+    });
+  }
+
+  /* Read only the selected items, their tagdata and the chosen definition.
+     The selection is not partially applied when any of those reads refuses. */
+  async function tagSelection(nodePaths, dataPaths, defPath, edit) {
+    var db = await open();
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
+      var def = files.get(keyOf(defPath)), nodes = nodePaths.map(function (p) { return files.get(keyOf(p)); });
+      var data = dataPaths.map(function (p) { return files.get(keyOf(p)); }), left = 1 + nodes.length + data.length, error;
+      function read(request) { return norm(request.result); }
+      function ready() {
+        if (--left) return;
+        try {
+          edit(read(def), nodes.map(read), data.map(read)).forEach(function (record) {
+            record.key = keyOf(record.path); files.put(record);
+          });
+        } catch (e) { error = e; tx.abort(); }
+      }
+      [def].concat(nodes, data).forEach(function (req) { req.onsuccess = ready; });
+      tx.oncomplete = function () { resolve(); };
+      tx.onabort = function () { reject(error || tx.error || new Error('The selection was not tagged.')); };
     });
   }
 
@@ -534,12 +604,14 @@
         : run('files', 'readonly', function (s) { return s.getAll(IDBKeyRange.bound(k, k + '\uffff')); });
       return all.then(function (a) { return a.map(norm); });
     },
+    tagSelection: tagSelection,
     mutateFile: mutateFile,
     splitLine: splitLine,
     reviewTagBatch: reviewTagBatch,
     restoreTrash: function (paths, update) { return applyTrashNodes(paths, update, 'Restore stopped. No pages were restored.'); },
     softDeleteNodes: function (update, links, device) { return applyTrashNodes(links || [], update, 'Delete stopped. No selected lines moved to the Bin.', device); },
     moveOutlineNodes: moveOutlineNodes,
+    rankTasks: rankTasks,
     moveOneOutlineNode: moveOneOutlineNode,
     stageTrash: stageTrash,
     createTaggedPair: createTaggedPair,

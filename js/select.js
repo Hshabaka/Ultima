@@ -125,18 +125,27 @@
     var sameSession = U.data.replaceSession();
     function stillHere() { return cur() === o && sameSession(); }
     var n = c.ids.length;
-    /* Keep the current single-line behavior; a branch with children still spans files. */
-    var bulk = n > 1 || o.kids(c.ids[0]).length > 0;
-    if (bulk && !o.hub && !await U.outline.flushAndCheck()) throw new Error('Save pending edits and open Delete again. No selected lines moved to the Bin.');
+    if (!o.hub && !await U.outline.flushAndCheck()) throw new Error('Save pending edits and open Delete again. No selected lines moved to the Bin.');
     if (!stillHere()) return;
-    var groups = bulk ? reviewTrashGroups(o, c.ids) : [], kids = groups.reduce(function (total, group) { return total + group.length - 1; }, 0);
-    var txt = n === 1 ? 'Delete this line' : 'Delete these ' + n + ' lines';
-    txt += kids ? ' and the ' + kids + ' line' + (kids === 1 ? '' : 's') + ' under ' + (n === 1 ? 'it' : 'them') + '?' : '?';
-    txt += ' They go to the Bin in Settings, where you can restore them.';
-    var v = await U.modal.ask('Delete lines', txt, [{ label: 'Cancel', value: 'no' }, { label: 'Delete', value: 'yes', primary: true }], 'no', o.hub ? 'selectpick' : '');
+    var groups = reviewTrashGroups(o, c.ids), kids = groups.reduce(function (total, group) { return total + group.length - 1; }, 0);
+    var extra = kids ? ' and the ' + kids + ' line' + (kids === 1 ? '' : 's') + ' under ' + (n === 1 ? 'it' : 'them') + '?' : '?';
+    var bin = ' They go to the Bin in Settings, where you can restore them.';
+    var detail = 'Delete these ' + n + ' lines' + extra + bin;
+    if (n === 1) {
+      var root = groups[0][0], title = o.nodes[root.id].title || '';
+      root.title = title;
+      detail = document.createDocumentFragment();
+      detail.append(document.createTextNode('Delete '), el('bdi', title || 'this line'), document.createTextNode(extra + bin));
+    }
+    var v = await U.modal.ask('Delete lines', detail, [{ label: 'Cancel', value: 'no' }, { label: 'Delete', value: 'yes', primary: true }], 'no', o.hub ? 'selectpick' : '');
     if (v !== 'yes' || !stillHere()) return;
-    if (bulk) await saveTrashGroups(o, groups, stillHere);
-    else { await o.removeLine(c.ids[0]); if (o.hub) await o.draw(); }
+    try { await saveTrashGroups(o, groups, stillHere); }
+    catch (e) {
+      if (e.kind !== 'trash-stale') throw e;
+      if (stillHere()) await note('Could not finish', e.message);
+      if (stillHere()) { sel = Object.create(null); U.refresh(); }
+      return;
+    }
     sel = Object.create(null); paint();
   }
 
@@ -144,13 +153,12 @@
      Only "from the cloud" is final: the file is gone, so the line does not go to Deleted pages - it is removed for good. */
   async function doDeleteCloud(o, c, cloudIds) {
     var plainIds = c.ids.filter(function (id) { return cloudIds.indexOf(id) < 0; });
-    var bulk = c.ids.length > 1, sameSession = U.data.replaceSession(), groups = [];
+    var sameSession = U.data.replaceSession(), groups = [];
     function stillHere() { return cur() === o && sameSession() && !U.session.changing; }
-    function assertHere() { if (!stillHere()) throw new Error('The selection or cloud account changed. Open Delete again.'); }
-    if (bulk && plainIds.length) {
-      if (!o.hub && !await U.outline.flushAndCheck()) throw new Error('Save pending edits and open Delete again.');
-      assertHere(); groups = reviewTrashGroups(o, plainIds);
-    }
+    function assertHere() { if (!lineReviewCurrent()) throw new Error('The selection or cloud account changed. Open Delete again.'); }
+    if (!o.hub && !await U.outline.flushAndCheck()) throw new Error('Save pending edits and open Delete again.');
+    if (!stillHere()) return;
+    if (plainIds.length) groups = reviewTrashGroups(o, plainIds);
     var i;
     for (i = 0; i < cloudIds.length; i++) {
       if (o.kids(cloudIds[i]).length) { note('Not yet', 'Move the child pages out of the file line first.'); return; }
@@ -163,15 +171,15 @@
     }
     var entries = cloudIds.map(function (id) { return { id: id, parent: o.nodes[id].parent || null, item: U.cloudUI.valid(o.nodes[id].cloud), place: placeOf(id) }; });
     var lineGroups = groups.concat(reviewTrashGroups(o, cloudIds)), device = U.cloudUI.deviceReview(entries);
-    var lineOnly = bulk && U.cloudUI.lineOnlyReview(entries);
+    var lineOnly = U.cloudUI.lineOnlyReview(entries);
     function lineReviewCurrent() {
       return stillHere() && JSON.stringify(chosen(o).ids) === JSON.stringify(c.ids);
     }
     var pick;
-    try { pick = await U.cloudUI.deleteScope(entries, plainIds.length, o.hub ? 'selectpick' : '', bulk ? assertHere : null); }
+    try { pick = await U.cloudUI.deleteScope(entries, plainIds.length, o.hub ? 'selectpick' : '', assertHere); }
     catch (e) { note('Could not delete', (e && e.message) || 'Try again.'); return; }
     if (!pick) return;
-    if (bulk && pick.scope === 'line') {
+    if (pick.scope === 'line') {
       if (!lineReviewCurrent() || !o.hub && !await U.outline.flushAndCheck()) {
         throw new Error('The selection changed or edits could not be saved. Open Delete again. No selected lines moved to the Bin.');
       }
@@ -195,8 +203,8 @@
       }
       return;
     }
-    if (bulk && pick.scope === 'cloud') {
-      var result = await U.cloudUI.bulkDelete(entries, pick.items || [], stillHere, sameSession);
+    if (pick.scope === 'cloud') {
+      var result = await U.cloudUI.bulkDelete(entries, pick.items || [], lineReviewCurrent, sameSession);
       if (!stillHere()) return;
       sel = Object.create(null); paint();
       if (!result.complete) {
@@ -206,34 +214,8 @@
         try { await saveTrashGroups(o, groups, stillHere); }
         catch (e) { await note('Cloud files removed', 'The other selected lines were not moved to the Bin. Open Delete again to review them.'); }
       }
-      U.refresh(); return;
+      U.refresh();
     }
-    var fresh = {};
-    if (pick.scope === 'cloud') entries.forEach(function (e, idx) { fresh[e.item.id] = (pick.items || [])[idx] || null; });
-    for (i = 0; i < entries.length; i++) {
-      var e2 = entries[i];
-      try {
-        if (pick.scope === 'line') await U.cloudUI.remember(e2.item, e2.place);
-        else if (pick.scope === 'cloud') {
-          if (fresh[e2.item.id]) await U.cloudFiles.remove(fresh[e2.item.id]);   /* null: already gone from the cloud */
-          await U.cloudUI.delLocal(e2.item);
-          await U.cloudUI.forget(e2.item);
-        }
-      } catch (x) { note('Could not delete', (x && x.message) || 'Some files were not deleted. Try again.'); return; }
-    }
-    for (i = 0; i < plainIds.length; i++) await o.removeLine(plainIds[i]);
-    if (pick.scope === 'cloud') {
-      for (i = 0; i < cloudIds.length; i++) {
-        var id = cloudIds[i], n2 = o.nodes[id];
-        try { await U.tree.patch(id, U.tree.trashPatch()); await U.bin.purge(id); } catch (x2) { /* stays restorable in Deleted pages */ }
-        if (n2) { n2.deleted = true; if (o.tdata && o.tdata[id]) delete o.tdata[id]; }
-      }
-      await o.draw();
-    } else {
-      for (i = 0; i < cloudIds.length; i++) await o.removeLine(cloudIds[i]);
-      if (o.hub) await o.draw();
-    }
-    sel = Object.create(null); paint();
   }
 
   async function doMove() {
@@ -270,6 +252,11 @@
   async function doTag() {
     var o = cur(); if (!o) return;
     var c = chosen(o, true); if (!c.ids.length) return;
+    var sameSession = U.data.replaceSession();
+    function stillHere() { return cur() === o && sameSession() && !U.session.changing; }
+    function sameSelection() {
+      return stillHere() && JSON.stringify(chosen(o, true).ids) === JSON.stringify(c.ids);
+    }
     var defs = o.defList || [];
     if (!defs.length) { note('No tags', 'There are no tags yet. Make one on the Tags page.'); return; }
     var pick = await new Promise(function (resolve) {
@@ -280,15 +267,31 @@
         var col = /^#[0-9a-f]{6}$/i.test(d.color || '') ? d.color : '#9aa0a6';
         b.style.setProperty('--c', col); b.style.setProperty('--cs', col + '2e'); b.style.setProperty('--cb', col + '22');
         b.appendChild(el('span', null, 'tgdot'));
-        b.appendChild(el('span', '# ' + d.name, 'chip tgchip'));
+        var chip = el('span', null, 'chip tgchip');
+        chip.append(document.createTextNode('# '), el('bdi', d.name));
+        b.appendChild(chip);
         b.addEventListener('click', function () { fin(d); U.modal.close(); });
         list.appendChild(b);
       });
       body.appendChild(list);
       U.modal.open('Tag', body, { cls: o.hub ? 'pick selectpick' : 'pick', onClose: function () { fin(null); } });
     });
-    if (!pick) return;
-    for (var i = 0; i < c.ids.length; i++) await o.addTag(c.ids[i], pick);
+    if (!pick || !stillHere()) return;
+    if (!await U.outline.flushAndCheck()) throw new Error('Save the pending edits and then open Tag again. No selected lines were tagged.');
+    try { await U.tags.tagSelection(c.ids, pick.id, sameSelection); }
+    catch (e) {
+      if (e.kind !== 'tag-choice-stale') throw e;
+      var message = e.reason === 'item' ? 'One of the selected lines is no longer available. Choose the lines again.' : e.message;
+      if (stillHere()) await note('Tag not added', message + ' No selected lines were tagged.');
+      if (stillHere()) { clear(); U.refresh(); }
+      return;
+    }
+    if (!stillHere()) return;
+    if (o.tdata) {
+      var values = await Promise.all(c.ids.map(U.tags.dataOf));
+      if (!stillHere()) return;
+      c.ids.forEach(function (id, i) { o.tdata[id] = values[i]; });
+    }
     sel = Object.create(null);
     if (U.alerts) U.alerts.refresh();
     await o.draw(); paint();
