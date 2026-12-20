@@ -82,14 +82,17 @@ function harness(treeFailures) {
     },
     data: {
       list: function () { return Promise.resolve([]); },
+      replaceSession: function () { return function () { return true; }; },
       change: function (path, fn) { fn(''); return Promise.resolve(); },
       remove: function () { return Promise.resolve(); }
     },
     cloudFiles: {
       splitName: function (name) { var d = name.lastIndexOf('.'); return d <= 0 ? { base: name, ext: '' } : { base: name.slice(0, d), ext: name.slice(d + 1) }; },
+      metadata: function (item) { return Promise.resolve(window.__state.current || item); },
       rename: function (item, name) {
         window.__state.renameCalls++;
-        return Promise.resolve({ provider: 'od', id: item.id, name: name, rev: '"v2"', size: item.size });
+        window.__state.current = { provider: 'od', id: item.id, name: name, rev: '"v2"', size: item.size };
+        return Promise.resolve(window.__state.current);
       },
       download: function (item) {
         window.__state.downloadCalls++;

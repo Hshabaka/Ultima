@@ -16,11 +16,21 @@ try{
  const open=z.getByRole('textbox',{name:'Page title',exact:true});await open.waitFor();
  await a.getByRole('button',{name:'Delete page',exact:true}).click();await a.getByRole('dialog',{name:'Delete page'}).getByRole('button',{name:'Delete',exact:true}).click();
  const toast=a.locator('.undobar');await toast.waitFor();
+ if(process.env.BASELINE!=='1')assert.deepEqual(await toast.locator('bdi').evaluate(e=>[e.textContent,getComputedStyle(e).direction]),[title,'rtl']);
  const read=()=>a.evaluate(async()=>{const r=await Ultima.store.get('/nodes/e10-bin-review.json');return r?JSON.parse(r.content):null;});
  async function until(fn){for(let i=0;i<110;i++){if(await fn())return;await new Promise(r=>setTimeout(r,75));}throw new Error('Expected Bin state did not arrive.');}
  await until(async()=>(await read())?.deleted);
  await a.locator('#signin').click();await a.getByRole('button',{name:'Settings',exact:true}).click();await a.getByRole('button',{name:'Delete',exact:true}).click();
  const row=a.locator('.brow').filter({hasText:title}),button=row.getByRole('button',{name:'Delete forever',exact:true});
+ if(mode==='bulk-cancel'||mode==='bulk-fresh'){
+  await a.getByRole('button',{name:'Delete all',exact:true}).first().click();
+  const bulk=a.getByRole('dialog',{name:'Delete all',exact:true});
+  assert.deepEqual(await bulk.locator('bdi').evaluate(e=>[e.textContent,getComputedStyle(e).direction]),[title,'rtl']);
+  if(process.env.SHOTS)await a.screenshot({path:process.env.SHOTS+'/bin-delete-all-review-rtl.png',animations:'disabled'});
+  if(mode==='bulk-fresh'){
+   await bulk.getByRole('button',{name:'Delete all',exact:true}).click();await until(async()=>await read()===null);
+  }else{await bulk.getByRole('button',{name:'Cancel',exact:true}).click();assert.ok((await read()).deleted);}
+ }else{
  await button.click();
  await button.getByText('Sure?',{exact:true}).waitFor();
  if(mode==='stale'){
@@ -33,6 +43,7 @@ try{
   const kept=await read();assert.ok(kept.deleted);assert.equal(kept.title,newer);
   await a.locator('.brow').filter({hasText:newer}).waitFor();
   if(process.env.SHOTS)await a.screenshot({path:process.env.SHOTS+'/bin-single-purge-stale.png',animations:'disabled'});
+ }
  }
  console.log(JSON.stringify({mode,baseline:process.env.BASELINE==='1',passed:true}));
 }finally{await browser.close();}

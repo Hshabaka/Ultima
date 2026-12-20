@@ -92,6 +92,23 @@ test('Upload fails safely on unexpected OneDrive URL, provider conflict and canc
  await assert.rejects(d.api.upload('dbx',mockFile(13)),isKind('conflict'));assert.equal(d.calls.length,3);
  const ctl=new AbortController();ctl.abort();await assert.rejects(o.api.upload('od',mockFile(9),null,ctl.signal),e=>e.name==='AbortError');assert.equal(o.calls.length,3);
 });
+test('Upload account changes stop before the next body or commit is sent',async()=>{
+ let allowed=true;
+ const guard=()=>{if(!allowed)throw Error('Fixture account changed');};
+ const o=harness(c=>{
+   if(c.u.pathname.endsWith('/createUploadSession')) {allowed=false;return json({uploadUrl:'https://test.1drv.com/upload'});}
+   return odStructure(c);
+ });
+ await assert.rejects(o.api.upload('od',mockFile(9),null,null,guard),/account changed/);
+ assert.equal(o.calls.filter(c=>c.m==='PUT').length,0);
+ allowed=true;
+ const d=harness(c=>{
+   if(c.u.pathname.endsWith('/get_metadata'))return json({id:'id:folder','.tag':'folder'});
+   if(c.u.pathname.endsWith('/start')){allowed=false;return json({session_id:'mock-session'});}
+ });
+ await assert.rejects(d.api.upload('dbx',mockFile(9),null,null,guard),/account changed/);
+ assert.ok(!d.calls.some(c=>c.u.pathname.endsWith('/finish')));
+});
 test('Sync filters cloud namespace but allows existing Ultima notes and similarly named folders',()=>{
  const {U}=harness(()=>null);
  for(const p of [U.dbx,U.od]) {assert.equal(p.isSynced('/Cloud files/notes.json'),false);assert.equal(p.isSynced('/nodes/cloud.json'),true);assert.equal(p.isSynced('/cloud files (old)/test.json'),true);}
@@ -160,6 +177,16 @@ test('Renames refuse a stale version and a taken name, keep the same name local,
     if(c.u.pathname.endsWith('/move_v2')) {const arg=JSON.parse(c.b);assert.equal(arg.from_path,'id:doc1');assert.equal(arg.to_path,'/Cloud files/Better.pdf');assert.equal(arg.autorename,false);return json({metadata:md({name:'Better.pdf',rev:'def456def456',path_lower:'/cloud files/better.pdf'})});}
   });
   assert.deepEqual(plain(await d.api.rename({provider:'dbx',id:'id:doc1',name:'Plan.pdf',rev:'abc123abc123',size:15},'Better.pdf')),{provider:'dbx',id:'id:doc1',name:'Better.pdf',size:15,rev:'def456def456'});
+});
+test('Rename holds when either provider reports a different current name, but the same desired name needs no write', async()=>{
+  const od=harness(c=>c.u.pathname===root+'/items/od-file-1'?json(mo({name:'Current.pdf',eTag:'"v2"'})):odStructure(c));
+  const one={provider:'od',id:'od-file-1',name:'Plan.pdf',rev:'"v1"',size:15};
+  await assert.rejects(od.api.rename(one,'Another.pdf'),e=>e.kind==='rename-stale'&&e.current.name==='Current.pdf');
+  assert.equal((await od.api.rename(one,'Current.pdf')).name,'Current.pdf');
+  const dbx=harness(c=>{assert.ok(c.u.pathname.endsWith('/get_metadata'));return json(md({name:'Current.pdf',path_lower:'/cloud files/current.pdf'}));});
+  const two={provider:'dbx',id:'id:doc1',name:'Plan.pdf',rev:'abc123abc123',size:15};
+  await assert.rejects(dbx.api.rename(two,'Another.pdf'),e=>e.kind==='rename-stale'&&e.current.name==='Current.pdf');
+  assert.equal((await dbx.api.rename(two,'Current.pdf')).name,'Current.pdf');
 });
 test('Rename splits the editable base from the extension, keeping dot edge cases whole',()=>{
   const {api}=harness(()=>null);

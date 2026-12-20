@@ -5,7 +5,7 @@ const base=new URL(process.env.BASE),b=await chromium.launch({executablePath:'/u
 try {
  const ctx=await b.newContext({serviceWorkers:'block',reducedMotion:'reduce',locale:'ar-SA',viewport:{width:390,height:820}});
  await ctx.route('**/*',r=>new URL(r.request().url()).origin===base.origin&&r.request().method()==='GET'?r.continue():r.abort());
- await ctx.addInitScript(()=>{localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');localStorage.setItem('ultima.od.token',JSON.stringify({access:'synthetic',exp:Date.now()+3_600_000}));});
+ await ctx.addInitScript(()=>{localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');if(!localStorage.getItem('ultima.od.token'))localStorage.setItem('ultima.od.token',JSON.stringify({access:'synthetic',account:{id:'fixture',email:'fixture@fixture.invalid'},exp:Date.now()+3_600_000}));});
  const errors=[],go=(p,s)=>p.goto(new URL(s,base).href), a=await ctx.newPage(),c=await ctx.newPage();
  for(const p of [a,c]){p.setDefaultTimeout(9000);p.on('pageerror',e=>errors.push(e.message));}
  await go(a,'');await a.locator('#signin.on').waitFor();

@@ -35,9 +35,10 @@ function makeApp({ records = [], queue = [] } = {}) {
     store: {
       get: async path => clone(files.get(path.toLowerCase())),
       list: async prefix => [...files.values()].filter(r => r.key.startsWith((prefix || '').toLowerCase())).map(clone),
-      mutateFile: async (path, update) => {
+      mutateFile: async (path, update, _blockTagsPath, _addedMedia, _draft, linkedPath) => {
         const key = path.toLowerCase();
-        const next = update(clone(files.get(key)));
+        const linked = Array.isArray(linkedPath) ? linkedPath.map(p => clone(files.get(p.toLowerCase()))) : linkedPath && clone(files.get(linkedPath.toLowerCase()));
+        const next = update(clone(files.get(key)), null, linked);
         if (next === null) files.delete(key);
         else if (next !== undefined) { next.key = key; files.set(key, clone(next)); }
         return next;
@@ -223,7 +224,7 @@ test('never downgrade: newer files refuse every edit path and stay byte-identica
     () => U.data.remove('/future/thing.json'),
     () => U.tags.update('futuretag', { name: 'Renamed' }),
     () => U.tags.setValue('future1', 'futuretag', 'due', '2027-01-06'),
-    () => U.tags.untag('future1', 'futuretag'),
+    () => U.tags.untag('future1', 'futuretag', {}, () => {}),
     () => U.home.editTabs(tabs => { tabs[0].name = 'Renamed'; })
   ];
   for (const attempt of refusals) {
