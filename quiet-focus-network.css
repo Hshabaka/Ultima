@@ -302,3 +302,149 @@ body:has(.hts-dial:not([hidden],.hts-mouse)) #homebtn {opacity:0;}
     background:var(--desktop-header-bg);
   }
 }
+
+/* Night palette and shared surfaces. Other theme modes do not match these selectors. */
+:root[data-theme=night] {
+  --bg:#030409; --paper:#080a13; --chipbg:#0c101c; --fbox:#0d1220; --fbox2:#111626;
+  --fg:#f0f3fa; --ico:#e9eef9; --f2:#d7deee; --f3:#9da9bd; --muted:#9da9bd;
+  --line:#20283d; --hov:#101727; --act:#171e34; --focus:#b3dfff;
+  --teal:#84b9ef; --qf-active-ink:#d4e7ff; --qf-active:#121e33;
+  --qf-ring:#98b8fb; --graph-node-glow:0.24; --shadow:#000a; --err:#ff9cab; --red:#ff9cab;
+  --okc:#a8c9fb;
+  --night-ice:#b2e5ff; --night-blue:#5eaaff; --night-violet:#a28aff;
+  --night-header-bg:linear-gradient(to bottom,#050711 0,#04050bdc 75%,#04050b00);
+}
+:root[data-theme=night] body {
+  background: radial-gradient(ellipse 80% 30% at 52% 100%, #8170f21d, transparent 76%),
+    radial-gradient(ellipse 54% 16% at 48% 91%, #3c87f312, transparent 79%), #030409;
+}
+:root[data-theme=night] #hbar {background:#050711;border-bottom-color:#13192b;}
+@media (min-width:900px) and (pointer:fine){:root[data-theme=night] #hbar {background:var(--night-header-bg)}}
+
+:root[data-theme=night] #hbar .rbtn {color:var(--ico);}
+:root[data-theme=night] .home-pane, :root[data-theme=night] .tklist:has(.tkitem), :root[data-theme=night] .pitems .outline:has(.oitem) {background:#070910;border-color:#141b2d;}
+:root[data-theme=night] .home-pane > h2, :root[data-theme=night] .tk-section {background:#0a0d17;border-color:#161d30;}
+:root[data-theme=night] .addbar {
+  background:linear-gradient(110deg,#090b16 2%,#080b13 49%,#0b101d);
+  box-shadow:0 0 9px #5978dc29,0 0 22px #7571ff1d,0 7px 17px #01020888,inset 0 0 16px #6788f10d;
+}
+:root[data-theme=night] .addbar::before {
+  content:"";position:absolute;inset:0;padding:1px;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(112deg,#8272d997 4%,#49527ea8 39%,#548ac1b8 74%,#8473d9b0);
+  mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude;
+}
+:root[data-theme=night] .addbar:focus-within {box-shadow:0 0 11px #7ec5ff52,0 0 26px #8777ff38,inset 0 0 16px #6788f113;}
+:root[data-theme=night] .addbar .abdot, :root[data-theme=night] .addbar .abarrow {background:#0b1120; color:#b4dcff;box-shadow:inset 0 0 0 1px #45638b,0 0 11px #559eff31;}
+:root[data-theme=night] .addbar .abdot i {background:#b9dfff;box-shadow:0 0 6px #67acffb5;}
+:root[data-theme=night] .addbar .abtarget {color:#c8d5ec;}
+
+
+
+
+:root[data-theme=night] .bul:not(.lit,.num)::before {
+  background:radial-gradient(circle at 43% 39%,#e9f3ff 0,color-mix(in srgb,var(--c,#9aa0a6) 67%,#f2f6ff) 43%,var(--c,#9aa0a6) 83%);
+  box-shadow:0 0 0 2.4px color-mix(in srgb,var(--c,#9aa0a6) 24%,transparent),0 0 7px 2px color-mix(in srgb,var(--c,#9aa0a6) 55%,transparent),0 0 14px 2px color-mix(in srgb,var(--c,#9aa0a6) 28%,transparent);
+}
+:root[data-theme=night] .bul.ggray:not(.lit,.num)::before, :root[data-theme=night] .tkitem .bul[style*="9aa0a6"]::before {
+  box-shadow:0 0 0 2px #a6b3d014,0 0 6px 1px #b8c6de35;
+}
+
+
+:root[data-theme=night] .cbx.on {box-shadow:0 0 7px #8dbbfd70;}
+:root[data-theme=night] .cbx.on svg {color:#071322;}
+:root[data-theme=night] .tintband {background:linear-gradient(to bottom,color-mix(in srgb,var(--tintc,#9aa0a6) 8%,#080a13),transparent 96%);}
+:root[data-theme=night] .tkmeta {color:var(--muted);}
+
+
+/* Night Outline. Other theme modes do not match these selectors. */
+:root[data-theme=night] .outline > .reference-thread path {fill:none;stroke-linecap:round;stroke-linejoin:round;}
+:root[data-theme=night] .outline > .oitem > .oline > .bul:not(.num,.lit)::before {
+ width:7.2px;height:7.2px;margin:-3.6px 0 0 -3.6px;
+ box-shadow:0 0 0 2px color-mix(in srgb,var(--c) 18%,transparent),0 0 7px 1.7px color-mix(in srgb,var(--c) 70%,transparent),0 0 13px 2px color-mix(in srgb,var(--c) 34%,transparent);
+}
+:root[data-theme=night] .outline .ochildren .oitem > .oline > .bul:not(.num,.lit)::before {
+ width:3.6px;height:3.6px;margin:-1.8px 0 0 -1.8px;
+ --thread-dot:color-mix(in srgb,#86c8ec 75%,var(--c,#9aa0a6) 25%);
+ background:radial-gradient(circle at 43% 42%,color-mix(in srgb,var(--thread-dot) 80%,#fff) 0,var(--thread-dot) 40%,color-mix(in srgb,var(--thread-dot) 78%,#17416d) 100%);
+ box-shadow:0 0 0 1.2px color-mix(in srgb,var(--thread-dot) 14%,transparent),0 0 5px 1.1px color-mix(in srgb,var(--thread-dot) 45%,transparent);
+}
+:root[data-theme=night] .outline .ochildren .oitem > .oline textarea.ltxt:not(.done,.head,.call) {color:#bac4d6;}
+:root[data-theme=night] .outline > .oitem > .oline .agrow:has(>.ltxt:not(.head,.call,.done))::after, :root[data-theme=night] .outline > .oitem > .oline .agrow > .ltxt:not(.head,.call,.done) {font-size:16px;line-height:21px;}
+:root[data-theme=night] .outline > .oitem > .oline .ltxt:not(.head,.call,.done) {color:#f8f9ff;}
+:root[data-theme=night] .outline .ochildren .oitem > .oline textarea.ltxt:not(.done,.head,.call) {color:#b7becd;}
+:root[data-theme=night] .outline > .reference-thread .thread-spine {stroke-width:.68;opacity:1;}
+:root[data-theme=night] .outline > .reference-thread .thread-elbow {stroke-width:.71;opacity:1;}
+:root[data-theme=night] .outline > .reference-thread .thread-siblings {stroke-width:.59;opacity:1;}
+
+
+/* Night controls and User ring. Other theme modes do not match these selectors. */
+:root[data-theme=night] {--night-frame:#8196e445;--night-frame-on:#a6adff73;--night-fill:#10152a;--night-fill-on:#192343;}
+:root[data-theme=night] .chip {
+ background:color-mix(in srgb,var(--c,#acb9ce) 7%,#090b13);
+ box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c,#acb9ce) 31%,transparent),0 0 4px #8196e41b;
+}
+:root[data-theme=night] :is(#hbar, #view) :is(.tkbar,.gbar,.srchfilters) .tkfbtn {
+ background:var(--night-fill);border-color:transparent;box-shadow:inset 0 0 0 1px var(--night-frame);color:#b9c5dc;
+}
+:root[data-theme=night] :is(#hbar,#view) :is(.tkbar,.gbar,.srchfilters) .tkfbtn:is(.on,[aria-expanded=true],:hover) {
+ background:var(--night-fill-on);border-color:transparent;box-shadow:inset 0 0 0 1px var(--night-frame-on),0 0 5px #7996f71c;color:#d3e7ff;
+}
+:root[data-theme=night] #hbar #signin.on {
+ --ring:#98b8fb;
+ box-shadow:0 0 11px #8e8bff35;
+}
+:root[data-theme=night] #hbar #signin.on:not(.sync,.od-timed,.od-warning) {
+ border-color:transparent;
+ background:var(--user-art,linear-gradient(var(--paper),var(--paper))) center / 108% 108% no-repeat padding-box,linear-gradient(135deg,#8bd5ff,#a48bff 76%,#7478d6) border-box;
+}
+:root[data-theme=night] :is(#hbar,#view) :is(.gtmenu,.tkmenu,.srchmenu) .abp-row.on {
+ background:var(--night-fill-on);border-radius:7px;box-shadow:inset 0 0 0 1px var(--night-frame-on);color:#d3e7ff;
+}
+:root[data-theme=night] .addbar .abdot {
+ background:transparent;box-shadow:none;
+}
+:root[data-theme=night] .addbar .abdot:is(:hover,[aria-expanded=true]) {background:#92aaff19;box-shadow:inset 0 0 0 1px #829be054;}
+:root[data-theme=night] .addbar .abdot i {
+ width:17px;height:17px;transform:none;border-radius:0;box-shadow:none;background:linear-gradient(135deg,#c0eaff,#a58fff 80%);
+ mask:no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 20 20%22%3E%3Cpath fill=%22none%22 stroke=%22white%22 stroke-width=%221.35%22 stroke-linejoin=%22round%22 d=%22M8 3.5l1.8 4.7 4.7 1.8-4.7 1.8L8 16.5l-1.8-4.7L1.5 10l4.7-1.8z%22/%3E%3Cpath stroke=%22white%22 stroke-width=%221.25%22 stroke-linecap=%22round%22 d=%22M15.8 2v4.4M13.6 4.2H18%22/%3E%3C/svg%3E");
+}
+:root[data-theme=night] .addbar .abin::placeholder {color:#83889b;opacity:1;}
+:root[data-theme=night] :is(#hbar,#view) .gbar .gchip.on:not(.gtask) {
+ background:#11172c;box-shadow:inset 0 0 0 1px #8fa4fa53;color:#c9dcf7;
+}
+
+
+/* Night home network, Graph and Settings. Other theme modes do not match these selectors. */
+:root[data-theme=night] #bbar #homebtn .geo-network {
+ color:#a2dfff;scale:1.16;
+}
+:root[data-theme=night] #bbar #homebtn .geo-network-edge {
+ color:#7f9ad9;filter:none;
+}
+:root[data-theme=night] #bbar #homebtn .geo-network .geo-network-front .geo-network-node {
+ fill:#a3dbff;stroke:#d2edff;
+ filter:drop-shadow(0 0 .9px #9ad4ffbd) drop-shadow(0 0 2.4px #639eff99);
+}
+:root[data-theme=night] #bbar #homebtn .geo-network .geo-network-front [data-route$="tasks"] .geo-network-node, :root[data-theme=night] #bbar #homebtn .geo-network .geo-network-front [data-route$="graph"] .geo-network-node {
+ fill:#ae98ff;stroke:#e4d9ff;
+ filter:drop-shadow(0 0 .9px #b29cffbd) drop-shadow(0 0 2.4px #9476ff99);
+}
+:root[data-theme=night] #bbar #homebtn .geo-network .geo-network-front .geo-home-hot .geo-network-node {
+ fill:#d8eaff;stroke:#f0eaff;
+ filter:drop-shadow(0 0 1.2px #d5e6ffb7) drop-shadow(0 0 2.7px #9178ffb3);
+}
+:root[data-theme=night] body:has(.gwrap) {
+  background:radial-gradient(ellipse 104% 63% at 50% 48%,#14152d9c,transparent 75%),
+    radial-gradient(ellipse 80% 28% at 53% 100%,#8170f223,transparent 76%),var(--bg);
+}
+:root[data-theme=night]:has(.gwrap) {--teal:#a5d0ff;--muted:#8e9ab8;}
+:root[data-theme=night] #sets.st {background:#040510aa;}
+:root[data-theme=night] #sets.st .card {
+  border-color:#313b5e;
+  background:linear-gradient(150deg,#111524,#090c15 39%,#0b0d1b);
+  box-shadow:0 0 28px #6f72f12a,0 12px 38px #02030ae0;
+}
+:root[data-theme=night] #sets.st .stab.on {
+  border-color:#6a82be;color:#d9eaff;background:#172442;
+  box-shadow:0 0 9px #6ea9ff37;
+}

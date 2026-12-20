@@ -1,11 +1,32 @@
-/* Ultima: apply the saved theme before the first paint (no white flash in dark mode).
-   Loaded in the <head>, on purpose before the page is drawn. The toggle button lives in app.js. */
-try {
-  var t0 = localStorage.getItem('ultima.theme');
-  if (t0 === 'dark' || t0 === 'oled') {
-    document.documentElement.setAttribute('data-theme', t0);
+/* Load the saved theme before first paint. The menu uses this same mode list. */
+(function () {
+  var key = 'ultima.theme', root = document.documentElement;
+  var modes = [
+    { id: 'light', name: 'Light', icon: 'sun' },
+    { id: 'dark', name: 'Dark', icon: 'moon' },
+    { id: 'oled', name: 'OLED', icon: 'oled' },
+    { id: 'night', name: 'Night', icon: 'night' }
+  ];
+  function index(id) {
+    var i = modes.findIndex(function (mode) { return mode.id === id; });
+    return i < 0 ? 0 : i;
   }
-} catch (e) { /* storage blocked: stay light */ }
+  function apply(id) {
+    var mode = modes[index(id)];
+    if (mode.id === 'light') root.removeAttribute('data-theme'); else root.setAttribute('data-theme', mode.id);
+    return mode;
+  }
+  function current() { return modes[index(root.getAttribute('data-theme'))]; }
+  window.UltimaTheme = {
+    current: current,
+    next: function () {
+      var mode = apply(modes[(index(current().id) + 1) % modes.length].id);
+      try { localStorage.setItem(key, mode.id); } catch (e) { /* storage blocked */ }
+      return mode;
+    }
+  };
+  try { apply(localStorage.getItem(key)); } catch (e) { /* storage blocked: stay light */ }
+})();
 
 /* The saved page zoom (50 to 150 percent, 100 by default). It is kept on this device only, so a phone and a computer can differ. */
 try {

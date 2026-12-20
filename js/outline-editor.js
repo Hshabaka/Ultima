@@ -1449,6 +1449,65 @@
     connectRows(this.wrap);
   };
 
+  // Night draws a presentation-only thread. Tasks still uses the legacy arrows.
+  var threadSeq = 0;
+  function nightThread(wrap, svg, center) {
+    var ns = svg.namespaceURI, defs = document.createElementNS(ns, 'defs');
+    var id = 'outline-thread-' + (++threadSeq) + '-', i = 0;
+    svg.classList.add('reference-thread');
+    svg.appendChild(defs);
+    function point(item) {
+      var b = item.querySelector(':scope > .oline > .bul');
+      return b && b.getClientRects().length ? center(b) : null;
+    }
+    function draw(kind, d, a, b, color, start, middle, end) {
+      var g = document.createElementNS(ns, 'linearGradient'), key = id + (++i);
+      g.id = key;
+      g.setAttribute('gradientUnits', 'userSpaceOnUse');
+      Object.entries({ x1: a.x, x2: b.x, y1: a.y, y2: b.y }).forEach(function (v) { g.setAttribute(v[0], v[1]); });
+      [start, middle, end].forEach(function (opacity, j) {
+        var stop = document.createElementNS(ns, 'stop');
+        stop.setAttribute('offset', j / 2);
+        stop.setAttribute('stop-color', color);
+        stop.setAttribute('stop-opacity', opacity);
+        g.appendChild(stop);
+      });
+      defs.appendChild(g);
+      var path = document.createElementNS(ns, 'path');
+      path.setAttribute('class', kind);
+      path.setAttribute('d', d);
+      path.setAttribute('stroke', 'url(#' + key + ')');
+      svg.appendChild(path);
+    }
+    var roots = Array.from(wrap.querySelectorAll(':scope > .oitem'), point).filter(Boolean);
+    if (roots.length > 1) {
+      var a = roots[0], z = roots[roots.length - 1];
+      draw('thread-spine', 'M' + a.x + ' ' + a.y + 'V' + z.y, a, z, '#7784ac', .41, .21, .34);
+    }
+    wrap.querySelectorAll('.oitem').forEach(function (item) {
+      var a = point(item);
+      if (!a) return;
+      var kids = Array.from(item.querySelectorAll(':scope > .ochildren > .oitem'), point).filter(Boolean);
+      if (!kids.length) return;
+      var b = kids[0], z = kids[kids.length - 1];
+      var color = item.querySelector(':scope > .oline > .bul').style.getPropertyValue('--c').trim() || '#9aa0a6';
+      var start = { x: a.x, y: a.y + 3.4 }, dir = Math.sign(b.x - a.x);
+      var r = Math.max(0, Math.min(13, Math.abs(b.x - a.x) * .59, (b.y - start.y) * .63));
+      var d = 'M' + a.x + ' ' + start.y + 'V' + (b.y - r) + 'C' + a.x + ' ' + (b.y - r * .39) + ' ' +
+        (a.x + dir * r * .46) + ' ' + b.y + ' ' + (a.x + dir * r) + ' ' + b.y + 'H' + b.x;
+      draw('thread-elbow', d, start, b, color, .23, .11, .23);
+      if (kids.length > 1) draw('thread-siblings', 'M' + b.x + ' ' + b.y + 'V' + z.y, b, z, color, .18, .14, .038);
+    });
+    return i > 0;
+  }
+  var nightLines = document.documentElement.dataset.theme === 'night';
+  new MutationObserver(function () {
+    var next = document.documentElement.dataset.theme === 'night';
+    if (next === nightLines) return;
+    nightLines = next;
+    document.querySelectorAll('#view .outline').forEach(connectRows);
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+
   function connectRows(wrap) {
     if (!wrap || !wrap.isConnected) return;
     var NS = 'http://www.w3.org/2000/svg', old = wrap.querySelector(':scope > svg.conn');
@@ -1459,6 +1518,10 @@
     var w0 = wrap.getBoundingClientRect(), any = false;
     var Z = Zf();
     function ctr(b) { var r = b.getBoundingClientRect(); return { x: (r.left + r.width / 2 - w0.left) / Z, y: (r.top + r.height / 2 - w0.top) / Z }; }
+    if (wrap.classList.contains('outline') && document.documentElement.dataset.theme === 'night') {
+      if (nightThread(wrap, svg, ctr)) wrap.insertBefore(svg, wrap.firstChild);
+      return;
+    }
     Array.prototype.forEach.call(wrap.querySelectorAll('.oitem'), function (it) {
       var box = it.querySelector(':scope > .ochildren');
       if (!box) return;
