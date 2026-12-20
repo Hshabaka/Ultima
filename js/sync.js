@@ -552,96 +552,128 @@
 
   /* Soft delete only the reviewed active trees. Keep all other note bytes, tags
      and media. A scheduled sync can see either the old trees or all tombstones. */
-  async function softDeleteSelected(groups, stillHere, links) {
+  function reviewedTrash(groups, stillHere, links, deviceRows) {
     function changed() {
       var e = new Error('The selection or its child lines changed. Open Delete again. No selected lines moved to the Bin.');
       e.kind = 'trash-stale'; throw e;
     }
-    if (!navigator.locks || !navigator.locks.request) throw new Error('This browser cannot pause sync during this deletion. No selected lines moved to the Bin.');
     var linkedRoots = new Map(), savedPaths = new Map();
+    (deviceRows || []).forEach(function (r) { linkedRoots.set(r.id, r.item); });
     (links || []).forEach(function (e) {
       if (!/^\/cloud-links\/(od|dbx)-[a-f0-9]{64}\.json$/.test(e.path) || linkedRoots.has(e.id)) changed();
       linkedRoots.set(e.id, e.item);
       savedPaths.set(e.path, e);  /* like saving in selection order, the last reference writes the shared link */
     });
+    return { paths: Array.from(savedPaths.keys()), plan: function (current) {
+      if (!U.session.signedIn() || U.session.changing || !stillHere()) changed();
+      var moved = [], entries = new Map(), occupied = new Set(), children = new Map(), visited = new Set(), writes = [];
+      current.forEach(function (r) {
+        occupied.add(r.path.toLowerCase());
+        if (r.deleted || !/^\/nodes\//i.test(r.path)) return;
+        var n = U.tree.parse(r).node;
+        if (!n || n.deleted || r.path.toLowerCase() !== U.tree.path(n.id).toLowerCase()) return;
+        entries.set(n.id, { n: n, r: r });
+        if (n.parent) {
+          if (!children.has(n.parent)) children.set(n.parent, []);
+          children.get(n.parent).push(n.id);
+        }
+      });
+      groups.forEach(function (group) {
+        var byId = new Map(), root = group[0];
+        if (!root) changed();
+        if (group.length > U.tree.removeLimit) {
+          var tooMany = new Error(U.tree.removeLimitMessage()); tooMany.kind = 'soft-delete-limit'; throw tooMany;
+        }
+        group.forEach(function (e) {
+          if (!/^[\w-]+$/.test(e.id) || visited.has(e.id)) changed();
+          visited.add(e.id); byId.set(e.id, e);
+          var entry = entries.get(e.id);
+          if (e.draft) {
+            if (occupied.has(U.tree.path(e.id).toLowerCase()) || children.has(e.id)) changed();
+          } else if (!entry || entry.n.parent !== e.parent || entry.n.t !== e.type ||
+              entry.r.conflict && Object.keys(entry.r.conflict).length) changed();
+        });
+        var up = root.parent, chain = new Set([root.id]);
+        while (up) {
+          var parent = entries.get(up);
+          if (!parent || chain.has(up) || chain.size >= 1000) changed();
+          chain.add(up); up = parent.n.parent;
+        }
+        var rootEntry = entries.get(root.id);
+        var item = rootEntry && rootEntry.n.t === 'cloud' && U.cloudUI && U.cloudUI.valid(rootEntry.n.cloud);
+        var linked = linkedRoots.get(root.id);
+        if (linked) {
+          if (!item || Object.keys(linked).some(function (k) { return item[k] !== linked[k]; }) || group.length !== 1) changed();
+        } else if (item) changed();
+        var trash = U.tree.trashPatch();
+        group.forEach(function (e, index) {
+          if ((index && !byId.has(e.parent)) || (children.get(e.id) || []).some(function (id) { return !byId.has(id); })) changed();
+          if (!e.draft) {
+            var entry = entries.get(e.id), old = entry.r.content, raw = JSON.parse(old);
+            raw.deleted = true; raw.dt = trash.dt; raw.trashGroup = trash.trashGroup;
+            var text = U.format.encode(raw);
+            U.format.assertWritable(entry.r.path, old, text);
+            entry.r.content = text; entry.r.v = (entry.r.v || 0) + 1;
+            writes.push(finishRecord(entry.r));
+          }
+          moved.push(e.id);
+        });
+      });
+      if (Array.from(linkedRoots.keys()).some(function (id) { return !visited.has(id); })) changed();
+      var prior = new Map(current.filter(function (r) { return savedPaths.has(r.path.toLowerCase()); }).map(function (r) { return [r.path.toLowerCase(), r]; }));
+      savedPaths.forEach(function (e, path) {
+        var r = prior.get(path);
+        if (r && r.conflict && Object.keys(r.conflict).length) changed();
+        var old = r && !r.deleted ? r.content : null, text = e.text(old);
+        U.format.assertWritable(path, old, text);
+        r = r || { path: path, revs: {}, sv: {}, pulled: null, v: 0 };
+        r.deleted = false; r.content = text; r.v = (r.v || 0) + 1;
+        writes.push(finishRecord(r));
+      });
+      return { writes: writes, moved: moved };
+    } };
+  }
+
+  function needDeleteLock() {
+    if (!navigator.locks || !navigator.locks.request) throw new Error('This browser cannot pause sync during this deletion. No selected lines moved to the Bin.');
+  }
+
+  async function applyReviewedTrash(review, device) {
     var moved = [];
     try {
-      await withSyncLock(function () {
-        return store.softDeleteNodes(function (current) {
-          if (!U.session.signedIn() || U.session.changing || !stillHere()) changed();
-          var entries = new Map(), occupied = new Set(), children = new Map(), visited = new Set(), writes = [];
-          current.forEach(function (r) {
-            occupied.add(r.path.toLowerCase());
-            if (r.deleted || !/^\/nodes\//i.test(r.path)) return;
-            var n = U.tree.parse(r).node;
-            if (!n || n.deleted || r.path.toLowerCase() !== U.tree.path(n.id).toLowerCase()) return;
-            entries.set(n.id, { n: n, r: r });
-            if (n.parent) {
-              if (!children.has(n.parent)) children.set(n.parent, []);
-              children.get(n.parent).push(n.id);
-            }
-          });
-          groups.forEach(function (group) {
-            var byId = new Map(), root = group[0];
-            if (!root) changed();
-            if (group.length > U.tree.removeLimit) {
-              var tooMany = new Error(U.tree.removeLimitMessage()); tooMany.kind = 'soft-delete-limit'; throw tooMany;
-            }
-            group.forEach(function (e) {
-              if (!/^[\w-]+$/.test(e.id) || visited.has(e.id)) changed();
-              visited.add(e.id); byId.set(e.id, e);
-              var entry = entries.get(e.id);
-              if (e.draft) {
-                if (occupied.has(U.tree.path(e.id).toLowerCase()) || children.has(e.id)) changed();
-              } else if (!entry || entry.n.parent !== e.parent || entry.n.t !== e.type ||
-                  entry.r.conflict && Object.keys(entry.r.conflict).length) changed();
-            });
-            var up = root.parent, chain = new Set([root.id]);
-            while (up) {
-              var parent = entries.get(up);
-              if (!parent || chain.has(up) || chain.size >= 1000) changed();
-              chain.add(up); up = parent.n.parent;
-            }
-            var rootEntry = entries.get(root.id);
-            var item = rootEntry && rootEntry.n.t === 'cloud' && U.cloudUI && U.cloudUI.valid(rootEntry.n.cloud);
-            var linked = linkedRoots.get(root.id);
-            if (linked) {
-              if (!item || Object.keys(linked).some(function (k) { return item[k] !== linked[k]; }) || group.length !== 1) changed();
-            } else if (item) changed();
-            var trash = U.tree.trashPatch();
-            group.forEach(function (e, index) {
-              if ((index && !byId.has(e.parent)) || (children.get(e.id) || []).some(function (id) { return !byId.has(id); })) changed();
-              if (!e.draft) {
-                var entry = entries.get(e.id), old = entry.r.content, raw = JSON.parse(old);
-                raw.deleted = true; raw.dt = trash.dt; raw.trashGroup = trash.trashGroup;
-                var text = U.format.encode(raw);
-                U.format.assertWritable(entry.r.path, old, text);
-                entry.r.content = text; entry.r.v = (entry.r.v || 0) + 1;
-                writes.push(finishRecord(entry.r));
-              }
-              moved.push(e.id);
-            });
-          });
-          if (Array.from(linkedRoots.keys()).some(function (id) { return !visited.has(id); })) changed();
-          var prior = new Map(current.filter(function (r) { return savedPaths.has(r.path.toLowerCase()); }).map(function (r) { return [r.path.toLowerCase(), r]; }));
-          savedPaths.forEach(function (e, path) {
-            var r = prior.get(path);
-            if (r && r.conflict && Object.keys(r.conflict).length) changed();
-            var old = r && !r.deleted ? r.content : null, text = e.text(old);
-            U.format.assertWritable(path, old, text);
-            r = r || { path: path, revs: {}, sv: {}, pulled: null, v: 0 };
-            r.deleted = false; r.content = text; r.v = (r.v || 0) + 1;
-            writes.push(finishRecord(r));
-          });
-          return writes;
-        }, Array.from(savedPaths.keys()));
-      });
+      await store.softDeleteNodes(function (current) {
+        var planned = review.plan(current); moved = planned.moved; return planned.writes;
+      }, review.paths, device);
     } catch (e) {
       if (e && ['trash-stale', 'soft-delete-limit', 'format'].indexOf(e.kind) >= 0) throw e;
       throw new Error('Could not save the deletion. No selected lines moved to the Bin.');
     }
+    return moved;
+  }
+
+  async function softDeleteSelected(groups, stillHere, links) {
+    needDeleteLock();
+    var review = reviewedTrash(groups, stillHere, links);
+    var moved = await withSyncLock(function () { return applyReviewedTrash(review); });
     if (moved.length) { S.soon(); scheduleCounts(); }
     return moved;
+  }
+
+  /* Keep sync outside both the checked device-copy operation and its final local
+     transaction. Cache writes are separately serialized by the caller, in this
+     lock order (also used by logout): sync first, device cache second. */
+  async function deviceDeleteSelected(groups, entries, stillHere, run) {
+    needDeleteLock();
+    var review = reviewedTrash(groups, stillHere, null, entries);
+    var moved = [];
+    var result = await withSyncLock(function () {
+      return run(function () { return applyReviewedTrash(review, { checkOnly: true }); }, async function (receipt) {
+        moved = await applyReviewedTrash(review, { receipt: receipt });
+        return moved;
+      });
+    });
+    if (moved.length) { S.soon(); scheduleCounts(); }
+    return result;
   }
 
   /* Record a confirmed original removal without creating a restorable broken
@@ -673,6 +705,7 @@
     markCloudCleanup: markCloudCleanup,
     moveSelectedNodes: moveSelectedNodes,
     softDeleteSelected: softDeleteSelected,
+    deviceDeleteSelected: deviceDeleteSelected,
     mergeImport: mergeImport,
     replaceScope: replaceScope,
     replaceSession: replaceSession,
