@@ -15,6 +15,7 @@
     "js/backup.js",
     "js/bin.js",
     "js/clock.js",
+    "js/cloud-picker.js",
     "js/cloud-ui.js",
     "js/cloudfiles.js",
     "js/datepick.js",
