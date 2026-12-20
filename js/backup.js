@@ -720,6 +720,7 @@
   async function applyImport(imported, mode, api, plan) {
     if (mode === 'replace') {
       if (!plan || !plan.reviewed) throw new Error('Review the import before Replace.');
+      if (!U.zip && U.loadBackup) await U.loadBackup(true);
       var recovery = build('raw', plan.reviewed, new Date());
       var raw = recovery.manifest.raw;
       var bytes = raw.files.concat(raw.queue).reduce(function (n, f) { return n + f.size; }, 0);
@@ -750,16 +751,20 @@
   async function downloadImportedAudio() {
     var items = await U.data.importedAudio();
     if (!items.length) throw new Error('No imported recording copies on this device.');
+    if (!U.zip && U.loadBackup) await U.loadBackup(true);
     var zip = build('raw', { files: [], queue: items });
     download(zip.bytes, 'ultima-imported-recordings-' + stamp(new Date()) + '.zip');
   }
 
   async function exportNow(kind, note, opts) {
+    var same = U.data.replaceSession ? U.data.replaceSession() : function () { return true; };
     try {
       if (U.session.signedIn() && U.outline && U.outline.flushAndCheck && !await U.outline.flushAndCheck()) {
         if (note) note.textContent = 'An edit is still not saved. Retry it, then export.';
         return false;
       }
+      if (!U.zip && U.loadBackup) await U.loadBackup(true);
+      if (!same()) throw new Error('The signed-in account changed. Try again.');
       var snapshot = await U.data.snapshot();
       var extra = null, fetched = 0, missed = 0;
       if (opts && opts.recordings && U.audio && U.audio.fetchData) {
@@ -776,6 +781,7 @@
         }
         extra = { recordings: recs };
       }
+      if (!same()) throw new Error('The signed-in account changed. Try again.');
       var built = build(kind, snapshot, new Date(), extra);
       download(built.bytes, built.filename);
       if (note) {
@@ -802,8 +808,13 @@
 
   /* again(): reopen the Backup settings tab after a dialog replaced the modal. */
   async function importFlow(file, again) {
-    var imported;
-    try { imported = parseImport(new Uint8Array(await file.arrayBuffer())); }
+    var imported, same = U.data.replaceSession();
+    try {
+      if (!U.zip && U.loadBackup) await U.loadBackup(true);
+      var bytes = new Uint8Array(await file.arrayBuffer());
+      if (!same()) throw new Error('The signed-in account changed. Choose the file again.');
+      imported = parseImport(bytes);
+    }
     catch (e) { return importStopped(e, again); }
     return reviewImport(imported, again);
   }
@@ -937,10 +948,13 @@
   }
 
   async function restoreSavedSnapshot(path, again) {
-    var imported;
+    var imported, same = U.data.replaceSession();
     try {
       if (!snapshotPath(path)) throw new Error('Choose a saved snapshot first.');
-      imported = unpackSavedSnapshot(await U.data.read(path));
+      if (!U.zip && U.loadBackup) await U.loadBackup(true);
+      var content = await U.data.read(path);
+      if (!same()) throw new Error('The signed-in account changed. Choose the snapshot again.');
+      imported = unpackSavedSnapshot(content);
     } catch (e) { return importStopped(e, again); }
     return reviewImport(imported, again);
   }

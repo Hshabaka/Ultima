@@ -9,7 +9,7 @@ try{
  await ctx.addInitScript(()=>{localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');localStorage.setItem('ultima.od.token',JSON.stringify({access:'fixture',exp:Date.now()+3600000}));});
  const p=await ctx.newPage();p.setDefaultTimeout(8000);await p.goto(base.href);await p.locator('#signin.on').waitFor();
  const bytes=Buffer.from(await p.evaluate(async()=>{
-  const U=Ultima;await U.store.clear();U.runSync=()=>Promise.resolve();
+  const U=Ultima;if(U.loadBackup)await U.loadBackup(true);await U.store.clear();U.runSync=()=>Promise.resolve();
   function rec(id){return {path:'/nodes/'+id+'.json',content:JSON.stringify({v:1,id,title:'Backup '+id,parent:null,order:0,deleted:false}),v:1,revs:{od:'synthetic-old'},sv:{od:1},dirty:false,deleted:false};}
   const source=['pending','ack','late','new'].map(rec);
   for(const note of source.slice(0,3)){await U.store.put(structuredClone(note));}

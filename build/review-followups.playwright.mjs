@@ -158,6 +158,7 @@ try {
     const exported = await preview.evaluate(async () => {
       const U = window.Ultima;
       await U.tree.createFromDraft('a02-note', { title: 'Title from export' });
+      if (U.loadBackup) await U.loadBackup(true);
       const archive = U.backup.build('raw', await U.data.snapshot());
       await U.tree.patch('a02-note', { title: 'Title when preview opened' });
       return Array.from(archive.bytes);
@@ -260,6 +261,7 @@ try {
           window.audioWrites.push([id, path, data]); window.audioStates[id] = data; return { rev: 'new' };
         };
       }
+      if (U.loadBackup) await U.loadBackup(true);
       const raw = U.backup.build('raw', {
         files: [{ path: '/nodes/a05-archive.json', content: '{"v":1,"id":"a05-archive","title":"Archived text","order":2}' }],
         queue: [{ nid: 'a05-note', data: old }]

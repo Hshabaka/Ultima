@@ -18,7 +18,7 @@ try{
  const a=await ctx.newPage(),b=await ctx.newPage();
  for(const p of [a,b]){await p.goto(base.href);await p.locator('#signin.on').waitFor();}
  await a.evaluate(async paths=>{
-  const U=Ultima;
+  const U=Ultima;if(U.loadBackup)await U.loadBackup(false);
   const make=(id,extra={})=>U.format.encode({id,title:id,parent:null,order:0,deleted:false,...extra});
   await U.data.save('/nodes/control.json',make('control',{title:'More recent local control'}));
   await U.data.save('/nodes/waiting.json',make('waiting'));
@@ -88,8 +88,9 @@ try{
  assert.deepEqual(completed,{...interrupted,files:[true,true],audio:['a10-first']});
  console.log(JSON.stringify({engine:name,lockAvailable:proveLock,report,completed}));
  if(process.env.UI_PROOF==='1'){
-  const zip=await a.evaluate(()=>{
-   const U=Ultima, file=id=>({path:'/nodes/'+id+'.json',content:U.format.encode({id,title:id})});
+  const zip=await a.evaluate(async()=>{
+   const U=Ultima;if(U.loadBackup)await U.loadBackup(true);
+   const file=id=>({path:'/nodes/'+id+'.json',content:U.format.encode({id,title:id})});
    const zip=U.backup.build('raw',{files:[file('a10-ui-1'),file('a10-ui-2')],queue:[]});
    const put=IDBObjectStore.prototype.put;
    IDBObjectStore.prototype.put=function(v,...args){if(this.name==='files'&&v.path==='/nodes/a10-ui-2.json')throw Error('Synthetic disk write refused');return put.call(this,v,...args);};

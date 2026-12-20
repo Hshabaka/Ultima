@@ -145,16 +145,24 @@
       };
       /* A local copy must stay reachable when a provider sign-in is down or expired:
          read + export only, clearly labeled, no edits queued (backup.js). */
-      if (U.backup && U.backup.hasLocal) {
-        U.backup.hasLocal().then(function (has) {
+      U.data.snapshot().then(function (local) {
+        if (seq !== U._renderSeq || U.session.signedIn()) return;
+        if (!local.files.some(function (r) { return !r.deleted; }) && !(local.queue || []).length) { gate(); return; }
+        var hint = el('p', 'Loading the read-only local copy…', 'gate');
+        hint.setAttribute('role', 'status'); box.appendChild(hint); finishSwap();
+        return U.loadBackup(false).then(function (backup) {
           if (seq !== U._renderSeq || U.session.signedIn()) return;
-          if (!has) { gate(); return; }
-          box.textContent = '';
-          return Promise.resolve(U.backup.renderReadOnly(box)).then(function () {
-            if (seq === U._renderSeq) finishSwap();
+          var ready = document.createDocumentFragment();
+          return Promise.resolve(backup.renderReadOnly(ready)).then(function () {
+            if (seq === U._renderSeq && !U.session.signedIn()) hint.replaceWith(ready);
           });
-        }).catch(gate);
-      } else gate();
+        }).catch(function () {
+          if (!hint.isConnected || seq !== U._renderSeq || U.session.signedIn()) return;
+          hint.textContent = 'The local copy could not open. Your files were not changed. ';
+          var retry = el('button', 'Try local copy again'); retry.type = 'button';
+          retry.onclick = function () { U.refresh(); }; hint.appendChild(retry);
+        });
+      }, gate);
       return;
     }
     try {
@@ -320,6 +328,40 @@
       card.appendChild(retry);
     });
   }
+
+  /* Backup readers and ZIP code are both in the release cache. Load only the
+     parts a workflow needs, matching the exact signed-out or signed-in shell. */
+  var registryData = document.currentScript && document.currentScript.dataset;
+  function pinnedLoader(name, pin, installed) {
+    var pending;
+    return function () {
+      if (installed()) return Promise.resolve(installed());
+      if (!pending) {
+        pending = new Promise(function (resolve, reject) {
+          if (!pin) { reject(new Error('The backup version is missing.')); return; }
+          var script = document.createElement('script');
+          script.src = 'js/' + name + '.js'; script.integrity = pin;
+          var timer = setTimeout(function () { finish(false); }, 12000);
+          function finish(loaded) {
+            clearTimeout(timer);
+            script.onload = script.onerror = null; script.remove();
+            if (loaded && installed()) resolve(installed());
+            else reject(new Error('The backup tools could not load. Try again.'));
+          }
+          script.onload = function () { finish(true); };
+          script.onerror = function () { finish(false); };
+          document.head.appendChild(script);
+        }).catch(function (err) { pending = null; throw err; });
+      }
+      return pending;
+    };
+  }
+  var loadBackup = pinnedLoader('backup', registryData && registryData.backupIntegrity, function () { return U.backup; });
+  var loadZip = pinnedLoader('zip', registryData && registryData.zipIntegrity, function () { return U.zip; });
+  U.loadBackup = function (zip) {
+    if (!zip) return loadBackup();
+    return Promise.all([loadBackup(), loadZip()]).then(function (parts) { return parts[0]; });
+  };
 
   /* The signed-in Home outline is supplied by home.js. */
   U.register({ id: 'home', title: 'Home', parent: null, render: function (box, ctx) { if (U.home && U.home.render) return U.home.render(box, ctx); } });
