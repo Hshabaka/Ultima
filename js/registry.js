@@ -108,7 +108,7 @@
        #/<view-id>   a registered view
        #/p/<id>      a page the user created (a node in the tree), drawn by U.page
        #/t/<id>      a tag page (a supertag definition), drawn by U.tagpage */
-  U.refresh = function () {
+  function refreshView() {
     var box = document.getElementById('view');
     if (!box) return;
     var page = (location.hash.match(/^#\/p\/([\w-]+)$/) || [])[1];
@@ -216,6 +216,15 @@
       box.appendChild(el('p', 'This page could not load.', 'gate'));
       finishSwap();
     }
+  }
+
+  /* Keep routes, alerts and breadcrumbs on the same refresh entry point.
+     Listeners run after render is scheduled, in their existing registration order. */
+  var refreshListeners = [];
+  U.onRefresh = function (listen) { refreshListeners.push(listen); };
+  U.refresh = function () {
+    refreshView();
+    refreshListeners.forEach(function (listen) { listen(); });
   };
   /* In-app navigation marker: every address the app itself opens gets a numbered history state, so a
      Back button can tell a real in-app step from an entry that would leave the app (see itempage.js). */

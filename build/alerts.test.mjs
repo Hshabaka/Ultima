@@ -76,10 +76,11 @@ function world({ permission = 'granted', show, dayOffset = 0 } = {}) {
     constructor(title, opts) { shown.push({ title, ...opts }); }
   }
 
-  const bell = new El('button'), badge = new El('span'), body = new El('body');
+  const bell = new El('button'), badge = new El('span'), body = new El('body'), refreshCallbacks = [];
   const Ultima = {
     el: (tag, text, cls) => { const e = new El(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; },
-    refresh() {},
+    refresh() { refreshCallbacks.forEach(fn => fn()); },
+    onRefresh(fn) { refreshCallbacks.push(fn); },
     go() {},
     layers: { push: () => () => {} },   /* B22 Escape stack: registry.js owns it in the app */
     session: { signedIn: () => true },
@@ -114,7 +115,7 @@ function world({ permission = 'granted', show, dayOffset = 0 } = {}) {
   runInNewContext(script('tree'), ctx);
   runInNewContext(script('fields'), ctx);
   runInNewContext(script('alerts'), ctx);
-  return { Ultima, bell, badge, body, shown, closed, storage, timers, FakeNotification };
+  return { Ultima, bell, badge, body, shown, closed, storage, timers, FakeNotification, refreshCallbacks };
 }
 
 test('B11: no alert, badge count, or notification for a task under a deleted page', async () => {
@@ -224,4 +225,12 @@ test('E11: an open app rechecks distant reminders at local midnight', async () =
   assert.equal(newTimers.length, 1, 'one midnight recheck, no far-away individual timer yet');
   assert.ok(Math.abs(newTimers[0].ms - expected) < 1000);
   assert.deepEqual(w.shown, []);
+});
+
+test('C14: one refresh listener schedules the existing Alerts debounce', () => {
+  const w = world();
+  assert.equal(w.refreshCallbacks.length, 1);
+  const count = w.timers.filter(t => t.ms === 400).length;
+  w.Ultima.refresh();
+  assert.equal(w.timers.filter(t => t.ms === 400).length, count + 1);
 });
