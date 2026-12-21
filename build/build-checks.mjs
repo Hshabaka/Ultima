@@ -8,9 +8,8 @@
 //              data-URI PNG icons really are complete PNGs (not truncated,
 //              IDAT zlib stream included) of the declared size
 //   [size]     a size snapshot of every file in the actual Pages artifact
-//              (raw + gzip bytes) for tracking; it fails only when an
-//              artifact file is missing or empty, never on growth (there
-//              is no size budget yet)
+//              (raw + gzip bytes) for tracking; `--budget` also applies
+//              committed ceilings for the artifact and startup HTML/CSS
 //
 // The HTML/CSS/manifest set is read from files.json, the same list the
 // service worker precaches. The size snapshot instead uses the actual
@@ -32,10 +31,8 @@
 // Exit code 0 means every category passed; 1 prints one [category] line per
 // problem. The pure checkers are exported for build/build-checks.test.mjs.
 //
-// Rest of C19 stays open: this slice deliberately does not add a size
-// budget, JS structure checks (already covered by node --check/eslint in
-// CI), link/asset-graph checks beyond local HTML references, or any CI
-// wiring (see build/c19-ci-proposal.patch, for review only).
+// The workflow opts into deterministic gzip ceilings with --budget.
+// These checks do not claim timing, screen reader, or secret scanning coverage.
 
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -525,6 +522,24 @@ export function artifactEntries(root, shipped, errors = []) {
   });
 }
 
+/* Measure the same allowlisted file set already used by the snapshot, not the source tree. */
+export function checkSizeBudget(snapshot, limits) {
+  if (!limits || typeof limits !== 'object' || !Number.isSafeInteger(limits.artifactGzip) || limits.artifactGzip <= 0 ||
+      !Array.isArray(limits.shellFiles) || !limits.shellFiles.length || limits.shellFiles.some(f => typeof f !== 'string' || !f) ||
+      new Set(limits.shellFiles).size !== limits.shellFiles.length || !Number.isSafeInteger(limits.shellGzip) || limits.shellGzip <= 0)
+    return ['[budget] expected positive artifactGzip and shellGzip byte limits and a nonempty list of distinct shellFiles'];
+  const errors = [];
+  const files = new Map(snapshot.map(f => [f.file, f.gzip]));
+  const check = (name, size, limit) => {
+    if (size > limit) errors.push(`[budget] ${name}: ${size} gzip bytes exceed the ${limit} byte limit`);
+  };
+  check('Pages artifact', snapshot.reduce((sum, f) => sum + f.gzip, 0), limits.artifactGzip);
+  const missing = limits.shellFiles.filter(f => !files.has(f));
+  if (missing.length) errors.push(`[budget] shell budget references missing artifact files: ${missing.join(', ')}`);
+  else check('startup HTML and stylesheet subset', limits.shellFiles.reduce((sum, f) => sum + files.get(f), 0), limits.shellGzip);
+  return errors;
+}
+
 export function runChecks(root) {
   const errors = [];
   const shipped = shippedFiles(root);
@@ -583,6 +598,12 @@ if (isMain) {
   const root = rootArg !== -1 ? resolve(args[rootArg + 1])
     : resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const result = runChecks(root);
+  if (args.includes('--budget')) {
+    try {
+      const limits = JSON.parse(readFileSync(join(root, 'build', 'size-budget.json'), 'utf8'));
+      result.errors.push(...checkSizeBudget(result.sizes, limits));
+    } catch (e) { result.errors.push(`[budget] build/size-budget.json could not be read or parsed: ${e.message}`); }
+  }
   if (args.includes('--json')) {
     console.log(JSON.stringify(result, null, 1));
   } else {
