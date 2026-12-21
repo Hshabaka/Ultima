@@ -226,13 +226,16 @@ body:has(#view>.gwrap) #bbar {bottom:calc(14px + env(safe-area-inset-bottom));}
 :root:has(#signin.on) {--nav-home-height:calc(50px * var(--hts-unit,1));}
 body:has(#signin.on) #bbar #homebtn {width:var(--nav-home-height);height:var(--nav-home-height);}
 body:has(#signin.on) {
-  --compact-dock-bottom:calc((17px + env(safe-area-inset-bottom)) * var(--hts-inverse,1));
+  --compact-dock-bottom:calc(17px * var(--hts-inverse,1) + env(safe-area-inset-bottom));
+  --compact-dock-right:calc(14px * var(--hts-inverse,1) + env(safe-area-inset-right));
   --compact-dock-lift:calc(5px * var(--hts-inverse,1));
 }
 body:has(#signin.on) #bbar {
   --nav-side-space:0px;
   bottom:var(--compact-dock-bottom);
+  left:auto;right:var(--compact-dock-right);transform:none;
 }
+body:has(#signin.on) #bbar #homebtn {order:1;}
 body:not(.kbopen) .home-composer .addbar {top:50%;bottom:auto!important;transform:translateY(-50%);}
 body:has(#signin.on) #bbar:has(#homebtn > .geo-network) > .rbtn:not(#homebtn),
 .home-overview > :not(.home-composer) {display:none;}
@@ -250,14 +253,10 @@ body:has(#signin.on) #view:has(>.gwrap) {padding-bottom:calc(var(--compact-dock-
     --composer-edge:calc(12px * var(--hts-inverse,1));
     --composer-gap:calc(8px * var(--hts-inverse,1));
     --composer-row-height:max(46px,var(--nav-home-height));
-    --composer-floor:calc(var(--composer-edge) + env(safe-area-inset-bottom));
-  }
-  body:not(.kbopen):has(#signin.on):has(#homebtn > .geo-network):has(.addbar:not([hidden])) #bbar {
-    left:auto;right:var(--composer-edge);transform:none;
-    bottom:calc(var(--composer-floor) + (var(--composer-row-height) - var(--nav-home-height)) / 2);
+    --composer-floor:var(--compact-dock-bottom);
   }
   body:not(.kbopen):has(#signin.on):has(#homebtn > .geo-network) .addbar:not([hidden]) {
-    left:var(--composer-edge);right:calc(var(--composer-edge) + var(--nav-home-height) + var(--composer-gap));
+    left:calc(var(--composer-edge) + env(safe-area-inset-left));right:calc(var(--compact-dock-right) + var(--nav-home-height) + var(--composer-gap));
     top:auto;bottom:calc(var(--composer-floor) + (var(--composer-row-height) - 46px) / 2)!important;
     margin:0;max-width:none;transform:none;
   }
@@ -270,45 +269,62 @@ body:has(#signin.on) #view:has(>.gwrap) {padding-bottom:calc(var(--compact-dock-
 /* Geometric Home: the dock button keeps its full target without a visible bar. */
 #bbar #homebtn .geo-home {width:75%;height:75%;overflow:visible;}
 .geo-home {display:block;overflow:visible;color:var(--qf-active-ink);}
-.geo-home-edge {fill:currentColor;fill-opacity:.045;stroke:currentColor;stroke-opacity:.82;stroke-width:1.12;stroke-linejoin:round;}
-.geo-home-spoke {stroke:currentColor;stroke-width:.78;stroke-opacity:.38;transition:stroke-opacity .16s,stroke-width .16s;}
-.geo-home-node,.geo-home-core {fill:currentColor;}
-.geo-home-node {stroke:var(--paper);stroke-width:.48;}
-.geo-home-core {stroke:var(--paper);stroke-width:.65;}
-.geo-home-hot .geo-home-spoke {stroke-opacity:1;stroke-width:1.6;}
-.geo-home-hot .geo-home-node {r:2.55;stroke-width:.85;}
-.hts-start-dot .geo-home {height:35px;width:35px;}
-/* Only the resting icon uses the live network. The menu center stays flat. */
 .geo-network-edge {stroke:currentColor;stroke-linecap:round;}
 .geo-network-node {fill:currentColor;stroke:var(--paper);stroke-width:.48;}
 .geo-home-hot .geo-network-node {stroke:var(--qf-ring);stroke-width:.95;}
-@media(prefers-reduced-motion:reduce) {
-  .geo-home-spoke {transition:none;}
-}
-
-/* Expanded geometric shortcuts: the icon centers sit on the outline vertices. */
-.hts-dial .hts-legend {bottom:calc(100% + 5px);width:205px;}
-.hts-legend-title {font-size:15px;}
-.hts-start {position:fixed;place-items:center;box-sizing:border-box;z-index:123;transform:translate(-50%,-50%);pointer-events:none;}
-.hts-start-dot {display:grid;place-items:center;width:38px;height:38px;}
-.hts-tool-icon {box-sizing:border-box;}
-body:has(.hts-dial:not([hidden],.hts-mouse)) #homebtn {opacity:0;}
-.hts-geo-perimeter {fill:color-mix(in srgb,var(--qf-active) 19%,var(--bg));stroke:color-mix(in srgb,var(--qf-ring) 56%,var(--line));stroke-width:1.45;stroke-linejoin:round;}
-.hts-compact-guide {stroke-dasharray:none;opacity:.25;}
-.hts-compact-guide.hot {stroke:var(--qf-active-ink);stroke-width:2.2;opacity:1;}
-.hts-dial .hts-geo-vertex {position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;gap:0;padding:0;color:var(--fg);font:inherit;width:38px;height:38px;min-height:0;border:0;background:none;box-shadow:none;overflow:visible;white-space:nowrap;}
-.hts-dial .hts-geo-vertex .hts-tool-icon {width:38px;height:38px;display:grid;place-items:center;border:1px solid color-mix(in srgb,var(--qf-ring) 32%,var(--line));border-radius:50%;background:var(--paper);color:var(--fg);box-shadow:0 2px 5px var(--shadow);transition:background-color .12s,color .12s;}
-.hts-dial .hts-geo-vertex .hts-tool-icon svg {width:19px;height:19px;}
-.hts-dial .hts-geo-vertex :is(bdi,span:last-child):not(.hts-tool-icon) {position:absolute;top:calc(100% + 4px);left:50%;transform:translateX(-50%);font-size:11px;line-height:15px;font-weight:680;color:var(--fg);padding:0 4px;border-radius:8px;background:var(--bg);max-width:var(--hts-card-max);width:max-content;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.hts-dial .hts-geo-vertex:is(.hot,.hts-chosen,:hover,:focus-visible) .hts-tool-icon {background:var(--qf-active-ink);border-color:var(--qf-active-ink);color:var(--paper);box-shadow:0 0 0 3px color-mix(in srgb,var(--qf-ring) 23%,transparent);}
-.hts-dial .hts-geo-vertex:is(.hot,.hts-chosen,:hover,:focus-visible) svg {color:currentColor!important;}
-.hts-dial .hts-geo-vertex:is(.hot,.hts-chosen,:hover,:focus-visible) :is(bdi,span:last-child):not(.hts-tool-icon) {color:var(--qf-active-ink);font-weight:800;}
-.hts-geo-center {position:absolute;transform:translate(-50%,-50%);width:46px;height:46px;border-radius:50%;border:1px solid color-mix(in srgb,var(--qf-ring) 35%,var(--line));background:var(--paper);padding:0;}
-.hts-geo-center-label {position:absolute;top:100%;left:50%;transform:translateX(-50%);font-size:11px;line-height:15px;font-weight:700;white-space:nowrap;color:var(--qf-active-ink);background:var(--bg);border-radius:8px;padding:0 5px;}
-.hts-geo-center.hot {border-color:var(--qf-ring);box-shadow:0 0 0 3px var(--qf-active);}
-.hts-dial .hts-edge {top:auto;bottom:7px;}
-.hts-dial .hts-edge.prev {left:17px;}
-.hts-dial .hts-edge.next {right:17px;}
+/* A local wash keeps the current page legible and the original Home above the filaments. */
+.hts-dial,.hts-wash {display:none;position:fixed;inset:0;zoom:var(--hts-inverse,1);}
+.hts-dial:not([hidden]),.hts-wash:not([hidden]) {display:block;}
+.hts-wash {z-index:121;background:color-mix(in srgb,var(--bg) 24%,transparent);
+  -webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);
+  mask-image:linear-gradient(to top,#000 0,#000 27%,transparent 64%);}
+.hts-dial {z-index:122;pointer-events:none;user-select:none;--ray-blue:#1e68ad;--ray-sky:#0675a9;
+  --ray-teal:#007b76;--ray-violet:#6743ae;--ray-indigo:#5455a7;--ray-halo:24%;--ray-rim:58%;}
+:root[data-theme] .hts-dial {--ray-blue:#8bcaff;--ray-sky:#51c8ff;--ray-teal:#62e8dd;
+  --ray-violet:#bc9aff;--ray-indigo:#a6adff;--ray-halo:25%;--ray-rim:72%;}
+:root[data-theme=dark] .hts-dial {--ray-blue:#95c6eb;--ray-sky:#76c7e8;--ray-teal:#74d1c6;
+  --ray-violet:#baabe9;--ray-indigo:#aab0eb;--ray-halo:19%;}
+.hts-dial.hts-reveal,.hts-wash.hts-reveal {opacity:0;transition:opacity .12s ease-out;}
+.hts-wash.hts-reveal {pointer-events:none;}
+body:has(.hts-dial:not([hidden])) #bbar {z-index:123;}
+.hts-face {position:absolute;inset:0;width:100%;height:100%;overflow:hidden;}
+.hts-dial [data-tone=blue] {--ray:var(--ray-blue);}
+.hts-dial [data-tone=sky] {--ray:var(--ray-sky);}
+.hts-dial [data-tone=teal] {--ray:var(--ray-teal);}
+.hts-dial [data-tone=violet] {--ray:var(--ray-violet);}
+.hts-dial [data-tone=indigo] {--ray:var(--ray-indigo);}
+.hts-filament {fill:none;stroke:var(--ray);stroke-linecap:round;}
+.hts-filament-halo {stroke-width:7;opacity:.37;filter:blur(4px);}
+.hts-filament-thread {stroke-width:.68;opacity:.4;}
+.hts-filament-core {stroke-width:1.65;opacity:.85;}
+.hts-spark {fill:var(--ray);stroke:none;opacity:.48;}
+.hts-filament.hot .hts-filament-core {stroke-width:2.5;opacity:1;}
+.hts-junction {fill:var(--paper);stroke:var(--ray-sky);stroke-width:1.65;filter:drop-shadow(0 0 3px var(--ray-sky));}
+.hts-node,.hts-library {position:absolute;transform:translate(-50%,-50%);pointer-events:auto;cursor:pointer;
+  color:var(--fg);font:inherit;border:0;background:none;padding:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent;}
+.hts-node {width:44px;height:44px;display:grid;place-items:center;border-radius:50%;}
+.hts-tool-icon {display:grid;place-items:center;width:44px;height:44px;box-sizing:border-box;border-radius:50%;color:var(--ray);
+  border:1.3px solid color-mix(in srgb,var(--ray) var(--ray-rim),var(--paper));
+  background:radial-gradient(circle at 35% 24%,color-mix(in srgb,var(--ray) 32%,var(--paper)),var(--paper) 59%,var(--bg));
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--ray) 25%,transparent),0 0 15px 5px color-mix(in srgb,var(--ray) var(--ray-halo),transparent),
+    inset 0 0 7px color-mix(in srgb,var(--ray) 44%,transparent);}
+.hts-choice .hts-tool-icon,.hts-more .hts-tool-icon {width:37px;height:37px;}
+.hts-tool-icon svg {width:21px;height:21px;}
+.hts-choice .hts-tool-icon svg {width:19px;height:19px;}
+.hts-node-label {position:absolute;top:calc(100% + 2px);left:50%;transform:translateX(-50%);display:grid;
+  justify-items:center;width:max-content;max-width:88px;line-height:1.1;text-align:center;pointer-events:auto;
+  font-size:12px;font-weight:720;text-shadow:0 0 3px var(--bg),0 0 5px var(--bg);}
+.hts-label-above .hts-node-label {top:auto;bottom:calc(100% + 4px);}
+.hts-node-label bdi {display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.hts-node-label small {color:var(--muted);font-size:9px;font-weight:560;white-space:nowrap;margin-top:2px;}
+.hts-more .hts-tool-icon {width:31px;height:31px;font-size:23px;line-height:1;}
+.hts-more .hts-node-label {font-size:10px;}
+.hts-library {min-height:36px;padding:0 9px;border-radius:16px;color:var(--muted);font-size:10px;font-weight:650;}
+.hts-node:is(:hover,.hot,.hts-chosen,:focus-visible) .hts-tool-icon {border-color:var(--ray);
+  box-shadow:0 0 0 2px color-mix(in srgb,var(--ray) 45%,transparent),0 0 18px 5px color-mix(in srgb,var(--ray) 39%,transparent),
+    inset 0 0 9px color-mix(in srgb,var(--ray) 54%,transparent);}
+.hts-node:focus-visible,.hts-library:focus-visible {outline:2px solid var(--focus);outline-offset:3px;}
+.hts-library:hover {color:var(--fg);}
 
 /* One desktop header surface, including the inline tools and Tasks counts. */
 @media (pointer:fine) {

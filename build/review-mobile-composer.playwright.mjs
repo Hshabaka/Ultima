@@ -32,7 +32,7 @@ try {
    await bar.waitFor();await home.locator('.geo-network').waitFor();
    const [a,h]=await Promise.all([bar.boundingBox(),home.boundingBox()]);
    assert(a&&h&&h.width===50&&h.x>=a.x+a.width+7&&Math.abs(a.y+a.height/2-h.y-h.height/2)<1);
-   assert(a.width>=238&&width-h.x-h.width===12&&height-h.y-h.height===12);
+   assert(a.width>=236&&width-h.x-h.width===14&&height-h.y-h.height===17);
   }
   await row();
   const network=home.locator('.geo-network');
@@ -63,13 +63,13 @@ try {
    await home.waitFor();await row();
   }
   const start=await center(home);await td('touchStart',start);await dial.waitFor();
-  const links=dial.locator('.hts-geo-vertex');assert.deepEqual(await links.evaluateAll(els=>els.map(e=>e.getAttribute('aria-label'))),['Not defined','Work','Tasks','Search','Graph','Tags']);
+  const links=dial.locator('.hts-tool');assert.deepEqual(await links.evaluateAll(els=>els.map(e=>e.getAttribute('aria-label'))),['Search','Tabs','Tasks','Graph']);
   assert(await links.evaluateAll(els=>els.every(e=>{const b=e.getBoundingClientRect();return b.left>=0&&b.right<=innerWidth&&b.top>=0&&b.bottom<=innerHeight;})));
   if(process.env.SHOTS&&theme==='night')await p.screenshot({path:process.env.SHOTS+'/composer-actual-held.png',animations:'disabled'});
   const to=await center(dial.getByRole('button',{name:'Graph',exact:true}));
   for(let i=1;i<=8;i++)await td('touchMove',{x:start.x+(to.x-start.x)*i/8,y:start.y+(to.y-start.y)*i/8});
   await td('touchEnd');await p.waitForURL('**/#/graph');await dial.waitFor({state:'hidden'});await p.locator('.gtask:enabled').waitFor();
-  const h=await center(home);assert.equal(h.x,width/2);await home.tap();await p.waitForURL(u=>!u.hash);await row();
+  const h=await center(home);assert.equal(h.x,width-39);await home.tap();await p.waitForURL(u=>!u.hash);await row();
   assert.deepEqual(errors,[]);console.log({width,theme,row:true,animation:true,heldGraph:true,keyboardGeometry:true,homeTarget:true,childAdd:true});await c.close();
  }
 }finally{await b.close();}
