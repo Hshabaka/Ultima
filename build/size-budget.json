@@ -1,0 +1,5 @@
+{
+  "artifactGzip": 1850000,
+  "shellGzip": 39000,
+  "shellFiles": ["index.html", "css/app.css", "quiet-focus-network.css"]
+}

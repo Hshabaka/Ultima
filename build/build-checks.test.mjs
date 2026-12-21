@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateSync } from 'node:zlib';
-import { checkCss, checkHtml, checkManifest, runChecks } from './build-checks.mjs';
+import { checkCss, checkHtml, checkManifest, checkSizeBudget, runChecks } from './build-checks.mjs';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -308,4 +308,32 @@ test('C19: the standalone script exits 0 on the shipped build and 1 on a broken 
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+
+test('C19 size policy accepts exact limits and rejects a one-byte overrun', () => {
+  const files = [{ file: 'index.html', gzip: 20 }, { file: 'css/app.css', gzip: 30 }, { file: 'index-worker.js', gzip: 40 }];
+  const limits = { artifactGzip: 90, shellGzip: 50, shellFiles: ['index.html', 'css/app.css'] };
+  assert.deepEqual(checkSizeBudget(files, limits), []);
+  assert.match(checkSizeBudget(files, { ...limits, artifactGzip: 89 })[0], /Pages artifact.*90 gzip bytes.*89 byte limit/);
+  assert.match(checkSizeBudget(files, { ...limits, shellGzip: 49 })[0], /startup.*50 gzip bytes.*49 byte limit/);
+  assert.match(checkSizeBudget(files, { ...limits, shellFiles: ['missing.css'] })[0], /missing artifact files: missing.css/);
+  assert.match(checkSizeBudget(files, { ...limits, shellGzip: NaN })[0], /expected positive/);
+  assert.match(checkSizeBudget(files, { ...limits, shellFiles: ['index.html', 'index.html'] })[0], /distinct shellFiles/);
+});
+
+
+test('C19 size budget CLI fails a synthetic healthy artifact solely for being over budget', () => {
+  const root = mkdtempSync(join(tmpdir(), 'ultima-c19-budget-'));
+  try {
+    const files = { ...healthy(), 'build/size-budget.json': JSON.stringify({ artifactGzip: 1, shellGzip: 100000, shellFiles: ['index.html'] }) };
+    for (const [name, content] of Object.entries(files)) {
+      mkdirSync(join(root, dirname(name)), { recursive: true });
+      writeFileSync(join(root, name), content);
+    }
+    const run = spawnSync(process.execPath, [join(repoRoot, 'build', 'build-checks.mjs'), '--root', root, '--sizes', '--budget'], { encoding: 'utf8' });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /\[budget\] Pages artifact: [0-9]+ gzip bytes exceed the 1 byte limit/);
+    assert.doesNotMatch(run.stderr, /\[(?:html|css|manifest|size)\]/);
+  } finally { rmSync(root, { recursive: true, force: true }); }
 });
