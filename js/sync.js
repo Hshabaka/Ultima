@@ -894,15 +894,6 @@
       }
       return changeFile(U.tree.path(id), editor, false, null, U.tags.tpath(id), media);
     },
-    maintainNode: async function (path, update, stillHere) {
-      if (!/^\/nodes\/[\w-]+\.json$/i.test(path)) throw new Error('Invalid maintenance path');
-      var postponed = false;
-      await changeFile(path, update, false, function (record) {
-        postponed = U.session.changing || !U.session.signedIn() || !stillHere() || !!(record && record.conflict);
-        return !postponed;
-      });
-      return !postponed;
-    },
     createTaggedPair: createTaggedPair,
     addLineTag: addLineTag,
     tagSelection: tagSelection,
@@ -1103,7 +1094,6 @@
             }
           }
         }
-        if (U.tree && U.tree.cleanLegacyAudio && rs.some(function (r) { return !failed[r.id]; })) await U.tree.cleanLegacyAudio();
         err = (await push(rs, failed, problems, fileErrors)) || err;
       } catch (e) {
         err = err || { e: e, store: null };
