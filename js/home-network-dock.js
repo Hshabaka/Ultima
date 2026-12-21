@@ -1,29 +1,20 @@
-/* Global Home tab switcher; restores the real tab order on every open. */
+/* Native Home network and its two-stage radial shortcuts. */
 (function () {
   'use strict';
   var U = window.Ultima, el = U.el;
   var dial = el('div', null, 'hts-dial');
   var wash = el('div', null, 'hts-wash');
   var trigger = document.getElementById('homebtn'), fallback = trigger.querySelector('.home-fallback');
-  var startMarker = el('div', null, 'hts-start');
-  startMarker.setAttribute('aria-hidden', 'true');
-  var startBadge = startMarker.appendChild(el('span', null, 'hts-start-dot'));
   trigger.setAttribute('aria-keyshortcuts', 'ArrowUp');
   trigger.setAttribute('aria-description', 'Press Up Arrow for Home shortcuts.');
   trigger.setAttribute('aria-expanded', 'false');
   dial.id = 'home-tab-dial';
   trigger.setAttribute('aria-controls', dial.id);
-  dial.setAttribute('aria-label', 'Home tabs');
-  dial.hidden = wash.hidden = startMarker.hidden = true;
-  var releaseDialLayer = null;   /* B22: Escape stack entry while the dial is open */
-  document.body.append(wash, dial, startMarker);
+  dial.setAttribute('role', 'group');
+  dial.setAttribute('aria-label', 'Home shortcuts');
+  dial.hidden = wash.hidden = true;
+  document.body.append(wash, dial);
 
-  /* Touch haptics for the arc. navigator.vibrate needs sticky user
-     activation in Chrome and is silently ignored without it, so buzz()
-     is called synchronously from the hold timer and pointer handlers,
-     never after an await. Pulses are long enough for a phone motor to
-     spin up: the earlier 18/9ms ones were imperceptible on Samsung. */
-  var arcOpenedAt = 0;
   function buzz(ms) {
     try { if (navigator.vibrate) navigator.vibrate(ms); } catch (_) {}
   }
@@ -41,55 +32,19 @@
     if (lastZoom === root.style.zoom) return;
     lastZoom = root.style.zoom; clearDial(); fitBar();
   }).observe(root, { attributes: true, attributeFilter: ['style'] });
-  new MutationObserver(clearDial).observe(trigger.parentNode, { childList: true });
   fitBar();
 
-  function destinationButton(entry) {
-    var b = el('button', null, entry.tab ? 'hts-choice' : 'hts-tool');
-    b.type = 'button';
-    b.setAttribute('aria-label', entry.name);
-    var icon = el('span', null, 'hts-tool-icon');
-    icon.appendChild(U.home.shortcutIcon(entry));
-    b.append(icon, el('bdi', entry.name));
-    return b;
-  }
-  var holdTimer = 0, edgeTimer = 0, destinationTimer = 0, hoverSequence = 0;
-  var pointer = null, allTabs = [], picks = [], highlight = null, page = 0, prev, next, origin;
-  var touchX = 0, touchY = 0, edgeDirection = 0, pageLock = false;
-  var mouse = false, keyboard = false, waitForMouseExit = false, generation = 0, blockTouchClick = false, held = false;
   var S = 'http://www.w3.org/2000/svg';
   function svg(tag, attrs) {
     var s = document.createElementNS(S, tag);
     Object.keys(attrs).forEach(function (k) { s.setAttribute(k, attrs[k]); });
     return s;
   }
-  var dockGraph, dockKey, openGraph, openKey, lastEntries;
-  var tabsPerPage = 5;
-  function pageEntries(entries, pageIndex) {
-    // Keep the built-in tools reachable on every page, at their configured position relative to the tabs.
-    var visibleTabs = new Set(entries.filter(function (d) { return d.tab; })
-      .slice(pageIndex * tabsPerPage, (pageIndex + 1) * tabsPerPage));
-    return entries.filter(function (d) { return !d.tab || visibleTabs.has(d); });
-  }
-  function graphGlyph(entries) {
-    var n = entries.length, tabCount = entries.filter(function (d) { return d.tab; }).length;
-    var icon = svg('svg', { viewBox:'0 0 32 32', class:'geo-home', 'aria-hidden':'true', 'data-corners':n });
-    var lattice = svg('g', { class:'geo-home-lattice' });
-    var points = [];
-    for (var j = 0; j < n; j++) {
-      var angle = geometryAngle(j, tabCount, n);
-      points.push([16 + 12.4 * Math.cos(angle), 16 + 12.4 * Math.sin(angle)]);
-    }
-    lattice.appendChild(svg('polygon', { points:points.map(function (p) { return p.join(','); }).join(' '), class:'geo-home-edge' }));
-    points.forEach(function (p, i) {
-      var branch = svg('g', { 'data-route':entries[i].route });
-      line(branch, 16, 16, p[0], p[1], 'geo-home-spoke');
-      branch.appendChild(svg('circle', { cx:p[0], cy:p[1], r:1.62, class:'geo-home-node' }));
-      lattice.appendChild(branch);
-    });
-    icon.appendChild(lattice);
-    icon.appendChild(svg('circle', { cx:16, cy:16, r:3.08, class:'geo-home-core' }));
-    return icon;
+  var dockGraph, dockKey, lastEntries;
+  /* The existing Home glyph keeps its exact geometry and first-five-tab limit. */
+  function restingEntries(entries) {
+    var count = 0;
+    return entries.filter(function (d) { return d.route.indexOf('h/') !== 0 || count++ < 5; });
   }
   var networkMotion = matchMedia('(prefers-reduced-motion: reduce)'), restMotion;
   function makeNetwork(entries) {
@@ -241,7 +196,7 @@
     });
   }
   function setRestingGraph(entries) {
-    var visible = pageEntries(entries, 0);
+    var visible = restingEntries(entries);
     var key = visible.map(function (entry) { return entry.route; }).join('|');
     if (key !== dockKey) {
       dockKey = key;
@@ -255,29 +210,17 @@
     syncRestMotion();
     activateNode(dockGraph, U.current);
   }
-  function drawOpenGraph(entries) {
-    var key = entries.map(function (entry) { return entry.route; }).join('|');
-    if (key === openKey) { activateNode(openGraph, null); return; }
-    openKey = key;
-    openGraph = graphGlyph(entries);
-    startBadge.replaceChildren(openGraph);
-  }
-  function liftGraph() {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    var from = trigger.getBoundingClientRect(), to = startMarker.getBoundingClientRect();
-    var dx = (from.left + from.right - to.left - to.right) / 2;
-    var dy = (from.top + from.bottom - to.top - to.bottom) / 2;
-    startBadge.getAnimations().forEach(function (a) { a.cancel(); });
-    startBadge.animate([
-      { transform:'translate(' + dx + 'px,' + dy + 'px) scale(.69)', opacity:.35 },
-      { transform:'translate(0,0) scale(1)', opacity:1 }
-    ], { duration:245, easing:'cubic-bezier(.2,.75,.26,1)' });
-  }
   U.home.onTabsLoaded = function (entries) {
     /* A read that lands after sign-out must not repaint the real tabs. */
     if (!U.session.signedIn()) return;
     lastEntries = entries;
-    setRestingGraph(lastEntries);
+    setRestingGraph(entries);
+    if (!dial.hidden && !pendingReveal && tabKey(entries) !== tabKey(menuEntries)) {
+      menuEntries = entries;
+      page = Math.min(page, lastPage());
+      renderOverlay();
+      if (keyboard) focusChoice();
+    }
   };
   function updateGraph() { if (lastEntries) setRestingGraph(lastEntries); }
   window.addEventListener('hashchange', function () { requestAnimationFrame(updateGraph); });
@@ -313,236 +256,293 @@
       loadRealTabs();
     } else {
       lastEntries = null;
+      clearDial();
       setRestingGraph(defaultEntries());
     }
   }).observe(document.getElementById('signin'), { attributes:true, attributeFilter:['class'] });
-  function line(svgNode, x1, y1, x2, y2, cls) {
-    return svgNode.appendChild(svg('line', { x1:x1, y1:y1, x2:x2, y2:y2, class:cls }));
-  }
   function geometryAngle(i, tabCount, n) {
     return -Math.PI / 2 + (i - (tabCount - 1) / 2) * 2 * Math.PI / n;
   }
-  var compactGeo = null;
-  function layout() {
-    highlight = null; picks = []; prev = next = null;
-    var r = trigger.getBoundingClientRect(), cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
-    var width = Math.min(440, window.innerWidth), mid = width / 2;
-    /* Keep every destination reachable when the resting trigger sits at screen right. */
-    var left = Math.max(0, Math.min(cx - mid, window.innerWidth - width)), hubX = left + mid;
+
+  var menuEntries = [], mode = '', page = 0, keyboard = false, mouse = false;
+  var generation = 0, hoverSequence = 0, releaseLayer = null, pendingReveal = null, fadeTimer = 0;
+  var pointer = null, held = false, origin, finger, blockTouchClick = false, waitForMouseExit = false;
+  var holdTimer = 0, hoverTimer = 0, branchTimer = 0, arcOpenedAt = 0;
+  var picks = [], highlight = null, anchor;
+  var tabsPerPage = 6;
+  var shortcutSpecs = [
+    { route:'search', name:'Search', hint:'Find anything', tone:'blue', x:-50, y:-158, above:true },
+    { route:'tabs', name:'Tabs', hint:'Open tabs', tone:'sky', x:-139, y:-127, above:true },
+    { route:'tasks', name:'Tasks', hint:'To-dos', tone:'teal', x:-9, y:-99 },
+    { route:'graph', name:'Graph', hint:'Connections', tone:'violet', x:-105, y:-73 }
+  ];
+  var tabsSpec = shortcutSpecs[1];
+  /* The first three stay on the inside of the diagonal. Fill the opposite side before paging. */
+  var tabSlots = [[-72,-73,false],[-68,-122,true],[-8,-62,false],[-210,-101,true],[-158,-49,false],[-106,-18,false]];
+  var tabTones = ['indigo','teal','violet','sky','teal','violet'];
+  function tabs() { return menuEntries.filter(function (entry) { return entry.route.indexOf('h/') === 0; }); }
+  function lastPage() { return Math.max(0, Math.ceil(tabs().length / tabsPerPage) - 1); }
+  function tabKey(entries) {
+    return JSON.stringify(entries.filter(function (d) { return d.route.indexOf('h/') === 0; }).map(function (d) {
+      return [d.route, d.name, d.tab.icon, d.tab.tint];
+    }));
+  }
+  function locationFor(spec) {
+    /* Work in screen pixels, independently of Settings zoom. Keep short windows usable. */
+    return {x:anchor.x + spec.x, y:anchor.y + spec.y * anchor.fit};
+  }
+  function filament(face, from, to, tone, bend) {
+    var g = face.appendChild(svg('g', {class:'hts-filament', 'data-tone':tone}));
+    var dx = to.x - from.x, dy = to.y - from.y;
+    var length = Math.hypot(dx, dy) || 1, nx = -dy / length, ny = dx / length;
+    function shape(shift) {
+      if (bend === 'trunk') return 'M' + from.x + ' ' + from.y + 'C' + (from.x-80) + ' ' + (from.y-17+shift) + ' ' + (to.x-37+shift) + ' ' + (to.y+70) + ' ' + to.x + ' ' + to.y;
+      var c1x = from.x + dx * .17 + nx * (bend + shift), c1y = from.y + dy * .53 + ny * (bend + shift);
+      var c2x = from.x + dx * .76 - nx * (bend * .48 + shift), c2y = from.y + dy * .65 - ny * (bend * .48 + shift);
+      return 'M' + from.x + ' ' + from.y + 'C' + c1x + ' ' + c1y + ' ' + c2x + ' ' + c2y + ' ' + to.x + ' ' + to.y;
+    }
+    g.appendChild(svg('path', {class:'hts-filament-halo',d:shape(0)}));
+    [-7,0,6].forEach(function (shift) { g.appendChild(svg('path', {
+      class:shift ? 'hts-filament-thread' : 'hts-filament-core', d:shape(shift)
+    })); });
+    if (length > 52) [0.34,0.56,0.72,0.82].forEach(function (t, i) {
+      var center = g.querySelector('.hts-filament-core');
+      var dot = center.getPointAtLength(center.getTotalLength() * t);
+      g.appendChild(svg('circle', {class:'hts-spark',cx:dot.x + nx * (i % 2 ? 5 : -4),cy:dot.y + ny * (i % 2 ? 5 : -4),r:i % 2 ? .72 : 1}));
+    });
+    return g;
+  }
+  function iconFor(spec) {
+    if (spec.route === 'tabs') {
+      var mark = svg('svg', {viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':1.65,'aria-hidden':'true'});
+      [4,13].forEach(function (x) { mark.appendChild(svg('rect', {x:x,y:5,width:7,height:14,rx:1.7})); });
+      return mark;
+    }
+    var entry = menuEntries.find(function (d) { return d.route === spec.route; });
+    return U.home.shortcutIcon(entry);
+  }
+  function bindTap(button, action) {
+    button.addEventListener('click', action);
+    /* Android can omit the synthetic click on the first tap after a captured drag. */
+    button.addEventListener('pointerup', function (ev) {
+      if (ev.pointerType === 'mouse' || !ev.isPrimary || ev.button !== 0) return;
+      if (inside(button,ev.clientX,ev.clientY) ||
+          (button.lastElementChild && inside(button.lastElementChild,ev.clientX,ev.clientY))) action();
+    });
+  }
+  function node(spec, point, strand, kind) {
+    var b = el('button', null, 'hts-node ' + kind);
+    b.type = 'button';
+    b.setAttribute('aria-label', spec.name);
+    if (spec.route === U.current) b.setAttribute('aria-current', 'page');
+    if (spec.route === 'tabs') b.setAttribute('aria-expanded', String(mode === 'tabs'));
+    b.dataset.route = spec.route;
+    b.dataset.tone = spec.tone;
+    if (spec.above) b.classList.add('hts-label-above');
+    b.style.left = point.x + 'px'; b.style.top = point.y + 'px';
+    var icon = el('span', null, 'hts-tool-icon');
+    if (kind === 'hts-more') icon.textContent = spec.route === 'next' ? '›' : '‹';
+    else icon.appendChild(iconFor(spec));
+    var label = el('span', null, 'hts-node-label');
+    label.appendChild(el('bdi', spec.name));
+    if (spec.hint) label.appendChild(el('small', spec.hint));
+    b.append(icon, label);
+    dial.appendChild(b);
+    var pick = {button:b,route:spec.route,strand:strand,x:point.x,y:point.y};
+    picks.push(pick);
+    bindTap(b, function () { choose(pick); });
+    b.addEventListener('pointerenter', function (ev) {
+      if (!mouse || keyboard || ev.pointerType !== 'mouse' || ev.buttons || pendingReveal) return;
+      clearTimeout(hoverTimer);
+      var delay = spec.route === 'tabs' ? 125 : kind === 'hts-more' ? 430 : 250;
+      /* Once open, passing through the Tabs hub never collapses its children. */
+      if (spec.route === 'tabs' && mode === 'tabs') return;
+      hoverTimer = setTimeout(function () {
+        if (b.isConnected && b.matches(':hover')) choose(pick);
+      }, delay);
+    });
+    b.addEventListener('pointerleave', function () { clearTimeout(hoverTimer); });
+  }
+  function renderOverlay() {
+    clearTimeout(hoverTimer);
+    clearTimeout(branchTimer);
+    highlight = null; picks = [];
+    var r = trigger.getBoundingClientRect();
+    var x = (r.left+r.right)/2, y = (r.top+r.bottom)/2;
     var ceiling = document.getElementById('hbar').getBoundingClientRect().bottom;
-    var radius = Math.max(50, Math.min(127, mid - 49, (cy - ceiling - 132) / 2));
-    var h = radius * 2 + 70, y0 = radius + 26, top = Math.max(ceiling + 23, cy - h - 12);
-    var part = pageEntries(allTabs, page);
-    var tabCount = part.filter(function (d) { return d.tab; }).length;
-    compactGeo = {x:hubX,y:top+y0,r:radius};
-    drawOpenGraph(part);
-    var face = svg('svg', { viewBox:'0 0 ' + width + ' ' + h, class:'hts-face', 'aria-hidden':'true' });
-    dial.style.width = width + 'px'; dial.style.height = h + 'px';
-    dial.style.left = left + 'px'; dial.style.top = top + 'px';
-    dial.style.setProperty('--hts-card-max', (width < 360 ? 73 : 85) + 'px');
-    startMarker.style.left = hubX + 'px'; startMarker.style.top = (top + y0) + 'px';
+    anchor = {x:x,y:y,fit:Math.min(1, Math.max(.68, (y - ceiling - 48) / 169))};
+    var base = {x:x,y:r.top-2};
+    var face = svg('svg', {class:'hts-face','aria-hidden':'true'});
     dial.replaceChildren(face);
-    var polygon = svg('polygon', {class:'hts-geo-perimeter'});
-    face.appendChild(polygon);
-    var points = [];
-    part.forEach(function (entry, i) {
-      var route = entry.route;
-      var ang = geometryAngle(i, tabCount, part.length), ux = Math.cos(ang), uy = Math.sin(ang);
-      var x = mid + radius * ux, y = y0 + radius * uy;
-      points.push([x,y]);
-      var button = destinationButton(entry);
-      button.classList.add('hts-geo-vertex');
-      button.style.left = x + 'px'; button.style.top = y + 'px';
-      bindDestination(button, route);
-      if (route === U.current) button.setAttribute('aria-current', 'page');
-      else button.removeAttribute('aria-current');
-      dial.appendChild(button);
-      picks.push({button:button,route:route,angle:ang,guide:line(face,mid+20*ux,y0+20*uy,x-17*ux,y-17*uy,'hts-compact-guide')});
-    });
-    polygon.setAttribute('points',points.map(function (p) { return p.join(','); }).join(' '));
-    var center = el('button', null, 'hts-geo-center');
-    center.type = 'button';
-    center.style.left = mid + 'px'; center.style.top = y0 + 'px';
-    center.appendChild(el('span','Home','hts-geo-center-label'));
-    center.addEventListener('click',function () { openFromDial('home', center); });
-    dial.appendChild(center);
-    picks.push({button:center,route:'home'});
-    var info = el('div', null, 'hts-legend');
-    info.append(el('div', 'Home shortcuts', 'hts-legend-title'), el('div', keyboard ? 'Tab to choose, Enter to open' : mouse ? 'Hover or click to open' : 'Slide, then release to open', 'hts-hint'));
-    dial.appendChild(info);
-    var pages = Math.ceil(allTabs.filter(function (d) { return d.tab; }).length / tabsPerPage);
-    if (pages > 1) {
-      info.appendChild(el('div', (page+1) + ' / ' + pages + (mouse ? ' · Hover at an arrow for more' : ' · Hold at an arrow for more'), 'hts-page'));
-      if (page > 0) prev = pageArrow(-1);
-      if (page + 1 < pages) next = pageArrow(1);
-    }
-  }
-  function bindDestination(button, route) {
-    button.addEventListener('pointerenter', function (ev) {
-      if (!mouse || keyboard || ev.pointerType !== 'mouse' || ev.buttons) return;
-      clearTimeout(destinationTimer);
-      destinationTimer = setTimeout(function () {
-        if (button.isConnected && button.matches(':hover')) openFromDial(route, button);
-      }, 250);
-    });
-    button.addEventListener('pointerleave', function () { clearTimeout(destinationTimer); });
-    button.addEventListener('click', function () { openFromDial(route, button); });
-  }
-  function pageArrow(direction) {
-    var edge = el('button', direction < 0 ? '‹' : '›', 'hts-edge ' + (direction < 0 ? 'prev' : 'next'));
-    edge.type = 'button';
-    edge.setAttribute('aria-label', direction < 0 ? 'Previous tabs' : 'More tabs');
-    function turn() { page += direction; layout(); if (keyboard) focusChoice(); }
-    if (mouse) {
-      edge.addEventListener('pointerenter', function (ev) {
-        if (keyboard || ev.pointerType !== 'mouse' || pendingReveal) return;
-        clearTimeout(edgeTimer);
-        edgeTimer = setTimeout(function () {
-          edgeTimer = 0;
-          if (mouse && edge.matches(':hover')) turn();
-        }, 430);
+    var hub = locationFor(tabsSpec);
+    if (mode === 'shortcuts') {
+      shortcutSpecs.forEach(function (spec, i) {
+        var point = locationFor(spec);
+        node(spec, point, filament(face, base, point, spec.tone, [23,15,31,11][i]), 'hts-tool');
       });
-      edge.addEventListener('pointerleave', function () { clearTimeout(edgeTimer); edgeTimer = 0; });
-      edge.addEventListener('click', turn);
+    } else {
+      var junction = locationFor({x:-119,y:-102});
+      var trunk = filament(face, base, hub, 'sky', 'trunk');
+      filament(face, hub, junction, 'sky', 7);
+      node(tabsSpec, hub, trunk, 'hts-tool');
+      tabs().slice(page * tabsPerPage, (page + 1) * tabsPerPage).forEach(function (d, i) {
+        var slot = tabSlots[i];
+        var spec = {route:d.route,name:d.name,tone:tabTones[i],x:slot[0],y:slot[1],above:slot[2]};
+        var point = locationFor(spec);
+        node(spec, point, filament(face, junction, point, spec.tone, i < 3 ? -10 : 10), 'hts-choice');
+      });
+      face.appendChild(svg('circle', {class:'hts-junction',cx:junction.x,cy:junction.y,r:3}));
+      if (page > 0) node({route:'prev',name:'Previous tabs',tone:'sky'}, locationFor({x:-242,y:-27}), null, 'hts-more');
+      if (page < lastPage()) node({route:'next',name:'More tabs',tone:'sky'}, locationFor({x:-236,y:-153}), null, 'hts-more');
+      if (menuEntries.some(function (d) { return d.route === 'tags'; })) {
+        var tags = el('button', 'Tags library', 'hts-library');
+        tags.type = 'button';
+        tags.style.left = (x - 172) + 'px'; tags.style.top = (y - 191 * anchor.fit) + 'px';
+        bindTap(tags, function () { openFromDial('tags', tags); });
+        dial.appendChild(tags);
+        var box = tags.getBoundingClientRect();
+        picks.push({button:tags,route:'tags',x:box.x+box.width/2,y:box.y+box.height/2});
+      }
     }
-    dial.appendChild(edge);
-    return edge;
   }
-  var pendingReveal = null, fadeTimer = 0;
-  function openFromDial(route, choice) {
-    if (dial.hidden || (pendingReveal && (choice || pendingReveal.route === route))) return;
-    var token = { route: route };
-    pendingReveal = token;
-    pointer = null; // A committed gesture must not be cancelled by release of pointer capture.
-    clearTimeout(edgeTimer); clearTimeout(destinationTimer);
-    dial.inert = true;
-    var chosen = dial.querySelector('.hts-chosen');
-    if (chosen) chosen.classList.remove('hts-chosen');
-    if (choice) choice.classList.add('hts-chosen');
-    // Keep the dial painted while the outgoing view is still mounted. The router
-    // swaps the content before calling back, so the fade can only reveal the new view.
-    var origin = route === 'graph' && /^#\/(?:p|h|t)\/[\w-]+$/.test(location.hash) ? location.hash.slice(2) : null;
-    U.go(route, function () {
-      if (token !== pendingReveal) return;
-      if (matchMedia('(prefers-reduced-motion: reduce)').matches) { finishDial(); return; }
-      wash.classList.add('hts-reveal');
-      dial.classList.add('hts-reveal');
-      startMarker.classList.add('hts-reveal');
-      fadeTimer = setTimeout(finishDial, 140);
-    }, { graphOrigin: origin });
+  function available() {
+    return U.session.signedIn() && !document.body.classList.contains('kbopen') &&
+      document.getElementById('sets').hidden && document.getElementById('pop').hidden && !document.getElementById('alp');
   }
-  function finishDial() {
-    pendingReveal = null;
-    clearTimeout(fadeTimer);
-    clearDial();
-    wash.classList.remove('hts-reveal');
-    dial.classList.remove('hts-reveal');
-    startMarker.classList.remove('hts-reveal');
-    dial.inert = false;
+  function focusChoice() {
+    var index = mode === 'tabs' && picks.length > 1 ? 1 : 0;
+    if (picks[index]) picks[index].button.focus({preventScroll:true});
   }
-  function focusChoice() { if (picks.length) picks[0].button.focus({preventScroll:true}); }
-  function showDial(options, byMouse, byKeyboard) {
-    if (!U.session.signedIn() || document.body.classList.contains('kbopen')) return;
-    mouse = byMouse; keyboard = !!byKeyboard;
+  function showDial(entries, byMouse, byKeyboard) {
+    if (!available()) return;
+    menuEntries = entries;
+    mouse = byMouse; keyboard = !!byKeyboard; page = 0; mode = 'shortcuts';
     if (!byMouse) arcOpenedAt = Date.now();
-    dial.classList.toggle('hts-mouse', mouse);
-    allTabs = options; page = 0; pageLock = false; edgeDirection = 0; layout();
     wash.style.top = document.getElementById('hbar').getBoundingClientRect().bottom + 'px';
-    wash.hidden = dial.hidden = startMarker.hidden = false;
-    if (!releaseDialLayer) releaseDialLayer = U.layers.push(clearDial, {
+    wash.hidden = dial.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+    renderOverlay();
+    releaseLayer = U.layers.push(clearDial, {
       isOpen: function () { return !dial.hidden; },
       canDismiss: function () { return !pendingReveal; }
     });
-    liftGraph();
-    trigger.setAttribute('aria-expanded', 'true');
     if (keyboard) focusChoice();
     syncRestMotion();
   }
   function clearDial() {
     if (pendingReveal) return;
-    if (releaseDialLayer) { releaseDialLayer(); releaseDialLayer = null; }
-    generation++;
+    if (releaseLayer) { releaseLayer(); releaseLayer = null; }
+    generation++; hoverSequence++;
     var restoreFocus = keyboard && (dial.contains(document.activeElement) || document.activeElement === document.body);
-    keyboard = false;
-    if (pointer !== null && held) blockTouchClick = true;
-    clearTimeout(holdTimer); clearTimeout(edgeTimer); clearTimeout(destinationTimer); hoverSequence++;
-    edgeTimer = 0; pointer = null; mouse = false; held = false;
-    dial.hidden = startMarker.hidden = true;
-    wash.hidden = true;
+    if (held) blockTouchClick = true;
+    clearTimeout(holdTimer); clearTimeout(hoverTimer); clearTimeout(branchTimer);
+    pointer = null; held = false; mouse = keyboard = false;
+    mode = ''; picks = []; highlight = null;
+    dial.hidden = wash.hidden = true;
+    dial.replaceChildren();
     trigger.setAttribute('aria-expanded', 'false');
     if (restoreFocus) trigger.focus({preventScroll:true});
     syncRestMotion();
   }
-  function paintSelection(pick) {
-    if (highlight === pick) return;
-    if (highlight) {
-      highlight.button.classList.remove('hot');
-      if (highlight.guide) highlight.guide.classList.remove('hot');
-    }
-    highlight = pick;
-    /* A small tick as the highlight lands on each new tab while sliding;
-       the opening pulse covers the first pick, so skip that one. */
-    if (pick && !mouse && Date.now() - arcOpenedAt > 150) buzz(3);
-    if (pick) pick.button.classList.add('hot');
-    activateNode(openGraph, pick && pick.route);
-    if (pick && pick.guide) pick.guide.classList.add('hot');
+  function finishDial() {
+    pendingReveal = null;
+    clearTimeout(fadeTimer);
+    clearDial();
+    dial.inert = false;
+    wash.classList.remove('hts-reveal');
+    dial.classList.remove('hts-reveal');
+  }
+  function openFromDial(route, choice) {
+    if (dial.hidden || pendingReveal) return;
+    var token = {};
+    pendingReveal = token;
+    pointer = null;
+    clearTimeout(hoverTimer); clearTimeout(branchTimer);
+    dial.inert = true;
+    if (choice) choice.classList.add('hts-chosen');
+    var graphOrigin = route === 'graph' && /^#\/(?:p|h|t)\/[\w-]+$/.test(location.hash) ? location.hash.slice(2) : null;
+    U.go(route, function () {
+      if (token !== pendingReveal) return;
+      if (networkMotion.matches) { finishDial(); return; }
+      wash.classList.add('hts-reveal');
+      dial.classList.add('hts-reveal');
+      fadeTimer = setTimeout(finishDial, 140);
+    }, { graphOrigin:graphOrigin });
+  }
+  function choose(pick) {
+    if (pendingReveal || dial.hidden) return;
+    var route = pick.route;
+    if (route === 'tabs' || route === 'prev' || route === 'next') {
+      if (route === 'tabs') {
+        if (mode === 'tabs') return;
+        mode = 'tabs'; page = 0;
+      } else page = Math.max(0, Math.min(lastPage(), page + (route === 'next' ? 1 : -1)));
+      renderOverlay();
+      if (keyboard) focusChoice();
+    } else openFromDial(route, pick.button);
   }
   function inside(node, x, y) {
-    if (!node) return false;
     var r = node.getBoundingClientRect();
     return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
   }
-  function update(x, y) {
-    if (dial.hidden) return;
-    var dx = x - origin[0], dy = y - origin[1];
-    var fromHub = x - compactGeo.x;
-    /* The edge shortcut stays relative to the dial, even when the trigger is beside the edge. */
-    var nearPager = Math.abs(fromHub) > dial.offsetWidth * .40 && Math.abs(dx) > 8 && dy >= -24;
-    var direction = inside(prev,x,y) || (prev && nearPager && fromHub < 0) ? -1 :
-      inside(next,x,y) || (next && nearPager && fromHub > 0) ? 1 : 0;
-    if (!direction) pageLock = false;
-    if (prev) prev.classList.toggle('hts-edge-hot', direction === -1);
-    if (next) next.classList.toggle('hts-edge-hot', direction === 1);
-    if (direction !== edgeDirection) {
-      clearTimeout(edgeTimer); edgeTimer = 0; edgeDirection = direction;
-      if (direction && !pageLock) edgeTimer = setTimeout(function () {
-        edgeTimer = 0; pageLock = true; page += direction; layout();
-      }, 430);
-    }
-    var pick = null;
-    if (!direction && !pageLock && Math.hypot(dx,dy) >= 18) {
-      pick = picks.find(function (p) {
-        return inside(p.button,x,y) || inside(p.button.lastElementChild,x,y);
-      });
-      if (!pick) {
-        var vx=x-compactGeo.x, vy=y-compactGeo.y, d=Math.hypot(vx,vy);
-        if (d > compactGeo.r*.45 && d < compactGeo.r+30) {
-          var angle=Math.atan2(vy,vx), best=Infinity;
-          picks.forEach(function (p) {
-            if (typeof p.angle!=='number') return;
-            var delta=Math.abs(Math.atan2(Math.sin(angle-p.angle),Math.cos(angle-p.angle)));
-            if (delta<best) { best=delta; pick=p; }
-          });
-        }
-      }
-    }
-    paintSelection(pick);
+  /* The actual target, its label, and a small inward corridor all work while dragging. */
+  function touchPick(x, y) {
+    if (dial.hidden || Math.hypot(x-origin.x,y-origin.y) < 18 || inside(trigger,x,y)) return null;
+    var best = 34, closest = null;
+    picks.forEach(function (p) {
+      var dist = Math.hypot(x-p.x,y-p.y);
+      if (inside(p.button,x,y) || (p.button.lastElementChild && inside(p.button.lastElementChild,x,y))) dist *= .4;
+      if (dist < best) { best = dist; closest = p; }
+    });
+    if (closest) return closest;
+    /* A thumb can release short of a bubble by sliding towards it from Home. */
+    best = 1;
+    picks.forEach(function (p) {
+      if (!p.strand) return;
+      var dx = p.x-anchor.x, dy = p.y-anchor.y, length = Math.hypot(dx,dy);
+      var px = x-anchor.x, py = y-anchor.y;
+      var along = (px*dx+py*dy)/(length*length), offset = Math.abs(px*dy-py*dx)/length;
+      if (along < .53 || along > 1 || offset > 16) return;
+      var score = offset/32 + (1-along)*.75;
+      if (score < best) { best = score; closest = p; }
+    });
+    return closest;
   }
-  // Desktop Home opens the dial on mouse entry without a dwell timer.
-  wash.addEventListener('click', function () { if (mouse) clearDial(); });
+  function paintPick(pick) {
+    if (pick === highlight) return;
+    clearTimeout(branchTimer);
+    if (highlight) {
+      highlight.button.classList.remove('hot');
+      if (highlight.strand) highlight.strand.classList.remove('hot');
+    }
+    highlight = pick;
+    if (!pick) return;
+    pick.button.classList.add('hot');
+    if (pick.strand) pick.strand.classList.add('hot');
+    if (!mouse && Date.now() - arcOpenedAt > 150) buzz(3);
+    if (mode === 'shortcuts' && pick.route === 'tabs') branchTimer = setTimeout(function () {
+      if (pointer !== null && highlight === pick) choose(pick);
+    }, 145);
+  }
+  wash.addEventListener('click', clearDial);
+  document.getElementById('hbar').addEventListener('pointerdown', clearDial);
   trigger.addEventListener('pointerenter', async function (ev) {
-    if (ev.pointerType !== 'mouse' || ev.buttons || waitForMouseExit || !dial.hidden || !U.session.signedIn()) return;
-    var started = generation, hover = ++hoverSequence, options;
-    try { options = await U.home.shortcuts(); } catch (_) { return; }
-    if (started === generation && hover === hoverSequence && trigger.matches(':hover')) showDial(options, true);
+    if (ev.pointerType !== 'mouse' || ev.buttons || waitForMouseExit || !dial.hidden || !available()) return;
+    var started = generation, hover = ++hoverSequence, entries;
+    try { entries = await U.home.shortcuts(); } catch (_) { return; }
+    if (started === generation && hover === hoverSequence && trigger.matches(':hover') && dial.hidden) showDial(entries, true);
   });
+  trigger.addEventListener('pointerleave', function (ev) { if (ev.pointerType === 'mouse') hoverSequence++; });
+  window.addEventListener('pointermove', function (ev) {
+    if (waitForMouseExit && ev.pointerType === 'mouse' && !inside(trigger,ev.clientX,ev.clientY)) waitForMouseExit = false;
+  }, {passive:true});
   trigger.addEventListener('keydown', async function (ev) {
-    if (ev.key !== 'ArrowUp' || ev.repeat || !U.session.signedIn() || pendingReveal) return;
+    if (ev.key !== 'ArrowUp' || ev.repeat || !available() || pendingReveal) return;
     ev.preventDefault();
     if (!dial.hidden) clearDial();
-    var started = generation, options;
-    try { options = await U.home.shortcuts(); } catch (_) { return; }
-    if (started === generation && document.activeElement === trigger) showDial(options, true, true);
+    var started = generation, entries;
+    try { entries = await U.home.shortcuts(); } catch (_) { return; }
+    if (started === generation && document.activeElement === trigger) showDial(entries, false, true);
   });
   dial.addEventListener('keydown', function (ev) {
     if (!keyboard || ev.key !== 'Tab') return;
@@ -553,27 +553,15 @@
       choices[ev.shiftKey ? choices.length-1 : 0].focus({preventScroll:true});
     }
   });
-  trigger.addEventListener('pointerleave', function (ev) {
-    if (ev.pointerType === 'mouse') hoverSequence++;
-  });
-  // Closing the overlay can dispatch a new pointerenter under a still cursor.
-  // Rearm hover only after the mouse physically moves out of the Home target.
-  window.addEventListener('pointermove', function (ev) {
-    if (waitForMouseExit && ev.pointerType === 'mouse' && !inside(trigger, ev.clientX, ev.clientY)) waitForMouseExit = false;
-  }, { passive:true });
   trigger.addEventListener('click', function (ev) {
     if (ev.pointerType === 'mouse') waitForMouseExit = true;
-    var skip = blockTouchClick && ev.detail > 0;
-    blockTouchClick = false;
-    if (mouse && !dial.hidden) {
-      ev.preventDefault();
-      ev.stopImmediatePropagation();
-      if (!wash.classList.contains('hts-reveal')) openFromDial('home');
-      else { finishDial(); U.go('home'); }
+    if (blockTouchClick && ev.detail > 0) {
+      blockTouchClick = false;
+      ev.preventDefault(); ev.stopImmediatePropagation();
       return;
     }
-    clearDial();
-    if (skip) { ev.preventDefault(); ev.stopImmediatePropagation(); }
+    if (pendingReveal) finishDial(); else clearDial();
+    /* The existing click listener still owns the normal Home route. */
   }, true);
   trigger.addEventListener('contextmenu', function (ev) {
     if (pointer !== null || blockTouchClick) ev.preventDefault();
@@ -583,12 +571,10 @@
     if (ev.button !== 0 || pointer !== null || pendingReveal) return;
     blockTouchClick = false;
     clearDial();
-    if (!U.session.signedIn()) return;
-    var id = ev.pointerId;
+    if (!available()) return;
+    var id = ev.pointerId, started = generation;
     trigger.setPointerCapture(id);
-    var started = generation;
-    pointer = id; origin = [ev.clientX,ev.clientY];
-    touchX = ev.clientX; touchY = ev.clientY;
+    pointer = id; origin = finger = {x:ev.clientX,y:ev.clientY};
     holdTimer = setTimeout(async function () {
       held = true;
       buzz(6);
@@ -596,27 +582,30 @@
       try { options = await U.home.shortcuts(); } catch (_) { return; }
       if (pointer !== id || started !== generation) return;
       showDial(options, false);
-      update(touchX, touchY);
+      paintPick(touchPick(finger.x,finger.y));
     }, 290);
   });
   trigger.addEventListener('pointermove', function (ev) {
     if (ev.pointerId !== pointer) return;
-    if (!held && Math.hypot(ev.clientX-origin[0],ev.clientY-origin[1]) > 16) {
+    if (!held && Math.hypot(ev.clientX-origin.x,ev.clientY-origin.y) > 16) {
       blockTouchClick = true;
       clearDial();
       return;
     }
-    touchX = ev.clientX; touchY = ev.clientY;
-    update(touchX, touchY);
+    finger = {x:ev.clientX,y:ev.clientY};
+    paintPick(touchPick(finger.x,finger.y));
   });
   trigger.addEventListener('pointerup', function (ev) {
     if (ev.pointerId !== pointer) return;
-    update(ev.clientX, ev.clientY);
-    var chosen = !dial.hidden && highlight;
-    var tap = !held && inside(trigger, ev.clientX, ev.clientY);
+    var chosen = touchPick(ev.clientX,ev.clientY);
+    var tap = !held && inside(trigger,ev.clientX,ev.clientY);
+    var onHub = mode === 'tabs' && picks.length && inside(picks[0].button,ev.clientX,ev.clientY);
     blockTouchClick = held || tap;
-    if (chosen) { buzz(5); openFromDial(chosen.route, chosen.button); }
-    else {
+    pointer = null;
+    clearTimeout(holdTimer); clearTimeout(branchTimer);
+    held = false;
+    if (chosen) { buzz(5); choose(chosen); }
+    else if (!onHub) {
       clearDial();
       if (tap) U.go('home');
     }
