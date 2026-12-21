@@ -1,0 +1,9 @@
+{
+  "name": "ultima-ci-tools",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "eslint": "10.16.0",
+    "playwright": "1.58.2"
+  }
+}

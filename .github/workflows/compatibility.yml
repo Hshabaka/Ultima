@@ -9,12 +9,13 @@ jobs:
   storage-login-roundtrip:
     name: storage-login-roundtrip
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
       - name: Compare exact base and merge candidate
@@ -35,6 +36,9 @@ jobs:
           mkdir -p "$PREVIOUS_TREE" "$CANDIDATE_TREE" "$TESTS/build"
           git archive "$PREVIOUS_SHA" | tar xf - -C "$PREVIOUS_TREE"
           git archive HEAD | tar xf - -C "$CANDIDATE_TREE"
-          npm install --prefix "$TESTS" --no-audit --no-fund playwright@1.58.2
+          mkdir -p "$TESTS"
+          cp build/ci-package.json "$TESTS/package.json"
+          cp build/ci-package-lock.json "$TESTS/package-lock.json"
+          npm --prefix "$TESTS" ci --ignore-scripts --no-audit --no-fund
           cp build/d09-storage-login-roundtrip.playwright.mjs "$TESTS/build/"
           node "$TESTS/build/d09-storage-login-roundtrip.playwright.mjs"

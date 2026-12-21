@@ -1,0 +1,254 @@
+[
+  {
+    "file": "ui.playwright.mjs",
+    "env": {
+      "SHOTS": "@shots"
+    }
+  },
+  {
+    "file": "data-safety.playwright.mjs"
+  },
+  {
+    "file": "onedrive-countdown.playwright.mjs"
+  },
+  {
+    "file": "review-followups.playwright.mjs"
+  },
+  {
+    "file": "search-regression.playwright.mjs"
+  },
+  {
+    "file": "repair-ui-only.playwright.mjs"
+  },
+  {
+    "file": "mobile-home.playwright.mjs"
+  },
+  {
+    "file": "graph-home-gestures.playwright.mjs",
+    "env": {
+      "HOLD": "1"
+    }
+  },
+  {
+    "file": "graph-home-gestures.playwright.mjs",
+    "env": {
+      "HOLD": "1",
+      "TOUCH": "1"
+    }
+  },
+  {
+    "file": "datetime.playwright.mjs"
+  },
+  {
+    "file": "graph-a11y.playwright.mjs",
+    "env": {
+      "CHROME_BIN": "/usr/bin/google-chrome"
+    }
+  },
+  {
+    "file": "tag-create.playwright.mjs"
+  },
+  {
+    "file": "item-date-save.playwright.mjs"
+  },
+  {
+    "file": "startup-shell.playwright.mjs"
+  },
+  {
+    "file": "signin-firstpaint.playwright.mjs"
+  },
+  {
+    "file": "cloud-preview.playwright.mjs"
+  },
+  {
+    "file": "record-outline.playwright.mjs"
+  },
+  {
+    "file": "modal-focus.playwright.mjs",
+    "env": {
+      "CHROME_BIN": "/usr/bin/google-chrome"
+    }
+  },
+  {
+    "file": "escape-top-layer.playwright.mjs",
+    "env": {
+      "CHROME_BIN": "/usr/bin/google-chrome"
+    }
+  },
+  {
+    "file": "b22-repeat-native.playwright.mjs",
+    "env": {
+      "CHROME_BIN": "/usr/bin/google-chrome"
+    }
+  },
+  {
+    "file": "b06-reminder.playwright.mjs"
+  },
+  {
+    "file": "e10-fields-two-tabs.playwright.mjs"
+  },
+  {
+    "file": "e10-append-field.playwright.mjs"
+  },
+  {
+    "file": "e10-append-field.playwright.mjs",
+    "env": {
+      "WIDTH": "390"
+    }
+  },
+  {
+    "file": "cloud-rename.playwright.mjs",
+    "env": {
+      "CHROME_BIN": "/usr/bin/google-chrome"
+    }
+  },
+  {
+    "file": "b14-graph-actual-offline.playwright.mjs"
+  },
+  {
+    "file": "e10-reference-safety.playwright.mjs"
+  },
+  {
+    "file": "e10-block-title-safety.playwright.mjs"
+  },
+  {
+    "file": "e10-immediate-style-safety.playwright.mjs"
+  },
+  {
+    "file": "e10-direct-title-safety.playwright.mjs"
+  },
+  {
+    "file": "e10-remaining-menu-safety.playwright.mjs"
+  },
+  {
+    "file": "c16-accessibility.playwright.mjs"
+  },
+  {
+    "file": "quota-conflict.playwright.mjs"
+  },
+  {
+    "file": "compact-home-render.playwright.mjs"
+  },
+  {
+    "file": "pdf-viewer.playwright.mjs"
+  },
+  {
+    "file": "precache-offline.playwright.mjs"
+  },
+  {
+    "file": "cache-cleanup.playwright.mjs"
+  },
+  {
+    "file": "cache-no-lock.playwright.mjs"
+  },
+  {
+    "file": "a03-mixed-old-audio-offer.playwright.mjs",
+    "env": {
+      "PREVIOUS_TREE": "@frozen",
+      "FROZEN": "1"
+    }
+  },
+  {
+    "file": "a03-record-ui-offline.playwright.mjs"
+  },
+  {
+    "file": "a03-proven-local-audio.playwright.mjs"
+  },
+  {
+    "file": "a03-shared-marker.playwright.mjs"
+  },
+  {
+    "file": "a03-transport.playwright.mjs"
+  },
+  {
+    "file": "a04-only-after-e10.playwright.mjs",
+    "env": {
+      "A04_PREVIOUS_BUILD": "@frozen"
+    }
+  },
+  {
+    "file": "b16-bin-transport.playwright.mjs"
+  },
+  {
+    "file": "e08-quota-reload-warning.playwright.mjs"
+  },
+  {
+    "file": "c15-home-idle.playwright.mjs"
+  },
+  {
+    "file": "backup-format.playwright.mjs",
+    "env": {
+      "CHROME": "/usr/bin/google-chrome"
+    }
+  },
+  {
+    "file": "audio-copy.playwright.mjs",
+    "env": {
+      "CHROME": "/usr/bin/google-chrome"
+    }
+  },
+  {
+    "file": "b27-neutral-heading.playwright.mjs",
+    "env": {
+      "CHROME_BIN": "/usr/bin/google-chrome"
+    }
+  },
+  {
+    "file": "e08-split-guards.mjs"
+  },
+  {
+    "file": "e08-split-indexeddb-quota.mjs",
+    "env": {
+      "CHECK_RETRY": "1"
+    }
+  },
+  {
+    "file": "e08-split-indexeddb-quota.mjs",
+    "env": {
+      "REJECT_FIRST": "1",
+      "CHECK_RETRY": "1"
+    }
+  },
+  {
+    "file": "e08-split-indexeddb-quota.mjs",
+    "env": {
+      "CHECK_MODIFIED": "1"
+    }
+  },
+  {
+    "file": "outline-numbering.playwright.mjs"
+  },
+  {
+    "file": "audio-waiting.playwright.mjs"
+  },
+  {
+    "file": "multi-provider-status.playwright.mjs"
+  },
+  {
+    "file": "upload-progress.playwright.mjs"
+  },
+  {
+    "file": "per-provider-conflict.playwright.mjs"
+  },
+  {
+    "file": "a13-provider-progress.playwright.mjs"
+  },
+  {
+    "file": "a09-merge-deletion.playwright.mjs"
+  },
+  {
+    "file": "a11-snapshot-roundtrip.playwright.mjs"
+  },
+  {
+    "file": "attachment-size.playwright.mjs"
+  },
+  {
+    "file": "a08-dbx-pages.playwright.mjs"
+  },
+  {
+    "file": "a07-disconnect.playwright.mjs"
+  },
+  {
+    "file": "tree-delete-limit.playwright.mjs"
+  }
+]
