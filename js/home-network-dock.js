@@ -271,14 +271,16 @@
   var picks = [], highlight = null, anchor;
   var tabsPerPage = 6;
   var shortcutSpecs = [
-    { route:'search', name:'Search', hint:'Find anything', tone:'blue', x:-50, y:-158, above:true },
-    { route:'tabs', name:'Tabs', hint:'Open tabs', tone:'sky', x:-139, y:-127, above:true },
-    { route:'tasks', name:'Tasks', hint:'To-dos', tone:'teal', x:-9, y:-99 },
-    { route:'graph', name:'Graph', hint:'Connections', tone:'violet', x:-105, y:-73 }
+    { route:'search', name:'Search', hint:'Find anything', tone:'blue', x:-49, y:-196, above:true },
+    { route:'tabs', name:'Tabs', hint:'Open tabs', tone:'sky', x:-153, y:-162, above:true },
+    { route:'tasks', name:'Tasks', hint:'To-dos', tone:'teal', x:-9, y:-106 },
+    { route:'graph', name:'Graph', hint:'Connections', tone:'violet', x:-101, y:-82 },
+    { route:'tags', name:'Tags', hint:'Open library', tone:'indigo', x:-197, y:-241, above:true }
   ];
-  var tabsSpec = shortcutSpecs[1];
+  var tabsSpec = shortcutSpecs[1], tagsSpec = shortcutSpecs[4];
   /* The first three stay on the inside of the diagonal. Fill the opposite side before paging. */
-  var tabSlots = [[-72,-73,false],[-68,-122,true],[-8,-62,false],[-210,-101,true],[-158,-49,false],[-106,-18,false]];
+  var tabSlots = [[-73,-83,false],[-57,-176,true],[-9,-119,false],[-238,-151,true],[-210,-69,false],[-138,-36,false]];
+  var tabBends = [8, 19, 21, 13, -7, -13];
   var tabTones = ['indigo','teal','violet','sky','teal','violet'];
   function tabs() { return menuEntries.filter(function (entry) { return entry.route.indexOf('h/') === 0; }); }
   function lastPage() { return Math.max(0, Math.ceil(tabs().length / tabsPerPage) - 1); }
@@ -289,14 +291,15 @@
   }
   function locationFor(spec) {
     /* Work in screen pixels, independently of Settings zoom. Keep short windows usable. */
-    return {x:anchor.x + spec.x, y:anchor.y + spec.y * anchor.fit};
+    return {x:anchor.x + spec.x * anchor.fitX, y:anchor.y + spec.y * anchor.fitY};
   }
   function filament(face, from, to, tone, bend) {
     var g = face.appendChild(svg('g', {class:'hts-filament', 'data-tone':tone}));
     var dx = to.x - from.x, dy = to.y - from.y;
     var length = Math.hypot(dx, dy) || 1, nx = -dy / length, ny = dx / length;
     function shape(shift) {
-      if (bend === 'trunk') return 'M' + from.x + ' ' + from.y + 'C' + (from.x-80) + ' ' + (from.y-17+shift) + ' ' + (to.x-37+shift) + ' ' + (to.y+70) + ' ' + to.x + ' ' + to.y;
+      if (bend === 'trunk') return 'M' + from.x + ' ' + from.y + 'C' + (from.x-3) + ' ' + (from.y-48*anchor.fitY+shift) + ' ' + (from.x-33+shift) + ' ' + (to.y-8) + ' ' + to.x + ' ' + to.y;
+      if (bend === 'tags') return 'M' + from.x + ' ' + from.y + 'C' + (from.x-50) + ' ' + (from.y-17+shift) + ' ' + (to.x-13+shift) + ' ' + (to.y+30) + ' ' + to.x + ' ' + to.y;
       var c1x = from.x + dx * .17 + nx * (bend + shift), c1y = from.y + dy * .53 + ny * (bend + shift);
       var c2x = from.x + dx * .76 - nx * (bend * .48 + shift), c2y = from.y + dy * .65 - ny * (bend * .48 + shift);
       return 'M' + from.x + ' ' + from.y + 'C' + c1x + ' ' + c1y + ' ' + c2x + ' ' + c2y + ' ' + to.x + ' ' + to.y;
@@ -363,6 +366,23 @@
     });
     b.addEventListener('pointerleave', function () { clearTimeout(hoverTimer); });
   }
+  /* The flow curves point at each destination, but end outside its ring.
+     A single mask also keeps neighboring paths and highlights out of labels. */
+  function clearNodeSpace(face, lines) {
+    var bounds = face.getBoundingClientRect();
+    var defs = face.insertBefore(svg('defs', {}), lines);
+    var mask = defs.appendChild(svg('mask', {id:'hts-line-space',maskUnits:'userSpaceOnUse',
+      x:0,y:0,width:bounds.width,height:bounds.height}));
+    mask.appendChild(svg('rect', {x:0,y:0,width:bounds.width,height:bounds.height,fill:'white'}));
+    picks.forEach(function (pick) {
+      var icon = pick.button.firstElementChild.getBoundingClientRect();
+      var label = pick.button.lastElementChild.getBoundingClientRect();
+      mask.appendChild(svg('circle', {cx:pick.x,cy:pick.y,r:icon.width / 2 + 8,fill:'black'}));
+      mask.appendChild(svg('rect', {x:label.left-bounds.left-4,y:label.top-bounds.top-3,
+        width:label.width+8,height:label.height+6,rx:4,fill:'black'}));
+    });
+    lines.setAttribute('mask','url(#hts-line-space)');
+  }
   function renderOverlay() {
     clearTimeout(hoverTimer);
     clearTimeout(branchTimer);
@@ -370,40 +390,35 @@
     var r = trigger.getBoundingClientRect();
     var x = (r.left+r.right)/2, y = (r.top+r.bottom)/2;
     var ceiling = document.getElementById('hbar').getBoundingClientRect().bottom;
-    anchor = {x:x,y:y,fit:Math.min(1, Math.max(.68, (y - ceiling - 48) / 169))};
-    var base = {x:x,y:r.top-2};
+    anchor = {x:x,y:y,fitX:Math.min(1,(x-47)/253),fitY:Math.min(1,Math.max(.68,(y-ceiling-56)/241))};
+    var base = {x:x,y:r.top-9};
     var face = svg('svg', {class:'hts-face','aria-hidden':'true'});
+    var lines = face.appendChild(svg('g', {class:'hts-lines'}));
     dial.replaceChildren(face);
     var hub = locationFor(tabsSpec);
     if (mode === 'shortcuts') {
       shortcutSpecs.forEach(function (spec, i) {
         var point = locationFor(spec);
-        node(spec, point, filament(face, base, point, spec.tone, [23,15,31,11][i]), 'hts-tool');
+        var from = spec === tagsSpec ? hub : base;
+        node(spec, point, filament(lines, from, point, spec.tone, [-18,14,26,10,'tags'][i]), 'hts-tool');
       });
     } else {
-      var junction = locationFor({x:-119,y:-102});
-      var trunk = filament(face, base, hub, 'sky', 'trunk');
-      filament(face, hub, junction, 'sky', 7);
-      node(tabsSpec, hub, trunk, 'hts-tool');
+      var junction = locationFor({x:-126,y:-120});
+      filament(lines, base, junction, 'sky', 'trunk');
+      node(tabsSpec, hub, filament(lines, junction, hub, 'sky', 3), 'hts-tool');
       tabs().slice(page * tabsPerPage, (page + 1) * tabsPerPage).forEach(function (d, i) {
         var slot = tabSlots[i];
         var spec = {route:d.route,name:d.name,tone:tabTones[i],x:slot[0],y:slot[1],above:slot[2]};
         var point = locationFor(spec);
-        node(spec, point, filament(face, junction, point, spec.tone, i < 3 ? -10 : 10), 'hts-choice');
+        node(spec, point, filament(lines, junction, point, spec.tone, tabBends[i]), 'hts-choice');
       });
       face.appendChild(svg('circle', {class:'hts-junction',cx:junction.x,cy:junction.y,r:3}));
-      if (page > 0) node({route:'prev',name:'Previous tabs',tone:'sky'}, locationFor({x:Math.max(-242,48-x),y:-27}), null, 'hts-more');
-      if (page < lastPage()) node({route:'next',name:'More tabs',tone:'sky',above:true}, locationFor({x:Math.max(-253,48-x),y:-158}), null, 'hts-more');
-      if (menuEntries.some(function (d) { return d.route === 'tags'; })) {
-        var tags = el('button', 'Tags library', 'hts-library');
-        tags.type = 'button';
-        tags.style.left = (x - 172) + 'px'; tags.style.top = (y - 191 * anchor.fit) + 'px';
-        bindTap(tags, function () { openFromDial('tags', tags); });
-        dial.appendChild(tags);
-        var box = tags.getBoundingClientRect();
-        picks.push({button:tags,route:'tags',x:box.x+box.width/2,y:box.y+box.height/2});
-      }
+      if (page > 0) node({route:'prev',name:'Previous tabs',tone:'sky'}, locationFor({x:-236,y:-25}), null, 'hts-more');
+      if (page < lastPage()) node({route:'next',name:'More tabs',tone:'sky',above:true}, locationFor({x:-253,y:-221}), null, 'hts-more');
+      var tags = locationFor(tagsSpec);
+      node(tagsSpec, tags, filament(lines, hub, tags, tagsSpec.tone, 'tags'), 'hts-tool');
     }
+    clearNodeSpace(face, lines);
   }
   function available() {
     return U.session.signedIn() && !document.body.classList.contains('kbopen') &&
