@@ -96,6 +96,12 @@ async function scenario(width, height, touch, theme, zoom = 100) {
     await shortcuts();
     assert.deepEqual(await dial.locator('.hts-tool').evaluateAll(es=>es.map(e=>e.dataset.route)),['search','tabs','tasks','graph','tags']);
     assert.equal(await home.locator('.geo-network').evaluate(e=>e===window.radialNativeHome&&e.outerHTML),mark);
+    const arc = await Promise.all(['Graph','Tasks','Search','Tags','Tabs'].map(name=>center(node(name))));
+    const gaps = arc.slice(1).map((q,i)=>{
+      assert(q.x>arc[i].x && q.y<arc[i].y,'shortcut sequence rises toward the right along the arc');
+      return Math.hypot(q.x-arc[i].x,q.y-arc[i].y);
+    });
+    assert(Math.max(...gaps)-Math.min(...gaps)<2,'equal spacing along the shortcut arc');
     await sameDock(resting); await separated(); await shot('shortcuts');
     await tree();
     assert.deepEqual(await tabs(),['Not defined','Work','Notes']);
@@ -134,8 +140,9 @@ async function scenario(width, height, touch, theme, zoom = 100) {
       assert.equal((await tabs()).length,7);
       const hub = await center(node('Tabs')), origin = await center(home);
       const points = await dial.locator('.hts-choice').evaluateAll(els=>els.map(e=>{const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};}));
-      assert(points.every(q=>q.x<hub.x-30 && q.x<origin.x-30));
-      for (let i=1;i<points.length;i++) assert(points[i].y>points[i-1].y+36,'tab order runs down the left fan');
+      assert(origin.y-hub.y<82&&origin.y-hub.y>39,'Tabs hub stays near Home level');
+      assert(points.every(q=>q.x<hub.x-4 && q.y<hub.y-15));
+      for (let i=1;i<points.length;i++) assert(points[i].y>points[i-1].y && points[i].x<points[i-1].x,'tab order follows the upper-left fan');
       for (const pt of points) assert(pt.x>22&&pt.x<width-22&&pt.y>22&&pt.y<height-22);
       await separated(); await shot('overflow');
       if (touch) { await slide(node('More tabs')); await dispatch('touchEnd'); }
