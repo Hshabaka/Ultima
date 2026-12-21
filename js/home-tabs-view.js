@@ -393,7 +393,7 @@
   function shortcutSettings(box, done, previous, warning) {
     var sec = el('div', null, 'stsec shortcut-order'), binding = U.outline.recoveryContext();
     sec.appendChild(el('div', 'Home shortcut order', 'stsechead'));
-    var note = el('p', warning || 'Listed in clockwise order around Home. Shared across your devices.', 'note');
+    var note = el('p', warning || 'Sets the order of the Home network and of the saved tabs in the menu. Tools keep fixed positions. Shared across your devices.', 'note');
     note.setAttribute('role', warning ? 'alert' : 'status');
     sec.appendChild(note);
     var entries = shortcutEntries(cache);
