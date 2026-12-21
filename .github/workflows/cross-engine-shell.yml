@@ -29,7 +29,10 @@ jobs:
         run: |
           set -euo pipefail
           TESTS="$RUNNER_TEMP/ultima-cross-engine"
-          npm install --prefix "$TESTS" --no-audit --no-fund playwright@1.58.2
+          mkdir -p "$TESTS"
+          cp build/ci-package.json "$TESTS/package.json"
+          cp build/ci-package-lock.json "$TESTS/package-lock.json"
+          npm --prefix "$TESTS" ci --ignore-scripts --no-audit --no-fund
           "$TESTS/node_modules/.bin/playwright" install --with-deps "$ENGINE"
       - name: Check the synthetic shell on the allowlisted artifact
         env:
