@@ -277,6 +277,7 @@
     { route:'tags', name:'Tags', tone:'indigo', slot:3, label:'above', ray:[-23,-11,-38,-32,-39,-105] }
   ];
   var tabsSpec = shortcutSpecs[1];
+  var tabSlots = [-84,-119,-142,-159,-169,-165,-151];
   var tabTones = ['indigo','teal','violet','sky','teal','violet','indigo'];
   function tabs() { return menuEntries.filter(function (entry) { return entry.route.indexOf('h/') === 0; }); }
   function lastPage() { return Math.max(0, Math.ceil(tabs().length / anchor.perPage) - 1); }
@@ -425,10 +426,10 @@
     var r = trigger.getBoundingClientRect();
     var x = (r.left+r.right)/2, y = (r.top+r.bottom)/2;
     var ceiling = document.getElementById('hbar').getBoundingClientRect().bottom;
-    var fanSpace = y-ceiling-30;
-    anchor = {x:x,y:y,mainX:Math.max(.58,Math.min(1,(x-49)/209)),
-      fitX:Math.max(.50,Math.min(1,(x-125)/182)),fitY:Math.max(.62,Math.min(1,(y-ceiling-53)/204)),
-      perPage:Math.max(1,Math.min(7,1+Math.floor((fanSpace-103)/42)))};
+    var top = Math.min(238,y-ceiling-31);
+    anchor = {x:x,y:y,mainX:Math.max(.58,Math.min(1,mode === 'shortcuts' ? (x-49)/209 : (x-53)/172)),
+      fitX:Math.max(.58,Math.min(1,(x-119)/169)),fitY:Math.max(.62,Math.min(1,(y-ceiling-53)/204)),
+      perPage:Math.max(1,Math.min(7,1+Math.floor((top+14)/42)))};
     var base = {x:r.left-5,y:y-8};
     var face = svg('svg', {class:'hts-face','aria-hidden':'true'});
     var lines = face.appendChild(svg('g', {class:'hts-lines'}));
@@ -440,21 +441,21 @@
         node(spec, point, filament(lines, base, point, spec.tone, spec.ray), 'hts-tool');
       });
     } else {
-      var hub = locationFor({x:-40,y:-72});
-      var junction = {x:hub.x-31,y:hub.y-5};
-      filament(lines, base, junction, 'sky', -12);
-      node(Object.assign({},tabsSpec,{label:'above'}), hub, filament(lines, junction, hub, 'sky', 0), 'hts-tool');
+      var hub = locationFor({x:-7,y:-167});
+      var junction = {x:hub.x-35,y:hub.y+2};
+      filament(lines, base, junction, 'sky', 17);
+      node(tabsSpec, hub, filament(lines, junction, hub, 'sky', 0), 'hts-tool');
       var entries = tabs().slice(page * anchor.perPage, (page + 1) * anchor.perPage);
-      // Keep both the hub and the low end of the fan fixed as the list grows.
+      var start = Math.min(top,Math.max(204,(entries.length-1)*42-14));
       entries.forEach(function (d, i) {
-        var theta = (entries.length === 1 ? .36 : i/(entries.length-1)) * Math.PI/2;
         var spec = {route:d.route,name:d.name,tone:tabTones[i],label:'left'};
-        var point = {x:x-(86+96*Math.sin(theta))*anchor.fitX, y:y-103-(entries.length-1-i)*42};
+        var ry = -start + i*42;
+        var point = {x:x+tabSlots[i]*anchor.fitX,y:y+ry};
         node(spec, point, filament(lines, junction, point, spec.tone, 'fan'), 'hts-choice');
       });
       face.appendChild(svg('circle', {class:'hts-junction',cx:junction.x,cy:junction.y,r:3}));
-      if (page > 0) node({route:'prev',name:'Previous tabs',tone:'sky'}, locationFor({x:-167,y:-20}), null, 'hts-more');
-      if (page < lastPage()) node({route:'next',name:'More tabs',tone:'sky'}, locationFor({x:-104,y:-18}), null, 'hts-more');
+      if (page > 0) node({route:'prev',name:'Previous tabs',tone:'sky',label:'left'}, locationFor({x:-58,y:-102}), null, 'hts-more');
+      if (page < lastPage()) node({route:'next',name:'More tabs',tone:'sky'}, locationFor({x:-58,y:-43}), null, 'hts-more');
     }
     clearNodeSpace(face, lines);
   }
