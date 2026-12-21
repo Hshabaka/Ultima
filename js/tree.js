@@ -64,7 +64,6 @@
         dt: isFinite(+n.dt) ? +n.dt : 0,                    // when it was deleted (ms); pages deleted together share it
         a: n.a && typeof n.a === 'object' && !Array.isArray(n.a) && +n.a.dur > 0      // voice record on the line: { dur seconds }; audio is in the cloud (audio.js)
           ? Object.assign({}, n.a, { dur: +n.a.dur }) : null,   // unknown keys in a{} ride along; tx/hide are stripped below
-        _strip: !!(n.a && typeof n.a === 'object' && (n.a.tx !== undefined || n.a.hide !== undefined || !(+n.a.dur > 0))),   // saved by the removed transcription feature: rewritten below
         lk: n.lk === true,                                 // page lock: no editing of the content of this page
         plain: n.plain === true || n.plain === 1,          // slash-made line: its dot opens no page
         tab: n.tab != null && n.tab !== '' ? String(n.tab) : '',   // Home tab the line belongs to; '' = Not defined
@@ -202,26 +201,12 @@
     }) };
   }
 
-  var legacyAudio = new Set(), legacyScope;
-  function storageSession() {
-    try { return JSON.stringify([localStorage.getItem('ultima.dbx.token'), localStorage.getItem('ultima.od.token')]); }
-    catch (e) { return null; }
-  }
-  function rescopeLegacy(scope) {
-    if (scope !== legacyScope) { legacyAudio.clear(); legacyScope = scope; }
-  }
-
-  /* Read every node file and build the view. Cleanups are discovered here but
-     never written from a view, so an unresolved parent cannot leak to disk. */
+  /* Build the view without rewriting the stored notes. */
   async function load() {
-    var scope = storageSession();
-    rescopeLegacy(scope);
-    var recs = await U.store.list(DIR);
-    var discover = scope !== null && storageSession() === scope && legacyScope === scope;
-    return fromRecords(recs, discover ? function (path) { legacyAudio.add(path); } : null);
+    return fromRecords(await U.store.list(DIR));
   }
 
-  function fromRecords(recs, discover) {
+  function fromRecords(recs) {
     var nodes = {}, problems = [], orphans = [], newer = [];
     for (var i = 0; i < recs.length; i++) {
       var r = recs[i];
@@ -232,7 +217,6 @@
         problems.push('newer format v' + p.node.fmt + ' in ' + r.path + ' (read-only; update Ultima to edit it)');
         newer.push({ id: p.node.id, reason: 'newer-format', v: p.node.fmt });
       }
-      if (discover && p.node._strip && p.node.fmt <= FMT) discover(r.path);
       nodes[p.node.id] = p.node;
     }
     /* Detach nodes whose chain to the top is missing or loops. Each chain is
@@ -261,32 +245,6 @@
     var t = new Tree(nodes, problems);
     t._recovered = recovered.concat(newer);
     return t;
-  }
-
-  /* Called from the write-capable sync path, after pulls. Change only obsolete
-     audio fields in the newest stored record, never the displayed tree copy. */
-  async function cleanLegacyAudio() {
-    var scope = storageSession();
-    rescopeLegacy(scope);
-    if (scope === null) return;
-    function stillHere() { return legacyScope === scope && storageSession() === scope; }
-    for (var path of Array.from(legacyAudio)) {
-      if (!stillHere()) break;
-      var completed = false;
-      try {
-        completed = await U.data.maintainNode(path, function (text) {
-          if (text === null || U.format.isNewer(text)) return;
-          var node;
-          try { node = JSON.parse(text); } catch (e) { return; }
-          if (!node || !node.a || typeof node.a !== 'object') return;
-          if (!(+node.a.dur > 0)) delete node.a;
-          else if (node.a.tx !== undefined || node.a.hide !== undefined) { delete node.a.tx; delete node.a.hide; }
-          else return;
-          return JSON.stringify(node);
-        }, stillHere);
-      } catch (e) { /* Safe to retry; a failure never blocks drawing the tree. */ }
-      if (completed && stillHere()) legacyAudio.delete(path);
-    }
   }
 
   /* Serialize and save through the data API (sync does the rest). */
@@ -363,7 +321,6 @@
     trashPatch: trashPatch,
     load: load,
     fromRecords: fromRecords,
-    cleanLegacyAudio: cleanLegacyAudio,
     parse: parse,          // one stored record -> { node } or { problem }; encode is its inverse
     encode: encodeNode,
     splitLine: function (n, expectedTitle, before, child, stillHere) {
