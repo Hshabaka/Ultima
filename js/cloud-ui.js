@@ -3,27 +3,14 @@
   'use strict';
   var U = window.Ultima, el = U.el, CACHE = 'ult-device-cloudfiles-v1', SAVED = '/cloud-links/', epoch = 0, tail = Promise.resolve();
   var names = { od: 'OneDrive', dbx: 'Dropbox' };
-  var icons = {
-    od: '<path fill="#0364b8" d="M8 7a5.4 5.4 0 0 1 10.3 1.3l-5.2 6L8 7Z"/><path fill="#0078d4" d="M5.1 9.4a4.1 4.1 0 0 1 4.8-2.7l5.9 5 4-1.4A4.6 4.6 0 0 1 19.5 19H6z"/><path fill="#28a8ea" d="M4.8 8.9c2.3 0 4 1.1 5.3 2l4.2 3.2L7 19H5a5 5 0 1 1-.2-10.1Z"/><path fill="#50c9f5" d="M9.9 13.9 16.6 9a4.9 4.9 0 1 1 2.7 10H5z"/>',
-    dbx: '<path class="cl-dbmark" fill="#0061ff" d="m6 3 6 3.8L6 10.6 0 6.8zm12 0 6 3.8-6 3.8-6-3.8zM6 10.6l6 3.8-6 3.8-6-3.8zm12 0 6 3.8-6 3.8-6-3.8zm-6 5 6 3.8-6 3.8-6-3.8z"/>',
-    dl: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
-    upload: '<path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/>',
-    edit: '<path d="M4 16.5V20h3.5L18.6 8.9l-3.5-3.5L4 16.5z"/><path d="m13.8 6.7 3.5 3.5"/>',
-    cloud: '<path d="M6.6 19a4.4 4.4 0 0 1-.9-8.7 6 6 0 0 1 11.6-1.5A3.8 3.8 0 0 1 17.8 19z"/>',
-    pc: '<rect x="3" y="4.5" width="18" height="12" rx="1.6"/><path d="M9 20.5h6m-3-4v4"/>'
-  };
-  function branded(name) {
-    var w = el('span'), mark = name === 'od' || name === 'dbx';
-    w.innerHTML = '<svg class="ic cl-icon' + (mark ? ' cl-mark' : '') + '" viewBox="0 0 24 24" fill="none"' + (mark ? '' : ' stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"') + ' aria-hidden="true">' + (icons[name] || '') + '</svg>';
-    return w.firstElementChild;
-  }
+  function branded(name) { return U.fields.cloudGlyph(name); }
   function valid(item) {
     if (!item || (item.provider !== 'od' && item.provider !== 'dbx') || typeof item.id !== 'string' || !item.id || item.id.length > 256 || typeof item.rev !== 'string' || !item.rev || typeof item.name !== 'string' || !item.name || !Number.isSafeInteger(item.size) || item.size < 0) return null;
     return { provider: item.provider, id: item.id, name: item.name, rev: item.rev, size: item.size };
   }
   function button(label, cls) { var b = el('button', label || null, cls); b.type = 'button'; return b; }
   function ibtn(label, icon) {
-    var b = button('', 'cl-ibtn'); b.title = label; b.setAttribute('aria-label', label); b.appendChild(icons[icon] ? branded(icon) : U.fields.svg(icon, 'ic cl-icon')); return b;
+    var b = button('', 'cl-ibtn'); b.title = label; b.setAttribute('aria-label', label); b.appendChild(U.fields.cloudGlyph(icon, true) || U.fields.svg(icon, 'ic cl-icon')); return b;
   }
   function fileName(label, name) {
     label.dir = 'auto';
@@ -40,7 +27,7 @@
   function words(label, sub) { var w = el('span', null, 'cl-words'), title = el('span', label, 'cl-label'); title.dir = 'auto'; w.appendChild(title); if (sub) w.appendChild(el('span', sub, 'cl-detail')); return w; }
   function option(label, sub, icon, fn, danger) {
     var b = button('', 'cl-action' + (danger ? ' cl-danger' : ''));
-    b.appendChild(icons[icon] ? branded(icon) : U.fields.svg(icon, 'ic cl-icon'));
+    b.appendChild(U.fields.cloudGlyph(icon, true) || U.fields.svg(icon, 'ic cl-icon'));
     b.appendChild(words(label, sub)); b.onclick = fn; return b;
   }
   function heading(title, provider, body, close, extra, cls) {

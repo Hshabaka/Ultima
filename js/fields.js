@@ -115,19 +115,35 @@
     onedrive: '<path d="M18 10a5 5 0 0 0-9.9-1A4 4 0 0 0 7 17h11a3.5 3.5 0 0 0 0-7z"/>'
   };
 
-  /* svg('date') -> an <svg> element. svg('date','ic') adds a class. Icons only; never user text. */
+  /* Fixed provider and cloud action paths keep their original appearance. */
+  var cloudIcons = {
+    od: '<path fill="#0364b8" d="M8 7a5.4 5.4 0 0 1 10.3 1.3l-5.2 6L8 7Z"/><path fill="#0078d4" d="M5.1 9.4a4.1 4.1 0 0 1 4.8-2.7l5.9 5 4-1.4A4.6 4.6 0 0 1 19.5 19H6z"/><path fill="#28a8ea" d="M4.8 8.9c2.3 0 4 1.1 5.3 2l4.2 3.2L7 19H5a5 5 0 1 1-.2-10.1Z"/><path fill="#50c9f5" d="M9.9 13.9 16.6 9a4.9 4.9 0 1 1 2.7 10H5z"/>',
+    dbx: '<path class="cl-dbmark" fill="#0061ff" d="m6 3 6 3.8L6 10.6 0 6.8zm12 0 6 3.8-6 3.8-6-3.8zM6 10.6l6 3.8-6 3.8-6-3.8zm12 0 6 3.8-6 3.8-6-3.8zm-6 5 6 3.8-6 3.8-6-3.8z"/>',
+    dl: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
+    upload: '<path d="M12 16V4m-5 5 5-5 5 5M4 16v4h16v-4"/>',
+    edit: '<path d="M4 16.5V20h3.5L18.6 8.9l-3.5-3.5L4 16.5z"/><path d="m13.8 6.7 3.5 3.5"/>',
+    cloud: '<path d="M6.6 19a4.4 4.4 0 0 1-.9-8.7 6 6 0 0 1 11.6-1.5A3.8 3.8 0 0 1 17.8 19z"/>',
+    pc: '<rect x="3" y="4.5" width="18" height="12" rx="1.6"/><path d="M9 20.5h6m-3-4v4"/>'
+  };
+
+  function drawGlyph(path, cls, stroke) {
+    var host = document.createElement('span');
+    host.innerHTML = '<svg' + (cls ? ' class="' + cls + '"' : '') + ' viewBox="0 0 24 24" fill="none"' + (stroke ? ' stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"' : '') + ' aria-hidden="true">' + path + '</svg>';
+    return host.firstElementChild;
+  }
+
+  function cloudGlyph(name, knownOnly) {
+    var known = Object.prototype.hasOwnProperty.call(cloudIcons, name);
+    if (!known && knownOnly) return null;
+    var mark = name === 'od' || name === 'dbx';
+    return drawGlyph(known ? cloudIcons[name] : '', 'ic cl-icon' + (mark ? ' cl-mark' : ''), !mark);
+  }
+
+  /* svg('date') returns a stroke icon; name only selects a fixed literal. */
   function svg(name, cls) {
-    if ((name === 'od' || name === 'dbx') && U.cloudUI) {   /* the brand marks are multi-color fills, owned by cloud-ui.js */
-      var b = U.cloudUI.icon(name);
-      if (cls) b.setAttribute('class', cls);
-      return b;
-    }
-    var s = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (I[name] || '') + '</svg>';
-    var d = document.createElement('span');
-    d.innerHTML = s;
-    var e = d.firstChild;
-    if (cls) e.setAttribute('class', cls);
-    return e;
+    var el = (name === 'od' || name === 'dbx') && U.cloudUI ? cloudGlyph(name) : drawGlyph(Object.prototype.hasOwnProperty.call(I, name) ? I[name] : '', '', true);
+    if (cls) el.setAttribute('class', cls);
+    return el;
   }
 
   /* Filled markers share one SVG builder. Callers keep their original color and fallback rules. */
@@ -382,7 +398,7 @@
 
   U.fields = {
     TYPES: TYPES, OPS: OPS,
-    svg: svg, dot: dot, tagMark: tagMark,
+    svg: svg, dot: dot, tagMark: tagMark, cloudGlyph: cloudGlyph,
     def: def, empty: empty, match: match, text: text,
     dpart: dpart, tpart: tpart, remKey: remKey, repKey: repKey, dateTimeText: dateTimeText, timeText: timeText, isDone: isDone, nextDay: nextDay, dateState: dateState, outlineDateState: outlineDateState, dateField: dateField, pickDate: pickDate,
     dateText: dateText, dayName: dayName, normText: normText, link: link, today: today, addDays: addDays, MONTHS: MONTHS, ltr: ltr
