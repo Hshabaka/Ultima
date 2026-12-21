@@ -224,6 +224,7 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .growb svg.ic{width:16px;height:16px;color:var(--muted);flex:none}
 .gcheck{width:14px;height:14px;color:var(--green);flex:none}
 .feditor{display:flex;align-items:center;gap:8px;margin:10px 4px;padding:8px;border:1px solid var(--line);border-radius:10px;flex-wrap:wrap}
+.feditor>.flname{flex:0 0 100%;min-width:0;overflow-wrap:anywhere}
 .feditor select,.feditor input{font:inherit;font-size:13px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;height:32px;padding:0 8px;max-width:100%}
 
 /* Calendar view. */

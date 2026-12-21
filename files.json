@@ -1,5 +1,5 @@
 {
- "v": "79d74bfa9d",
+ "v": "44717cadbf",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -68,7 +68,7 @@
   "icons/ultima-maskable-512.png": "dd3842eb5f984eec6e8f731f40f0ad86c722894460aaeed308b20a6bcc7e23dc",
   "quiet-focus-network.css": "de9ef95573e78a5f98e33effa80f7bed319d50bf8298f3f10657a399dbb5c9bf",
   "viewer.html": "cf5802fea5a1950d7edbcb2df7b54f0024f6e890f9742424a623fa0715cc5887",
-  "css/app.css": "91223d6102d20d8294b64709d7df4b9aa87e5f8f564a5e1b89e325c59c480199",
+  "css/app.css": "da76c1bf0d99bb6fe98e0d3fc5440ffe463a74957ef199a80920ab03fa56563e",
   "css/viewer.css": "c1d4b7814548894827db85db4ac31deb4df3a02cb354aa0e61a4050f61dc19b2",
   "js/alerts.js": "91cefa163148ad8ea8a15b9834d9b1f7e69d168900e9792a04059889ee733728",
   "js/app.js": "21b4bcf4cc7b62a851ffc2256b104ed0f1a9df3c44c732358694c07e13cb4062",
@@ -102,7 +102,7 @@
   "js/select.js": "53bfc278a53d420ed9b420d3ce76d2787a9f827d11d0ca9ff9d0c266a1ba0c09",
   "js/store.js": "0ff832e3ced3aedbc32a55a2c61b88071f939b3cdbb0937ef6aece8312418e16",
   "js/sync.js": "2a1600870e10dd7a175b95d988dc0e71be679e23793bcf21e6ee61e76dbecd6e",
-  "js/tagpage.js": "5e92699d212c7ebfc0798bbbba6977d034da07410711b43d2b58a27bc111c7f5",
+  "js/tagpage.js": "5f2eb6d1bbf5071ba3f067a78f6a9956f10bf5d0412b02bc6f213b4e2443f441",
   "js/tags.js": "bbd8d5832037e36f6253ee1c9a3835ca8c8bb1a41c97083bfe3e82047468a95e",
   "js/tagslist.js": "a5f13d69b4592b4f2e63aa7f73fe29dda20fdbea77c56661c652032e1fb1fc3f",
   "js/tasks.js": "0acefcf2eaedd43975cad1492a0043932072afdb6ef271cfa37953e3c82e2562",
@@ -120,6 +120,6 @@
   "js/vendor/wasm/LICENSE_PDFJS_OPENJPEG": "717fc62da03292dbb4dd0c8280bd4ce7bb8550dcf31d772bc93455fb50313425",
   "js/vendor/wasm/jbig2_nowasm_fallback.js": "70150223396487e1ccfef7eac61fc780074ad7fcc9e843b702a8a3bc23107494",
   "js/vendor/wasm/openjpeg_nowasm_fallback.js": "2855f1590e7fd7abbbf204cd13a5c09d30c92fe2c9313fb72b64aa763fe8b4f3",
-  "./": "78128af1f8b8f5342c222b5ef455ad0c0648e889b3b104293f79c4f86d7973aa"
+  "./": "e6504b061106789f7e0ffec8667eeb311f1931888bc8bd0e5e30ef8cd9efaf7d"
  }
 }
