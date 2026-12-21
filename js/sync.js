@@ -1725,14 +1725,15 @@
       shown++;
       S.asked[rec.key + '|' + R.id] = 1;
       var nm = R.name, name = rec.path.replace(/^\//, ''), count = items.length > 1 ? ' (' + (i + 1) + ' of ' + items.length + ')' : '';
-      var what = rec.conflict[R.id].deleted ? '"' + name + '" was deleted on ' + nm + ', but you changed it here.'
-        : rec.deleted ? '"' + name + '" changed on ' + nm + ' after you deleted it here.'
-        : 'A newer version of "' + name + '" exists on ' + nm + '.';
-      var answer = await U.modal.ask('Newer version on ' + nm + count,
-        what + '\n\nUse ' + nm + ' version: ' + nm + '\'s replaces yours here.\n' +
+      var what = document.createDocumentFragment(), pathLabel = U.el('bdi', name, 'sync-review-path');
+      if (rec.conflict[R.id].deleted) what.append('"', pathLabel, '" was deleted on ' + nm + ', but you changed it here.');
+      else if (rec.deleted) what.append('"', pathLabel, '" changed on ' + nm + ' after you deleted it here.');
+      else what.append('A newer version of "', pathLabel, '" exists on ' + nm + '.');
+      what.append('\n\nUse ' + nm + ' version: ' + nm + '\'s replaces yours here.\n' +
         'Use my version: yours replaces the one on ' + nm + '.\n' +
         'Either way, the losing copy is kept for 5 days in Settings > Delete > Recovered, where it can be viewed and restored.\n' +
-        'Decide later: nothing changes.',
+        'Decide later: nothing changes.');
+      var answer = await U.modal.ask('Newer version on ' + nm + count, what,
         [{ label: 'Use ' + nm + ' version', value: 'store' }, { label: 'Use my version', value: 'mine' }, { label: 'Decide later', value: 'later', primary: true }],
         'later');
       if (answer === 'later') continue;

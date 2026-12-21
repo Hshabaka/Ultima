@@ -49,7 +49,7 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 
 /* Modal text and buttons (used by the log out warning and the sync choice dialog). */
 #sets .ptext{margin:0 0 8px;line-height:1.45;white-space:pre-line}
-#sets .ptext .account-identity{overflow-wrap:anywhere}
+#sets .ptext .account-identity,#sets .ptext .sync-review-path{overflow-wrap:anywhere}
 #sets .bar{display:flex;flex-direction:column;gap:8px;margin-top:12px}
 #sets .ubtn{height:40px;padding:0 16px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--fg);font:inherit;cursor:pointer}
 #sets .ubtn:hover{background:var(--hov)}
