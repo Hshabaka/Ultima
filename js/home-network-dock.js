@@ -392,8 +392,8 @@
         node(spec, point, filament(face, junction, point, spec.tone, i < 3 ? -10 : 10), 'hts-choice');
       });
       face.appendChild(svg('circle', {class:'hts-junction',cx:junction.x,cy:junction.y,r:3}));
-      if (page > 0) node({route:'prev',name:'Previous tabs',tone:'sky'}, locationFor({x:-242,y:-27}), null, 'hts-more');
-      if (page < lastPage()) node({route:'next',name:'More tabs',tone:'sky'}, locationFor({x:-236,y:-153}), null, 'hts-more');
+      if (page > 0) node({route:'prev',name:'Previous tabs',tone:'sky'}, locationFor({x:Math.max(-242,48-x),y:-27}), null, 'hts-more');
+      if (page < lastPage()) node({route:'next',name:'More tabs',tone:'sky',above:true}, locationFor({x:Math.max(-253,48-x),y:-158}), null, 'hts-more');
       if (menuEntries.some(function (d) { return d.route === 'tags'; })) {
         var tags = el('button', 'Tags library', 'hts-library');
         tags.type = 'button';
