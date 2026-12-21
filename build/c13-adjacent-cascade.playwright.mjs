@@ -18,20 +18,23 @@ try{
     const p=await ctx.newPage(),errors=[];p.setDefaultTimeout(11000);p.on('pageerror',e=>errors.push(e.message));await p.goto(base.href);await p.locator('#signin.on').waitFor();
     assert.equal(await p.evaluate(async()=> (await (await fetch('files.json')).json()).v),expected[i]);
     await p.evaluate(async()=>{const U=Ultima;await U.tree.createFromDraft('c13-page',{title:'صفحة العرض (Demo)',cb:1,fl:[{id:'memo',name:'ملخصي (Memo)',type:'text',value:'سطر تجريبي عربي (Arabic value)'}]});
-     await U.data.save('/tags/c13-date.json',U.format.encode({id:'c13-date',name:'مواعيد (Dates)',fields:[{id:'due',name:'ميعاد (Due)',type:'date'}]}));await U.tags.tag('c13-page','c13-date');await U.tags.setValues('c13-page','c13-date',{due:U.fields.today(),'due~r':'at'});await U.alerts.refresh();});
+     await U.data.save('/tags/c13-date.json',U.format.encode({id:'c13-date',name:'مواعيد (Dates)',fields:[{id:'due',name:'ميعاد (Due)',type:'date'}],views:[{id:'main',name:'List',type:'list'}]}));await U.tags.tag('c13-page','c13-date');await U.tags.setValues('c13-page','c13-date',{due:U.fields.today(),'due~r':'at'});await U.alerts.refresh();});
     const shot=async(name,loc)=>{await loc.waitFor();const path=process.env.SHOTS?`${process.env.SHOTS}/${engine}-${width}-${theme}-${i}-${name}.png`:undefined;return (await loc.screenshot({path,animations:'disabled',caret:'hide'})).toString('base64');};
+    const settle=()=>p.evaluate(async()=>{await document.fonts.ready;let prior='',steady=0;for(let i=0;i<60;i++){await new Promise(requestAnimationFrame);const key=JSON.stringify([...document.querySelectorAll('.ofrow.edit.filled,.alr,.gbar')].map(el=>{const r=el.getBoundingClientRect();return [r.x,r.y,r.width,r.height];}));steady=key===prior?steady+1:0;prior=key;if(i>=12&&steady>=6)return;}throw new Error('Visible controls did not settle');});
     const styles=async(loc,keys)=>{for(let t=0;t<5;t++){const v=await loc.evaluate((el,keys)=>{const s=getComputedStyle(el),r=el.getBoundingClientRect();return {style:keys.map(k=>s.getPropertyValue(k)),rect:[r.x,r.y,r.width,r.height]};},keys);if(v.rect[2]>0&&v.rect[3]>0)return v;await p.evaluate(()=>new Promise(requestAnimationFrame));}throw new Error('Control never reached a measured paint');};
-    await p.goto(new URL('#/h/nd',base).href);const filled=p.locator('.oitem[data-id="c13-page"] .ofrow.edit.filled').first();await filled.waitFor();
+    await p.goto(new URL('#/h/nd',base).href);const filled=p.locator('.oitem[data-id="c13-page"] .ofrow.edit.filled').first();await filled.waitFor();await settle();
     const flow={body:await styles(p.locator('body'),['margin','background-color','color','font-family']),field:await styles(filled,['align-items','gap','padding','background-color']),home:await shot('outline',p.locator('#view'))};
-    await p.locator('#bellbtn').click();const alerts=p.getByRole('dialog',{name:'Alerts',exact:true});await alerts.locator('.alr').waitFor();
+    await p.locator('#bellbtn').click();const alerts=p.getByRole('dialog',{name:'Alerts',exact:true});await alerts.locator('.alr').waitFor();await settle();
     flow.alert=await shot('alerts',alerts);flow.alertStyle=await styles(alerts.locator('.alr').first(),['box-sizing','cursor','background-color','font-size']);
     await alerts.getByRole('button',{name:'Close',exact:true}).click();
-    await p.goto(new URL('#/graph',base).href);const toolbar=p.locator('.gbar');await toolbar.waitFor();
+    await p.goto(new URL('#/graph',base).href);const toolbar=p.locator('.gbar');await toolbar.waitFor();await settle();
     flow.graph=await shot('graph-controls',toolbar);flow.graphStyle=await styles(toolbar,['position','align-items','gap','background-color','flex-wrap']);
+    await p.goto(new URL('#/t/c13-date',base).href);const listRow=p.locator('.irow').filter({hasText:'صفحة العرض'}).first();await listRow.waitFor();const arrow=listRow.locator('.arrow');await arrow.waitFor();await settle();
+    flow.tag=await shot('tag-row',listRow);flow.arrowStyle=await styles(arrow,['order','margin-left','position','width']);
     assert.deepEqual(errors,[]);results.push(flow);
    }finally{await ctx.close();}
   }
-  const screen=['home','alert','graph'];
+  const screen=['home','alert','graph','tag'];
   const geometries=results.map(flow=>Object.fromEntries(Object.entries(flow).filter(([k])=>!screen.includes(k))));
   assert.deepEqual(geometries[1],geometries[0],`Changed computed layout for ${engine} ${width} ${theme}`);
   const compare=await browser.newPage();
