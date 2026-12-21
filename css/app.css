@@ -105,7 +105,7 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 @media (max-width:899px){
   .tsplit{flex-direction:column;align-items:stretch;padding:4px 14px 40px}
   .tleft{width:100%}
-  .tright{width:100%;box-sizing:border-box}
+  .tright{box-sizing:border-box}
 }
 
 /* Title row: hash chip, name, subtitle, Create new on the far right. */
@@ -245,7 +245,7 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 /* Item page. */
 .vctl{flex:1;min-width:0;font:inherit;font-size:13.5px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;height:32px;padding:0 8px}
 .vctl[type=checkbox]{flex:none;width:18px;height:18px;accent-color:#22c55e}
-textarea.vtxtarea{resize:none;overflow:hidden;height:auto;min-height:32px;line-height:1.4;padding:6px 8px;white-space:pre-wrap;word-break:break-word}
+textarea.vtxtarea{resize:none;overflow:hidden;height:auto;line-height:1.4;white-space:pre-wrap;word-break:break-word}
 .nlwrap{display:inline-flex;align-items:center;gap:4px;min-width:0}
 .nlwrap .pfilebtn{flex:none;min-height:32px}
 .nlwrap .pfunlink{display:inline-flex;align-items:center;justify-content:center;width:28px;padding:0}
@@ -256,7 +256,7 @@ textarea.vtxtarea{resize:none;overflow:hidden;height:auto;min-height:32px;line-h
 .tagpick{display:flex;align-items:center;gap:10px}
 
 /* Home. */
-.home{max-width:560px;margin:0 auto;padding:24px 20px 40px}
+.home{margin:0 auto;padding:24px 20px 40px}
 .hometitle{font-size:20px;font-weight:650;margin:0 0 14px}
 .hrow{display:flex;align-items:center;gap:10px;width:100%;padding:10px;border:0;border-radius:10px;background:transparent;color:var(--fg);font:inherit;font-size:15px;cursor:pointer;text-align:left;border:1px solid var(--line);margin-bottom:8px;box-sizing:border-box}
 .hrow:hover{background:var(--hov)}
@@ -268,7 +268,7 @@ textarea.vtxtarea{resize:none;overflow:hidden;height:auto;min-height:32px;line-h
 main#view{display:block;padding:0 0 var(--view-bottom);height:100%;overflow-y:auto;box-sizing:border-box;font-size:13.5px}
 #bbar .rbtn{width:42px;height:42px;border:2px solid transparent}
 #bbar .rbtn svg{width:21px;height:21px}
-#pop{position:fixed;top:auto;right:auto;left:50%;bottom:calc(82px + env(safe-area-inset-bottom));transform:translateX(-50%);width:max-content;z-index:35}
+#pop{position:fixed;width:max-content;z-index:35}
 .dim{color:var(--muted)}
 
 /* glowing bullet (permanent, in the tag color; gray when untagged) */
@@ -283,11 +283,11 @@ main#view{display:block;padding:0 0 var(--view-bottom);height:100%;overflow-y:au
 /* outline */
 .outline{padding:6px 10px 24px;max-width:760px;margin:0 auto}
 .home{max-width:760px;padding-top:14px}
-.oline{display:flex;align-items:flex-start;gap:2px;min-height:30px;padding:1px 4px;border-radius:8px}
+.oline{display:flex;gap:2px;min-height:30px;padding:1px 4px;border-radius:8px}
 .oline.sel{background:var(--hov)}
 @media (hover:hover){.oline:hover{background:var(--hov)}}
 .oline.dragging{opacity:.45}
-.arrowbtn{flex:none;width:22px;height:29px;border:0;background:transparent;color:var(--muted);display:grid;place-items:center;padding:0;cursor:pointer;border-radius:6px}
+.arrowbtn{flex:none;width:22px;height:29px;border:0;background:transparent;display:grid;place-items:center;padding:0;cursor:pointer;border-radius:6px}
 .arrowbtn svg{width:14px;height:14px}
 .arrowbtn.none{visibility:hidden}
 .arrowbtn:hover{background:var(--act)}
@@ -392,7 +392,7 @@ main#view{display:block;padding:0 0 var(--view-bottom);height:100%;overflow-y:au
 body.kbopen #bbar{display:none}
 
 /* pickers and ask dialog */
-.pickq{width:100%;box-sizing:border-box;height:38px;padding:0 10px;font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:10px}
+.pickq{width:100%;box-sizing:border-box;padding:0 10px;font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:10px}
 .picklist{display:flex;flex-direction:column;overflow:auto}
 .picklist .ubtn{text-align:left}
 
@@ -405,7 +405,6 @@ body.kbopen #bbar{display:none}
 .addtag{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 9px;border-radius:999px;border:1px dashed var(--line);background:transparent;color:var(--muted);font:inherit;font-size:12.5px;cursor:pointer}
 .addtag svg{width:12px;height:12px}
 .ipbody{max-width:760px;margin:0 auto;padding:0 16px 40px}
-.fields{padding:6px 0 10px}
 .pfrow{display:flex;align-items:center}
 .pfname{display:inline-flex;align-items:center;gap:6px;flex:none;color:var(--muted)}
 .pfname svg.ic{width:15px;height:15px;flex:none}
@@ -494,7 +493,6 @@ html,body{overscroll-behavior-x:none}
 .oline.sel .cx{display:inline-grid}
 .lmain:has(.chip) .agrow>textarea{width:0;min-width:100%}
 .oline:has(.ltxt.head)>.arrowbtn{height:34px}
-.oline>.cbx{margin-top:4.5px}
 
 /* two-column slash menu */
 .omenu.two{width:min(340px,calc(100vw - 16px));display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 4px;padding:4px}
@@ -636,7 +634,7 @@ body:has(#sets.outline-recovery:not([hidden])) #savemsg{visibility:hidden}
 #bellbadge{position:absolute;top:-2px;right:-2px;min-width:17px;height:17px;padding:0 4px;box-sizing:border-box;border-radius:9px;background:var(--red);color:#fff;font-size:11px;font-weight:700;line-height:17px;text-align:center}
 #bellbadge[hidden]{display:none}
 @media (pointer:coarse){#bellbadge{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}}
-.alp{position:fixed;left:50%;bottom:calc(84px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(380px,94vw);max-height:min(70vh,520px);display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 28px rgba(0,0,0,.25);z-index:40;overflow:hidden}
+.alp{position:fixed;width:min(380px,94vw);max-height:min(70vh,520px);display:flex;flex-direction:column;background:var(--bg);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 28px rgba(0,0,0,.25);z-index:40;overflow:hidden}
 .alh{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid var(--line)}
 .alx{width:30px;height:30px;border:0;background:transparent;color:var(--muted);border-radius:8px;display:grid;place-items:center;cursor:pointer}
 .alactions{display:flex;align-items:center;gap:2px}
