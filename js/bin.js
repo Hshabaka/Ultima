@@ -744,7 +744,15 @@
             viewCopy(U.guard.backupTitle(b) || 'Kept copy', backupText(b));
           }));
           row.appendChild(iconButton('undo', 'Restore kept copy', 'bres', async function () {
-            try { await U.sync.restoreBackup(b); } catch (e) { /* shown again by the list */ }
+            try {
+              if (!await U.sync.restoreBackup(b)) throw new Error('This kept copy no longer exists.');
+            } catch (e) {
+              await U.modal.ask('Kept copy not restored', e && e.kind === 'quota-backup' ?
+                'There is not enough browser storage to preserve the current version. Free space and try again. Neither version was changed.' :
+                'The copy is no longer available or could not be restored. Review Recovered before trying again.',
+              [{ label: 'Back to Recovered', value: true, primary: true }], true);
+              again(); return;
+            }
             await draw();
             U.refresh();
           }));

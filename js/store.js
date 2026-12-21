@@ -507,6 +507,32 @@
     });
   }
 
+  /* Swap a kept copy with the freshest persisted file in one transaction.
+     Other backup-list writes use the same transaction path to avoid racing the swap. */
+  async function editBackups(path, update) {
+    var db = await open(), key = path == null ? null : keyOf(path);
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction(key === null ? 'meta' : ['files', 'meta'], 'readwrite');
+      var meta = tx.objectStore('meta'), files = key === null ? null : tx.objectStore('files');
+      var backups = meta.get('backups'), file = files && files.get(key), left = files ? 2 : 1, result, failure;
+      function ready() {
+        if (--left) return;
+        try {
+          var next = update(backups.result && backups.result.v, file ? norm(file.result) : undefined);
+          if (!next) return;
+          if (next.backups) meta.put({ k: 'backups', v: next.backups });
+          if (file && next.file === null) files.delete(key);
+          else if (file && next.file !== undefined) { next.file.key = key; files.put(next.file); }
+          result = next.result;
+        } catch (e) { failure = e; tx.abort(); }
+      }
+      backups.onsuccess = ready;
+      if (file) file.onsuccess = ready;
+      tx.oncomplete = function () { resolve(result); };
+      tx.onabort = function () { reject(failure || tx.error || new Error('Recovered copy transaction aborted')); };
+    });
+  }
+
   /* Drafts never enter files, sync, or backups. Report durability only after a
      strict transaction completes. Check the current account inside the transaction. */
   async function editOutlineDrafts(edit, strict, scan) {
@@ -617,6 +643,7 @@
     createTaggedPair: createTaggedPair,
     addLineTag: addLineTag,
     commitImport: commitImport,
+    editBackups: editBackups,
     keepImportedAudio: keepImportedAudio,
     logoutState: logoutState,
     readOutlineDrafts: function () {
