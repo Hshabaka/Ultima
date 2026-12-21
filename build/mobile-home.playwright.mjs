@@ -25,7 +25,7 @@ async function boot(width, zoom = 100, touch = true, height = 820, reducedMotion
 }
 const center = async node => { const r = await node.boundingBox(); assert(r); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
 const dial = p => p.locator('.hts-dial');
-const tool = (p, label) => p.locator('.hts-geo-vertex.hts-tool').filter({ hasText: label });
+const tool = (p, label) => p.locator('.hts-node.hts-tool').filter({ hasText: label });
 async function touchp(ctx, p) {
   const cdp = await ctx.newCDPSession(p);
   const dispatch = (type, pt) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pt ? [pt] : [] });
@@ -57,7 +57,7 @@ async function touchp(ctx, p) {
     cancel: () => dispatch('touchCancel'),
   };
 }
-const routeList = p => dial(p).locator('.hts-geo-vertex').evaluateAll(items => items.map(el => el.getAttribute('aria-label')));
+const routeList = p => dial(p).locator('.hts-choice').evaluateAll(items => items.map(el => el.getAttribute('aria-label')));
 async function reviewChanges() {
   const desktop = await boot(1280, 100, false);
   const phone = await boot(390, 100, true);
@@ -119,14 +119,16 @@ async function reviewChanges() {
   await shots(d, 'review-03-shortcut-settings');
   await d.keyboard.press('Escape');
   await d.reload(); await d.locator('.home-composer .abin').waitFor(); await d.locator('#homebtn').hover(); await dial(d).waitFor();
-  assert.deepEqual(await routeList(d), order);
+  await tool(d, 'Tabs').hover(); await dial(d).getByRole('button',{name:'Personal',exact:true}).waitFor();
+  assert.deepEqual(await routeList(d), ['Not defined','Work','Personal']);
   await shots(d, 'review-04-shortcut-mouse');
   await d.keyboard.press('Escape');
   await seed(p, [tabs[0], saved]);
   await choose(p).tap(); await p.locator('.abpick').getByRole('button', { name:'Personal', exact:true }).tap();
   assert.equal(await target(p).innerText(), 'Personal');
   const touch = await touchp(phone.ctx, p);
-  await touch.start(); assert.deepEqual(await routeList(p), order);
+  await touch.start(); await touch.move(tool(p, 'Tabs')); await dial(p).getByRole('button',{name:'Personal',exact:true}).waitFor();
+  assert.deepEqual(await routeList(p), ['Not defined','Work','Personal']);
   await shots(p, 'review-05-shortcut-touch');
   await touch.move(dial(p).getByRole('button', { name:'Personal', exact:true })); await touch.release();
   await p.waitForURL('**/#/h/personal');
@@ -195,8 +197,8 @@ async function mobile(width, zoom, height) {
     assert(b, 'Home uses the lower dock');
     if (await composer.isVisible()) {
       const a = await composer.boundingBox();
-      assert(a.x + a.width < b.x && Math.abs(a.y + a.height / 2 - b.y - b.height / 2) < 2 && Math.abs(width - b.x - b.width - 12) < 2, 'Composer and Home share the bottom row');
-    } else assert(Math.abs(width / 2 - b.x - b.width / 2) < 2, 'Other routes keep the centered Home dock');
+      assert(a.x + a.width < b.x && Math.abs(a.y + a.height / 2 - b.y - b.height / 2) < 2 && Math.abs(width - b.x - b.width - 14) < 2, 'Composer and Home share the bottom row');
+    } else assert(Math.abs(width - b.x - b.width - 14) < 2, 'Other routes keep Home on the right');
     const surface = await p.evaluate(() => ({
       band:getComputedStyle(document.body, '::before').display,
       home:getComputedStyle(document.getElementById('homebtn')).backgroundColor,
@@ -204,51 +206,36 @@ async function mobile(width, zoom, height) {
     }));
     assert.deepEqual(surface,{band:'none',home:'rgba(0, 0, 0, 0)',outline:'rgba(0, 0, 0, 0)'});
     assert(b.y + b.height <= height, 'Home target is fully in the viewport');
-    if (expected && await composer.isVisible()) assert(Math.abs(b.x - expected.x) < 1 && Math.abs(b.y - expected.y) < 1, 'Composer routes share the same dock position');
+    if (expected) assert(Math.abs(b.x - expected.x) < 1 && Math.abs(b.y - expected.y) < 1, 'Composer routes share the same dock position');
     return b;
   }
   const resting = await assertDock();
   if (width === 390 && zoom === 100) await shots(p, 'Home-idle');
   const start = await tap.start();
-  const origin = await center(p.locator('.hts-start-dot'));
-  const hub = await center(p.locator('.hts-geo-center'));
-  assert(Math.hypot(hub.x - origin.x, hub.y - origin.y) < 1.2);
-  assert(start.x > width / 2 && Math.abs(hub.x - width / 2) < 1);
+  assert(start.x > width / 2);
   const cards = dial(p).locator('.hts-choice');
-  assert.deepEqual(await cards.allTextContents(), ['Not defined', 'Work', 'Tasks']);
-  assert.equal(await dial(p).locator('line.hts-compact-guide').count(), 6);
-  async function assertVertices(total) {
-    const shapes = await dial(p).evaluate(box => {
-      const root=box.getBoundingClientRect();
-      const pts=Array.from(box.querySelector('.hts-geo-perimeter').points, p => [root.left+p.x,root.top+p.y]);
-      const icons=Array.from(box.querySelectorAll('.hts-geo-vertex .hts-tool-icon'), el => el.getBoundingClientRect().toJSON());
-      const labels=Array.from(box.querySelectorAll('.hts-geo-vertex > :is(bdi, span:last-child)'), el => el.getBoundingClientRect().toJSON());
-      return {pts,icons,labels,w:innerWidth,h:innerHeight};
-    });
-    assert.equal(shapes.pts.length,total);
-    assert.equal(shapes.icons.length,total);
-    shapes.icons.forEach((b,i)=>assert(Math.hypot(b.x+b.width/2-shapes.pts[i][0],b.y+b.height/2-shapes.pts[i][1]) < 2));
-    const boxes=[...shapes.icons,...shapes.labels];
-    boxes.forEach((a,i)=>{
-      assert(a.left>=0 && a.top>=0 && a.right<=shapes.w+.5 && a.bottom<=shapes.h+.5);
-      boxes.slice(i+1).forEach(b=>assert(a.right<=b.left+1||b.right<=a.left+1||a.bottom<=b.top+1||b.bottom<=a.top+1));
-    });
+  assert.equal(await dial(p).locator('.hts-filament').count(), 4);
+  const openTabs = async () => { await tap.move(tool(p, 'Tabs')); await cards.first().waitFor(); };
+  async function assertBounds() {
+    const boxes = await dial(p).locator('.hts-node .hts-tool-icon,.hts-node-label').evaluateAll(els =>
+      els.map(e=>({box:e.getBoundingClientRect().toJSON(),w:innerWidth,h:innerHeight})));
+    boxes.forEach(({box:a,w,h})=>assert(a.left>=-.5 && a.top>=-.5 && a.right<=w+.5 && a.bottom<=h+.5,JSON.stringify(a)));
   }
-  await assertVertices(6);
+  await assertBounds();
   assert.equal(await home.locator('.geo-network').getAttribute('data-network-beat'),'1', 'reduced motion freezes the graph');
   if (width === 390 && zoom === 100) await shots(p, 'Home-held');
   await tap.release();
   await dial(p).waitFor({ state: 'hidden' });
   assert.equal(new URL(p.url()).hash, '', 'releasing without moving cancels');
   await tap.start(); await tap.cancel(); await dial(p).waitFor({ state: 'hidden' });
-  for (const [index, hash] of ['h/nd', 'h/work', 'tasks'].entries()) {
-    await tap.start(); await tap.move(cards.nth(index)); await tap.release();
+  for (const [index, hash] of ['h/nd', 'h/work'].entries()) {
+    await tap.start(); await openTabs(); await tap.move(cards.nth(index)); await tap.release();
     await p.waitForURL('**/#/'+hash);
     await dial(p).waitFor({ state: 'hidden' });
     await assertDock(resting);
     await home.tap(); await p.waitForURL(u => !u.hash); await homeMounted();
   }
-  for (const name of ['Graph', 'Search', 'Tags']) {
+  for (const name of ['Graph', 'Search', 'Tasks']) {
     await tap.start();
     await tap.move(tool(p, name));
     assert(await tool(p, name).evaluate(node => node.classList.contains('hot')));
@@ -256,8 +243,8 @@ async function mobile(width, zoom, height) {
     await dial(p).waitFor({ state: 'hidden' });
     await assertDock(resting);
   }
-  await tap.start(); await tap.move(p.locator('.hts-geo-center')); await tap.release();
-  await p.waitForURL(u => !u.hash);
+  await tap.start(); await openTabs(); await tap.move(dial(p).getByRole('button',{name:'Tags library'})); await tap.release();
+  await p.waitForURL('**/#/tags'); await dial(p).waitFor({state:'hidden'});
   await home.tap(); await p.waitForURL(u => !u.hash); await homeMounted();
   await input.fill('Synthetic line from compact Home'); await input.press('Enter');
   await p.waitForFunction(async () => Object.values((await Ultima.tree.load()).nodes).some(n => n.title === 'Synthetic line from compact Home'));
@@ -321,15 +308,16 @@ async function mobile(width, zoom, height) {
       [{id:'nd', name:'Not defined', icon:'hash', order:0}].concat(
         Array.from({length:6}, (_, i) => ({id:'tab'+i, name:'Review tab '+i, icon:'hash', order:i+1})))
     })));
-    const touch = await tap.start();
-    assert.equal(await cards.count(), 5);
-    await assertVertices(8);
-    await tap.slide({x: width - 17, y: touch.y});
-    await p.waitForFunction(() => document.querySelector('.hts-page').textContent.startsWith('2 / 2'));
-    assert.deepEqual(await cards.allTextContents(), ['Review tab 4', 'Review tab 5', 'Tasks']);
-    await assertVertices(6);
-    await tap.move(cards.nth(0)); await tap.release();
-    await p.waitForURL('**/#/h/tab4');
+    await tap.start(); await openTabs();
+    assert.equal(await cards.count(), 6);
+    await assertBounds();
+    await tap.move(dial(p).getByRole('button',{name:'More tabs',exact:true}));
+    await tap.release();
+    await dial(p).getByRole('button',{name:'Previous tabs',exact:true}).waitFor();
+    assert.deepEqual(await routeList(p), ['Review tab 5']);
+    await assertBounds();
+    await cards.first().tap();
+    await p.waitForURL('**/#/h/tab5');
     await dial(p).waitFor({ state: 'hidden' });
   }
   assert.deepEqual(errors, []);
@@ -542,9 +530,9 @@ try {
     assert.equal(await home.locator('.geo-network').getAttribute('data-network-beat'),'1','desktop honors reduced motion');
     if (width === 1280) {
       await home.focus(); await p.keyboard.press('ArrowUp'); await dial(p).waitFor();
-      assert.equal(await p.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Not defined');
+      assert.equal(await p.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Search');
       await p.keyboard.press('Shift+Tab');
-      assert.equal(await p.evaluate(() => document.activeElement.textContent), 'Home');
+      assert.equal(await p.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Graph');
       await p.keyboard.press('Escape'); await dial(p).waitFor({state:'hidden'});
       assert.equal(await p.evaluate(() => document.activeElement.id), 'homebtn');
       await p.keyboard.press('ArrowUp'); await dial(p).waitFor();
@@ -575,13 +563,14 @@ try {
     }
     const show = async () => { await p.mouse.move(4,74); await home.hover(); await dial(p).waitFor(); };
     await show();
-    const destinations = await dial(p).locator('.hts-geo-vertex').allTextContents();
-    assert.deepEqual(destinations, ['Not defined', 'Work', 'Tasks', 'Search', 'Graph', 'Tags']);
-    assert.equal(await dial(p).locator('.hts-geo-perimeter').evaluate(el => el.points.length), 6);
+    const destinations = await dial(p).locator('.hts-tool').evaluateAll(els=>els.map(e=>e.dataset.route));
+    assert.deepEqual(destinations, ['search','tabs','tasks','graph']);
+    assert.equal(await dial(p).locator('.hts-filament').count(), 4);
     if (width === 1280) await shots(p, 'Desktop-Home-shortcuts');
+    await tool(p,'Tabs').hover();
     await dial(p).getByRole('button',{name:'Work',exact:true}).hover();
     await p.waitForURL('**/#/h/work'); await dial(p).waitFor({state:'hidden'});
-    await show(); await dial(p).getByRole('button',{name:'Home',exact:true}).click();
+    await show(); await home.click();
     await p.waitForURL(u=>!u.hash); await dial(p).waitFor({state:'hidden'});
     await show(); await dial(p).getByRole('button',{name:'Search',exact:true}).click();
     await p.waitForURL('**/#/search'); await dial(p).waitFor({state:'hidden'});
@@ -596,10 +585,11 @@ try {
         [{id:'nd',name:'Not defined',icon:'hash',order:0}].concat(
           Array.from({length:6}, (_, i) => ({id:'tab'+i, name:'Review tab '+i, icon:'hash', order:i+1})))
       })));
-      await show(); await dial(p).getByRole('button',{name:'More tabs',exact:true}).hover();
-      await dial(p).getByText('2 / 2', {exact:false}).waitFor();
-      await dial(p).getByRole('button',{name:'Review tab 4',exact:true}).click();
-      await p.waitForURL('**/#/h/tab4'); await dial(p).waitFor({state:'hidden'});
+      await show(); await tool(p,'Tabs').hover();
+      await dial(p).getByRole('button',{name:'More tabs',exact:true}).hover();
+      await dial(p).getByRole('button',{name:'Previous tabs',exact:true}).waitFor();
+      await dial(p).getByRole('button',{name:'Review tab 5',exact:true}).click();
+      await p.waitForURL('**/#/h/tab5'); await dial(p).waitFor({state:'hidden'});
     }
     assert.deepEqual(errors, []);
     console.log('PASS desktop shared geometry and mouse routes', width, zoom);
