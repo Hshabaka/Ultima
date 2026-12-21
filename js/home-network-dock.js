@@ -270,14 +270,13 @@
   var holdTimer = 0, hoverTimer = 0, branchTimer = 0, arcOpenedAt = 0;
   var picks = [], highlight = null, anchor, hubTapAt = 0;
   var shortcutSpecs = [
-    { route:'search', name:'Search', hint:'Find anything', tone:'blue', x:-128, y:-145, label:'above', ray:[-27,-10,-48,-54,-42,-91] },
-    { route:'tabs', name:'Tabs', hint:'Open tabs', tone:'sky', x:-7, y:-167, label:'above', ray:[-20,-13,-16,-65,4,-102] },
-    { route:'tasks', name:'Tasks', hint:'To-dos', tone:'teal', x:-172, y:-112, label:'above', ray:[-29,-8,-74,-16,-80,-103] },
-    { route:'graph', name:'Graph', hint:'Connections', tone:'violet', x:-168, y:-43, ray:[-31,-7,-73,10,-94,-35] },
-    { route:'tags', name:'Tags', tone:'indigo', x:-59, y:-204, label:'above', ray:[-23,-11,-45,-64,-14,-112] }
+    { route:'search', name:'Search', hint:'Find anything', tone:'blue', slot:2, label:'above', ray:[-27,-11,-48,-32,-76,-102] },
+    { route:'tabs', name:'Tabs', hint:'Open tabs', tone:'sky', slot:4, label:'above', ray:[-20,-12,-12,-44,0,-104] },
+    { route:'tasks', name:'Tasks', hint:'To-dos', tone:'teal', slot:1, label:'above', ray:[-30,-8,-65,-19,-104,-75] },
+    { route:'graph', name:'Graph', hint:'Connections', tone:'violet', slot:0, ray:[-31,-7,-74,9,-115,-24] },
+    { route:'tags', name:'Tags', tone:'indigo', slot:3, label:'above', ray:[-23,-11,-38,-32,-39,-105] }
   ];
   var tabsSpec = shortcutSpecs[1];
-  var tabSlots = [-84,-119,-142,-159,-169,-165,-151];
   var tabTones = ['indigo','teal','violet','sky','teal','violet','indigo'];
   function tabs() { return menuEntries.filter(function (entry) { return entry.route.indexOf('h/') === 0; }); }
   function lastPage() { return Math.max(0, Math.ceil(tabs().length / anchor.perPage) - 1); }
@@ -287,8 +286,26 @@
     }));
   }
   function locationFor(spec) {
-    /* Work in screen pixels, independently of Settings zoom. Keep short windows usable. */
     return {x:anchor.x + spec.x * anchor.mainX, y:anchor.y + spec.y * anchor.fitY};
+  }
+  /* The placement guide is an invisible rising arc, not another line.
+     Sample screen-space length so the five centers stay equally spread. */
+  function shortcutArc() {
+    var samples = [], total = 0, previous;
+    for (var i=0;i<=72;i++) {
+      var t = (12+70*i/72)*Math.PI/180;
+      var point = locationFor({x:23-236*Math.cos(t),y:6-180*Math.sin(t)});
+      if (previous) total += Math.hypot(point.x-previous.x,point.y-previous.y);
+      samples.push({point:point,distance:total}); previous = point;
+    }
+    return [0,1,2,3,4].map(function (slot) {
+      if (slot===0 || slot===4) return samples[slot===0 ? 0 : samples.length-1].point;
+      var target = total*slot/4;
+      var j = samples.findIndex(function (s) { return s.distance>=target; });
+      var left = samples[j-1], right = samples[j];
+      var k = (target-left.distance)/(right.distance-left.distance);
+      return {x:left.point.x+(right.point.x-left.point.x)*k,y:left.point.y+(right.point.y-left.point.y)*k};
+    });
   }
   function filament(face, from, to, tone, bend) {
     var g = face.appendChild(svg('g', {class:'hts-filament', 'data-tone':tone}));
@@ -408,35 +425,36 @@
     var r = trigger.getBoundingClientRect();
     var x = (r.left+r.right)/2, y = (r.top+r.bottom)/2;
     var ceiling = document.getElementById('hbar').getBoundingClientRect().bottom;
-    var top = Math.min(238,y-ceiling-31);
-    anchor = {x:x,y:y,mainX:Math.max(.58,Math.min(1,(x-53)/172)),
-      fitX:Math.max(.58,Math.min(1,(x-119)/169)),fitY:Math.max(.62,Math.min(1,(y-ceiling-53)/204)),
-      perPage:Math.max(1,Math.min(7,1+Math.floor((top+14)/42)))};
+    var fanSpace = y-ceiling-30;
+    anchor = {x:x,y:y,mainX:Math.max(.58,Math.min(1,(x-49)/209)),
+      fitX:Math.max(.50,Math.min(1,(x-125)/182)),fitY:Math.max(.62,Math.min(1,(y-ceiling-53)/204)),
+      perPage:Math.max(1,Math.min(7,1+Math.floor((fanSpace-103)/42)))};
     var base = {x:r.left-5,y:y-8};
     var face = svg('svg', {class:'hts-face','aria-hidden':'true'});
     var lines = face.appendChild(svg('g', {class:'hts-lines'}));
     dial.replaceChildren(face);
-    var hub = locationFor(tabsSpec);
     if (mode === 'shortcuts') {
+      var arc = shortcutArc();
       shortcutSpecs.forEach(function (spec) {
-        var point = locationFor(spec);
+        var point = arc[spec.slot];
         node(spec, point, filament(lines, base, point, spec.tone, spec.ray), 'hts-tool');
       });
     } else {
-      var junction = {x:hub.x-35,y:hub.y+2};
-      filament(lines, base, junction, 'sky', 17);
-      node(tabsSpec, hub, filament(lines, junction, hub, 'sky', 0), 'hts-tool');
+      var hub = locationFor({x:-40,y:-72});
+      var junction = {x:hub.x-31,y:hub.y-5};
+      filament(lines, base, junction, 'sky', -12);
+      node(Object.assign({},tabsSpec,{label:'above'}), hub, filament(lines, junction, hub, 'sky', 0), 'hts-tool');
       var entries = tabs().slice(page * anchor.perPage, (page + 1) * anchor.perPage);
-      var start = Math.min(top,Math.max(204,(entries.length-1)*42-14));
+      // Keep both the hub and the low end of the fan fixed as the list grows.
       entries.forEach(function (d, i) {
+        var theta = (entries.length === 1 ? .36 : i/(entries.length-1)) * Math.PI/2;
         var spec = {route:d.route,name:d.name,tone:tabTones[i],label:'left'};
-        var ry = -start + i*42;
-        var point = {x:x+tabSlots[i]*anchor.fitX,y:y+ry};
+        var point = {x:x-(86+96*Math.sin(theta))*anchor.fitX, y:y-103-(entries.length-1-i)*42};
         node(spec, point, filament(lines, junction, point, spec.tone, 'fan'), 'hts-choice');
       });
       face.appendChild(svg('circle', {class:'hts-junction',cx:junction.x,cy:junction.y,r:3}));
-      if (page > 0) node({route:'prev',name:'Previous tabs',tone:'sky',label:'left'}, locationFor({x:-58,y:-102}), null, 'hts-more');
-      if (page < lastPage()) node({route:'next',name:'More tabs',tone:'sky'}, locationFor({x:-58,y:-43}), null, 'hts-more');
+      if (page > 0) node({route:'prev',name:'Previous tabs',tone:'sky'}, locationFor({x:-167,y:-20}), null, 'hts-more');
+      if (page < lastPage()) node({route:'next',name:'More tabs',tone:'sky'}, locationFor({x:-104,y:-18}), null, 'hts-more');
     }
     clearNodeSpace(face, lines);
   }
