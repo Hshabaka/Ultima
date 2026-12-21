@@ -63,7 +63,7 @@ try {
    await home.waitFor();await row();
   }
   const start=await center(home);await td('touchStart',start);await dial.waitFor();
-  const links=dial.locator('.hts-tool');assert.deepEqual(await links.evaluateAll(els=>els.map(e=>e.getAttribute('aria-label'))),['Search','Tabs','Tasks','Graph']);
+  const links=dial.locator('.hts-tool');assert.deepEqual(await links.evaluateAll(els=>els.map(e=>e.getAttribute('aria-label'))),['Search','Tabs','Tasks','Graph','Tags']);
   assert(await links.evaluateAll(els=>els.every(e=>{const b=e.getBoundingClientRect();return b.left>=0&&b.right<=innerWidth&&b.top>=0&&b.bottom<=innerHeight;})));
   if(process.env.SHOTS&&theme==='night')await p.screenshot({path:process.env.SHOTS+'/composer-actual-held.png',animations:'disabled'});
   const to=await center(dial.getByRole('button',{name:'Graph',exact:true}));

@@ -214,7 +214,7 @@ async function mobile(width, zoom, height) {
   const start = await tap.start();
   assert(start.x > width / 2);
   const cards = dial(p).locator('.hts-choice');
-  assert.equal(await dial(p).locator('.hts-filament').count(), 4);
+  assert.equal(await dial(p).locator('.hts-filament').count(), 5);
   const openTabs = async () => { await tap.move(tool(p, 'Tabs')); await cards.first().waitFor(); };
   async function assertBounds() {
     const boxes = await dial(p).locator('.hts-node .hts-tool-icon,.hts-node-label').evaluateAll(els =>
@@ -235,15 +235,15 @@ async function mobile(width, zoom, height) {
     await assertDock(resting);
     await home.tap(); await p.waitForURL(u => !u.hash); await homeMounted();
   }
-  for (const name of ['Graph', 'Search', 'Tasks']) {
+  for (const name of ['Graph', 'Search', 'Tasks', 'Tags']) {
     await tap.start();
     await tap.move(tool(p, name));
-    assert(await tool(p, name).evaluate(node => node.classList.contains('hot')));
+    await tool(p, name).and(dial(p).locator('.hot')).waitFor();
     await tap.release(); await p.waitForURL('**/#/' + name.toLowerCase());
     await dial(p).waitFor({ state: 'hidden' });
     await assertDock(resting);
   }
-  await tap.start(); await openTabs(); await tap.move(dial(p).getByRole('button',{name:'Tags library'})); await tap.release();
+  await tap.start(); await openTabs(); await tap.move(tool(p, 'Tags')); await tap.release();
   await p.waitForURL('**/#/tags'); await dial(p).waitFor({state:'hidden'});
   await home.tap(); await p.waitForURL(u => !u.hash); await homeMounted();
   await input.fill('Synthetic line from compact Home'); await input.press('Enter');
@@ -532,7 +532,11 @@ try {
       await home.focus(); await p.keyboard.press('ArrowUp'); await dial(p).waitFor();
       assert.equal(await p.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Search');
       await p.keyboard.press('Shift+Tab');
-      assert.equal(await p.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Graph');
+      assert.equal(await p.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Tags');
+      await p.keyboard.press('Enter');
+      await p.waitForURL('**/#/tags'); await dial(p).waitFor({state:'hidden'});
+      assert.equal(await p.evaluate(() => document.activeElement.id), 'homebtn');
+      await p.keyboard.press('ArrowUp'); await dial(p).waitFor();
       await p.keyboard.press('Escape'); await dial(p).waitFor({state:'hidden'});
       assert.equal(await p.evaluate(() => document.activeElement.id), 'homebtn');
       await p.keyboard.press('ArrowUp'); await dial(p).waitFor();
@@ -564,8 +568,8 @@ try {
     const show = async () => { await p.mouse.move(4,74); await home.hover(); await dial(p).waitFor(); };
     await show();
     const destinations = await dial(p).locator('.hts-tool').evaluateAll(els=>els.map(e=>e.dataset.route));
-    assert.deepEqual(destinations, ['search','tabs','tasks','graph']);
-    assert.equal(await dial(p).locator('.hts-filament').count(), 4);
+    assert.deepEqual(destinations, ['search','tabs','tasks','graph','tags']);
+    assert.equal(await dial(p).locator('.hts-filament').count(), 5);
     if (width === 1280) await shots(p, 'Desktop-Home-shortcuts');
     await tool(p,'Tabs').hover();
     await dial(p).getByRole('button',{name:'Work',exact:true}).hover();
