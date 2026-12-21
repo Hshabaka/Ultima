@@ -99,7 +99,7 @@ async function scenario(width, height, touch, theme, zoom = 100) {
     await sameDock(resting); await separated(); await shot('shortcuts');
     await tree();
     assert.deepEqual(await tabs(),['Not defined','Work','Notes']);
-    assert.equal(await node('Search').count(),0); assert.equal(await node('Tasks').count(),0); assert.equal(await node('Graph').count(),0);
+    for (const name of ['Search','Tasks','Graph','Tags']) assert.equal(await node(name).count(),0);
     await sameDock(resting); await separated(); await shot('tree');
     if (touch) { await slide(node('Work')); await dispatch('touchEnd'); }
     else await node('Work').hover();
@@ -110,16 +110,15 @@ async function scenario(width, height, touch, theme, zoom = 100) {
     await shortcuts();
     if (touch) { await slide(node('Graph')); await dispatch('touchEnd'); } else await node('Graph').click();
     await location('graph'); await p.locator('.gcv').waitFor(); await sameDock(resting);
-    // Both stages reach the same Tags screen from another route, with real input.
+    // Tags stays a direct destination in the main petal fan.
     await shortcuts();
     if (touch) { await slide(node('Tags')); await dispatch('touchEnd'); } else await node('Tags').click();
     await location('tags'); await p.locator('.tag-list').waitFor();
-    await shortcuts();
-    if (touch) { await slide(node('Graph')); await dispatch('touchEnd'); } else await node('Graph').click();
-    await location('graph');
+    // Tap/click Tabs in the expanded tree to return to the shortcuts.
     await show();
-    if (touch) { await slide(node('Tags')); await dispatch('touchEnd'); } else await node('Tags').hover();
-    await location('tags'); await p.locator('.tag-list').waitFor();
+    if (touch) { await slide(node('Tabs')); await dispatch('touchEnd'); await node('Tabs').tap(); }
+    else await node('Tabs').click();
+    await node('Tags').waitFor(); await p.keyboard.press('Escape'); await closed();
     if (theme === 'night' && zoom === 100) {
       await p.evaluate(() => Ultima.go('p/samplepage')); await p.locator('.ptitle').waitFor(); await sameDock(resting);
       const sets = p.locator('#sets');
@@ -127,16 +126,16 @@ async function scenario(width, height, touch, theme, zoom = 100) {
       await p.locator('#pop').waitFor();
       await select(p.getByRole('button',{name:'Settings',exact:true}));
       await select(sets.getByRole('button',{name:'View',exact:true}));
-      for(let i=1;i<=4;i++) {
+      for(let i=1;i<=5;i++) {
         await select(sets.getByRole('button',{name:'+ Add a tab',exact:true}));
         await p.waitForFunction(n => document.querySelectorAll('.home-tab-settings .sttabrow').length===n,3+i);
       }
       await sets.locator('.top .x').click(); await sets.waitFor({state:'hidden'}); await show();
-      assert.equal((await tabs()).length,6);
+      assert.equal((await tabs()).length,7);
       const hub = await center(node('Tabs')), origin = await center(home);
       const points = await dial.locator('.hts-choice').evaluateAll(els=>els.map(e=>{const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};}));
-      const side = q => (hub.x-origin.x)*(q.y-origin.y)-(hub.y-origin.y)*(q.x-origin.x);
-      assert(points.slice(0,3).every(q=>side(q)>0)); assert(points.slice(3).every(q=>side(q)<0));
+      assert(points.every(q=>q.x<hub.x-30 && q.x<origin.x-30));
+      for (let i=1;i<points.length;i++) assert(points[i].y>points[i-1].y+36,'tab order runs down the left fan');
       for (const pt of points) assert(pt.x>22&&pt.x<width-22&&pt.y>22&&pt.y<height-22);
       await separated(); await shot('overflow');
       if (touch) { await slide(node('More tabs')); await dispatch('touchEnd'); }
@@ -152,7 +151,7 @@ async function scenario(width, height, touch, theme, zoom = 100) {
       await sets.getByRole('button',{name:'Delete Notes'}).waitFor({state:'detached'});
       await sets.locator('.top .x').click(); await sets.waitFor({state:'hidden'}); await show();
       assert.equal(await node('Notes').count(),0); assert.equal(await node('More tabs').count(),0);
-      if (touch) { await slide(node('Tabs')); await dispatch('touchEnd'); }
+      if (touch) { await slide(node('Tabs')); await dispatch('touchEnd'); await node('Tabs').tap(); } else await node('Tabs').click();
       if(touch) await node('Tags').tap(); else await node('Tags').click(); await location('tags'); await p.locator('.tag-list').waitFor();
     }
     assert.deepEqual(errors,[]);

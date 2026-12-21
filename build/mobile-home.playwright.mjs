@@ -243,7 +243,8 @@ async function mobile(width, zoom, height) {
     await dial(p).waitFor({ state: 'hidden' });
     await assertDock(resting);
   }
-  await tap.start(); await openTabs(); await tap.move(tool(p, 'Tags')); await tap.release();
+  await tap.start(); await openTabs(); await tap.move(tool(p, 'Tabs')); await tap.release();
+  await tool(p, 'Tabs').tap(); await tool(p, 'Tags').tap();
   await p.waitForURL('**/#/tags'); await dial(p).waitFor({state:'hidden'});
   await home.tap(); await p.waitForURL(u => !u.hash); await homeMounted();
   await input.fill('Synthetic line from compact Home'); await input.press('Enter');
@@ -306,18 +307,18 @@ async function mobile(width, zoom, height) {
     await home.tap(); await p.waitForURL(u => !u.hash); await homeMounted();
     await p.evaluate(() => Ultima.data.save('/home-tabs.json', JSON.stringify({v:1, tabs:
       [{id:'nd', name:'Not defined', icon:'hash', order:0}].concat(
-        Array.from({length:6}, (_, i) => ({id:'tab'+i, name:'Review tab '+i, icon:'hash', order:i+1})))
+        Array.from({length:7}, (_, i) => ({id:'tab'+i, name:'Review tab '+i, icon:'hash', order:i+1})))
     })));
     await tap.start(); await openTabs();
-    assert.equal(await cards.count(), 6);
+    assert.equal(await cards.count(), 7);
     await assertBounds();
     await tap.move(dial(p).getByRole('button',{name:'More tabs',exact:true}));
     await tap.release();
     await dial(p).getByRole('button',{name:'Previous tabs',exact:true}).waitFor();
-    assert.deepEqual(await routeList(p), ['Review tab 5']);
+    assert.deepEqual(await routeList(p), ['Review tab 6']);
     await assertBounds();
     await cards.first().tap();
-    await p.waitForURL('**/#/h/tab5');
+    await p.waitForURL('**/#/h/tab6');
     await dial(p).waitFor({ state: 'hidden' });
   }
   assert.deepEqual(errors, []);
@@ -587,13 +588,13 @@ try {
     if (width === 1280) {
       await p.evaluate(() => Ultima.data.save('/home-tabs.json', JSON.stringify({v:1,tabs:
         [{id:'nd',name:'Not defined',icon:'hash',order:0}].concat(
-          Array.from({length:6}, (_, i) => ({id:'tab'+i, name:'Review tab '+i, icon:'hash', order:i+1})))
+          Array.from({length:7}, (_, i) => ({id:'tab'+i, name:'Review tab '+i, icon:'hash', order:i+1})))
       })));
       await show(); await tool(p,'Tabs').hover();
       await dial(p).getByRole('button',{name:'More tabs',exact:true}).hover();
       await dial(p).getByRole('button',{name:'Previous tabs',exact:true}).waitFor();
-      await dial(p).getByRole('button',{name:'Review tab 5',exact:true}).click();
-      await p.waitForURL('**/#/h/tab5'); await dial(p).waitFor({state:'hidden'});
+      await dial(p).getByRole('button',{name:'Review tab 6',exact:true}).click();
+      await p.waitForURL('**/#/h/tab6'); await dial(p).waitFor({state:'hidden'});
     }
     assert.deepEqual(errors, []);
     console.log('PASS desktop shared geometry and mouse routes', width, zoom);
