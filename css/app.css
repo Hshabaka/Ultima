@@ -1,3 +1,5 @@
+/* Workspace cascade: keep the app rules and the existing theme/network overrides in the same layer so selector priority and sheet order stay unchanged. */
+@layer workspace {
 /* Ultima styles.
    Colors come from the variables at the top (light and dark). Change a color there, it changes everywhere.
    Sections: variables, page, round buttons, header ring, menu, modal, update notice, sign-in gate. */
@@ -468,7 +470,7 @@ a.ulink,.pfval a,.cline a,.ofval a{color:var(--focus)}
 /* phone */
 @media (max-width:899px){
   .tright{position:fixed;top:0;right:0;bottom:0;width:min(92vw,360px);z-index:25;overflow:auto;border-radius:14px 0 0 14px;box-shadow:-8px 0 24px var(--shadow)}
-  .irow .arrow{order:9;margin-left:auto}
+  .irow .arrow{order:9}
   .irow{padding-left:8px}
   .irow .arrow{margin-left:auto}
   .oline{padding:0 2px}
@@ -1393,3 +1395,5 @@ body:has(#hbar>.tkbar) .tkhead{display:none}
   #sets.inline-field-review .x{flex:none}
   #sets.inline-field-review .ubtn{height:auto;padding-block:8px;line-height:1.2}
 }
+
+} /* workspace */
