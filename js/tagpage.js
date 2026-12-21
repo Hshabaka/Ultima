@@ -793,7 +793,7 @@
     fsel.setAttribute('aria-label', 'Filter field');
     fsel.appendChild(phOpt('Choose field'));
     var usable = def0.fields.filter(function (f) { return (U.fields.OPS[f.type] || []).length; });
-    usable.forEach(function (f) { var o = el('option', f.name); o.value = f.id; fsel.appendChild(o); });
+    usable.forEach(function (f) { var o = el('option', f.name); o.dir = 'auto'; o.value = f.id; fsel.appendChild(o); });
     box.appendChild(fsel);
     fsel.addEventListener('change', function () {
       var f = fieldById(def0, fsel.value);
@@ -805,6 +805,10 @@
       (U.fields.OPS[f.type] || []).forEach(function (op) { var o = el('option', op.label); o.value = op.id; osel.appendChild(o); });
       box.appendChild(osel);
       var ctl;
+      function nameValue(control) {
+        control.setAttribute('aria-label', 'Filter value');
+        return control;
+      }
       function commit(value) {
         var filter = { field: f.id, op: osel.value, value: value };
         editView(def0, view, function (w, d) {
@@ -817,7 +821,7 @@
       if (f.type === 'options') {
         ctl = el('select');
         ctl.appendChild(phOpt('Choose option'));
-        (f.options || []).forEach(function (o) { var op = el('option', o.label); op.value = o.id; ctl.appendChild(op); });
+        (f.options || []).forEach(function (o) { var op = el('option', o.label); op.dir = 'auto'; op.value = o.id; ctl.appendChild(op); });
         ctl.addEventListener('change', function () { if (ctl.value) commit(ctl.value); });
       } else if (f.type === 'date') {
         function dateCtl() {
@@ -835,7 +839,7 @@
         }
         ctl = osel.value === 'within' ? withinCtl() : dateCtl();
         osel.addEventListener('change', function () {
-          var n = osel.value === 'within' ? withinCtl() : dateCtl();
+          var n = nameValue(osel.value === 'within' ? withinCtl() : dateCtl());
           ctl.replaceWith(n);
           ctl = n;
         });
@@ -850,8 +854,7 @@
         if (ctl.type === 'text') ctl.dir = 'auto';
         ctl.addEventListener('change', function () { if (ctl.value !== '') commit(ctl.value); });
       }
-      ctl.setAttribute('aria-label', 'Filter value');
-      box.appendChild(ctl);
+      box.appendChild(nameValue(ctl));
     });
     return box;
   }
