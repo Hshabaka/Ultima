@@ -433,9 +433,13 @@
     if (node.a || (U.record && U.record.recording() === node.id)) {
       /* Keep recording playback in the body; it is not a route action. */
       var timer = null;
+      function redrawRecording() {
+        if (!timer) timer = setTimeout(function () { timer = null; redraw(); }, 250);
+      }
       var rec = U.outline.recRow({
         save: function () { return patchPage({ a: structuredClone(node.a) }); },
-        draw: function () { if (!timer) timer = setTimeout(function () { timer = null; redraw(); }, 250); }
+        draw: redrawRecording,
+        redrawRow: redrawRecording
       }, node);
       rec.classList.add('phrec');
       recording = rec;
