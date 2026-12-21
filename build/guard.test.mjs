@@ -87,6 +87,8 @@ function makeSync({ records = [], meta = {}, identity = { id: 'acct-a', email: '
   const files = new Map(records.map(r => [r.key, clone(r)]));
   const metas = new Map(Object.entries(meta).map(([k, v]) => [k, clone(v)]));
   const calls = { list: 0, download: 0, upload: [], remove: [], removeRevs: [] };
+  const prompts = [];
+  const fragment = () => ({ nodes: [], append(...parts) { this.nodes.push(...parts.flatMap(part => part?.nodes ?? [part])); } });
   let online = true;
   const R = {
     id: 'dbx', name: 'Dropbox',
@@ -119,18 +121,22 @@ function makeSync({ records = [], meta = {}, identity = { id: 'acct-a', email: '
       setMeta: async (k, v) => { metas.set(k, clone(v)); }
     },
     session: { active: () => online ? [R] : [], get: id => id === 'dbx' ? R : null, signedIn: () => true, changing: false },
-    modal: { isOpen: () => false, ask: async () => answers.length ? answers.shift() : 'later' }
+    el: (tag, textContent) => ({tag, textContent}),
+    modal: { isOpen: () => false, ask: async (title, detail, buttons) => {
+      prompts.push({title, detail, buttons});
+      return answers.length ? answers.shift() : 'later';
+    } }
   };
   const ctx = {
     window: { Ultima }, navigator: {}, console,
-    document: { activeElement: null, addEventListener() {} },
+    document: { activeElement: null, addEventListener() {}, createDocumentFragment: fragment },
     setTimeout: () => 0, clearTimeout: () => {}
   };
   runInNewContext(script('format'), ctx);
   runInNewContext(script('guard'), ctx);
   runInNewContext(script('sync'), ctx);
   Ultima.runSync = async () => { await Ultima.sync.run(); };
-  return { U: Ultima, files, metas, calls, R, connect: (value, principal = identity) => { online = value; identity = principal; } };
+  return { U: Ultima, files, metas, calls, prompts, R, connect: (value, principal = identity) => { online = value; identity = principal; } };
 }
 
 test('a different account pauses the store before listing; nothing is applied or pushed', async () => {
@@ -257,7 +263,7 @@ test('unbound store whose folder shares no known files pauses as another account
 });
 
 test('switching account is explicit: forgets the old binding and syncs with the new folder', async () => {
-  const { U, files, metas, calls } = makeSync({
+  const { U, files, metas, calls, prompts } = makeSync({
     records: [rec(1)],
     meta: { 'account.dbx': { id: 'acct-a', email: 'a@example.test' }, 'cursor.dbx': 'old-cursor' },
     identity: { id: 'acct-b', email: 'b@example.test', name: 'B' },
@@ -267,6 +273,9 @@ test('switching account is explicit: forgets the old binding and syncs with the 
   await U.sync.run();
   assert.equal(U.sync.status.guards[0].kind, 'account');
   await U.sync.reviewGuards(true);
+  assert.deepEqual(prompts[0].detail.nodes.filter(part => typeof part !== 'string').map(part => [part.tag, part.textContent]), [
+    ['bdi','a@example.test'], ['bdi','b@example.test'], ['bdi','b@example.test'], ['bdi','a@example.test']
+  ]);
   assert.equal(U.sync.status.guards.length, 0);
   assert.equal(metas.get('account.dbx').id, 'acct-b');
   assert.deepEqual(calls.upload, ['/nodes/1.json']);   /* local file went up to the new account */
