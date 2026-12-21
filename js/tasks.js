@@ -354,15 +354,8 @@
       var activeAnchor = null;
       groups().forEach(function (g) {
         var cur = g.opts.filter(function (o) { return o.key === filter[g.key]; })[0] || g.opts[0];
-        var b = el('button', null, 'tkfbtn' + (filter[g.key] !== g.opts[0].key ? ' on' : ''));
-        b.type = 'button';
-        b.title = g.label + ': ' + cur.label;
-        b.setAttribute('aria-label', b.title);
-        b.setAttribute('aria-haspopup', 'listbox');
-        b.setAttribute('aria-expanded', openMenu === g.key ? 'true' : 'false');
-        b.appendChild(U.fields.svg(g.icon));
-        b.appendChild(el('span', cur.label, 'tkflab'));
-        b.appendChild(U.fields.svg('chevd', 'tkfchev'));
+        var b = U.fields.filterChip({ active: filter[g.key] !== g.opts[0].key,
+          label: g.label + ': ' + cur.label, text: cur.label, icon: g.icon, popup: 'listbox', expanded: openMenu === g.key });
         b.addEventListener('click', function (e) {
           /* draw() rebuilds this button, detaching the tap target; without stopping the tap
              here it reaches the document handler as an outside tap and closes the list */
@@ -382,12 +375,7 @@
       menu.setAttribute('role', 'listbox');
       menu.setAttribute('aria-label', g.label);
       g.opts.forEach(function (o) {
-        var r = el('div', null, 'abp-row' + (filter[g.key] === o.key ? ' on' : ''));
-        r.setAttribute('role', 'option');
-        r.setAttribute('aria-selected', filter[g.key] === o.key ? 'true' : 'false');
-        r.appendChild(el('span', null, 'abp-dot'));
-        r.appendChild(el('span', o.label, 'abp-lab'));
-        r.appendChild(el('span', g.label, 'abp-tag'));
+        var r = U.fields.filterPickRow({ label: o.label, hint: g.label, selected: filter[g.key] === o.key });
         r.addEventListener('click', function (e) { e.stopPropagation(); filter[g.key] = o.key; openMenu = null; shownCount = 100; saveFilter(); draw(); });
         menu.appendChild(r);
       });

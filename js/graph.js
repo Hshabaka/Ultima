@@ -214,10 +214,8 @@
     var show = relationMode(), chips = {}, repaint;
     /* Relation chips reuse the Tasks filter style but still toggle without opening a menu. */
     [['parent', 'Parent'], ['link', 'Reference'], ['tag', 'Tags']].forEach(function (p) {
-      var b = el('button', null, 'tkfbtn gchip' + (show[p[0]] ? ' on' : '')); b.type = 'button'; b.disabled = true; chips[p[0]] = b;
-      b.appendChild(el('span', p[1], 'tkflab'));
-      b.setAttribute('aria-label', p[1]); b.title = p[1];
-      b.setAttribute('aria-pressed', String(show[p[0]]));
+      var b = U.fields.filterChip({ extraClass: 'gchip', active: show[p[0]], label: p[1], text: p[1], disabled: true });
+      chips[p[0]] = b;
       b.addEventListener('click', function () {
         show[p[0]] = !show[p[0]];
         try { localStorage.setItem(RKEY, JSON.stringify(show)); } catch (e) { /* storage blocked */ }
@@ -228,19 +226,14 @@
     /* The tasks filter is a chip like its siblings: it opens a small list for which tasks the
        map shows, and lights up like any non-default filter. The choice is kept on this device. */
     var mode = taskMode();
-    var tb = el('button', null, 'tkfbtn gchip gtask'); tb.type = 'button'; tb.disabled = true; tb.setAttribute('aria-haspopup', 'menu'); tb.setAttribute('aria-expanded', 'false');
-    tb.setAttribute('aria-label', 'Tasks in the graph'); tb.title = 'Tasks in the graph';
-    tb.appendChild(el('span', 'Tasks', 'tkflab'));
-    if (U.fields && U.fields.svg) tb.appendChild(U.fields.svg('chevd', 'tkfchev'));
+    var tb = U.fields.filterChip({ extraClass: 'gchip gtask', label: 'Tasks in the graph', text: 'Tasks', disabled: true, popup: 'menu' });
     /* The drop list is the shared pick list (plain rows, the current choice dotted), like the
        Search and Tasks filter lists. */
     var menu = el('div', null, 'abpick gtmenu'); menu.hidden = true; menu.setAttribute('role', 'menu');
     menu.setAttribute('aria-label', 'Tasks in the graph');
     var opts = {};
     [['all', 'All tasks'], ['none', 'Hide tasks'], ['open', 'Remaining only']].forEach(function (p) {
-      var o = el('button', null, 'abp-row gtopt'); o.type = 'button'; o.tabIndex = -1; o.setAttribute('role', 'menuitemradio'); opts[p[0]] = o;
-      o.appendChild(el('span', null, 'abp-dot'));
-      o.appendChild(el('span', p[1], 'abp-lab'));
+      var o = U.fields.filterPickRow({ label: p[1], radio: true }); opts[p[0]] = o;
       o.addEventListener('click', function () {
         closeMenu(true);
         if (p[0] === mode) return;
