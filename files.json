@@ -1,5 +1,5 @@
 {
- "v": "32d81ff019",
+ "v": "79d74bfa9d",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -68,10 +68,10 @@
   "icons/ultima-maskable-512.png": "dd3842eb5f984eec6e8f731f40f0ad86c722894460aaeed308b20a6bcc7e23dc",
   "quiet-focus-network.css": "de9ef95573e78a5f98e33effa80f7bed319d50bf8298f3f10657a399dbb5c9bf",
   "viewer.html": "cf5802fea5a1950d7edbcb2df7b54f0024f6e890f9742424a623fa0715cc5887",
-  "css/app.css": "dcd8d0654eb693fe33e9f617b6d67d02f0e05dc281235b74baa62bdda93911b3",
+  "css/app.css": "91223d6102d20d8294b64709d7df4b9aa87e5f8f564a5e1b89e325c59c480199",
   "css/viewer.css": "c1d4b7814548894827db85db4ac31deb4df3a02cb354aa0e61a4050f61dc19b2",
   "js/alerts.js": "91cefa163148ad8ea8a15b9834d9b1f7e69d168900e9792a04059889ee733728",
-  "js/app.js": "5cee05aa846a9353aa085346b1d8100bfa49987ef42ed73c7c93306b448d1671",
+  "js/app.js": "21b4bcf4cc7b62a851ffc2256b104ed0f1a9df3c44c732358694c07e13cb4062",
   "js/audio.js": "db40df07b95d1c995fae3a7764c2d11a23ff1e63cd29bef9fac7969456fa1be0",
   "js/auth.js": "926739e2ed9465b56dd598f612ad7057dd123e83bb3171513652452a0ade756d",
   "js/backup.js": "154f6d683d7a3c7b9d88ef8ff54b6cd01506522194e7ab06e5d48cb8b852c889",
@@ -101,7 +101,7 @@
   "js/search.js": "d9a6d786f590546d28c963ea6056185e6c0ba0bb4f47cc9171137dc50c8abc5c",
   "js/select.js": "53bfc278a53d420ed9b420d3ce76d2787a9f827d11d0ca9ff9d0c266a1ba0c09",
   "js/store.js": "0ff832e3ced3aedbc32a55a2c61b88071f939b3cdbb0937ef6aece8312418e16",
-  "js/sync.js": "2bfe11590444a5196d5af8a0608ec6d96b65e868ba9dbb89ce437a286720fc01",
+  "js/sync.js": "2a1600870e10dd7a175b95d988dc0e71be679e23793bcf21e6ee61e76dbecd6e",
   "js/tagpage.js": "5e92699d212c7ebfc0798bbbba6977d034da07410711b43d2b58a27bc111c7f5",
   "js/tags.js": "bbd8d5832037e36f6253ee1c9a3835ca8c8bb1a41c97083bfe3e82047468a95e",
   "js/tagslist.js": "a5f13d69b4592b4f2e63aa7f73fe29dda20fdbea77c56661c652032e1fb1fc3f",
