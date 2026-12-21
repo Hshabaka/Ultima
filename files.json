@@ -1,5 +1,5 @@
 {
- "v": "0d73f9f1f8",
+ "v": "b3ca420380",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -68,7 +68,7 @@
   "icons/ultima-maskable-512.png": "dd3842eb5f984eec6e8f731f40f0ad86c722894460aaeed308b20a6bcc7e23dc",
   "quiet-focus-network.css": "203d1a2043b7ba508e1f89b200b37995149f98a6e90a8d6cce030e113f049330",
   "viewer.html": "cf5802fea5a1950d7edbcb2df7b54f0024f6e890f9742424a623fa0715cc5887",
-  "css/app.css": "323969feaa157338433028cb7519f183c95d92e77bd5bd0c285bfb32494076f2",
+  "css/app.css": "c9ac2e78423403ccb8167278a8039a3ffbfb1012859cbaa11dda24b8c9305549",
   "css/viewer.css": "c1d4b7814548894827db85db4ac31deb4df3a02cb354aa0e61a4050f61dc19b2",
   "js/alerts.js": "91cefa163148ad8ea8a15b9834d9b1f7e69d168900e9792a04059889ee733728",
   "js/app.js": "21b4bcf4cc7b62a851ffc2256b104ed0f1a9df3c44c732358694c07e13cb4062",

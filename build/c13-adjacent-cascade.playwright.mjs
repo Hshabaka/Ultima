@@ -5,7 +5,7 @@ const engine=process.env.ENGINE||'chromium',width=Number(process.env.WIDTH||390)
 const browser=await ({chromium,firefox,webkit})[engine].launch(engine==='chromium'?{executablePath:'/usr/bin/google-chrome',args:['--disable-gpu','--disable-lcd-text']}:{});
 const bases=[new URL(process.env.BEFORE),new URL(process.env.AFTER)];
 for(const base of bases)assert.ok(base.hostname==='127.0.0.1'||base.href==='https://hshabaka.github.io/Ultima/');
-const expected=[process.env.BASE_MANIFEST,process.env.MANIFEST];
+const expected=[process.env.BASE_MANIFEST,process.env.MANIFEST], expanded=process.env.C13_OVERRIDES==='1';
 const out={engine,width,entries:[]};
 try{
  for(const theme of ['light','dark','oled','night']){
@@ -17,8 +17,8 @@ try{
     await ctx.addInitScript(theme=>{localStorage.setItem('ultima.theme',theme);localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');localStorage.setItem('ultima.od.token',JSON.stringify({access:'disposable-fixture',exp:Date.now()+3600000}));window.Notification=class{static permission='denied';};},theme);
     const p=await ctx.newPage(),errors=[];p.setDefaultTimeout(11000);p.on('pageerror',e=>errors.push(e.message));await p.goto(base.href);await p.locator('#signin.on').waitFor();
     assert.equal(await p.evaluate(async()=> (await (await fetch('files.json')).json()).v),expected[i]);
-    await p.evaluate(async()=>{const U=Ultima;await U.tree.createFromDraft('c13-page',{title:'صفحة العرض (Demo)',cb:1,fl:[{id:'memo',name:'ملخصي (Memo)',type:'text',value:'سطر تجريبي عربي (Arabic value)'}]});
-     await U.data.save('/tags/c13-date.json',U.format.encode({id:'c13-date',name:'مواعيد (Dates)',fields:[{id:'due',name:'ميعاد (Due)',type:'date'}],views:[{id:'main',name:'List',type:'list'}]}));await U.tags.tag('c13-page','c13-date');await U.tags.setValues('c13-page','c13-date',{due:U.fields.today(),'due~r':'at'});await U.alerts.refresh();});
+    await p.evaluate(async expanded=>{const U=Ultima;await U.tree.createFromDraft('c13-page',{title:'صفحة العرض (Demo)',cb:1,fl:[{id:'memo',name:'ملخصي (Memo)',type:'text',value:'سطر تجريبي عربي (Arabic value)'}]});
+     await U.data.save('/tags/c13-date.json',U.format.encode({id:'c13-date',name:'مواعيد (Dates)',fields:[{id:'due',name:'ميعاد (Due)',type:'date'},...(expanded?[{id:'description',name:'تفاصيل (Detail)',type:'text'}]:[])],views:[{id:'main',name:'List',type:'list'}]}));await U.tags.tag('c13-page','c13-date');await U.tags.setValues('c13-page','c13-date',{due:U.fields.today(),'due~r':'at',...(expanded?{description:'عينة غير حقيقية (Fixture detail)'}:{})});await U.alerts.refresh();},expanded);
     const shot=async(name,loc)=>{await loc.waitFor();const path=process.env.SHOTS?`${process.env.SHOTS}/${engine}-${width}-${theme}-${i}-${name}.png`:undefined;return (await loc.screenshot({path,animations:'disabled',caret:'hide'})).toString('base64');};
     const settle=()=>p.evaluate(async()=>{await document.fonts.ready;let prior='',steady=0;for(let i=0;i<60;i++){await new Promise(requestAnimationFrame);const key=JSON.stringify([...document.querySelectorAll('.ofrow.edit.filled,.alr,.gbar')].map(el=>{const r=el.getBoundingClientRect();return [r.x,r.y,r.width,r.height];}));steady=key===prior?steady+1:0;prior=key;if(i>=12&&steady>=6)return;}throw new Error('Visible controls did not settle');});
     const styles=async(loc,keys)=>{for(let t=0;t<5;t++){const v=await loc.evaluate((el,keys)=>{const s=getComputedStyle(el),r=el.getBoundingClientRect();return {style:keys.map(k=>s.getPropertyValue(k)),rect:[r.x,r.y,r.width,r.height]};},keys);if(v.rect[2]>0&&v.rect[3]>0)return v;await p.evaluate(()=>new Promise(requestAnimationFrame));}throw new Error('Control never reached a measured paint');};
@@ -31,10 +31,26 @@ try{
     flow.graph=await shot('graph-controls',toolbar);flow.graphStyle=await styles(toolbar,['position','align-items','gap','background-color','flex-wrap']);
     await p.goto(new URL('#/t/c13-date',base).href);const listRow=p.locator('.irow').filter({hasText:'صفحة العرض'}).first();await listRow.waitFor();const arrow=listRow.locator('.arrow');await arrow.waitFor();await settle();
     flow.tag=await shot('tag-row',listRow);flow.arrowStyle=await styles(arrow,['order','margin-left','position','width']);
+    if(expanded){
+     const capture=async(key,loc,keys)=>{await settle();flow[key]=await shot(key,loc);flow[key+'Style']=await styles(loc,keys);};
+     await p.getByRole('button',{name:'Tag settings',exact:true}).first().click();
+     await capture('tag-panel',p.locator('.tright'),['position','box-sizing','width','border-radius']);
+     await p.goto(new URL('#/p/c13-page',base).href);
+     const field=p.locator('.fields textarea.vtxtarea').first();
+     await capture('item-fields',p.locator('.fields').filter({has:p.locator('textarea.vtxtarea')}).first(),['padding','display','gap']);
+     flow.itemTextStyle=await styles(field,['min-height','padding','width','direction']);
+     await p.locator('#signin').click();
+     await capture('account',p.getByRole('dialog',{name:'Account',exact:true}),['top','right','bottom','left','transform']);
+     await p.keyboard.press('Escape');await p.locator('#pop').waitFor({state:'hidden'});
+     await p.evaluate(async()=>{const U=Ultima;void U.outline.pickPage(await U.tree.load(),'c13-page',{home:true,tabs:await U.home.load(),pagesOnly:true,nofocus:true});});
+     const picker=p.getByRole('dialog',{name:'Choose a page',exact:true});
+     await capture('picker',picker,['position','padding','box-sizing']);
+     flow.pickSearchStyle=await styles(picker.locator('.pickq'),['height','padding','width']);
+    }
     assert.deepEqual(errors,[]);results.push(flow);
    }finally{await ctx.close();}
   }
-  const screen=['home','alert','graph','tag'];
+  const screen=['home','alert','graph','tag',...(expanded?['tag-panel','item-fields','account','picker']:[])];
   const geometries=results.map(flow=>Object.fromEntries(Object.entries(flow).filter(([k])=>!screen.includes(k))));
   assert.deepEqual(geometries[1],geometries[0],`Changed computed layout for ${engine} ${width} ${theme}`);
   const compare=await browser.newPage();
