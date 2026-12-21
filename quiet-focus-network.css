@@ -277,7 +277,7 @@ body:has(#signin.on) #view:has(>.gwrap) {padding-bottom:calc(var(--compact-dock-
 .hts-dial:not([hidden]),.hts-wash:not([hidden]) {display:block;}
 .hts-wash {z-index:121;background:color-mix(in srgb,var(--bg) 24%,transparent);
   -webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);
-  mask-image:linear-gradient(to top,#000 0,#000 32%,transparent 78%);}
+  mask-image:linear-gradient(to top,#000 0,#000 27%,transparent 64%);}
 .hts-dial {z-index:122;pointer-events:none;user-select:none;--ray-blue:#1e68ad;--ray-sky:#0675a9;
   --ray-teal:#007b76;--ray-violet:#6743ae;--ray-indigo:#5455a7;--ray-halo:24%;--ray-rim:58%;}
 :root[data-theme] .hts-dial {--ray-blue:#8bcaff;--ray-sky:#51c8ff;--ray-teal:#62e8dd;
@@ -317,6 +317,7 @@ body:has(.hts-dial:not([hidden])) #bbar {z-index:123;}
 .hts-label-above .hts-node-label {top:auto;bottom:calc(100% + 4px);}
 .hts-node-label bdi {display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .hts-node-label small {color:var(--muted);font-size:9px;font-weight:560;white-space:nowrap;margin-top:2px;}
+.hts-label-left .hts-node-label {top:50%;left:auto;right:calc(100% + 4px);transform:translateY(-50%);text-align:right;}
 .hts-more .hts-tool-icon {width:31px;height:31px;font-size:23px;line-height:1;}
 .hts-more .hts-node-label {font-size:10px;}
 .hts-node:is(:hover,.hot,.hts-chosen,:focus-visible) .hts-tool-icon {border-color:var(--ray);
