@@ -17,7 +17,9 @@ function fixture({prior = t0, priorAccount = a, answer, failed = false}={}){
     calls.push(opts.body.get('grant_type'));
     return {ok:!failed,status:failed?400:200,json:async()=>answer};
   };
-  runInNewContext(script,{window:{Ultima},localStorage,sessionStorage,location,history:{replaceState(){}},URLSearchParams,fetch,atob,AbortSignal});
+  const ctx={window:{Ultima},localStorage,sessionStorage,location,history:{replaceState(){}},URLSearchParams,fetch,atob,AbortSignal};
+  runInNewContext(readFileSync(new URL('../js/remotes.js',import.meta.url),'utf8'),ctx);
+  runInNewContext(script,ctx);
   return {auth:Ultima.odAuth,localStorage,calls};
 }
 
