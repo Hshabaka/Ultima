@@ -13,43 +13,22 @@
   bar.id = 'selbar';
   bar.setAttribute('role', 'toolbar');
   bar.setAttribute('aria-label', 'Selected lines');
-  var NS = 'http://www.w3.org/2000/svg';
-
-  /* The three icons, one place, easy to swap. Each is the inside of a 24x24 stroke icon. */
-  var ICONS = {
-    move: '<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>',
-    trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1.2 13h9.6L18 7M10 11v6M14 11v6"/>',
-    left: '<path d="M12.5 6l-6 6 6 6M19 6l-6 6 6 6"/>',
-    right: '<path d="M11.5 6l6 6-6 6M5 6l6 6-6 6"/>',
-    up: '<path d="M12 20V5M6 11l6-6 6 6"/>',
-    down: '<path d="M12 4v15M6 13l6 6 6-6"/>',
-    tag: '<path d="M3 12.5V4h8.5L21 13.5 13.5 21 3 12.5z"/><circle cx="7.6" cy="8.6" r="1.3"/>'
-  };
-  function icon(name) {
-    var s = document.createElementNS(NS, 'svg');
-    s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor');
-    s.setAttribute('stroke-width', '1.8'); s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round');
-    s.setAttribute('aria-hidden', 'true');
-    s.innerHTML = ICONS[name];
-    return s;
-  }
-
   /* Actions: order on the bar is Move, Delete, Tag. Each gets the list of selected line ids. */
   var ACTIONS = [
-    { id: 'sel_out', icon: 'left', cls: 'sm', label: 'Outdent', run: function () { return act('out'); } },
-    { id: 'sel_in', icon: 'right', cls: 'sm', label: 'Indent', run: function () { return act('in'); } },
-    { id: 'selmove', icon: 'move', label: 'Move selected lines', run: function (ids) { return doMove(ids); } },
-    { id: 'seldel', icon: 'trash', label: 'Delete selected lines', run: function (ids) { return doDelete(ids); } },
-    { id: 'seltag', icon: 'tag', label: 'Tag selected lines', run: function (ids) { return doTag(ids); } },
-    { id: 'sel_up', icon: 'up', cls: 'sm', label: 'Move up', run: function () { return act('up'); } },
-    { id: 'sel_down', icon: 'down', cls: 'sm', label: 'Move down', run: function () { return act('down'); } }
+    { id: 'sel_out', icon: 'selectionLeft', cls: 'sm', label: 'Outdent', run: function () { return act('out'); } },
+    { id: 'sel_in', icon: 'selectionRight', cls: 'sm', label: 'Indent', run: function () { return act('in'); } },
+    { id: 'selmove', icon: 'selectionMove', label: 'Move selected lines', run: function (ids) { return doMove(ids); } },
+    { id: 'seldel', icon: 'selectionTrash', label: 'Delete selected lines', run: function (ids) { return doDelete(ids); } },
+    { id: 'seltag', icon: 'selectionTag', label: 'Tag selected lines', run: function (ids) { return doTag(ids); } },
+    { id: 'sel_up', icon: 'selectionUp', cls: 'sm', label: 'Move up', run: function () { return act('up'); } },
+    { id: 'sel_down', icon: 'selectionDown', cls: 'sm', label: 'Move down', run: function () { return act('down'); } }
   ];
 
   var hierarchy = [];
   ACTIONS.forEach(function (a) {
     var b = el('button', null, 'rbtn selb' + (a.cls ? ' ' + a.cls : ''));
     b.type = 'button'; b.id = a.id; b.setAttribute('aria-label', a.label); b.title = a.label;
-    b.appendChild(icon(a.icon));
+    b.appendChild(U.fields.svg(a.icon));
     b.addEventListener('mousedown', function (e) { e.preventDefault(); });
     b.addEventListener('click', async function () {
       if (busy) return;
@@ -395,7 +374,7 @@
     has: function (id) { return !!sel[id]; },
     on: function () { return count() > 0; },
     setTaskView: function (view) { taskView = view; },
-    ids: ids, count: count, act: act, toggle: toggle, clear: clear, paint: paint, place: place, icon: icon, ICONS: ICONS,
+    ids: ids, count: count, act: act, toggle: toggle, clear: clear, paint: paint, place: place,
     /* the dot a line carries; outline.js calls this for every line */
     dot: function (id) {
       var d = el('button', null, 'seldot' + (sel[id] ? ' on' : ''));
