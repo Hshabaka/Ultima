@@ -520,6 +520,36 @@
     return { path: '/media/' + id + '.json', content: U.format.encode({ id: id, name: m.name, mime: m.mime, data: m.data }) };
   }
 
+  /* Stored and imported attachments share one local source policy. Validate before either
+     editor creates a DOM URL. Older records may have a stale metadata MIME; use the
+     validated data envelope and raster signature, not that hint, for inline preview. */
+  async function loadMedia(id) {
+    if (typeof id !== 'string' || !/^[a-z0-9_-]+$/i.test(id)) return null;
+    var record;
+    try { record = JSON.parse(await U.data.read('/media/' + id + '.json') || 'null'); }
+    catch (e) { return null; }
+    if (!record || record.id !== id || typeof record.data !== 'string') return null;
+    var comma = record.data.indexOf(',');
+    if (comma < 0) return null;
+    var header = /^data:([a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+)?(?:;[a-z0-9!#$&^_.+-]+=[^\s;,]+)*;base64$/i.exec(record.data.slice(0, comma));
+    var data = record.data.slice(comma + 1);
+    if (!header || data.length % 4 || !/^[a-z0-9+/]*={0,2}$/i.test(data)) return null;
+    var type = (header[1] || '').toLowerCase(), preview = null;
+    if (record.data.length <= MEDIA_LIMIT && /^image\//.test(type)) {
+      var head = atob(data.slice(0, 32));
+      var matches =
+        type === 'image/png' && head.slice(0, 8) === '\x89PNG\r\n\x1a\n' ||
+        type === 'image/jpeg' && head.slice(0, 3) === '\xff\xd8\xff' ||
+        type === 'image/gif' && /^GIF8[79]a/.test(head) ||
+        type === 'image/webp' && head.slice(0, 4) === 'RIFF' && head.slice(8, 12) === 'WEBP' ||
+        type === 'image/bmp' && head.slice(0, 2) === 'BM' ||
+        type === 'image/avif' && head.slice(4, 8) === 'ftyp' && /^(avif|avis)$/.test(head.slice(8, 12)) ||
+        (type === 'image/x-icon' || type === 'image/vnd.microsoft.icon') && head.slice(0, 4) === '\x00\x00\x01\x00';
+      if (matches) preview = 'data:' + type + ';base64,' + data;
+    }
+    return { name: typeof record.name === 'string' ? record.name : '', download: 'data:application/octet-stream;base64,' + data, preview: preview };
+  }
+
   /* ============ The outline ============ */
   function Outline(host, rootId) {
     this.host = host;
@@ -1992,24 +2022,23 @@
     } else {
       var box = el('div', null, 'imgline');
       w.appendChild(box);
-      U.data.read('/media/' + n.img + '.json').then(function (txt) {
-        var m = null;
-        try { m = JSON.parse(txt); } catch (e) { /* broken file */ }
-        if (!m || !m.data) { box.appendChild(el('span', n._storedTitle === undefined ? 'File not saved yet' : 'File not found', 'dim')); return; }
-        if (/^image\//.test(m.mime)) {
-          var im = document.createElement('img');
-          im.src = m.data;
-          im.alt = m.name || 'Image';
-          box.appendChild(im);
-        } else {
-          var a2 = document.createElement('a');
-          a2.href = m.data;
-          a2.download = m.name || 'file';
-          a2.className = 'ulink';
-          a2.textContent = m.name || 'File'; a2.dir = 'auto';
-          if (U.cloudUI && U.cloudUI.fileName) U.cloudUI.fileName(a2, m.name || 'File');
-          box.appendChild(a2);
+      loadMedia(n.img).then(function (media) {
+        if (!media) { box.appendChild(el('span', n._storedTitle === undefined ? 'File not saved yet' : 'File not found', 'dim')); return; }
+        function download() {
+          var link = el('a', media.name || 'File', 'ulink');
+          link.href = media.download;
+          link.download = media.name || 'file';
+          link.dir = 'auto';
+          if (U.cloudUI && U.cloudUI.fileName) U.cloudUI.fileName(link, media.name || 'File');
+          return link;
         }
+        if (media.preview) {
+          var im = document.createElement('img');
+          im.alt = media.name || 'Image';
+          im.addEventListener('error', function () { im.replaceWith(download()); }, { once: true });
+          im.src = media.preview;
+          box.appendChild(im);
+        } else box.appendChild(download());
       });
     }
     w.addEventListener('keydown', function (e) {
@@ -3601,6 +3630,7 @@
     isRealPage: isRealPage,
     pickPage: pickPage,
     readMedia: readMedia,
+    loadMedia: loadMedia,
     recRow: recRow
   };
 })();

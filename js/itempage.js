@@ -35,20 +35,14 @@
         finally { action.disabled = remove.disabled = false; }
       });
       w.appendChild(remove);
-      Promise.resolve().then(function () {
-        if (typeof value !== 'string' || !/^[a-z0-9_-]+$/i.test(value)) return null;
-        return U.data.read('/media/' + value + '.json');
-      }).then(function (txt) {
-        var m = JSON.parse(txt || 'null');
-        if (!m || m.id !== value || typeof m.data !== 'string' || !/^data:[^,]*;base64,[a-z0-9+/=]*$/i.test(m.data)) {
-          filename.textContent = 'File not found'; return;
-        }
-        var download = el('a', m.name || 'Download file', 'pfilename');
+      U.outline.loadMedia(value).then(function (media) {
+        if (!media) { filename.textContent = 'File not found'; return; }
+        var download = el('a', media.name || 'Download file', 'pfilename');
         download.dir = 'auto';
-        if (U.cloudUI && U.cloudUI.fileName) U.cloudUI.fileName(download, m.name || 'Download file');
-        download.href = m.data;
-        download.download = m.name || 'file';
-        download.title = 'Download ' + (m.name || 'file');
+        if (U.cloudUI && U.cloudUI.fileName) U.cloudUI.fileName(download, media.name || 'Download file');
+        download.href = media.download;
+        download.download = media.name || 'file';
+        download.title = 'Download ' + (media.name || 'file');
         filename.replaceWith(download);
       }).catch(function () { filename.textContent = 'File not found'; });
     }
