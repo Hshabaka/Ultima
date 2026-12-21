@@ -130,15 +130,27 @@
     return e;
   }
 
-  /* A small filled dot in a color. Color is validated hex, set as an SVG fill attribute
-     (inline style attributes are blocked by the site's CSP, fill attributes are fine). */
+  /* Filled markers share one SVG builder. Callers keep their original color and fallback rules. */
+  function filledMarker(shape, attrs, color, cls) {
+    var ns = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(ns, 'svg'), part = document.createElementNS(ns, shape);
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    Object.keys(attrs).forEach(function (name) { part.setAttribute(name, attrs[name]); });
+    part.setAttribute('fill', color);
+    svg.appendChild(part);
+    svg.setAttribute('class', cls);
+    return svg;
+  }
+
   function dot(color, cls) {
     var c = /^#[0-9a-f]{3,8}$/i.test(color || '') ? color : '#9aa0a6';
-    var d = document.createElement('span');
-    d.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="' + c + '"/></svg>';
-    var e = d.firstChild;
-    e.setAttribute('class', cls || 'dot');
-    return e;
+    return filledMarker('circle', { cx: '12', cy: '12', r: '9' }, c, cls || 'dot');
+  }
+
+  function tagMark(color) {
+    var c = /^#[0-9a-f]{6}$/i.test(color) ? color : '#34a46c';
+    return filledMarker('rect', { x: '1', y: '1', width: '22', height: '22', rx: '6' }, c, 'thashdot');
   }
 
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -370,7 +382,7 @@
 
   U.fields = {
     TYPES: TYPES, OPS: OPS,
-    svg: svg, dot: dot,
+    svg: svg, dot: dot, tagMark: tagMark,
     def: def, empty: empty, match: match, text: text,
     dpart: dpart, tpart: tpart, remKey: remKey, repKey: repKey, dateTimeText: dateTimeText, timeText: timeText, isDone: isDone, nextDay: nextDay, dateState: dateState, outlineDateState: outlineDateState, dateField: dateField, pickDate: pickDate,
     dateText: dateText, dayName: dayName, normText: normText, link: link, today: today, addDays: addDays, MONTHS: MONTHS, ltr: ltr

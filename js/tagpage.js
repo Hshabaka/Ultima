@@ -894,10 +894,7 @@
     /* Title row */
     var tr = el('div', null, 'ttitle');
     var hash = el('span', null, 'thash');
-    var hs = document.createElement('span');
-    hs.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="6" fill="' + (/^#[0-9a-f]{6}$/i.test(def0.color) ? def0.color : '#34a46c') + '"/></svg>';
-    hs.firstChild.setAttribute('class', 'thashdot');
-    hash.appendChild(hs.firstChild);
+    hash.appendChild(U.fields.tagMark(def0.color));
     hash.appendChild(icon('hash', 'thashico'));
     tr.appendChild(hash);
     var tt = el('div', null, 'ttext');
