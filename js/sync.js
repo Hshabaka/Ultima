@@ -270,22 +270,26 @@
     return (isSynced(path) && !/^\/cloud files(?:\/|$)/i.test(path)) || /^\/records\/[\w-]+\.webm$/i.test(path);
   }
 
+  function editedFile(path, r, next) {
+    if (next === undefined || (next === null && (!r || r.deleted))) return;
+    /* Never downgrade, checked against the freshest record in this transaction:
+       a newer-format file refuses edits, deletes and older restores alike. */
+    U.format.assertWritable(path, r && !r.deleted ? r.content : null, next);
+    if (next === null && !r.uploading && !Object.values(r.revs).some(Boolean) && !hasDetached(r)) return null;
+    r = r || { path: path, revs: {}, sv: {}, pulled: null, v: 0 };
+    r.deleted = next === null;
+    if (next !== null) r.content = next;
+    r.v = (r.v || 0) + 1;
+    return finishRecord(r);
+  }
+
   async function changeFile(path, edit, raw, allow, blockTagsPath, addedMedia, outlineDraft, linkedPath) {
     if (raw ? !isRestorable(path) : !isSynced(path)) throw new Error('only .json files are synced');
     var result = await store.mutateFile(path, function (r, related, linked) {
       if (allow && !allow(r)) return;
       if (!U.session.signedIn()) throw new Error('Sign in before editing');
       var next = edit(r && !r.deleted ? r.content : null, r, related, linked);
-      if (next === undefined || (next === null && (!r || r.deleted))) return;
-      /* Never downgrade, checked against the freshest record in this transaction:
-         a newer-format file refuses edits, deletes and older restores alike. */
-      U.format.assertWritable(path, r && !r.deleted ? r.content : null, next);
-      if (next === null && !r.uploading && !Object.values(r.revs).some(Boolean) && !hasDetached(r)) return null;
-      r = r || { path: path, revs: {}, sv: {}, pulled: null, v: 0 };
-      r.deleted = next === null;
-      if (next !== null) r.content = next;
-      r.v = (r.v || 0) + 1;
-      return finishRecord(r);
+      return editedFile(path, r, next);
     }, blockTagsPath, addedMedia, outlineDraft, linkedPath);
     if (result !== undefined) { S.soon(); scheduleCounts(); }
     return result;
@@ -1606,19 +1610,24 @@
      Settings > Delete > Recovered. kept says whose copy lost: 'mine' (Use-store won),
      'theirs' (Use-mine won), or 'replaced' (a restore overwrote the then-current copy).
      A losing deletion is kept as a deleted marker, so restoring it deletes again. */
-  async function keepBackup(entry) {
-    var now = Date.now();
-    var list = U.guard.pruneBackups(await store.getMeta('backups') || [], now);
+  function backupEntry(entry, now) {
     entry.id = now.toString(36) + '-' + Math.random().toString(36).slice(2, 10);
     entry.ts = now;
-    list.push(entry);
-    try { await store.setMeta('backups', list); }
-    catch (e) {
-      if (!e || e.name !== 'QuotaExceededError') throw e;
-      var full = new Error('Not enough browser storage to keep both versions. Free space, then review the conflict again.');
-      full.kind = 'quota-backup'; throw full;
-    }
     return entry;
+  }
+  function backupQuota(e) {
+    if (!e || e.name !== 'QuotaExceededError') throw e;
+    var full = new Error('Not enough browser storage to keep both versions. Free space, then review the conflict again.');
+    full.kind = 'quota-backup'; throw full;
+  }
+  async function keepBackup(entry) {
+    try {
+      return await store.editBackups(null, function (current) {
+        var now = Date.now(), list = U.guard.pruneBackups(current, now);
+        list.push(backupEntry(entry, now));
+        return { backups: list, result: entry };
+      });
+    } catch (e) { backupQuota(e); }
   }
   S.backups = function () {
     return store.getMeta('backups').then(function (b) { return U.guard.pruneBackups(b || [], Date.now()); });
@@ -1626,25 +1635,30 @@
   function sameBackup(a, b) {
     return a && b && (a.id && b.id ? a.id === b.id : a.path === b.path && a.ts === b.ts);
   }
-  S.deleteBackup = async function (entry) {
-    var list = U.guard.pruneBackups(await store.getMeta('backups') || [], Date.now());
-    await store.setMeta('backups', list.filter(function (b) { return !sameBackup(b, entry); }));
+  S.deleteBackup = function (entry) {
+    return store.editBackups(null, function (current) {
+      var list = U.guard.pruneBackups(current, Date.now());
+      return { backups: list.filter(function (b) { return !sameBackup(b, entry); }) };
+    });
   };
-  /* Bring a kept copy back as the live file, through the data API so it syncs like an edit.
-     The copy it replaces is kept first, so a restore can itself be undone from Recovered. */
+  /* Preserve the exact current record and consume the selected kept copy together.
+     A concurrent edit is either in the copy we preserve or is saved after the restore. */
   S.restoreBackup = async function (entry) {
-    var list = await S.backups();
-    var kept = list.filter(function (b) { return sameBackup(b, entry); })[0];
-    if (!kept) return false;
-    var cur = await store.get(kept.path);
-    if (cur) {
-      await keepBackup({ path: cur.path, content: cur.deleted ? null : cur.content, deleted: !!cur.deleted, kept: 'replaced', store: null, storeName: '' });
-    }
-    if (kept.deleted) await U.data.remove(kept.path);
-    else await U.data.save(kept.path, kept.content);
-    await S.deleteBackup(kept);
-    await recount();
-    return true;
+    if (!entry || typeof entry.path !== 'string' || !isSynced(entry.path)) throw new Error('Only stored JSON files can be restored here.');
+    var applied;
+    try {
+      applied = await store.editBackups(entry.path, function (current, file) {
+        if (!U.session.signedIn() || U.session.changing) throw new Error('Sign in before restoring.');
+        var now = Date.now(), list = U.guard.pruneBackups(current, now);
+        var i = list.findIndex(function (b) { return sameBackup(b, entry) && b.path === entry.path; });
+        if (i < 0) return;
+        var kept = list.splice(i, 1)[0];
+        if (file) list.push(backupEntry({ path: file.path, content: file.deleted ? null : file.content, deleted: !!file.deleted, kept: 'replaced', store: null, storeName: '' }, now));
+        return { backups: list, file: editedFile(kept.path, file, kept.deleted ? null : kept.content), result: true };
+      });
+    } catch (e) { backupQuota(e); }
+    if (applied) { S.soon(); scheduleCounts(); await recount(); }
+    return applied === true;
   };
 
   function sameChoice(cur, rec, id) {
