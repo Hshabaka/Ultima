@@ -85,6 +85,89 @@
     m.appendChild(fb);
   }
 
+  function pdfResponse(url) {
+    return fetch(url).then(function (r) {
+      if (!r.ok) throw new Error('PDF resource could not be read');
+      return r;
+    });
+  }
+
+  async function layoutPdf(pdf, task) {
+    var wrap = document.createElement('div');
+    wrap.className = 'pdfwrap';
+    document.getElementById('m').appendChild(wrap);
+    var records = [], near = new Set(), filling = false, stopped = false;
+    var watch = new IntersectionObserver(function (changes) {
+      changes.forEach(function (change) {
+        var row = records[Number(change.target.dataset.pdfPage) - 1];
+        if (change.isIntersecting) near.add(row);
+        else { near.delete(row); release(row); }
+      });
+      if (near.size) void paintNext();
+    }, { root: wrap, rootMargin: '90% 0px' });
+    function release(row) {
+      if (row.task) { row.task.cancel(); return; }
+      if (!row.canvas.width) return;
+      row.canvas.width = row.canvas.height = 0;
+      row.page.cleanup();
+    }
+    function closeViewer() {
+      if (stopped) return;
+      stopped = true;
+      watch.disconnect();
+      near.clear();
+      records.forEach(release);
+      void task.destroy().catch(function () {});
+    }
+    async function paintNext() {
+      if (filling || stopped) return;
+      filling = true;
+      try {
+        while (!stopped) {
+          var top = wrap.getBoundingClientRect().top, from = Math.max(0, wrap.clientHeight / 2);
+          var row = Array.from(near).filter(function (r) { return !r.canvas.width; }).sort(function (a, b) {
+            return Math.abs(a.canvas.getBoundingClientRect().top - top - from) - Math.abs(b.canvas.getBoundingClientRect().top - top - from);
+          })[0];
+          if (!row) break;
+          var width = wrap.clientWidth || window.innerWidth;
+          var vp = row.page.getViewport({ scale: width / row.width });
+          var dpr = Math.min(window.devicePixelRatio || 1, 2, 8192 / Math.max(vp.width, vp.height),
+            Math.sqrt(4194304 / (vp.width * vp.height)));
+          row.canvas.width = Math.max(1, Math.round(vp.width * dpr));
+          row.canvas.height = Math.max(1, Math.round(vp.height * dpr));
+          var cancelled = false;
+          try {
+            row.task = row.page.render({ canvasContext: row.canvas.getContext('2d'), viewport: vp, transform: dpr === 1 ? null : [dpr, 0, 0, dpr, 0, 0] });
+            await row.task.promise;
+          } catch (error) {
+            if (error.name !== 'RenderingCancelledException') throw error;
+            cancelled = true;
+          } finally {
+            row.task = null;
+            if (cancelled || !near.has(row) || stopped) release(row);
+          }
+        }
+      } catch (error) {
+        closeViewer();
+        downloadFallback('This PDF cannot be shown here.');
+      } finally { filling = false; }
+    }
+    window.addEventListener('pagehide', function (event) { if (!event.persisted) closeViewer(); });
+    try {
+      for (var i = 1; i <= pdf.numPages && !stopped; i++) {
+        var page = await pdf.getPage(i), full = page.getViewport({ scale: 1 });
+        if (stopped) break;
+        var canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 0;
+        canvas.dataset.pdfPage = i;
+        canvas.style.aspectRatio = full.width + ' / ' + full.height;
+        records.push({ page: page, width: full.width, canvas: canvas, task: null });
+        wrap.appendChild(canvas);
+        watch.observe(canvas);
+      }
+    } catch (error) { closeViewer(); throw error; }
+  }
+
   function renderPdf() {
     /* pdf.js 6.5.438 ships only as an ES module (no window.pdfjsLib global), so it is
        loaded with a dynamic import; the vendored file keeps its historical .js name.
@@ -96,10 +179,10 @@
          because the app must stay fully offline: every part is precached by the
          service worker. */
       return Promise.all([1, 2, 3].map(function (i) {
-        return fetch('js/vendor/pdf.worker.part' + i + '.txt').then(function (r) { return r.text(); });
+        return pdfResponse('js/vendor/pdf.worker.part' + i + '.txt').then(function (r) { return r.text(); });
       })).then(function (parts) {
         lib.GlobalWorkerOptions.workerSrc = URL.createObjectURL(new Blob(parts, { type: 'text/javascript' }));
-        return fetch(src);
+        return pdfResponse(src);
       }).then(function (r) { return r.arrayBuffer(); }).then(function (buf) {
         /* JPEG2000 (JPXDecode) and JBIG2/CCITT images are decoded by pdf.js from
            decoder assets under vendor/wasm/ (OpenJPEG and JBIG2, vendored from
@@ -113,31 +196,12 @@
            builds could never run here; pdf.js instead loads the vendored
            *_nowasm_fallback.js builds of the same decoders, which is the
            upstream-supported no-Wasm path. */
-        return lib.getDocument({
+        var task = lib.getDocument({
           data: buf,
           useWasm: false,
           wasmUrl: new URL('js/vendor/wasm/', location.href).href
-        }).promise;
-      }).then(async function (pdf) {
-        var m = document.getElementById('m');
-        var wrap = document.createElement('div');
-        wrap.className = 'pdfwrap';
-        m.appendChild(wrap);
-        var dpr = window.devicePixelRatio || 1;
-        for (var i = 1; i <= pdf.numPages; i++) {
-          var page = await pdf.getPage(i);
-          var vp1 = page.getViewport({ scale: 1 });
-          var vp = page.getViewport({ scale: (wrap.clientWidth || window.innerWidth) / vp1.width });
-          var canvas = document.createElement('canvas');
-          canvas.width = Math.round(vp.width * dpr);
-          canvas.height = Math.round(vp.height * dpr);
-          /* CSS owns the on-screen size (100% of the wrap, height by the page ratio): the sheet's
-             always-on vertical scrollbar keeps that width stable, so no crop and no horizontal scroll. */
-          wrap.appendChild(canvas);
-          var params = { canvasContext: canvas.getContext('2d'), viewport: vp };
-          if (dpr !== 1) params.transform = [dpr, 0, 0, dpr, 0, 0];
-          await page.render(params).promise;
-        }
+        });
+        return task.promise.then(function (pdf) { return layoutPdf(pdf, task); });
       });
     }).catch(function () { downloadFallback('This PDF cannot be shown here.'); });
   }
