@@ -12,10 +12,23 @@ jobs:
           node-version: '22'
       - name: unit tests
         run: node --test build/*.test.mjs
-      - name: shipped HTML/CSS/manifest structure and size snapshot (C19)
-        run: node build/build-checks.mjs --sizes
+      - name: shipped HTML/CSS/manifest structure and gzip budgets (C19)
+        run: node build/build-checks.mjs --sizes --budget
       - name: files.json is current
         run: python3 build/release_manifest.py --check
+      - name: scan the allowlisted release for credentials (C19)
+        run: |
+          set -euo pipefail
+          tools="$RUNNER_TEMP/ultima-artifact-scanner"
+          artifact="$RUNNER_TEMP/ultima-artifact-scan-input"
+          mkdir -p "$tools"
+          curl --fail --location --proto '=https' --proto-redir '=https' --retry 2 \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz \
+            --output "$tools/gitleaks.tar.gz"
+          printf '%s  %s\n' 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb "$tools/gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf "$tools/gitleaks.tar.gz" -C "$tools" gitleaks
+          python3 build/pages-artifact.py --out "$artifact"
+          python3 build/check_artifact_secrets.py --artifact "$artifact" --gitleaks "$tools/gitleaks"
       - name: every served file exists, is not empty and JS parses
         run: |
           set -e
