@@ -560,8 +560,13 @@
       ev.preventDefault(); ev.stopImmediatePropagation();
       return;
     }
-    if (pendingReveal) finishDial(); else clearDial();
-    /* The existing click listener still owns the normal Home route. */
+    if (pendingReveal) finishDial();
+    else if (!dial.hidden) {
+      ev.preventDefault(); ev.stopImmediatePropagation();
+      openFromDial('home');
+      return;
+    } else clearDial();
+    /* A plain click still uses the existing listener for Home. */
   }, true);
   trigger.addEventListener('contextmenu', function (ev) {
     if (pointer !== null || blockTouchClick) ev.preventDefault();
