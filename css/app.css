@@ -7,8 +7,7 @@
 :root[data-theme=oled]{--fbox:#101113;--fbox2:#151619;--f2:#d3d4d7;--f3:#b4b6ba;--bg:#000000;--fg:#f2f2f3;--muted:#b4b6ba;--line:#242528;--hov:#141518;--act:#1a1b1e;--ico:#f2f2f3;--shadow:rgba(0,0,0,.5);--err:#f97066;--focus:#5eead4;--chipbg:#0b0c0d;--paper:#101113;--teal:#1aa699;color-scheme:dark}
 html{background:var(--bg)}
 html,body{height:100%;overflow:hidden;overscroll-behavior:none}
-body{margin:0}
-body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .rbtn{position:relative;width:44px;height:44px;border-radius:50%;border:2px solid var(--line);background:var(--bg);color:var(--ico);display:grid;place-items:center;cursor:pointer;padding:0;transition:background .15s}
 .rbtn:hover{background:var(--hov)}
@@ -345,9 +344,8 @@ main#view{display:block;padding:0 0 var(--view-bottom);height:100%;overflow-y:au
 .ofrow.edit.filled .ofname svg.ic{display:none}
 .ofrow.edit.filled .fn{width:auto}
 /* A filled field row reads as one plain line of text "Label | value": no box, one space around the bar, label in the parent tag color. The fields become visible again while typing (focus outline). */
-.ofrow.edit.filled{background:transparent;border-radius:0;padding:3px 0;gap:0}
-/* In a filled plain "Label | value" row the label and the value share the same line metrics, so their first lines sit on one baseline; the label stays on the first line when the value wraps. */
-.ofrow.edit.filled{align-items:flex-start}
+/* Align the label to the first line when the value wraps. */
+.ofrow.edit.filled{background:transparent;border-radius:0;padding:3px 0;gap:0;align-items:flex-start}
 .ofrow.edit.filled .fn,.ofrow.edit.filled .fv{height:auto;min-height:0;line-height:1.4}
 .ofrow.edit.filled .ofname{gap:0;color:var(--c, var(--f2))}
 .ofrow.edit.filled .fn{background:transparent;border-color:transparent;color:var(--c, var(--f2));padding:0}
@@ -718,8 +716,7 @@ body:has(#sets.outline-recovery:not([hidden])) #savemsg{visibility:hidden}
 .alo{border:0;background:transparent;color:var(--muted);padding:4px;display:grid;place-items:center;cursor:pointer}
 .ald{flex:none;width:28px;height:28px;padding:0;display:grid;place-items:center;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;font-size:12.5px;cursor:pointer}
 .aldx{width:13px;height:13px;display:block}
-.alr{cursor:default}
-.alr{box-sizing:border-box}
+.alr{cursor:default;box-sizing:border-box}
 .recline{display:flex;align-items:center;gap:10px;padding:3px 10px;margin:2px 0;min-height:28px;background:var(--fbox);border-radius:8px}
 .recbtn{width:30px;height:30px;border:1px solid var(--line);background:transparent;color:var(--fg);border-radius:50%;padding:0;display:grid;place-items:center;cursor:pointer;flex:none}
 .recbtn svg{width:14px;height:14px}
@@ -931,8 +928,7 @@ main#view:has(>.gwrap){padding-bottom:calc(8px + var(--nav-home-height) + env(sa
 body:has(#view>.gwrap)::before{display:none}
 body:has(#view>.gwrap) #bbar{bottom:calc(8px + env(safe-area-inset-bottom))}
 .gwrap{position:relative;height:100%;display:flex;flex-direction:column}
-.gbar{display:flex;flex-wrap:wrap;gap:4px 6px;padding:2px 12px 6px;flex:none}
-.gbar{position:relative;align-items:center}
+.gbar{display:flex;flex-wrap:wrap;gap:4px 6px;padding:2px 12px 6px;flex:none;position:relative;align-items:center}
 .gbar .gtask{margin-left:auto;flex:none}
 .gtmenu{position:absolute;right:12px;top:100%;z-index:5;min-width:170px;margin:8px 0 0}
 .gtmenu[hidden]{display:none}
