@@ -609,6 +609,10 @@ body:has(#sets.outline-recovery:not([hidden])) #savemsg{visibility:hidden}
 #sets .btabs{display:flex;gap:6px;margin-bottom:10px}
 #sets .btab{flex:1;height:38px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--muted);font:inherit;font-size:15px;font-weight:600;cursor:pointer}
 #sets .btab.on{color:var(--fg);border-color:var(--teal);box-shadow:0 2px 0 var(--teal)}
+#sets .btabs-recovered{flex-wrap:wrap}
+#sets .bt.recovered-file-path{white-space:normal;overflow-wrap:anywhere;text-align:left}
+#sets.recovered-file-view .top h2{min-width:0;overflow-wrap:anywhere;text-align:left}
+#sets.recovered-file-view .top .x{flex:none}
 #sets .note.guardwarn{color:var(--err)}
 #sets .bview{white-space:pre-wrap;word-break:break-word;max-height:50vh;overflow:auto;font-size:14px;line-height:1.45;unicode-bidi:plaintext}
 #sets .bico{flex:none;width:26px;height:26px;display:grid;place-items:center}
