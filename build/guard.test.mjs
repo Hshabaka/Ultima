@@ -117,6 +117,15 @@ function makeSync({ records = [], meta = {}, identity = { id: 'acct-a', email: '
         const d = [...files.values()].filter(r => r.dirty);
         return { waiting: d.length, conflicts: d.filter(r => r.conflict).length };
       },
+      editBackups: async (path, edit) => {
+        const key = path && path.toLowerCase();
+        const next=edit(clone(metas.get('backups')),key ? clone(files.get(key)) : undefined);
+        if (!next) return;
+        if (next.backups) metas.set('backups',clone(next.backups));
+        if (key && next.file === null) files.delete(key);
+        else if (key && next.file !== undefined) files.set(key,clone({...next.file,key}));
+        return next.result;
+      },
       getMeta: async k => clone(metas.get(k)),
       setMeta: async (k, v) => { metas.set(k, clone(v)); }
     },
