@@ -140,9 +140,8 @@ async function scenario(width, height, touch, theme, zoom = 100) {
       assert.equal((await tabs()).length,7);
       const hub = await center(node('Tabs')), origin = await center(home);
       const points = await dial.locator('.hts-choice').evaluateAll(els=>els.map(e=>{const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};}));
-      assert(origin.y-hub.y<82&&origin.y-hub.y>39,'Tabs hub stays near Home level');
-      assert(points.every(q=>q.x<hub.x-4 && q.y<hub.y-15));
-      for (let i=1;i<points.length;i++) assert(points[i].y>points[i-1].y && points[i].x<points[i-1].x,'tab order follows the upper-left fan');
+      assert(points.every(q=>q.x<hub.x-30 && q.x<origin.x-30));
+      for (let i=1;i<points.length;i++) assert(points[i].y>points[i-1].y+36,'tab order runs down the left fan');
       for (const pt of points) assert(pt.x>22&&pt.x<width-22&&pt.y>22&&pt.y<height-22);
       await separated(); await shot('overflow');
       if (touch) { await slide(node('More tabs')); await dispatch('touchEnd'); }
