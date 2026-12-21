@@ -1,3 +1,5 @@
+/* Continues the workspace layer after css/app.css. Keeping one layer preserves existing specificity between these rules and the base sheet. */
+@layer workspace {
 /* Quiet Focus. The presentation layer does not change paths, account state, or stored data. */
 :root {
   --bg:#f3f4f0; --paper:#fcfdfb; --chipbg:#edf1eb; --fbox:#f4f6f2; --fbox2:#edf1eb;
@@ -13,7 +15,7 @@
   --err:#ffb7bb; --shadow:#0007; --qf-active:#254938; --qf-active-ink:#a2e6d1; --qf-ring:#77c6ae;
 }
 :root[data-theme=dark] { --bg:#101713; }
-:root[data-theme=oled] { --bg:#000; --paper:#050706; --chipbg:#111510; --fbox:#111510; }
+:root[data-theme=oled] { --paper:#050706; --chipbg:#111510; --fbox:#111510; }
 :root { --ring:var(--qf-ring); }
 body { font-family:system-ui,-apple-system,"Segoe UI",sans-serif; }
 #hbar {padding-inline:max(14px,calc((100vw - 1160px)/2));gap:14px;background:var(--paper);border-bottom:1px solid var(--line);}
@@ -613,3 +615,5 @@ body:not(.kbopen):has(#signin.on) #view:not(:has(>.gwrap)) {
 body:not(.kbopen):has(#signin.on):has(.addbar:not([hidden])) #view:not(:has(>.gwrap,.home-overview)) {
  --view-composer-clear:56px;
 }
+
+} /* workspace */
