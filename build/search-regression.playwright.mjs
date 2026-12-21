@@ -147,6 +147,7 @@ try {
       await home.hover();
       await dial.waitFor({state:'visible'});
       assert.equal(new URL(p.url()).hash, '#/search');
+      await dial.getByRole('button', {name:'Tabs', exact:true}).hover();
       const target = dial.getByRole('button', {name:'Orchard Work', exact:true});
       await target.waitFor();
       const hb = await home.boundingBox(), tb = await target.boundingBox();
