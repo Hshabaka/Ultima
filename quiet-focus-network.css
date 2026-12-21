@@ -300,9 +300,9 @@ body:has(.hts-dial:not([hidden])) #bbar {z-index:123;}
 .hts-spark {fill:var(--ray);stroke:none;opacity:.48;}
 .hts-filament.hot .hts-filament-core {stroke-width:2.5;opacity:1;}
 .hts-junction {fill:var(--paper);stroke:var(--ray-sky);stroke-width:1.65;filter:drop-shadow(0 0 3px var(--ray-sky));}
-.hts-node,.hts-library {position:absolute;transform:translate(-50%,-50%);pointer-events:auto;cursor:pointer;
-  color:var(--fg);font:inherit;border:0;background:none;padding:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent;}
-.hts-node {width:44px;height:44px;display:grid;place-items:center;border-radius:50%;}
+.hts-node {position:absolute;transform:translate(-50%,-50%);pointer-events:auto;cursor:pointer;
+  color:var(--fg);font:inherit;border:0;background:none;padding:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+  width:44px;height:44px;display:grid;place-items:center;border-radius:50%;}
 .hts-tool-icon {display:grid;place-items:center;width:44px;height:44px;box-sizing:border-box;border-radius:50%;color:var(--ray);
   border:1.3px solid color-mix(in srgb,var(--ray) var(--ray-rim),var(--paper));
   background:radial-gradient(circle at 35% 24%,color-mix(in srgb,var(--ray) 32%,var(--paper)),var(--paper) 59%,var(--bg));
@@ -317,14 +317,13 @@ body:has(.hts-dial:not([hidden])) #bbar {z-index:123;}
 .hts-label-above .hts-node-label {top:auto;bottom:calc(100% + 4px);}
 .hts-node-label bdi {display:block;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
 .hts-node-label small {color:var(--muted);font-size:9px;font-weight:560;white-space:nowrap;margin-top:2px;}
+.hts-label-left .hts-node-label {top:50%;left:auto;right:calc(100% + 4px);transform:translateY(-50%);text-align:right;}
 .hts-more .hts-tool-icon {width:31px;height:31px;font-size:23px;line-height:1;}
 .hts-more .hts-node-label {font-size:10px;}
-.hts-library {min-height:36px;padding:0 9px;border-radius:16px;color:var(--muted);font-size:10px;font-weight:650;}
 .hts-node:is(:hover,.hot,.hts-chosen,:focus-visible) .hts-tool-icon {border-color:var(--ray);
   box-shadow:0 0 0 2px color-mix(in srgb,var(--ray) 45%,transparent),0 0 18px 5px color-mix(in srgb,var(--ray) 39%,transparent),
     inset 0 0 9px color-mix(in srgb,var(--ray) 54%,transparent);}
-.hts-node:focus-visible,.hts-library:focus-visible {outline:2px solid var(--focus);outline-offset:3px;}
-.hts-library:hover {color:var(--fg);}
+.hts-node:focus-visible {outline:2px solid var(--focus);outline-offset:3px;}
 
 /* One desktop header surface, including the inline tools and Tasks counts. */
 @media (pointer:fine) {

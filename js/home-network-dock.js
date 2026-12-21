@@ -268,35 +268,58 @@
   var generation = 0, hoverSequence = 0, releaseLayer = null, pendingReveal = null, fadeTimer = 0;
   var pointer = null, held = false, origin, finger, blockTouchClick = false, waitForMouseExit = false;
   var holdTimer = 0, hoverTimer = 0, branchTimer = 0, arcOpenedAt = 0;
-  var picks = [], highlight = null, anchor;
-  var tabsPerPage = 6;
+  var picks = [], highlight = null, anchor, hubTapAt = 0;
   var shortcutSpecs = [
-    { route:'search', name:'Search', hint:'Find anything', tone:'blue', x:-50, y:-158, above:true },
-    { route:'tabs', name:'Tabs', hint:'Open tabs', tone:'sky', x:-139, y:-127, above:true },
-    { route:'tasks', name:'Tasks', hint:'To-dos', tone:'teal', x:-9, y:-99 },
-    { route:'graph', name:'Graph', hint:'Connections', tone:'violet', x:-105, y:-73 }
+    { route:'search', name:'Search', hint:'Find anything', tone:'blue', slot:2, label:'above', ray:[-27,-11,-48,-32,-76,-102] },
+    { route:'tabs', name:'Tabs', hint:'Open tabs', tone:'sky', slot:4, label:'above', ray:[-20,-12,-12,-44,0,-104] },
+    { route:'tasks', name:'Tasks', hint:'To-dos', tone:'teal', slot:1, label:'above', ray:[-30,-8,-65,-19,-104,-75] },
+    { route:'graph', name:'Graph', hint:'Connections', tone:'violet', slot:0, ray:[-31,-7,-74,9,-115,-24] },
+    { route:'tags', name:'Tags', tone:'indigo', slot:3, label:'above', ray:[-23,-11,-38,-32,-39,-105] }
   ];
   var tabsSpec = shortcutSpecs[1];
-  /* The first three stay on the inside of the diagonal. Fill the opposite side before paging. */
-  var tabSlots = [[-72,-73,false],[-68,-122,true],[-8,-62,false],[-210,-101,true],[-158,-49,false],[-106,-18,false]];
-  var tabTones = ['indigo','teal','violet','sky','teal','violet'];
+  var tabSlots = [-84,-119,-142,-159,-169,-165,-151];
+  var tabTones = ['indigo','teal','violet','sky','teal','violet','indigo'];
   function tabs() { return menuEntries.filter(function (entry) { return entry.route.indexOf('h/') === 0; }); }
-  function lastPage() { return Math.max(0, Math.ceil(tabs().length / tabsPerPage) - 1); }
+  function lastPage() { return Math.max(0, Math.ceil(tabs().length / anchor.perPage) - 1); }
   function tabKey(entries) {
     return JSON.stringify(entries.filter(function (d) { return d.route.indexOf('h/') === 0; }).map(function (d) {
       return [d.route, d.name, d.tab.icon, d.tab.tint];
     }));
   }
   function locationFor(spec) {
-    /* Work in screen pixels, independently of Settings zoom. Keep short windows usable. */
-    return {x:anchor.x + spec.x, y:anchor.y + spec.y * anchor.fit};
+    return {x:anchor.x + spec.x * anchor.mainX, y:anchor.y + spec.y * anchor.fitY};
+  }
+  /* The placement guide is an invisible rising arc, not another line.
+     Sample screen-space length so the five centers stay equally spread. */
+  function shortcutArc() {
+    var samples = [], total = 0, previous;
+    for (var i=0;i<=72;i++) {
+      var t = (12+70*i/72)*Math.PI/180;
+      var point = locationFor({x:23-236*Math.cos(t),y:6-180*Math.sin(t)});
+      if (previous) total += Math.hypot(point.x-previous.x,point.y-previous.y);
+      samples.push({point:point,distance:total}); previous = point;
+    }
+    return [0,1,2,3,4].map(function (slot) {
+      if (slot===0 || slot===4) return samples[slot===0 ? 0 : samples.length-1].point;
+      var target = total*slot/4;
+      var j = samples.findIndex(function (s) { return s.distance>=target; });
+      var left = samples[j-1], right = samples[j];
+      var k = (target-left.distance)/(right.distance-left.distance);
+      return {x:left.point.x+(right.point.x-left.point.x)*k,y:left.point.y+(right.point.y-left.point.y)*k};
+    });
   }
   function filament(face, from, to, tone, bend) {
     var g = face.appendChild(svg('g', {class:'hts-filament', 'data-tone':tone}));
     var dx = to.x - from.x, dy = to.y - from.y;
     var length = Math.hypot(dx, dy) || 1, nx = -dy / length, ny = dx / length;
     function shape(shift) {
-      if (bend === 'trunk') return 'M' + from.x + ' ' + from.y + 'C' + (from.x-80) + ' ' + (from.y-17+shift) + ' ' + (to.x-37+shift) + ' ' + (to.y+70) + ' ' + to.x + ' ' + to.y;
+      if (Array.isArray(bend)) {
+        var a = bend;
+        return 'M' + (anchor.x+a[0]*anchor.mainX) + ' ' + (anchor.y+a[1]*anchor.fitY) + 'C' +
+          (anchor.x+a[2]*anchor.mainX+shift) + ' ' + (anchor.y+a[3]*anchor.fitY) + ' ' +
+          (anchor.x+a[4]*anchor.mainX+shift) + ' ' + (anchor.y+a[5]*anchor.fitY) + ' ' + to.x + ' ' + to.y;
+      }
+      if (bend === 'fan') return 'M' + from.x + ' ' + from.y + 'C' + (from.x+dx*.40) + ' ' + (from.y+dy*.06+shift*.42) + ' ' + (to.x-dx*.19) + ' ' + (to.y-dy*.07+shift) + ' ' + to.x + ' ' + to.y;
       var c1x = from.x + dx * .17 + nx * (bend + shift), c1y = from.y + dy * .53 + ny * (bend + shift);
       var c2x = from.x + dx * .76 - nx * (bend * .48 + shift), c2y = from.y + dy * .65 - ny * (bend * .48 + shift);
       return 'M' + from.x + ' ' + from.y + 'C' + c1x + ' ' + c1y + ' ' + c2x + ' ' + c2y + ' ' + to.x + ' ' + to.y;
@@ -338,7 +361,8 @@
     if (spec.route === 'tabs') b.setAttribute('aria-expanded', String(mode === 'tabs'));
     b.dataset.route = spec.route;
     b.dataset.tone = spec.tone;
-    if (spec.above) b.classList.add('hts-label-above');
+    if (spec.label) b.classList.add('hts-label-' + spec.label);
+    if (spec.route === 'tabs' && mode === 'tabs') b.setAttribute('aria-description', 'Press to return to Home shortcuts.');
     b.style.left = point.x + 'px'; b.style.top = point.y + 'px';
     var icon = el('span', null, 'hts-tool-icon');
     if (kind === 'hts-more') icon.textContent = spec.route === 'next' ? '›' : '‹';
@@ -350,7 +374,22 @@
     dial.appendChild(b);
     var pick = {button:b,route:spec.route,strand:strand,x:point.x,y:point.y};
     picks.push(pick);
-    bindTap(b, function () { choose(pick); });
+    if (spec.route === 'tabs') {
+      var selectHub = function () {
+        if (!b.isConnected || pendingReveal) return;
+        if (mode === 'tabs') { mode = 'shortcuts'; renderOverlay(); if (keyboard) focusChoice(); }
+        else choose(pick);
+      };
+      b.addEventListener('click', function (ev) {
+        if (ev.pointerType === 'touch' && Date.now()-hubTapAt<360) return;
+        selectHub();
+      });
+      b.addEventListener('pointerup', function (ev) {
+        if (ev.pointerType === 'mouse' || !ev.isPrimary || ev.button !== 0 ||
+            (!inside(b,ev.clientX,ev.clientY) && !inside(label,ev.clientX,ev.clientY))) return;
+        hubTapAt = Date.now(); selectHub();
+      });
+    } else bindTap(b, function () { choose(pick); });
     b.addEventListener('pointerenter', function (ev) {
       if (!mouse || keyboard || ev.pointerType !== 'mouse' || ev.buttons || pendingReveal) return;
       clearTimeout(hoverTimer);
@@ -363,6 +402,23 @@
     });
     b.addEventListener('pointerleave', function () { clearTimeout(hoverTimer); });
   }
+  /* The flow curves point at each destination, but end outside its ring.
+     A single mask also keeps neighboring paths and highlights out of labels. */
+  function clearNodeSpace(face, lines) {
+    var bounds = face.getBoundingClientRect();
+    var defs = face.insertBefore(svg('defs', {}), lines);
+    var mask = defs.appendChild(svg('mask', {id:'hts-line-space',maskUnits:'userSpaceOnUse',
+      x:0,y:0,width:bounds.width,height:bounds.height}));
+    mask.appendChild(svg('rect', {x:0,y:0,width:bounds.width,height:bounds.height,fill:'white'}));
+    picks.forEach(function (pick) {
+      var icon = pick.button.firstElementChild.getBoundingClientRect();
+      var label = pick.button.lastElementChild.getBoundingClientRect();
+      mask.appendChild(svg('circle', {cx:pick.x,cy:pick.y,r:icon.width / 2 + 8,fill:'black'}));
+      mask.appendChild(svg('rect', {x:label.left-bounds.left-4,y:label.top-bounds.top-3,
+        width:label.width+8,height:label.height+6,rx:4,fill:'black'}));
+    });
+    lines.setAttribute('mask','url(#hts-line-space)');
+  }
   function renderOverlay() {
     clearTimeout(hoverTimer);
     clearTimeout(branchTimer);
@@ -370,40 +426,38 @@
     var r = trigger.getBoundingClientRect();
     var x = (r.left+r.right)/2, y = (r.top+r.bottom)/2;
     var ceiling = document.getElementById('hbar').getBoundingClientRect().bottom;
-    anchor = {x:x,y:y,fit:Math.min(1, Math.max(.68, (y - ceiling - 48) / 169))};
-    var base = {x:x,y:r.top-2};
+    var top = Math.min(238,y-ceiling-31);
+    anchor = {x:x,y:y,mainX:Math.max(.58,Math.min(1,mode === 'shortcuts' ? (x-49)/209 : (x-53)/172)),
+      fitX:Math.max(.58,Math.min(1,(x-119)/169)),fitY:Math.max(.62,Math.min(1,(y-ceiling-53)/204)),
+      perPage:Math.max(1,Math.min(7,1+Math.floor((top+14)/42)))};
+    var base = {x:r.left-5,y:y-8};
     var face = svg('svg', {class:'hts-face','aria-hidden':'true'});
+    var lines = face.appendChild(svg('g', {class:'hts-lines'}));
     dial.replaceChildren(face);
-    var hub = locationFor(tabsSpec);
     if (mode === 'shortcuts') {
-      shortcutSpecs.forEach(function (spec, i) {
-        var point = locationFor(spec);
-        node(spec, point, filament(face, base, point, spec.tone, [23,15,31,11][i]), 'hts-tool');
+      var arc = shortcutArc();
+      shortcutSpecs.forEach(function (spec) {
+        var point = arc[spec.slot];
+        node(spec, point, filament(lines, base, point, spec.tone, spec.ray), 'hts-tool');
       });
     } else {
-      var junction = locationFor({x:-119,y:-102});
-      var trunk = filament(face, base, hub, 'sky', 'trunk');
-      filament(face, hub, junction, 'sky', 7);
-      node(tabsSpec, hub, trunk, 'hts-tool');
-      tabs().slice(page * tabsPerPage, (page + 1) * tabsPerPage).forEach(function (d, i) {
-        var slot = tabSlots[i];
-        var spec = {route:d.route,name:d.name,tone:tabTones[i],x:slot[0],y:slot[1],above:slot[2]};
-        var point = locationFor(spec);
-        node(spec, point, filament(face, junction, point, spec.tone, i < 3 ? -10 : 10), 'hts-choice');
+      var hub = locationFor({x:-7,y:-167});
+      var junction = {x:hub.x-35,y:hub.y+2};
+      filament(lines, base, junction, 'sky', 17);
+      node(tabsSpec, hub, filament(lines, junction, hub, 'sky', 0), 'hts-tool');
+      var entries = tabs().slice(page * anchor.perPage, (page + 1) * anchor.perPage);
+      var start = Math.min(top,Math.max(204,(entries.length-1)*42-14));
+      entries.forEach(function (d, i) {
+        var spec = {route:d.route,name:d.name,tone:tabTones[i],label:'left'};
+        var ry = -start + i*42;
+        var point = {x:x+tabSlots[i]*anchor.fitX,y:y+ry};
+        node(spec, point, filament(lines, junction, point, spec.tone, 'fan'), 'hts-choice');
       });
       face.appendChild(svg('circle', {class:'hts-junction',cx:junction.x,cy:junction.y,r:3}));
-      if (page > 0) node({route:'prev',name:'Previous tabs',tone:'sky'}, locationFor({x:Math.max(-242,48-x),y:-27}), null, 'hts-more');
-      if (page < lastPage()) node({route:'next',name:'More tabs',tone:'sky',above:true}, locationFor({x:Math.max(-253,48-x),y:-158}), null, 'hts-more');
-      if (menuEntries.some(function (d) { return d.route === 'tags'; })) {
-        var tags = el('button', 'Tags library', 'hts-library');
-        tags.type = 'button';
-        tags.style.left = (x - 172) + 'px'; tags.style.top = (y - 191 * anchor.fit) + 'px';
-        bindTap(tags, function () { openFromDial('tags', tags); });
-        dial.appendChild(tags);
-        var box = tags.getBoundingClientRect();
-        picks.push({button:tags,route:'tags',x:box.x+box.width/2,y:box.y+box.height/2});
-      }
+      if (page > 0) node({route:'prev',name:'Previous tabs',tone:'sky',label:'left'}, locationFor({x:-58,y:-102}), null, 'hts-more');
+      if (page < lastPage()) node({route:'next',name:'More tabs',tone:'sky'}, locationFor({x:-58,y:-43}), null, 'hts-more');
     }
+    clearNodeSpace(face, lines);
   }
   function available() {
     return U.session.signedIn() && !document.body.classList.contains('kbopen') &&

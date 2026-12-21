@@ -214,7 +214,7 @@ async function mobile(width, zoom, height) {
   const start = await tap.start();
   assert(start.x > width / 2);
   const cards = dial(p).locator('.hts-choice');
-  assert.equal(await dial(p).locator('.hts-filament').count(), 4);
+  assert.equal(await dial(p).locator('.hts-filament').count(), 5);
   const openTabs = async () => { await tap.move(tool(p, 'Tabs')); await cards.first().waitFor(); };
   async function assertBounds() {
     const boxes = await dial(p).locator('.hts-node .hts-tool-icon,.hts-node-label').evaluateAll(els =>
@@ -235,15 +235,16 @@ async function mobile(width, zoom, height) {
     await assertDock(resting);
     await home.tap(); await p.waitForURL(u => !u.hash); await homeMounted();
   }
-  for (const name of ['Graph', 'Search', 'Tasks']) {
+  for (const name of ['Graph', 'Search', 'Tasks', 'Tags']) {
     await tap.start();
     await tap.move(tool(p, name));
-    assert(await tool(p, name).evaluate(node => node.classList.contains('hot')));
+    await tool(p, name).and(dial(p).locator('.hot')).waitFor();
     await tap.release(); await p.waitForURL('**/#/' + name.toLowerCase());
     await dial(p).waitFor({ state: 'hidden' });
     await assertDock(resting);
   }
-  await tap.start(); await openTabs(); await tap.move(dial(p).getByRole('button',{name:'Tags library'})); await tap.release();
+  await tap.start(); await openTabs(); await tap.move(tool(p, 'Tabs')); await tap.release();
+  await tool(p, 'Tabs').tap(); await tool(p, 'Tags').tap();
   await p.waitForURL('**/#/tags'); await dial(p).waitFor({state:'hidden'});
   await home.tap(); await p.waitForURL(u => !u.hash); await homeMounted();
   await input.fill('Synthetic line from compact Home'); await input.press('Enter');
@@ -306,18 +307,18 @@ async function mobile(width, zoom, height) {
     await home.tap(); await p.waitForURL(u => !u.hash); await homeMounted();
     await p.evaluate(() => Ultima.data.save('/home-tabs.json', JSON.stringify({v:1, tabs:
       [{id:'nd', name:'Not defined', icon:'hash', order:0}].concat(
-        Array.from({length:6}, (_, i) => ({id:'tab'+i, name:'Review tab '+i, icon:'hash', order:i+1})))
+        Array.from({length:7}, (_, i) => ({id:'tab'+i, name:'Review tab '+i, icon:'hash', order:i+1})))
     })));
     await tap.start(); await openTabs();
-    assert.equal(await cards.count(), 6);
+    assert.equal(await cards.count(), 7);
     await assertBounds();
     await tap.move(dial(p).getByRole('button',{name:'More tabs',exact:true}));
     await tap.release();
     await dial(p).getByRole('button',{name:'Previous tabs',exact:true}).waitFor();
-    assert.deepEqual(await routeList(p), ['Review tab 5']);
+    assert.deepEqual(await routeList(p), ['Review tab 6']);
     await assertBounds();
     await cards.first().tap();
-    await p.waitForURL('**/#/h/tab5');
+    await p.waitForURL('**/#/h/tab6');
     await dial(p).waitFor({ state: 'hidden' });
   }
   assert.deepEqual(errors, []);
@@ -532,7 +533,11 @@ try {
       await home.focus(); await p.keyboard.press('ArrowUp'); await dial(p).waitFor();
       assert.equal(await p.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Search');
       await p.keyboard.press('Shift+Tab');
-      assert.equal(await p.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Graph');
+      assert.equal(await p.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Tags');
+      await p.keyboard.press('Enter');
+      await p.waitForURL('**/#/tags'); await dial(p).waitFor({state:'hidden'});
+      assert.equal(await p.evaluate(() => document.activeElement.id), 'homebtn');
+      await p.keyboard.press('ArrowUp'); await dial(p).waitFor();
       await p.keyboard.press('Escape'); await dial(p).waitFor({state:'hidden'});
       assert.equal(await p.evaluate(() => document.activeElement.id), 'homebtn');
       await p.keyboard.press('ArrowUp'); await dial(p).waitFor();
@@ -564,8 +569,8 @@ try {
     const show = async () => { await p.mouse.move(4,74); await home.hover(); await dial(p).waitFor(); };
     await show();
     const destinations = await dial(p).locator('.hts-tool').evaluateAll(els=>els.map(e=>e.dataset.route));
-    assert.deepEqual(destinations, ['search','tabs','tasks','graph']);
-    assert.equal(await dial(p).locator('.hts-filament').count(), 4);
+    assert.deepEqual(destinations, ['search','tabs','tasks','graph','tags']);
+    assert.equal(await dial(p).locator('.hts-filament').count(), 5);
     if (width === 1280) await shots(p, 'Desktop-Home-shortcuts');
     await tool(p,'Tabs').hover();
     await dial(p).getByRole('button',{name:'Work',exact:true}).hover();
@@ -583,13 +588,13 @@ try {
     if (width === 1280) {
       await p.evaluate(() => Ultima.data.save('/home-tabs.json', JSON.stringify({v:1,tabs:
         [{id:'nd',name:'Not defined',icon:'hash',order:0}].concat(
-          Array.from({length:6}, (_, i) => ({id:'tab'+i, name:'Review tab '+i, icon:'hash', order:i+1})))
+          Array.from({length:7}, (_, i) => ({id:'tab'+i, name:'Review tab '+i, icon:'hash', order:i+1})))
       })));
       await show(); await tool(p,'Tabs').hover();
       await dial(p).getByRole('button',{name:'More tabs',exact:true}).hover();
       await dial(p).getByRole('button',{name:'Previous tabs',exact:true}).waitFor();
-      await dial(p).getByRole('button',{name:'Review tab 5',exact:true}).click();
-      await p.waitForURL('**/#/h/tab5'); await dial(p).waitFor({state:'hidden'});
+      await dial(p).getByRole('button',{name:'Review tab 6',exact:true}).click();
+      await p.waitForURL('**/#/h/tab6'); await dial(p).waitFor({state:'hidden'});
     }
     assert.deepEqual(errors, []);
     console.log('PASS desktop shared geometry and mouse routes', width, zoom);
