@@ -32,32 +32,24 @@ try {
     await U.tree.createFromDraft('a06-parent', { title: 'Later parent' });
     await U.data.change('/nodes/a06-child.json', text => JSON.stringify({ ...JSON.parse(text), title: 'Other tab edit' }));
   });
-  const gated = await a.evaluate(async () => {
-    const U = window.Ultima, path = '/nodes/a06-child.json';
-    await U.store.mutateFile(path, r => { r.conflict = { od: { rev: 'synthetic-conflict' } }; return r; });
-    await U.tree.cleanLegacyAudio();
-    const conflictUntouched = JSON.parse(await U.data.read(path)).a.tx;
-    await U.store.mutateFile(path, r => { r.conflict = null; return r; });
-    const original = localStorage.getItem('ultima.od.token');
-    U.session.changing = true;
-    try { await U.tree.cleanLegacyAudio(); } finally { U.session.changing = false; }
-    const signOutUntouched = JSON.parse(await U.data.read(path)).a.tx;
-    localStorage.setItem('ultima.od.token', JSON.stringify({ access: 'synthetic-next', exp: Date.now()+3600000 }));
-    await U.tree.cleanLegacyAudio();
-    const discoveredForOldSignIn = JSON.parse(await U.data.read(path)).a.tx;
-    localStorage.setItem('ultima.od.token', original);
-    await U.tree.load();
-    return { conflictUntouched, signOutUntouched, discoveredForOldSignIn };
-  });
-  assert.deepEqual(gated, { conflictUntouched: 'Old transcript', signOutUntouched: 'Old transcript', discoveredForOldSignIn: 'Old transcript' });
   const placed = await a.evaluate(async () => {
-    const U = window.Ultima;
-    await U.tree.cleanLegacyAudio();
+    const U = window.Ultima, path = '/nodes/a06-child.json';
     const child = (await U.tree.load()).children('a06-parent')[0];
-    return { id: child.id, title: child.title, audio: child.a, stored: JSON.parse(await U.data.read('/nodes/a06-child.json')) };
+    const R = U.session.get('od'), savedToken = localStorage.getItem('ultima.od.token');
+    const uploads = [];
+    await U.store.mutateFile(path, r => { r.revs.od = 'known-child'; r.sv.od = r.v; r.dirty = false; return r; });
+    const expected = await U.data.read(path);
+    const list = R.api.list, upload = R.api.upload;
+    try {
+      R.api.list = async () => ({ entries: [], cursor: 'a06-fixture', full: false });
+      R.api.upload = async (p) => { uploads.push(p); return { rev: 'fixture-saved' }; };
+      await U.sync.run();
+      if (localStorage.getItem('ultima.od.token') !== savedToken) throw new Error('Fixture sign-in changed');
+      return { id: child.id, title: child.title, audio: child.a, stored: JSON.parse(await U.data.read(path)), unchanged: await U.data.read(path) === expected, uploads };
+    } finally { R.api.list = list; R.api.upload = upload; }
   });
-  assert.deepEqual(placed, { id: 'a06-child', title: 'Other tab edit', audio: { dur: 3 }, stored: { v: 1, id: 'a06-child', parent: 'a06-parent', title: 'Other tab edit', a: { dur: 3 } } });
-  console.log('A06 local: child placed automatically when its parent arrives; cleanup preserves the other tab edit.');
+  assert.deepEqual(placed, { id: 'a06-child', title: 'Other tab edit', audio: { dur: 3 }, stored: { v: 1, id: 'a06-child', parent: 'a06-parent', title: 'Other tab edit', a: { dur: 3, tx: 'Old transcript' } }, unchanged: true, uploads: ['/nodes/a06-parent.json'] });
+  console.log('A06 local: the rescued child shows normally without rewriting legacy audio metadata or losing the newer title.');
   await a.evaluate(async () => {
     const U = window.Ultima;
     await U.store.clear();

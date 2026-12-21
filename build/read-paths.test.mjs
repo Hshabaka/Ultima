@@ -82,47 +82,26 @@ test('a failed OneDrive listing page is not treated as an authoritative empty dr
   await assert.rejects(api.list(null), e => e.kind === 'notfound');
 });
 
-test('late parents and newest local fields survive legacy recording cleanup', async () => {
+test('late parents and old recording metadata can be read without rewriting the file', async () => {
   for (const parentFirst of [false, true]) {
-    const files = new Map();
-    const parent = '/nodes/parent.json', child = '/nodes/child.json';
-    let writes = 0, fail = true;
+    const files = new Map(), parent = '/nodes/parent.json', child = '/nodes/child.json';
     const put = (path, fields) => files.set(path, { path, content: JSON.stringify(fields) });
     if (parentFirst) put(parent, { v: 1, id: 'parent', title: 'Parent' });
-    put(child, { v: 1, id: 'child', parent: 'parent', title: 'Child', a: { dur: 4, tx: 'old', hide: true, extra: 'keep' } });
-    const U = {
-      store: { list: async () => [...files.values()].map(r => ({ ...r })) },
-      data: {
-        save: async (path, content) => { writes++; files.set(path, { path, content }); },
-        maintainNode: async (path, edit, stillHere) => {
-          if (fail) throw Error('Synthetic write refused');
-          const r = files.get(path);
-          if (!stillHere() || r?.conflict) return false;
-          const next = edit(r ? r.content : null);
-          if (next !== undefined) { writes++; files.set(path, { path, content: next }); }
-          return true;
-        }
-      }
-    };
-    for (const name of ['format', 'tree']) runInNewContext(script(name), { window: { Ultima: U }, localStorage: { getItem: () => 'synthetic' } });
+    const audio = { dur: 4, tx: 'old', hide: true, extra: 'keep' };
+    put(child, { v: 1, id: 'child', parent: 'parent', title: 'Child', a: audio });
+    const U = { store: { list: async () => [...files.values()].map(r => ({ ...r })) } };
+    for (const name of ['format', 'tree']) runInNewContext(script(name), { window: { Ultima: U } });
     let view = await U.tree.load();
-    assert.equal(writes, 0, 'rendering an out-of-order or complete tree writes nothing');
     assert.equal(view.get('child').parent, parentFirst ? 'parent' : null);
-    assert.equal(JSON.parse(files.get(child).content).parent, 'parent');
-    await U.tree.cleanLegacyAudio();   // simulated storage failure cannot break reading or drop the queued cleanup
-    assert.equal(writes, 0);
+    assert.deepEqual(JSON.parse(files.get(child).content).a, audio);
     if (!parentFirst) put(parent, { v: 1, id: 'parent', title: 'Parent arrived later' });
+    const revised = { ...JSON.parse(files.get(child).content), title: 'Newer title', future: ['keep'] };
+    put(child, revised);
     view = await U.tree.load();
-    assert.equal(view.children('parent')[0].id, 'child');
-    const fresh = JSON.parse(files.get(child).content);
-    fresh.title = 'Newer title'; fresh.future = ['keep']; put(child, fresh);
-    fail = false;
-    await U.tree.cleanLegacyAudio();
-    const stored = JSON.parse(files.get(child).content);
-    assert.deepEqual(stored, { v: 1, id: 'child', parent: 'parent', title: 'Newer title', a: { dur: 4, extra: 'keep' }, future: ['keep'] });
-    assert.equal((await U.tree.load()).children('parent')[0].title, 'Newer title');
-    await U.tree.cleanLegacyAudio();
-    assert.equal(writes, 1, 'a completed migration does not rewrite the same file again');
+    const n = view.children('parent')[0];
+    assert.equal(n.title, 'Newer title');
+    assert.deepEqual(JSON.parse(JSON.stringify(n.a)), { dur: 4, extra: 'keep' });
+    assert.deepEqual(JSON.parse(files.get(child).content), revised, 'reading preserves all saved metadata');
   }
 });
 
