@@ -14,7 +14,54 @@
   var list = [];
   U.remotes = list;
 
+  /* Shared form encoding and error shape; providers own identity, expiry,
+     refresh races and the decision to save or discard their sessions. */
+  function authExchange(url, expiredMessage) {
+    return async function (body) {
+      var response;
+      try {
+        response = await fetch(url, {
+          method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams(body), signal: AbortSignal.timeout(8000)
+        });
+      } catch (e) { var offline = new Error('No connection'); offline.kind = 'network'; throw offline; }
+      if (!response.ok) {
+        var expired = response.status === 400 || response.status === 401;
+        var refused = new Error(expired ? expiredMessage : 'token ' + response.status);
+        refused.kind = expired ? 'auth' : 'server';
+        throw refused;
+      }
+      return response.json();
+    };
+  }
+  function readAuthJson(key) { try { return JSON.parse(localStorage.getItem(key)); } catch (e) { return null; } }
+
+  // Both providers already use the same Web Crypto PKCE steps and storage shape.
+  function b64u(buf) {
+    var s = '', a = new Uint8Array(buf);
+    for (var i = 0; i < a.length; i++) s += String.fromCharCode(a[i]);
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function authRandom(n) { var a = new Uint8Array(n); crypto.getRandomValues(a); return b64u(a); }
+  async function beginAuth(key) {
+    var verifier = authRandom(48), state = authRandom(16);
+    var hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+    sessionStorage.setItem(key, JSON.stringify({ v: verifier, s: state }));
+    return { challenge: b64u(hash), state: state };
+  }
+  function takeAuthReturn(key) {
+    var p = new URLSearchParams(location.search);
+    if (!p.has('code') && !p.has('error')) return null;
+    var saved = null;
+    try { saved = JSON.parse(sessionStorage.getItem(key)); } catch (e) { /* ignore */ }
+    if (!saved || p.get('state') !== saved.s) return null;
+    sessionStorage.removeItem(key);
+    history.replaceState(null, '', location.pathname);
+    return { failed: p.has('error'), code: p.get('code'), verifier: saved.v };
+  }
+
   U.session = {
+    authExchange: authExchange, readAuthJson: readAuthJson, beginAuth: beginAuth, takeAuthReturn: takeAuthReturn,
     add: function (r) { list.push(r); },
     get: function (id) { return list.filter(function (r) { return r.id === id; })[0] || null; },
     /* The stores that are signed in on this device. */

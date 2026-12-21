@@ -16,13 +16,7 @@
   var SPA_LIFETIME = 24 * 60 * 60 * 1000;
   var redirect = location.origin + location.pathname;
 
-  function jget(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
-  function b64u(buf) {
-    var s = '', a = new Uint8Array(buf);
-    for (var i = 0; i < a.length; i++) s += String.fromCharCode(a[i]);
-    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  }
-  function rnd(n) { var a = new Uint8Array(n); crypto.getRandomValues(a); return b64u(a); }
+  var jget = U.session.readAuthJson, tokenCall = U.session.authExchange(BASE + '/token', 'OneDrive sign-in expired');
 
   /* The identity inside the id_token (read only: to show who is connected, and for sync's
      account binding). oid is Microsoft's stable id for the account within its tenant (tid);
@@ -38,23 +32,6 @@
     } catch (e) { return null; }
   }
 
-  async function tokenCall(body) {
-    var r;
-    try {
-      r = await fetch(BASE + '/token', {
-        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams(body), signal: AbortSignal.timeout(8000)
-      });
-    } catch (x) { var n = new Error('No connection'); n.kind = 'network'; throw n; }
-    if (!r.ok) {
-      /* Microsoft refused the sign-in (expired after 24 hours, or revoked): the same message as any other expired login. */
-      var bad = r.status === 400 || r.status === 401;
-      var e = new Error(bad ? 'OneDrive sign-in expired' : 'token ' + r.status);
-      e.kind = bad ? 'auth' : 'server';
-      throw e;
-    }
-    return r.json();
-  }
   function tokenAccount(t) {
     return t ? (Object.prototype.hasOwnProperty.call(t, 'account') ? t.account : jget(AC)) : null;
   }
@@ -122,12 +99,10 @@
     },
     /* Go to Microsoft to sign in. */
     login: async function () {
-      var verifier = rnd(48), state = rnd(16);
-      var hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
-      sessionStorage.setItem(PV, JSON.stringify({ v: verifier, s: state }));
+      var pending = await U.session.beginAuth(PV);
       var q = new URLSearchParams({
         client_id: CID, response_type: 'code', redirect_uri: redirect, response_mode: 'query', scope: SCOPE,
-        code_challenge: b64u(hash), code_challenge_method: 'S256', state: state, prompt: 'select_account'
+        code_challenge: pending.challenge, code_challenge_method: 'S256', state: pending.state, prompt: 'select_account'
       });
       location.href = BASE + '/authorize?' + q;
     },
@@ -135,18 +110,13 @@
     loadAccount: async function () { return tokenAccount(jget(TK)); },
     /* Handle the return from Microsoft (?code=...). 'none' when this return was not started here. */
     finishLogin: async function () {
-      var p = new URLSearchParams(location.search);
-      if (!p.has('code') && !p.has('error')) return 'none';
-      var saved = null;
-      try { saved = JSON.parse(sessionStorage.getItem(PV)); } catch (e) { /* ignore */ }
-      if (!saved || p.get('state') !== saved.s) return 'none';
-      sessionStorage.removeItem(PV);
-      history.replaceState(null, '', location.pathname);
-      if (p.has('error')) return 'failed';
+      var callback = U.session.takeAuthReturn(PV);
+      if (!callback) return 'none';
+      if (callback.failed) return 'failed';
       try {
         save(await tokenCall({
-          grant_type: 'authorization_code', code: p.get('code'), client_id: CID, redirect_uri: redirect,
-          code_verifier: saved.v, scope: SCOPE
+          grant_type: 'authorization_code', code: callback.code, client_id: CID, redirect_uri: redirect,
+          code_verifier: callback.verifier, scope: SCOPE
         }));
         return 'ok';
       } catch (e) {
