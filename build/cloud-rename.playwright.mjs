@@ -26,6 +26,7 @@ import assert from 'node:assert/strict';
 const base = new URL(process.env.BASE || 'http://127.0.0.1:8901/');
 if (!base.pathname.endsWith('/')) base.pathname += '/';
 const harnessUrl = new URL('__b14_harness.html', base).href;
+const fieldsScriptUrl = new URL('js/fields.js', base).href;
 const cloudScriptUrl = new URL('js/cloud-ui.js', base).href;
 /* Fetched from the served repo (not ../js) so the CI copy of this test in a
    temp dir runs the same script the server serves. */
@@ -50,7 +51,6 @@ function harness(treeFailures) {
       if (cls) n.className = cls;
       return n;
     },
-    fields: { svg: function () { return document.createElement('span'); } },
     modal: {
       open: function (title, body, o) {
         var m = document.getElementById('modal');
@@ -102,6 +102,7 @@ function harness(treeFailures) {
     }
   };
 </script>
+<script src="${fieldsScriptUrl}"></script>
 <script src="${cloudScriptUrl}"></script>
 <script>
   document.getElementById('row').appendChild(Ultima.cloudUI.line(${JSON.stringify(OLD)}, 'Home', null));
@@ -140,6 +141,7 @@ try {
     await ctx.route('**/*', route => {
       const url = route.request().url();
       if (url === harnessUrl) return route.fulfill({ contentType: 'text/html', body: harness(treeFailures) });
+      if (url === fieldsScriptUrl) return route.continue();
       if (url === cloudScriptUrl) return route.fulfill({ contentType: 'text/javascript', body: cloudScript });
       if (url.startsWith(new URL('viewer.html', base).href)) return route.fulfill({ contentType: 'text/html', body: '<!doctype html><body><script>var q=new URLSearchParams(location.search);fetch(q.get("src")).then(r=>r.text()).then(t=>{document.body.textContent=q.get("name")+"|"+t;});</' + 'script></body>' });
       return route.abort();

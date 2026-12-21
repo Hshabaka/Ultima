@@ -12,6 +12,7 @@ import { readFile } from 'node:fs/promises';
 const base = new URL(process.env.BASE || 'http://127.0.0.1:8901/');
 if (!base.pathname.endsWith('/')) base.pathname += '/';
 const harnessUrl = new URL('__b15_harness.html', base).href;
+const fieldsScript = new URL('js/fields.js', base).href;
 const cloudScript = new URL('js/cloud-ui.js', base).href;
 
 /* Synthetic 2-page PDF (dummy data only). */
@@ -62,7 +63,6 @@ const harness = `<!doctype html><html><head><meta charset="utf-8"><title>B15 har
       return n;
     },
     session: { get: function () { return null; } },
-    fields: { svg: function () { return document.createElement('span'); } },
     modal: { open: function () {}, close: function () {}, ask: function () { return Promise.resolve(true); } },
     cloudFiles: {
       download: function (item) {
@@ -80,6 +80,7 @@ const harness = `<!doctype html><html><head><meta charset="utf-8"><title>B15 har
     }
   };
 </script>
+<script src="${fieldsScript}"></script>
 <script src="${cloudScript}"></script>
 <script>
   document.body.appendChild(Ultima.cloudUI.line({ provider: 'od', id: 'dummy-pdf', rev: 'r1', name: 'dummy.pdf', size: ${PDF.length} }));
