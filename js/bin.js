@@ -403,6 +403,7 @@
     function show(name) {
       current = name;
       lastPane = name;
+      tabs.classList.toggle('btabs-recovered', name === 'recovered');
       Array.prototype.forEach.call(tabs.children, function (b) {
         var on = b.getAttribute('data-pane') === name;
         b.classList.toggle('on', on);
@@ -693,7 +694,7 @@
         b.addEventListener('click', onTap);
         return b;
       }
-      function viewCopy(title, text) {
+      function viewCopy(title, text, newerFile) {
         var body = el('div');
         body.appendChild(el('div', text, 'bview'));
         var bar = el('div', null, 'bar');
@@ -702,7 +703,7 @@
         back.addEventListener('click', function () { again(); });
         bar.appendChild(back);
         body.appendChild(bar);
-        U.modal.open(title, body, { userTitle: true });
+        U.modal.open(title, body, { userTitle: true, cls: newerFile ? 'recovered-file-view' : '' });
       }
       function backupText(b) {
         if (b.deleted) return 'This kept copy is a deletion: restoring it deletes the file again.';
@@ -792,12 +793,12 @@
         });
         newer.forEach(function (f) {
           var row = el('div', null, 'brow'), txt = el('div', null, 'btxt');
-          txt.appendChild(el('span', f.path.replace(/^\//, ''), 'bt'));
+          txt.appendChild(el('bdi', f.path.replace(/^\//, ''), 'bt recovered-file-path'));
           txt.appendChild(el('span', 'Newer format v' + f.v + ' \u2014 read-only, update Ultima to edit it', 'bs'));
           row.appendChild(txt);
           row.appendChild(iconButton('eye', 'View newer-format file', 'bres', async function () {
             var raw = await U.data.read(f.path);
-            viewCopy(f.path.replace(/^\//, ''), raw == null ? 'The file is no longer on this device.' : backupText({ content: raw, deleted: false }));
+            viewCopy(f.path.replace(/^\//, ''), raw == null ? 'The file is no longer on this device.' : backupText({ content: raw, deleted: false }), true);
           }));
           list.appendChild(row);
         });
