@@ -224,7 +224,6 @@
     });
   }
 
-  var base = U.refresh;
-  U.refresh = function () { var r = base.apply(this, arguments); update(); return r; };
+  U.onRefresh(update);
   update();
 })();
