@@ -67,3 +67,27 @@ jobs:
       - name: Deploy only the verified archive
         id: deployment
         uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
+  verify-public-headers:
+    if: needs.verify-artifact.outputs.workflow_mode == 'true'
+    needs: [verify-artifact, deploy]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Check identity and gzip responses from the deployed Pages artifact
+        run: |
+          set -euo pipefail
+          artifact="$RUNNER_TEMP/ultima-pages-header-input"
+          python3 build/pages-artifact.py --out "$artifact"
+          version="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["v"])' "$artifact/files.json")"
+          for attempt in 1 2 3 4; do
+            if python3 build/check_pages_headers.py --artifact "$artifact" --manifest "$version"; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 4 ]; then exit 1; fi
+            sleep 8
+          done
