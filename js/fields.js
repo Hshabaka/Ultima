@@ -8,6 +8,15 @@
 
   /* 24x24 stroke icons, one per type plus the chrome icons the views use. */
   var I = {
+    /* The selection toolbar keeps its original glyphs, separate from other chrome variants. */
+    selectionMove: '<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3"/>',
+    selectionTrash: '<path d="M4 7h16M9 7V4h6v3M6 7l1.2 13h9.6L18 7M10 11v6M14 11v6"/>',
+    selectionLeft: '<path d="M12.5 6l-6 6 6 6M19 6l-6 6 6 6"/>',
+    selectionRight: '<path d="M11.5 6l6 6-6 6M5 6l6 6-6 6"/>',
+    selectionUp: '<path d="M12 20V5M6 11l6-6 6 6"/>',
+    selectionDown: '<path d="M12 4v15M6 13l6 6 6-6"/>',
+    selectionTag: '<path d="M3 12.5V4h8.5L21 13.5 13.5 21 3 12.5z"/><circle cx="7.6" cy="8.6" r="1.3"/>',
+
     sync: '<path d="M3 10a9 9 0 0 1 15-5l3 3m0-5v5h-5m5 6a9 9 0 0 1-15 5l-3-3m0 5v-5h5"/>',
     sliders: '<path d="M4 7h7m4 0h5M4 17h11m4 0h1M11 4v6m4 4v6"/>',
     backup: '<path d="M4 11v9h16v-9m-8 5V4m-4 4 4-4 4 4"/>',
