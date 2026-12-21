@@ -334,7 +334,10 @@
         mark.appendChild(U.cloudUI.icon(r.id));
         var left = el('div', null, 'provider-info');
         left.appendChild(el('span', r.name));
-        left.appendChild(el('div', expired ? 'Sign-in expired' : on ? (a && a.email ? a.email : 'Connected') : 'Not connected', 'note'));
+        var email = !expired && a && a.email;
+        var accountNote = el('div', expired ? 'Sign-in expired' : on ? 'Connected' : 'Not connected', 'note');
+        if (email) accountNote.replaceChildren(el('bdi', email));
+        left.appendChild(accountNote);
         if (guard) left.appendChild(el('div', U.sync.guardText(guard), 'note guardwarn'));
         row.appendChild(mark);
         row.appendChild(left);

@@ -1457,8 +1457,13 @@
     return navigator.locks && navigator.locks.request ? navigator.locks.request('ultima.sync', fn) : fn();
   }
   function who(a) {
-    if (!a) return 'the previous account';
-    return a.email || a.name || 'the previous account';
+    var identity = a && (a.email || a.name);
+    return identity ? U.el('bdi', identity, 'account-identity') : 'the previous account';
+  }
+  function accountNotice(...parts) {
+    var detail = document.createDocumentFragment();
+    detail.append(...parts);
+    return detail;
   }
   function guardKey(g) {
     return g.id + '|' + g.kind + '|' + U.guard.fingerprint(g.paths || [g.current && (g.current.id || g.current.email) || '']);
@@ -1522,24 +1527,30 @@
         shown++;
         var title = R.name + ' sync paused', text, buttons;
         if (g.kind === 'account') {
-          text = (g.bound
-            ? 'This device syncs ' + R.name + ' with ' + who(g.bound) + ', but ' + who(g.current) + ' is signed in now.\n\n'
-            : 'The ' + R.name + ' folder for ' + who(g.current) + ' shares none of the ' + (g.known || 0) + ' files this device knows from ' + R.name + '.\n\n') +
-            'Nothing was downloaded, deleted, or sent to the other store. ' + R.name + ' sync stays paused until you decide.\n\n' +
-            'Switch to this account: this device binds to ' + who(g.current) + '. Your files here upload to that account, files already there come down, and differences ask you to choose. The previous account is not touched.\n' +
-            'Sign in with the previous account: go back to ' + who(g.bound) + ' and sync resumes as before.\n' +
-            'Keep paused: nothing changes.';
+          text = accountNotice(
+            g.bound ? accountNotice(
+              'This device syncs ' + R.name + ' with ', who(g.bound), ', but ', who(g.current), ' is signed in now.\n\n'
+            ) : accountNotice(
+              'The ' + R.name + ' folder for ', who(g.current), ' shares none of the ' + (g.known || 0) + ' files this device knows from ' + R.name + '.\n\n'
+            ),
+            'Nothing was downloaded, deleted, or sent to the other store. ' + R.name + ' sync stays paused until you decide.\n\n',
+            'Switch to this account: this device binds to ', who(g.current), '. Your files here upload to that account, files already there come down, and differences ask you to choose. The previous account is not touched.\n',
+            'Sign in with the previous account: go back to ', who(g.bound), ' and sync resumes as before.\n',
+            'Keep paused: nothing changes.'
+          );
           buttons = [
             { label: 'Switch to this account', value: 'switch' },
             { label: 'Sign in with the previous account', value: 'signin' },
             { label: 'Keep paused', value: 'later', primary: true }
           ];
         } else if (g.kind === 'unknown') {
-          text = (g.bound
-            ? 'This device syncs ' + R.name + ' with ' + who(g.bound) + ', but the current sign-in could not be verified as that account.\n\n'
-            : 'The current ' + R.name + ' sign-in could not be verified.\n\n') +
-            'This sign-in was not used to download, upload, or delete any files.\n\n' +
-            'Sign in again: sign in to ' + R.name + ' so the account can be verified.\nKeep paused: nothing changes.';
+          text = accountNotice(
+            g.bound ? accountNotice(
+              'This device syncs ' + R.name + ' with ', who(g.bound), ', but the current sign-in could not be verified as that account.\n\n'
+            ) : 'The current ' + R.name + ' sign-in could not be verified.\n\n',
+            'This sign-in was not used to download, upload, or delete any files.\n\n',
+            'Sign in again: sign in to ' + R.name + ' so the account can be verified.\nKeep paused: nothing changes.'
+          );
           buttons = [
             { label: 'Sign in again', value: 'signin' },
             { label: 'Keep paused', value: 'later', primary: true }
