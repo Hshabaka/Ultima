@@ -277,7 +277,7 @@ body:has(#signin.on) #view:has(>.gwrap) {padding-bottom:calc(var(--compact-dock-
 .hts-dial:not([hidden]),.hts-wash:not([hidden]) {display:block;}
 .hts-wash {z-index:121;background:color-mix(in srgb,var(--bg) 24%,transparent);
   -webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);
-  mask-image:linear-gradient(to top,#000 0,#000 27%,transparent 64%);}
+  mask-image:linear-gradient(to top,#000 0,#000 32%,transparent 78%);}
 .hts-dial {z-index:122;pointer-events:none;user-select:none;--ray-blue:#1e68ad;--ray-sky:#0675a9;
   --ray-teal:#007b76;--ray-violet:#6743ae;--ray-indigo:#5455a7;--ray-halo:24%;--ray-rim:58%;}
 :root[data-theme] .hts-dial {--ray-blue:#8bcaff;--ray-sky:#51c8ff;--ray-teal:#62e8dd;
@@ -300,9 +300,9 @@ body:has(.hts-dial:not([hidden])) #bbar {z-index:123;}
 .hts-spark {fill:var(--ray);stroke:none;opacity:.48;}
 .hts-filament.hot .hts-filament-core {stroke-width:2.5;opacity:1;}
 .hts-junction {fill:var(--paper);stroke:var(--ray-sky);stroke-width:1.65;filter:drop-shadow(0 0 3px var(--ray-sky));}
-.hts-node,.hts-library {position:absolute;transform:translate(-50%,-50%);pointer-events:auto;cursor:pointer;
-  color:var(--fg);font:inherit;border:0;background:none;padding:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent;}
-.hts-node {width:44px;height:44px;display:grid;place-items:center;border-radius:50%;}
+.hts-node {position:absolute;transform:translate(-50%,-50%);pointer-events:auto;cursor:pointer;
+  color:var(--fg);font:inherit;border:0;background:none;padding:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+  width:44px;height:44px;display:grid;place-items:center;border-radius:50%;}
 .hts-tool-icon {display:grid;place-items:center;width:44px;height:44px;box-sizing:border-box;border-radius:50%;color:var(--ray);
   border:1.3px solid color-mix(in srgb,var(--ray) var(--ray-rim),var(--paper));
   background:radial-gradient(circle at 35% 24%,color-mix(in srgb,var(--ray) 32%,var(--paper)),var(--paper) 59%,var(--bg));
@@ -319,12 +319,10 @@ body:has(.hts-dial:not([hidden])) #bbar {z-index:123;}
 .hts-node-label small {color:var(--muted);font-size:9px;font-weight:560;white-space:nowrap;margin-top:2px;}
 .hts-more .hts-tool-icon {width:31px;height:31px;font-size:23px;line-height:1;}
 .hts-more .hts-node-label {font-size:10px;}
-.hts-library {min-height:36px;padding:0 9px;border-radius:16px;color:var(--muted);font-size:10px;font-weight:650;}
 .hts-node:is(:hover,.hot,.hts-chosen,:focus-visible) .hts-tool-icon {border-color:var(--ray);
   box-shadow:0 0 0 2px color-mix(in srgb,var(--ray) 45%,transparent),0 0 18px 5px color-mix(in srgb,var(--ray) 39%,transparent),
     inset 0 0 9px color-mix(in srgb,var(--ray) 54%,transparent);}
-.hts-node:focus-visible,.hts-library:focus-visible {outline:2px solid var(--focus);outline-offset:3px;}
-.hts-library:hover {color:var(--fg);}
+.hts-node:focus-visible {outline:2px solid var(--focus);outline-offset:3px;}
 
 /* One desktop header surface, including the inline tools and Tasks counts. */
 @media (pointer:fine) {
