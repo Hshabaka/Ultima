@@ -391,16 +391,11 @@
       filters.textContent = '';
       filterGroups().forEach(function (g) {
         var cur = g.opts.filter(function (o) { return o.key === g.value; })[0] || g.opts[0];
-        var b = el('button', null, 'tkfbtn' + (g.value !== g.opts[0].key ? ' on' : ''));
-        b.type = 'button';
-        b.title = g.label + ': ' + cur.label;
-        b.setAttribute('aria-label', b.title);
-        if (U.fields && U.fields.svg) b.appendChild(U.fields.svg(g.icon));
-        b.appendChild(el('span', g.short || cur.label, 'tkflab'));
+        var b = U.fields.filterChip({ active: g.value !== g.opts[0].key, label: g.label + ': ' + cur.label,
+          text: g.short || cur.label, icon: g.icon, popup: g.toggle ? null : 'listbox', expanded: openMenu === g.key });
         if (g.toggle) {
           /* Two-option filters tap on and off in place, like the Graph relation chips:
              no drop list. The first option is the default (plain, not lit). */
-          b.setAttribute('aria-pressed', g.value !== g.opts[0].key ? 'true' : 'false');
           b.addEventListener('click', function (e) {
             e.stopPropagation();
             openMenu = null;
@@ -409,9 +404,6 @@
             drawFilters(); draw();
           });
         } else {
-          b.setAttribute('aria-haspopup', 'listbox');
-          b.setAttribute('aria-expanded', openMenu === g.key ? 'true' : 'false');
-          if (U.fields && U.fields.svg) b.appendChild(U.fields.svg('chevd', 'tkfchev'));
           b.addEventListener('click', function (e) {
             e.stopPropagation();
             openMenu = openMenu === g.key ? null : g.key;
@@ -434,13 +426,7 @@
       menu.setAttribute('role', 'listbox');
       menu.setAttribute('aria-label', g.label);
       g.opts.forEach(function (o) {
-        var r = el('div', null, 'abp-row' + (g.value === o.key ? ' on' : ''));
-        r.setAttribute('role', 'option');
-        r.setAttribute('aria-selected', g.value === o.key ? 'true' : 'false');
-        r.appendChild(el('span', null, 'abp-dot'));
-        var lab = el('span', o.label, 'abp-lab'); lab.dir = 'auto';
-        r.appendChild(lab);
-        r.appendChild(el('span', o.hint, 'abp-tag'));
+        var r = U.fields.filterPickRow({ label: o.label, hint: o.hint, selected: g.value === o.key, autoDir: true });
         r.addEventListener('click', function (e) {
           e.stopPropagation();
           setFilter(g.key, o.key); openMenu = null; limit = PAGE;

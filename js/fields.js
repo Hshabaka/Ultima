@@ -169,6 +169,42 @@
     return filledMarker('rect', { x: '1', y: '1', width: '22', height: '22', rx: '6' }, c, 'thashdot');
   }
 
+  /* Shared pick rows for Search, Tasks and Graph. Each view keeps its own
+     option state, click actions, focus behavior and menu placement. */
+  function filterPickRow(spec) {
+    var el = U.el, radio = spec.radio === true;
+    var row = el(radio ? 'button' : 'div', null, 'abp-row' + (radio ? ' gtopt' : spec.selected ? ' on' : ''));
+    if (radio) { row.type = 'button'; row.tabIndex = -1; }
+    row.setAttribute('role', radio ? 'menuitemradio' : 'option');
+    if (!radio) row.setAttribute('aria-selected', spec.selected ? 'true' : 'false');
+    row.appendChild(el('span', null, 'abp-dot'));
+    var label = el('span', spec.label, 'abp-lab');
+    if (spec.autoDir) label.dir = 'auto';
+    row.appendChild(label);
+    if (!radio) row.appendChild(el('span', spec.hint, 'abp-tag'));
+    return row;
+  }
+
+  /* The three headers use the same chip structure, while the owning view
+     retains its own saved state and decides how each chip works. */
+  function filterChip(spec) {
+    var el = U.el, b = el('button', null, 'tkfbtn' + (spec.extraClass ? ' ' + spec.extraClass : '') + (spec.active ? ' on' : ''));
+    b.type = 'button';
+    if (spec.disabled) b.disabled = true;
+    b.title = spec.label;
+    b.setAttribute('aria-label', spec.label);
+    if (spec.popup) {
+      b.setAttribute('aria-haspopup', spec.popup);
+      b.setAttribute('aria-expanded', spec.expanded ? 'true' : 'false');
+    } else {
+      b.setAttribute('aria-pressed', spec.active ? 'true' : 'false');
+    }
+    if (spec.icon) b.appendChild(U.fields.svg(spec.icon));
+    b.appendChild(el('span', spec.text, 'tkflab'));
+    if (spec.popup) b.appendChild(U.fields.svg('chevd', 'tkfchev'));
+    return b;
+  }
+
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -398,7 +434,7 @@
 
   U.fields = {
     TYPES: TYPES, OPS: OPS,
-    svg: svg, dot: dot, tagMark: tagMark, cloudGlyph: cloudGlyph,
+    svg: svg, dot: dot, tagMark: tagMark, cloudGlyph: cloudGlyph, filterPickRow: filterPickRow, filterChip: filterChip,
     def: def, empty: empty, match: match, text: text,
     dpart: dpart, tpart: tpart, remKey: remKey, repKey: repKey, dateTimeText: dateTimeText, timeText: timeText, isDone: isDone, nextDay: nextDay, dateState: dateState, outlineDateState: outlineDateState, dateField: dateField, pickDate: pickDate,
     dateText: dateText, dayName: dayName, normText: normText, link: link, today: today, addDays: addDays, MONTHS: MONTHS, ltr: ltr
