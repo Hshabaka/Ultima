@@ -91,7 +91,6 @@ function harness(opts = {}) {
   const caches = { async has() { return true; }, async open() { return cache; }, async delete() { cacheMap.clear(); return true; } };
   const U = {
     el: (tag, text, cls) => new El(tag, text, cls),
-    fields: { svg: () => new El('svg') },
     modal: {
       open(title, body, o) { state.modal = { title, body, onClose: o && o.onClose }; },
       close() { state.closed++; const m = state.modal; state.modal = null; if (m && m.onClose) m.onClose(); },
@@ -145,6 +144,7 @@ function harness(opts = {}) {
     navigator: { onLine: opts.onLine !== false, locks: { request: async (_name, fn) => fn() } },
     TextEncoder, Response, Blob, URL: TestURL, URLSearchParams, setInterval, clearInterval, setTimeout: (fn, ms) => setTimeout(fn, Math.min(ms || 0, 50))
   };
+  runInNewContext(readFileSync(new URL('../js/fields.js', import.meta.url), 'utf8'), context);
   runInNewContext(readFileSync(new URL('../js/cloud-ui.js', import.meta.url), 'utf8'), context);
   const settle = async () => { for (let i = 0; i < 30; i++) await new Promise(r => setTimeout(r, 0)); };
   async function openRename(item) {
@@ -453,7 +453,6 @@ test('B14 rework#2: Downloaded on this device shows version and opens the preser
   d.input.value = 'New';
   await d.save.click(); await h.settle();
   await d.save.click(); await h.settle();
-  h.U.fields = { svg: () => new h.El('svg') };
   h.U.modal = { ask: async () => true };
   h.U.refresh = () => {};
   h.U.tree = { load: async () => ({ bin: () => [] }) };
