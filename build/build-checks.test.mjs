@@ -137,7 +137,7 @@ test('C19: the size snapshot covers every artifact file with raw and gzip bytes'
   const configPath = join(repoRoot, 'build', 'published-files.json');
   if (existsSync(configPath)) {
     const config = JSON.parse(readFileSync(configPath, 'utf8'));
-    const artifact = [...config.cache, ...Object.keys(config.serve)];
+    const artifact = [...config.cache, ...(config.pdf ?? []), ...Object.keys(config.serve)];
     assert.deepEqual([...byFile.keys()].sort(), [...artifact].sort());
     assert.ok(byFile.has('js/vendor/VENDOR.md') && byFile.has('build/files.py'),
       'snapshot dropped an evidence path');

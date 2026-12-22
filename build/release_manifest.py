@@ -45,6 +45,9 @@ def pinned_shell(write=False):
 
 def build():
     files = collect()
+    pdf = configured_paths().get('pdf', [])
+    if len(set(files + pdf)) != len(files + pdf):
+        raise ValueError('Duplicate release path')
     h = hashlib.sha256()
     digests = {}
     shell = hashlib.sha256(pinned_shell()).digest()
@@ -53,14 +56,17 @@ def build():
     with open(os.path.join(ROOT, 'sw.js'), 'rb') as worker:
         h.update(b'sw.js\0')
         h.update(hashlib.sha256(worker.read()).digest())
-    for f in files:
+    for f in files + pdf:
         with open(os.path.join(ROOT, f), 'rb') as served:
             digest = hashlib.sha256(served.read()).digest()
         h.update(f.encode() + b'\0')
         h.update(digest)
         digests[f] = digest.hex()
     digests['./'] = shell.hex()
-    return {'v': h.hexdigest()[:10], 'files': ['./'] + files, 'sha256': digests}
+    if pdf:
+        h.update(b'pdf-on-demand\0')
+        h.update('\0'.join(pdf).encode())
+    return {'v': h.hexdigest()[:10], 'files': ['./'] + files, **({'pdf': pdf} if pdf else {}), 'sha256': digests}
 
 if __name__ == '__main__':
     check = len(sys.argv) > 1 and sys.argv[1] == '--check'

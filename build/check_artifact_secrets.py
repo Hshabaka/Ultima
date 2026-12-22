@@ -29,7 +29,7 @@ def verified_manifest(artifact):
         raise ValueError("Artifact contains a symbolic link")
     manifest = json.loads((artifact / "files.json").read_text(encoding="utf-8"), object_pairs_hook=unique_keys)
     digests = manifest["sha256"]
-    if not isinstance(digests, dict) or not digests or set(digests) != set(manifest["files"]):
+    if not isinstance(digests, dict) or not digests or set(digests) != set(manifest["files"] + manifest.get("pdf", [])):
         raise ValueError("Artifact manifest does not enumerate its hashed files")
     for name, digest in digests.items():
         path = PurePosixPath("index.html" if name == "./" else name)

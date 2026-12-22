@@ -139,7 +139,7 @@ test('C08: failed update keeps the old pointer/cache serving; retry then succeed
 
 test('C08: at real manifest scale, one changed file out of the full list downloads 2 requests', async () => {
   const manifest = JSON.parse(readFileSync(new URL('../files.json', import.meta.url), 'utf8'));
-  const contents = Object.fromEntries(manifest.files.map(f =>
+  const contents = Object.fromEntries([...manifest.files, ...manifest.pdf].map(f =>
     [f, readFileSync(new URL('../' + (f === './' ? 'index.html' : f), import.meta.url))]));
   const stores = new Map();
   const caches = {
@@ -152,7 +152,7 @@ test('C08: at real manifest scale, one changed file out of the full list downloa
       return { async match(k) { return map.get(k.url || k)?.clone(); }, async put(k, v) { map.set(k, v.clone()); } };
     }
   };
-  const state = { version: manifest.v, sha256: manifest.sha256, changed: null, requests: [], network: true };
+  const state = { version: manifest.v, sha256: manifest.sha256, changed: null, requests: [], network: true, damagedPdf: null };
   function emit() {
     const events = new Map();
     runInNewContext(worker, {
@@ -167,14 +167,17 @@ test('C08: at real manifest scale, one changed file out of the full list downloa
         const path = (typeof input === 'string' ? input : input.url).slice(base.length) || './';
         state.requests.push(path);
         if (path === 'files.json') {
-          return new Response(JSON.stringify({ v: state.version, files: manifest.files, sha256: state.sha256 }));
+          return new Response(JSON.stringify({ v: state.version, files: manifest.files, pdf: manifest.pdf, sha256: state.sha256 }));
         }
+        if (path === state.damagedPdf) return new Response('wrong optional asset bytes');
         return new Response(path === 'js/app.js' && state.changed ? state.changed : contents[path]);
       }
     });
     return {
       check: () => new Promise((resolve, reject) =>
         events.get('message')({ data: 'check', waitUntil: p => p.then(resolve, reject) })),
+      prepare: () => new Promise((resolve, reject) => events.get('message')({ data: 'prepare-pdf',
+        ports: [{postMessage: resolve}], waitUntil: p => p.catch(reject) })),
       request: (path, mode) => new Promise((resolve, reject) =>
         events.get('fetch')({ request: { method: 'GET', url: base + path, mode }, respondWith: p => p.then(resolve, reject) }))
     };
@@ -183,6 +186,16 @@ test('C08: at real manifest scale, one changed file out of the full list downloa
   const w = emit();
   await w.check();
   assert.equal(state.requests.length, manifest.files.length + 1, 'fresh install: files.json + every entry');
+
+  assert.ok(manifest.pdf.every(f => !state.requests.includes(f)), 'cold startup makes no PDF asset request');
+  const preparedCache = [...stores.entries()].find(([name]) => name.startsWith('ult-release-v2-'))[1];
+  state.damagedPdf = manifest.pdf.at(-1);
+  assert.equal(await w.prepare(), false, 'incorrect bytes never mark the optional group ready');
+  assert.ok(manifest.pdf.every(f => !preparedCache.has(base + f)), 'no optional file was committed on failed validation');
+  state.damagedPdf = null;
+  state.requests = [];
+  assert.deepEqual(await Promise.all([w.prepare(), w.prepare()]), [true, true]);
+  assert.deepEqual(state.requests, ['files.json', ...manifest.pdf], 'simultaneous viewers share one verified download');
 
   state.changed = Buffer.concat([contents['js/app.js'], Buffer.from('\n/* synthetic one-file change */\n')]);
   state.sha256 = { ...manifest.sha256, 'js/app.js': sha(state.changed) };
@@ -196,8 +209,9 @@ test('C08: at real manifest scale, one changed file out of the full list downloa
   const restarted = emit();
   assert.equal(await (await restarted.request('', 'navigate')).text(), contents['./'].toString());
   assert.ok((await (await restarted.request('js/app.js')).text()).endsWith('/* synthetic one-file change */\n'));
-  assert.equal(await (await restarted.request('js/vendor/pdf.min.js')).text(), contents['js/vendor/pdf.min.js'].toString(),
-    'large unchanged vendor file serves offline from the reused copy');
+  assert.equal(await restarted.prepare(), true, 'a prepared viewer stays ready offline after an unrelated release');
+  for (const file of manifest.pdf) assert.deepEqual(Buffer.from(await (await restarted.request(file)).arrayBuffer()), contents[file],
+    'unchanged, previously prepared PDF bytes serve offline after an unrelated release');
 });
 
 test('C08: missing or damaged previous entries are fetched, intact ones reused', async () => {
