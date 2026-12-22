@@ -3,7 +3,9 @@
    pre-on-demand worker can confirm this new release, then go offline before
    the new worker takes control. In that case restore the pinned bytes from
    the retained rollback without opening a PDF online first. */
-const base = new URL('../', import.meta.url);
+(function () {
+'use strict';
+const base = new URL('./', location.href);
 const metaName = 'ult-release-pointer-v2';
 const releaseName = /^ult-release-v2-[a-f0-9]{10}-\d+-[a-f0-9-]+$/;
 const pdfFiles = ['js/vendor/pdf.min.js', 'js/vendor/pdf.worker.part1.txt', 'js/vendor/pdf.worker.part2.txt',
@@ -66,10 +68,13 @@ async function prepare() {
   return name === await pointer(meta);
 }
 
-export function preparePdf() {
+function preparePdf() {
   if (!pending) {
     const work = navigator.locks?.request ? navigator.locks.request(base.href + 'pdf-prepare', prepare) : prepare();
     pending = work.catch(() => false).finally(() => { pending = null; });
   }
   return pending;
 }
+
+window.UltimaPdfOffline = Object.freeze({preparePdf});
+})();

@@ -172,10 +172,9 @@
     var status = document.createElement('p');
     status.className = 'pdfstatus';
     status.setAttribute('role', 'status');
-    document.body.classList.add('pdf-viewer');
     document.body.prepend(status);
     status.textContent = navigator.onLine ? 'Preparing the PDF viewer for offline use…' : 'Checking offline PDF availability…';
-    var ready = await import('./pdf-offline.js').then(function (pdf) { return pdf.preparePdf(); }).catch(function () { return false; });
+    var ready = await import('./pdf-offline.js').then(function () { return window.UltimaPdfOffline.preparePdf(); }).catch(function () { return false; });
     if (!ready && !navigator.onLine) {
       status.textContent = 'Open a PDF while online to prepare the viewer for offline use.';
       downloadFallback('This PDF cannot be shown here.');

@@ -1086,7 +1086,7 @@
             await refreshState().catch(function () {});
             await warn('Cloud comparison', result.message);
           } else {
-            var ready = !result || !result.pdf || await import('./pdf-offline.js').then(function (pdf) { return pdf.preparePdf(); }).catch(function () { return false; });
+            var ready = !result || !result.pdf || await import('./pdf-offline.js').then(function () { return window.UltimaPdfOffline.preparePdf(); }).catch(function () { return false; });
             show('current');
             if (!ready) await warn('PDF saved on this device', 'The file was saved, but the offline viewer is not ready. Open the PDF online to finish preparing it. You can still download the saved file.');
           }
