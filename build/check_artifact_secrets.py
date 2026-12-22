@@ -29,8 +29,9 @@ def verified_manifest(artifact):
         raise ValueError("Artifact contains a symbolic link")
     manifest = json.loads((artifact / "files.json").read_text(encoding="utf-8"), object_pairs_hook=unique_keys)
     digests = manifest["sha256"]
-    if not isinstance(digests, dict) or not digests or set(digests) != set(manifest["files"]):
+    if not isinstance(digests, dict) or not digests or set(digests) != set(manifest["files"] + manifest.get("pdf", [])):
         raise ValueError("Artifact manifest does not enumerate its hashed files")
+    original = dict(digests)
     for name, digest in digests.items():
         path = PurePosixPath("index.html" if name == "./" else name)
         if path.is_absolute() or ".." in path.parts or not isinstance(digest, str) or not SHA.fullmatch(digest):
@@ -39,18 +40,26 @@ def verified_manifest(artifact):
         if not target.is_relative_to(artifact) or hashlib.sha256(target.read_bytes()).hexdigest() != digest:
             raise ValueError("Artifact bytes do not match the manifest")
         digests[name] = "verified-asset-digest"
-    return manifest
+    pack = None
+    if manifest.get("pdf"):
+        pack = json.loads((artifact / "js/pdf-pack.json").read_text(encoding="utf-8"), object_pairs_hook=unique_keys)
+        if pack != {name: original[name] for name in manifest["pdf"]}:
+            raise ValueError("PDF pack digests do not match the verified manifest")
+        pack = {name: "verified-asset-digest" for name in pack}
+    return manifest, pack
 
 
 def scan(artifact, binary):
     actual = subprocess.check_output([binary, "version"], text=True).strip().removeprefix("v")
     if actual != VERSION:
         raise ValueError("Unexpected Gitleaks version")
-    cleaned = verified_manifest(artifact)
+    cleaned, pack = verified_manifest(artifact)
     with TemporaryDirectory(prefix="ultima-asset-scan-") as tmp:
         copy = Path(tmp) / "artifact"
         shutil.copytree(artifact, copy)
         (copy / "files.json").write_text(json.dumps(cleaned), encoding="utf-8")
+        if pack is not None:
+            (copy / "js/pdf-pack.json").write_text(json.dumps(pack), encoding="utf-8")
         return subprocess.run([binary, "dir", "--redact=100", "--no-banner", str(copy)], check=False).returncode
 
 

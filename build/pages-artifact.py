@@ -32,7 +32,7 @@ def source_for(value):
 
 def publish(output):
     config = files.configured_paths()
-    cache_list = files.collect()
+    cache_list = files.collect() + config.get('pdf', [])
     cache = {path: path for path in cache_list}
     served = config['serve']
     if set(cache).intersection(served):

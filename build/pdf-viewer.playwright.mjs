@@ -119,6 +119,8 @@ const SAMPLES = [
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || '/usr/bin/google-chrome' });
 const ctx = await browser.newContext({ viewport: { width: 390, height: 760 } });
+const workerFetches = [];
+ctx.on('request', req => { if (req.serviceWorker()) workerFetches.push(new URL(req.url()).pathname); });
 const page = await ctx.newPage();
 const problems = [];
 page.on('pageerror', e => problems.push('app pageerror: ' + e.message));
@@ -146,6 +148,10 @@ async function renderSample(label, sample) {
       problems.push(label + ' decoder warning: ' + text);
   });
   await viewer.waitForURL('**/viewer.html?*', { waitUntil: 'domcontentloaded' });
+  if (label === 'online plain') {
+    const ready = viewer.getByText('PDF viewer ready offline for files saved on this device.', {exact: true});
+    await ready.waitFor({timeout: 14000});
+  }
   await viewer.waitForSelector('.pdfwrap canvas', { timeout: 20000 });
   /* Wait until pixels are actually painted, not just the canvas element present. */
   let stats = null;
@@ -176,12 +182,48 @@ async function renderSample(label, sample) {
   assert.ok(sample.ok(stats),
     label + ': canvas has the expected painted pixels: ' + JSON.stringify(stats));
   if (process.env.SHOTS) await viewer.screenshot({ path: process.env.SHOTS + '/' + label.replace(' ', '-') + '.png' });
+  if (process.env.SHOTS && label === 'online plain') await viewer.screenshot({path: process.env.SHOTS + '/ready-status.png'});
   await viewer.close();
   console.log(label + ' ok:', JSON.stringify(stats));
   return stats;
 }
 
 await page.goto(BASE.href, { waitUntil: 'domcontentloaded' });
+
+/* A fresh app is usable offline without having fetched the PDF pack. Opening
+   an unprepared PDF offline must explain what to do and keep the original. */
+const assets = await page.evaluate(async () => {
+  const list = await (await fetch('files.json')).json();
+  await navigator.serviceWorker.ready;
+  const until = Date.now() + 30000;
+  while (!navigator.serviceWorker.controller && Date.now() < until) {
+    await new Promise(r => setTimeout(r, 100));
+  }
+  const ptr = await (await caches.open('ult-release-pointer-v2')).match(new URL('__current-release__', location.href));
+  const release = await caches.open(await ptr.text());
+  return {pdf:list.pdf, initial:(await Promise.all(list.pdf.map(f => release.match(new URL(f, location.href))))).filter(Boolean).length};
+});
+assert.equal(assets.pdf.length, 6);
+assert.equal(assets.initial, 0, 'the PDF renderer did not enter the fresh release cache');
+assert.ok(workerFetches.some(url => url.endsWith('/files.json')), 'observed the worker fetching the manifest');
+assert.ok(assets.pdf.every(file => workerFetches.every(url => !url.endsWith('/' + file))),
+  'fresh service worker startup makes zero PDF renderer requests');
+console.log('C03 startup: no PDF pack downloads before first PDF use');
+await ctx.setOffline(true);
+const [cold] = await Promise.all([
+  ctx.waitForEvent('page'),
+  page.evaluate(() => {
+    const src = URL.createObjectURL(new Blob(['saved fixture'], { type: 'application/pdf' }));
+    window.open('viewer.html?' + new URLSearchParams({src, name: 'unprepared.pdf', type: 'application/pdf'}), '_blank');
+  })
+]);
+await cold.getByText('Open a PDF while online to prepare the viewer for offline use.').waitFor();
+await cold.getByRole('link', {name:'Download unprepared.pdf'}).waitFor();
+if (process.env.SHOTS) await cold.screenshot({path: process.env.SHOTS + '/unprepared-offline.png'});
+await cold.close();
+await ctx.setOffline(false);
+console.log('fresh offline PDF gives preparation guidance and preserves the original download');
+
 
 /* The vendored build is an ES module: importing it must report the pinned version. */
 const version = await page.evaluate(async () => {

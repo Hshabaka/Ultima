@@ -238,7 +238,7 @@
       };
       await c.put(held.mainKey, new Response(d.blob, { headers: { 'X-Ultima-File': encoded, 'Content-Type': d.blob.type || 'application/octet-stream' } }));
       if (U.store && U.store.persist) U.store.persist();
-      return { mode: 'downloaded', item: d.item };
+      return { mode: 'downloaded', item: d.item, pdf: /^application\/pdf$/i.test(fileType(d.item.name, d.blob.type)) };
     });
   }
   function delLocal(item, guard) {
@@ -1085,7 +1085,11 @@
           if (result && result.mode === 'compared') {
             await refreshState().catch(function () {});
             await warn('Cloud comparison', result.message);
-          } else show('current');
+          } else {
+            var ready = !result || !result.pdf || await import('./pdf-offline.js').then(function () { return window.UltimaPdfOffline.preparePdf(); }).catch(function () { return false; });
+            show('current');
+            if (!ready) await warn('PDF saved on this device', 'The file was saved, but the offline viewer is not ready. Open the PDF online to finish preparing it. You can still download the saved file.');
+          }
         } catch (e) { await refreshState().catch(function () {}); throw e; }
         finally { w.classList.remove('cl-dling'); }
       }, 'Cloud check did not finish', 'Could not fetch the cloud copy to compare or download. Check your connection and device space. Nothing on this device was replaced.');

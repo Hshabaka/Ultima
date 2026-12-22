@@ -26,7 +26,7 @@ const base = 'https://local.invalid/Ultima/';
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 
 test('C07: generated precache list has no worker, docs, or shell duplicate', () => {
-  const { files, sha256 } = manifest;
+  const { files, pdf, sha256 } = manifest;
   assert.equal(new Set(files).size, files.length, 'no duplicate entries');
   assert.ok(files.includes('./'), 'app shell listed once as ./');
   assert.ok(!files.includes('index.html'), 'index.html is not listed again');
@@ -35,7 +35,9 @@ test('C07: generated precache list has no worker, docs, or shell duplicate', () 
   for (const name of ['LICENSE_JBIG2', 'LICENSE_OPENJPEG', 'LICENSE_PDFJS_JBIG2', 'LICENSE_PDFJS_OPENJPEG']) {
     assert.ok(files.includes('js/vendor/wasm/' + name), 'keep the notice with its decoder offline');
   }
-  assert.deepEqual(Object.keys(sha256).sort(), [...files].sort(), 'a digest for exactly the listed files');
+  assert.equal(pdf.length, 6, 'only the PDF renderer assets load on demand');
+  assert.ok(pdf.every(path => !files.includes(path)), 'PDF renderer assets are not in the startup list');
+  assert.deepEqual(Object.keys(sha256).sort(), [...files, ...pdf].sort(), 'a digest for each core or on-demand file');
   assert.equal(sha256['./'], sha(readFileSync(new URL('index.html', root))), './ digest is the shell document');
 });
 

@@ -139,7 +139,7 @@ test('C08: failed update keeps the old pointer/cache serving; retry then succeed
 
 test('C08: at real manifest scale, one changed file out of the full list downloads 2 requests', async () => {
   const manifest = JSON.parse(readFileSync(new URL('../files.json', import.meta.url), 'utf8'));
-  const contents = Object.fromEntries(manifest.files.map(f =>
+  const contents = Object.fromEntries([...manifest.files, ...manifest.pdf].map(f =>
     [f, readFileSync(new URL('../' + (f === './' ? 'index.html' : f), import.meta.url))]));
   const stores = new Map();
   const caches = {
@@ -167,7 +167,7 @@ test('C08: at real manifest scale, one changed file out of the full list downloa
         const path = (typeof input === 'string' ? input : input.url).slice(base.length) || './';
         state.requests.push(path);
         if (path === 'files.json') {
-          return new Response(JSON.stringify({ v: state.version, files: manifest.files, sha256: state.sha256 }));
+          return new Response(JSON.stringify({ v: state.version, files: manifest.files, pdf: manifest.pdf, sha256: state.sha256 }));
         }
         return new Response(path === 'js/app.js' && state.changed ? state.changed : contents[path]);
       }
@@ -184,6 +184,10 @@ test('C08: at real manifest scale, one changed file out of the full list downloa
   await w.check();
   assert.equal(state.requests.length, manifest.files.length + 1, 'fresh install: files.json + every entry');
 
+  assert.ok(manifest.pdf.every(f => !state.requests.includes(f)), 'cold startup makes no PDF asset request');
+  const preparedCache = [...stores.entries()].find(([name]) => name.startsWith('ult-release-v2-'))[1];
+  for (const f of manifest.pdf) preparedCache.set(base + f, new Response(contents[f]));
+
   state.changed = Buffer.concat([contents['js/app.js'], Buffer.from('\n/* synthetic one-file change */\n')]);
   state.sha256 = { ...manifest.sha256, 'js/app.js': sha(state.changed) };
   state.version = 'ffffffffff';
@@ -196,8 +200,8 @@ test('C08: at real manifest scale, one changed file out of the full list downloa
   const restarted = emit();
   assert.equal(await (await restarted.request('', 'navigate')).text(), contents['./'].toString());
   assert.ok((await (await restarted.request('js/app.js')).text()).endsWith('/* synthetic one-file change */\n'));
-  assert.equal(await (await restarted.request('js/vendor/pdf.min.js')).text(), contents['js/vendor/pdf.min.js'].toString(),
-    'large unchanged vendor file serves offline from the reused copy');
+  for (const file of manifest.pdf) assert.deepEqual(Buffer.from(await (await restarted.request(file)).arrayBuffer()), contents[file],
+    'unchanged, previously prepared PDF bytes serve offline after an unrelated release');
 });
 
 test('C08: missing or damaged previous entries are fetched, intact ones reused', async () => {

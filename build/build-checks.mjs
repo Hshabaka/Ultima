@@ -495,15 +495,16 @@ export function artifactEntries(root, shipped, errors = []) {
     errors.push(`[size] build/published-files.json: invalid JSON (${e.message})`);
     return [];
   }
-  const cache = config && config.cache, serve = config && config.serve;
+  const cache = config && config.cache, pdf = config?.pdf ?? [], serve = config && config.serve;
   if (!Array.isArray(cache) || !cache.every(f => typeof f === 'string')
+      || !Array.isArray(pdf) || !pdf.every(f => typeof f === 'string')
       || !serve || typeof serve !== 'object' || Array.isArray(serve)
       || !Object.values(serve).every(f => typeof f === 'string')) {
     errors.push('[size] build/published-files.json: expected "cache" (array of paths) and "serve" (object mapping destination to source path)');
     return [];
   }
   const entries = [
-    ...cache.map(file => ({ file, source: file, required: true })),
+    ...[...cache, ...pdf].map(file => ({ file, source: file, required: true })),
     ...Object.entries(serve).map(([file, source]) => ({ file, source, required: true })),
   ];
   const seen = new Set();

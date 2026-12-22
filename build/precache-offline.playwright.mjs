@@ -30,7 +30,7 @@ try {
     return [];
   },d);
   assert.deepEqual(found,[...d.files].sort(),'the current offline cache contains exactly the generated precache set');
-  for (const name of ['index.html','sw.js',vendor+'VENDOR.md']) assert.ok(!found.includes(name),name);
+  for (const name of ['index.html','sw.js',vendor+'VENDOR.md', ...d.pdf]) assert.ok(!found.includes(name),name);
   const onlineNotes=await p.request.get(new URL(vendor+'VENDOR.md',base).href);
   assert.equal(onlineNotes.status(),200);
   assert.match(await onlineNotes.text(), /Vendored dependencies/);
@@ -45,12 +45,12 @@ try {
     await q.waitForFunction(()=>Boolean(window.Ultima?.outline));
   }
   const offline = await q.evaluate(async ({vendors,labels}) => {
-    const paths = [vendors+'wasm/openjpeg_nowasm_fallback.js',vendors+'wasm/jbig2_nowasm_fallback.js',...labels.map(f=>vendors+'wasm/'+f)];
+    const paths = labels.map(f=>vendors+'wasm/'+f);
     return await Promise.all(paths.map(async path=>{
       const res=await fetch(path);
       return {path,ok:res.ok,digest:Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await res.arrayBuffer())), b=>b.toString(16).padStart(2,'0')).join('')};
     }));
   }, {vendors:vendor,labels});
   assert.ok(offline.every(x=>x.ok && x.digest===d.sha256[x.path]));
-  console.log('PASS real offline root and explicit index.html; current PDF decoders and license notices served offline, notes and worker still online.');
+  console.log('PASS real offline root and explicit index.html; decoder license notices served offline without fetching the PDF renderer on startup.');
 } finally { await browser.close(); }

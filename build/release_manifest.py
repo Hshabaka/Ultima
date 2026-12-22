@@ -43,8 +43,29 @@ def pinned_shell(write=False):
             f.write(next_shell)
     return next_shell
 
+def pinned_pdf_pack(pdf, write=False):
+    if not pdf:
+        return
+    pins = {}
+    for name in pdf:
+        with open(os.path.join(ROOT, name), 'rb') as file:
+            pins[name] = hashlib.sha256(file.read()).hexdigest()
+    text = json.dumps(pins, indent=1) + '\n'
+    path = os.path.join(ROOT, 'js', 'pdf-pack.json')
+    if write:
+        with open(path, 'w', encoding='utf-8') as file:
+            file.write(text)
+    else:
+        with open(path, encoding='utf-8') as file:
+            if file.read() != text:
+                raise ValueError('PDF pack pins are stale: run python3 build/release_manifest.py')
+
 def build():
     files = collect()
+    pdf = configured_paths().get('pdf', [])
+    pinned_pdf_pack(pdf)
+    if len(set(files + pdf)) != len(files + pdf):
+        raise ValueError('Duplicate release path')
     h = hashlib.sha256()
     digests = {}
     shell = hashlib.sha256(pinned_shell()).digest()
@@ -53,19 +74,23 @@ def build():
     with open(os.path.join(ROOT, 'sw.js'), 'rb') as worker:
         h.update(b'sw.js\0')
         h.update(hashlib.sha256(worker.read()).digest())
-    for f in files:
+    for f in files + pdf:
         with open(os.path.join(ROOT, f), 'rb') as served:
             digest = hashlib.sha256(served.read()).digest()
         h.update(f.encode() + b'\0')
         h.update(digest)
         digests[f] = digest.hex()
     digests['./'] = shell.hex()
-    return {'v': h.hexdigest()[:10], 'files': ['./'] + files, 'sha256': digests}
+    if pdf:
+        h.update(b'pdf-on-demand\0')
+        h.update('\0'.join(pdf).encode())
+    return {'v': h.hexdigest()[:10], 'files': ['./'] + files, **({'pdf': pdf} if pdf else {}), 'sha256': digests}
 
 if __name__ == '__main__':
     check = len(sys.argv) > 1 and sys.argv[1] == '--check'
     if not check:
         pinned_shell(write=True)
+        pinned_pdf_pack(configured_paths().get('pdf', []), write=True)
     data = build()
     text = json.dumps(data, indent=1) + '\n'
     path = os.path.join(ROOT, 'files.json')
