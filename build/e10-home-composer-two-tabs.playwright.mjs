@@ -16,6 +16,7 @@ try{
  },{source,dest});
  const from=new URL('#/h/fixture-old',base).href;
  await Promise.all([a.goto(from),z.goto(route==='full'?from:base.href)]);
+ if(process.env.BASELINE!=='1')await z.locator('#dock-add').click();
  if(route!=='full'){
   await z.locator('.abgo').click();await z.getByRole('group',{name:'Choose where the line goes'}).getByRole('button',{name:source,exact:true}).click();
  }

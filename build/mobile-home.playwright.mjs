@@ -20,7 +20,7 @@ async function boot(width, zoom = 100, touch = true, height = 820, reducedMotion
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(base.href);
   await page.locator('#signin.on').waitFor();
-  await page.locator('.abin').waitFor();
+  await page.locator('#dock-add').waitFor();
   return { ctx, page, errors };
 }
 async function checkDockStartup(script) {
@@ -41,11 +41,11 @@ async function checkDockStartup(script) {
       assert.equal(await dock.isVisible(), true, 'Basic routing works without the optional network');
       assert.equal(await dock.locator('.geo-network').count(), 0);
       assert.equal(await dock.locator('.home-fallback').isVisible(), true);
-      assert.deepEqual(await dock.locator('button:visible').evaluateAll(buttons => buttons.map(b => b.id)), ['tagsbtn','searchbtn','homebtn','tasksbtn','graphbtn']);
+      assert.deepEqual(await dock.locator('button:visible').evaluateAll(buttons => buttons.map(b => b.id)), ['dock-add','searchbtn','tasksbtn','homebtn','graphbtn','tagsbtn','tabsbtn']);
     }
     resume();
     await dock.locator('#homebtn .geo-network').waitFor();
-    assert.deepEqual(await dock.locator('button:visible').evaluateAll(buttons => buttons.map(b => b.id)), ['tagsbtn','searchbtn','homebtn','tasksbtn','graphbtn']);
+    assert.deepEqual(await dock.locator('button:visible').evaluateAll(buttons => buttons.map(b => b.id)), ['dock-add','searchbtn','tasksbtn','homebtn','graphbtn','tagsbtn','tabsbtn']);
     assert.deepEqual(errors, []);
   } finally {
     resume();
@@ -90,7 +90,7 @@ async function checkHomeBar() {
     await page.evaluate(() => { localStorage.removeItem('gateTabs'); window.__releaseTabs(); });
     await dock.locator('#homebtn .geo-network[data-corners="7"]').waitFor();
     assert.equal(await dock.isVisible(), true);
-    assert.deepEqual(await dock.locator('button:visible').evaluateAll(buttons => buttons.map(b => b.id)), ['tagsbtn','searchbtn','homebtn','tasksbtn','graphbtn']);
+    assert.deepEqual(await dock.locator('button:visible').evaluateAll(buttons => buttons.map(b => b.id)), ['dock-add','searchbtn','tasksbtn','homebtn','graphbtn','tagsbtn','tabsbtn']);
 
     // A sync wave plus OneDrive warnings: no tab read, no redraw.
     await page.evaluate(() => {
@@ -160,7 +160,7 @@ async function checkHomeBar() {
     await page2.goto(base.href);
     await page2.locator('#bbar').waitFor({ state:'visible' });
     assert.deepEqual(await page2.locator('#bbar button:visible').evaluateAll(buttons => buttons.map(b => b.id)),
-      ['tagsbtn','searchbtn','homebtn','tasksbtn','graphbtn']);
+      ['searchbtn','tasksbtn','homebtn','graphbtn','tagsbtn']);
     for (const [id, hash] of [['tagsbtn', '#/tags'], ['graphbtn', '#/graph'], ['searchbtn', '#/search'], ['homebtn', '']]) {
       await page2.locator('#' + id).tap();
       await page2.waitForFunction(h => location.hash === h, hash);
@@ -290,6 +290,7 @@ for (const touch of [true, false]) {
   assert.equal(await p.evaluate(async () => JSON.parse(await Ultima.data.read('/nodes/move-child.json')).parent),'move-line');
 
   /* Open Reference through the real Add a line slash menu, then choose a page. */
+  await hit(p.locator('#dock-add'));
   await p.locator('.addbar .abin').fill('/');
   await hit(p.getByRole('option',{name:'Reference',exact:true}));
   await assertTabs();
@@ -341,6 +342,7 @@ for (const touch of [true, false]) {
   });
   await p.reload();
   const homeInput=p.locator('.addbar .abin'), blocks=p.locator('.dock-composer-drafts .home-block-line');
+  await p.locator('#dock-add').click();
   await p.locator('.addbar .abgo').click();
   await p.locator('.abpick').getByRole('button',{name:'Work',exact:true}).click();
   async function pick(name) {
@@ -386,6 +388,7 @@ for (const touch of [true, false]) {
   assert.equal(await p.locator('.home .special .refline').filter({hasText:'Project notes'}).count(),1);
   await shots(p,'Desktop-Work-saved-slash-blocks');
   await p.goto(base.href);
+  await p.locator('#dock-add').click();
   await homeInput.waitFor();
   assert.equal(await p.locator('.dock-composer-drafts .oitem:visible').count(),0);
   assert.deepEqual(errors,[]);

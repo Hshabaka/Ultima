@@ -25,26 +25,33 @@ try {
    await U.home.load();U.refresh();
   });
   const bar=p.locator('.addbar:not([hidden])'), home=p.locator('#homebtn'), branch=p.locator('#dock-tabs'), input=bar.locator('.abin');
-  async function row() {
-   await bar.waitFor();await home.locator('.geo-network').waitFor();
-   const [a,h]=await Promise.all([bar.boundingBox(),home.boundingBox()]);
-   assert(a&&h&&h.width===50&&a.y+a.height<h.y&&Math.abs(h.x+h.width/2-width/2)<1);
-   assert(a.width>=236&&height-h.y-h.height===9);
-  }
-  await row();
+  const launch=p.locator('#dock-add'), close=bar.getByRole('button',{name:'Close composer',exact:true});
+  const collapsed=async()=>{await launch.waitFor();await bar.waitFor({state:'hidden'});};
+  const open=async()=>{
+   await collapsed();const h=await home.boundingBox();
+   assert(h&&h.width===50&&Math.abs(h.x+h.width/2-width/2)<1&&height-h.y-h.height===9);
+   await launch.tap();await input.waitFor();const a=await bar.boundingBox();
+   assert(a&&a.width===width-16&&a.y===h.y+4&&a.height===42);
+   assert.equal(await home.isVisible(),false);
+  };
+  await collapsed();await home.locator('.geo-network').waitFor();
   const network=home.locator('.geo-network');
   await p.waitForFunction(()=>Number(document.querySelector('#homebtn .geo-network')?.dataset.networkBeat)>4);
   const beat=await network.getAttribute('data-network-beat');
   await p.waitForFunction(beat=>document.querySelector('#homebtn .geo-network')?.dataset.networkBeat!==beat,beat);
+  await open();
+  const accent=await launch.evaluate(e=>getComputedStyle(e.parentNode,'::after').backgroundColor);
+  assert.equal(accent,await p.evaluate(()=>{const s=document.createElement('span');s.style.color='var(--qf-ring)';document.body.append(s);const c=getComputedStyle(s).color;s.remove();return c;}));
   await p.emulateMedia({reducedMotion:'reduce'});
   await bar.getByRole('button',{name:/Choose where the line goes/}).tap();
   await bar.getByRole('button',{name:'Work',exact:true}).tap();
   await input.fill('New line for Work');await input.press('Enter');
   await p.waitForFunction(async()=>Object.values((await Ultima.tree.load()).nodes).some(n=>n.title==='New line for Work'&&n.tab==='work'));
+  await close.tap();
   for(const [route,title] of [['root-page','Launch project'],['child-page','Launch checklist']]){
    await p.evaluate(id=>Ultima.go('p/'+id),route);
    await p.waitForFunction(title=>document.querySelector('#hbar .ptitle')?.value===title,title);
-   await row();assert.equal(await bar.locator('.abtarget').innerText(),'Work');
+   await open();assert.equal(await bar.locator('.abcontext').innerText(),title);
    await bar.getByRole('button',{name:'Blocks',exact:true}).tap();
    await p.getByRole('option',{name:'Text',exact:true}).waitFor();await p.keyboard.press('Escape');
    await input.tap();await p.evaluate(kb=>{
@@ -54,17 +61,17 @@ try {
    },kb);
    await home.waitFor({state:'hidden'});
    const a=await bar.boundingBox();assert(a&&a.width>=width-25&&a.y+a.height<=height-kb-7&&a.y+a.height>=height-kb-9);
-   await input.fill('Global root from '+route);await input.press('Enter');
-   await p.waitForFunction(async id=>Object.values((await Ultima.tree.load()).nodes).some(n=>n.title==='Global root from '+id&&n.tab==='work'&&!n.parent),route);
+   await input.fill('Child entry from '+route);await input.press('Enter');
+   await p.waitForFunction(async id=>Object.values((await Ultima.tree.load()).nodes).some(n=>n.title==='Child entry from '+id&&n.parent===id),route);
    await input.blur();await p.evaluate(()=>{delete window.visualViewport.height;window.visualViewport.dispatchEvent(new Event('resize'));});
-   await home.waitFor();await row();
+   await close.tap();await collapsed();
   }
   await p.locator('#tabsbtn').tap(); await branch.waitFor();
   assert.deepEqual(await branch.locator('button').allTextContents(),['Not defined','Work']);
   if(process.env.SHOTS&&theme==='night')await p.screenshot({path:process.env.SHOTS+'/composer-actual-tabs.png',animations:'disabled'});
   await p.keyboard.press('Escape'); await branch.waitFor({state:'hidden'});
   await p.locator('#graphbtn').tap(); await p.waitForURL('**/#/graph'); await p.locator('.gtask:enabled').waitFor();
-  await home.tap(); await p.waitForURL(u=>!u.hash); await row();
+  await home.tap(); await p.waitForURL(u=>!u.hash); await collapsed();
   assert.deepEqual(errors,[]);console.log({width,theme,row:true,animation:true,graphTap:true,keyboardGeometry:true,homeTarget:true,crossPageDestination:true});await c.close();
  }
 }finally{await b.close();}

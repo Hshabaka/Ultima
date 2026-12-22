@@ -20,6 +20,7 @@ try {
       });
       await page.goto(base.href);
       const go = page.locator('.addbar .abgo'), o = page.locator('.dock-composer-drafts .outline');
+      if (await page.locator('#dock-add').isVisible()) await page.locator('#dock-add').click();
       await go.waitFor();
       await page.evaluate(async () => {
         await Ultima.data.save('/home-tabs.json', JSON.stringify({v:1,tabs:[{id:'nd',name:'Not defined',icon:'hash',order:0},{id:'work',name:'Work',icon:'list',order:1}]}));
@@ -27,6 +28,7 @@ try {
         for (let i = 0; i < 9; i++) await Ultima.tree.createFromDraft('c01-work-' + i, { title: 'Work row ' + i, order: i, tab: 'work' });
       });
       await page.reload();
+      if (await page.locator('#dock-add').isVisible()) await page.locator('#dock-add').click();
       await go.waitFor();
       const plain0 = await o.locator('.oitem').count();
       const hidden0 = await o.locator('.oitem:visible').count();
@@ -83,6 +85,7 @@ try {
       assert.equal(await all.count(), 10);
       assert.equal((await saved()).length, 1);
       await page.goto(base.href);
+      if (await page.locator('#dock-add').isVisible()) await page.locator('#dock-add').click();
       await go.waitFor();
       assert.equal(await o.locator('.oitem').count(), 0, 'fresh Home reload still does not build saved rows');
       assert.deepEqual(errors, []);

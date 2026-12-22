@@ -563,6 +563,7 @@ try {
   /* Later unrelated success cannot hide uncommitted work; same-record retry preserves order. */
   {
     const ctx = await makeContext(), page = await boot(ctx, '#/h/nd');
+    await page.locator('#dock-add').click();
     await page.locator('.addbar input[aria-label="Add a line to this tab"]:enabled').waitFor();
     await page.evaluate(async () => {
       const U = window.Ultima, outline = U.outline.current;

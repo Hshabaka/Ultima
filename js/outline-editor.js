@@ -3493,10 +3493,11 @@
 
   var addbar = {
     el: null, inp: null, outline: null, binding: null,
-    entryRoute: null, entryDrafts: new Map(),
+    entryRoute: null, entryDrafts: new Map(), open: false,
+    dock: document.getElementById('bbar'), launcher: document.getElementById('dock-add'),
     build: function () {
       var bar = el('div', null, 'addbar');
-      bar.hidden = true;
+      bar.id = 'dock-composer'; bar.hidden = true;
       var blocks = blockButton('abdot', addbar.blocks);
       var inp = lineInput('abin', 'Add a line to the selected tab', addbar.add, function () { addbar.blocks(); });
       var go = el('button', null, 'abgo');
@@ -3511,7 +3512,11 @@
       note.hidden = true; note.setAttribute('role', 'status');
       var drafts = el('div', null, 'dock-composer-drafts');
       drafts.setAttribute('aria-label', 'Block drafts for the selected tab');
-      bar.append(blocks, inp, go, destination, note, document.getElementById('tabs-control'));
+      var close = el('button', '×', 'abclose');
+      close.type = 'button'; close.setAttribute('aria-label', 'Close composer');
+      close.onclick = function () { addbar.close(true); };
+      addbar.launcher.onclick = addbar.show;
+      bar.append(blocks, inp, go, destination, close, note);
       document.body.append(bar, drafts);
       addbar.el = bar; addbar.inp = inp; addbar.go = go; addbar.label = label; addbar.note = note; addbar.drafts = drafts; addbar.destination = destination; addbar.blockButton = blocks;
       addbar.showTarget();
@@ -3521,6 +3526,26 @@
         visualViewport.addEventListener('scroll', addbar.place);
       }
       addEventListener('resize', addbar.place);
+    },
+    show: function () {
+      addbar.sync();
+      if (!addbar.binding || addbar.launcher.parentNode.hidden) return;
+      addbar.open = true;
+      addbar.sync();
+      addbar.releaseComposer = U.layers.push(function () { addbar.close(true); }, {isOpen:function () { return addbar.open; }});
+      if (!addbar.inp.disabled) addbar.inp.focus({preventScroll:true});
+      else addbar.el.querySelector('.abclose').focus({preventScroll:true});
+    },
+    close: function (restore) {
+      if (!addbar.open) return;
+      addbar.open = false;
+      addbar.closePicker(false);
+      var o = activeMenu();
+      if (o && o.menu.anchor === addbar.inp) o.dismissMenu();
+      if (addbar.el.contains(document.activeElement)) document.activeElement.blur();
+      if (addbar.releaseComposer) { addbar.releaseComposer(); addbar.releaseComposer = null; }
+      addbar.sync();
+      if (restore) addbar.launcher.focus({preventScroll:true});
     },
     say: function (text) { addbar.note.textContent = text; addbar.note.hidden = !text; },
     showTarget: function () {
@@ -3602,6 +3627,8 @@
         if (old.ro) old.ro.disconnect();
         addbar.outline = null; addbar.drafts.replaceChildren();
       }
+      addbar.open = false;
+      if (addbar.releaseComposer) { addbar.releaseComposer(); addbar.releaseComposer = null; }
       addbar.binding = null; addbar.target = null; addbar.entryDrafts.clear(); addbar.entryRoute = null;
       if (addbar.inp) { addbar.inp.value = ''; addbar.say(''); addbar.showTarget(); }
     },
@@ -3678,9 +3705,14 @@
       if (!addbar.el) return;
       var kb = tool.kbHeight();
       document.body.classList.toggle('kbopen', kb > 0);
-      var bottom = kb > 0 ? kb / Zf() + 8 : 63;
-      addbar.el.style.bottom = bottom + 'px';
-      addbar.drafts.style.setProperty('--draft-bottom', (bottom + 38) + 'px');
+      if (kb > 0) {
+        var bottom = kb / Zf() + 8;
+        addbar.el.style.bottom = bottom + 'px';
+        addbar.drafts.style.setProperty('--draft-bottom', (bottom + 52) + 'px');
+      } else {
+        addbar.el.style.removeProperty('bottom');
+        addbar.drafts.style.removeProperty('--draft-bottom');
+      }
       placeActiveMenu();
     },
     sync: function () {
@@ -3688,18 +3720,22 @@
       if (addbar.binding && !itemRecoveryCurrent(addbar.binding)) addbar.reset();
       var signedIn = U.session.signedIn() && !U.session.changing;
       if (signedIn && !addbar.binding) addbar.binding = itemRecoveryContext();
-      var show = signedIn && !(tool.on && tool.el && !tool.el.hidden);
+      addbar.launcher.parentNode.hidden = !signedIn;
+      addbar.dock.querySelector('.dock-end-control').hidden = !signedIn;
+      if (addbar.open && !signedIn) { addbar.close(false); return; }
+      var show = signedIn && addbar.open && !(tool.on && tool.el && !tool.el.hidden);
+      addbar.dock.inert = show;
+      addbar.launcher.setAttribute('aria-expanded', String(show));
       addbar.el.hidden = !show;
-      if (!show) addbar.closePicker(false);
-      if (show) { addbar.syncEntry(); addbar.place(); }
+      if (!show && addbar.pick) addbar.closePicker(false);
+      if (signedIn) addbar.syncEntry();
+      addbar.place();
     }
   };
   var syncBar = function () { [30, 300, 900].forEach(function (ms) { setTimeout(addbar.sync, ms); }); };
   addEventListener('hashchange', function () {
     if (addbar.el) {
-      addbar.closePicker(false);
-      var o = activeMenu();
-      if (o && o.menu.anchor === addbar.inp) o.dismissMenu();
+      addbar.close(false);
       addbar.sync();
     }
     syncBar();
