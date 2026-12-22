@@ -32,6 +32,8 @@
     "js/onedrive.js",
     "js/outline-editor.js",
     "js/pathbar.js",
+    "js/pdf-offline.js",
+    "js/pdf-pack.json",
     "js/pwa.js",
     "js/record.js",
     "js/registry.js",

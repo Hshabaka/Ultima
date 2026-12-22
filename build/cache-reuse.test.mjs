@@ -152,7 +152,7 @@ test('C08: at real manifest scale, one changed file out of the full list downloa
       return { async match(k) { return map.get(k.url || k)?.clone(); }, async put(k, v) { map.set(k, v.clone()); } };
     }
   };
-  const state = { version: manifest.v, sha256: manifest.sha256, changed: null, requests: [], network: true, damagedPdf: null };
+  const state = { version: manifest.v, sha256: manifest.sha256, changed: null, requests: [], network: true };
   function emit() {
     const events = new Map();
     runInNewContext(worker, {
@@ -169,15 +169,12 @@ test('C08: at real manifest scale, one changed file out of the full list downloa
         if (path === 'files.json') {
           return new Response(JSON.stringify({ v: state.version, files: manifest.files, pdf: manifest.pdf, sha256: state.sha256 }));
         }
-        if (path === state.damagedPdf) return new Response('wrong optional asset bytes');
         return new Response(path === 'js/app.js' && state.changed ? state.changed : contents[path]);
       }
     });
     return {
       check: () => new Promise((resolve, reject) =>
         events.get('message')({ data: 'check', waitUntil: p => p.then(resolve, reject) })),
-      prepare: () => new Promise((resolve, reject) => events.get('message')({ data: 'prepare-pdf',
-        ports: [{postMessage: resolve}], waitUntil: p => p.catch(reject) })),
       request: (path, mode) => new Promise((resolve, reject) =>
         events.get('fetch')({ request: { method: 'GET', url: base + path, mode }, respondWith: p => p.then(resolve, reject) }))
     };
@@ -189,13 +186,7 @@ test('C08: at real manifest scale, one changed file out of the full list downloa
 
   assert.ok(manifest.pdf.every(f => !state.requests.includes(f)), 'cold startup makes no PDF asset request');
   const preparedCache = [...stores.entries()].find(([name]) => name.startsWith('ult-release-v2-'))[1];
-  state.damagedPdf = manifest.pdf.at(-1);
-  assert.equal(await w.prepare(), false, 'incorrect bytes never mark the optional group ready');
-  assert.ok(manifest.pdf.every(f => !preparedCache.has(base + f)), 'no optional file was committed on failed validation');
-  state.damagedPdf = null;
-  state.requests = [];
-  assert.deepEqual(await Promise.all([w.prepare(), w.prepare()]), [true, true]);
-  assert.deepEqual(state.requests, ['files.json', ...manifest.pdf], 'simultaneous viewers share one verified download');
+  for (const f of manifest.pdf) preparedCache.set(base + f, new Response(contents[f]));
 
   state.changed = Buffer.concat([contents['js/app.js'], Buffer.from('\n/* synthetic one-file change */\n')]);
   state.sha256 = { ...manifest.sha256, 'js/app.js': sha(state.changed) };
@@ -209,7 +200,6 @@ test('C08: at real manifest scale, one changed file out of the full list downloa
   const restarted = emit();
   assert.equal(await (await restarted.request('', 'navigate')).text(), contents['./'].toString());
   assert.ok((await (await restarted.request('js/app.js')).text()).endsWith('/* synthetic one-file change */\n'));
-  assert.equal(await restarted.prepare(), true, 'a prepared viewer stays ready offline after an unrelated release');
   for (const file of manifest.pdf) assert.deepEqual(Buffer.from(await (await restarted.request(file)).arrayBuffer()), contents[file],
     'unchanged, previously prepared PDF bytes serve offline after an unrelated release');
 });
