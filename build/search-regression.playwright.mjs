@@ -66,7 +66,7 @@ try {
     });
     const search = p.getByRole('textbox', { name: title, exact: true }), results = p.locator('.srow');
     const choose = async name => {
-      const button = p.locator('#bbar').getByRole('button', {name, exact:true});
+      const button = p.locator(name === 'Tabs' ? '.addbar' : '#bbar').getByRole('button', {name, exact:true});
       if (mobile) await button.tap(); else await button.click();
     };
     const go = async () => { await choose('Search'); await p.locator('.srch').waitFor(); };
@@ -172,7 +172,7 @@ try {
     await p.waitForTimeout(1000); // covers the composer’s scheduled synchronization
     assert.equal(await p.evaluate(() => Ultima.outline.current.host.isConnected), true);
     assert(await p.locator('.addbar').isVisible());
-    const blocks = p.locator('#view').getByRole('button', {name:'Blocks', exact:true});
+    const blocks = p.locator('.addbar').getByRole('button', {name:'Blocks', exact:true});
     await blocks.focus(); await p.keyboard.press('Enter');
     const listbox = p.getByRole('listbox', {name:'Blocks', exact:true});
     await listbox.waitFor();
