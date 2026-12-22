@@ -6,7 +6,7 @@
   --fg:#192621; --ico:#21362d; --f2:#32463c; --f3:#516359; --muted:#516359;
   --line:#dce3da; --hov:#eaf0e8; --act:#e1eae2; --teal:#086251; --focus:#086251;
   --err:#a3313a; --shadow:#14282220; --chsh:none; --qf-active:#cce9df; --qf-active-ink:#086251;
-  --qf-ring:#207d6c; --qf-page:780px; --hh:52px;
+  --qf-ring:#207d6c; --qf-page:780px; --hh:36px;
 }
 :root[data-theme=dark],:root[data-theme=oled] {
   --paper:#171f1a; --chipbg:#1c2721; --fbox:#1c2721; --fbox2:#233027;
@@ -18,19 +18,22 @@
 :root[data-theme=oled] { --paper:#050706; --chipbg:#111510; --fbox:#111510; }
 :root { --ring:var(--qf-ring); }
 body { font-family:system-ui,-apple-system,"Segoe UI",sans-serif; }
-#hbar {padding-inline:max(14px,calc((100vw - 1160px)/2));gap:14px;background:var(--paper);border-bottom:1px solid var(--line);}
+#hbar {padding-inline:max(9px,calc((100vw - 1160px)/2));gap:7px;background:var(--paper);border-bottom:1px solid var(--line);}
 #hbar #pathbox:not(:has(.psearch)) {background:transparent;border:0;box-shadow:none;padding-inline:0;}
+#hbar #hright {gap:5px;}
+#hbar #hright .rbtn {width:34px;height:36px;}
+#hbar #bellbtn svg {width:19px;height:19px;}
 #hbar #bellbtn {background:none;border-color:transparent;}
 #hbar #bellbtn:hover {background:var(--hov);}
 /* The Account glyph is smaller than its full button target. App artwork is external chrome only. */
-#hbar #signin {--account-face-size:29px;--account-frame:var(--red);background:transparent;border-color:transparent;box-shadow:none;}
+#hbar #signin {--account-face-size:25px;--account-frame:var(--red);background:transparent;border-color:transparent;box-shadow:none;}
 #hbar #signin.on {--account-frame:var(--ring);}
 #hbar #signin:is(.sync,.od-timed) {--account-frame:transparent;}
 #hbar #signin .account-face {
  position:absolute;inset-block-start:50%;left:50%;width:var(--account-face-size);height:var(--account-face-size);transform:translate(-50%,-50%);
  pointer-events:none;display:grid;place-items:center;border-radius:50%;border:1px solid var(--account-frame);background:var(--paper);
 }
-#hbar #signin .ultima-account-mark {width:17px;height:17px;color:var(--qf-ring);}
+#hbar #signin .ultima-account-mark {width:15px;height:15px;color:var(--qf-ring);}
 :root[data-theme=night] #hbar #signin .ultima-account-mark {color:var(--night-violet);}
 #hbar #hright #signin :is(#spin,#od-clock-ring) {
  inset:auto;top:50%;left:50%;width:calc(var(--account-face-size) + 3px);height:calc(var(--account-face-size) + 3px);transform:translate(-50%,-50%);
@@ -205,34 +208,61 @@ body:not(.kbopen)::before {display:none;}
   --line:#303b36; --hov:#202823; --act:#2c3732; --teal:#377969; --focus:#addfce;
   --qf-active:#203d34; --qf-active-ink:#b0ddd0; --qf-ring:#79bca9;
 }
-/* Shared centered dock: Home has its own column, independent of shortcut order. */
-#bbar[hidden],body.kbopen #bbar {display:none;}
-body {--dock-text-size:clamp(11px,3.15vw,14px);--tabs-width:clamp(33.75px,9.67vw,43px);--tabs-gap:6px;}
-body #bbar {--dock-edge:8px;--dock-gap:6px;--nav-home-height:50px;display:grid;left:50%;right:auto;
-  bottom:var(--compact-dock-bottom,calc(9px + env(safe-area-inset-bottom)));transform:translateX(-50%);width:min(100% - 2 * var(--dock-edge),450px);
-  grid-template-columns:minmax(0,1fr) var(--nav-home-height) minmax(0,1fr);align-items:center;gap:var(--dock-gap);}
-body:has(#signin.on) #bbar #homebtn,body #bbar #homebtn {grid-column:2;width:var(--nav-home-height);height:var(--nav-home-height);order:unset;}
+/* Home has its own column, independent of shortcut order. The first and last
+   columns are equal so adding the composer and Tabs cannot move Home. */
+body {
+  --dock-text-size:clamp(10px,3.15vw,14px);
+  --dock-side:max(8px,env(safe-area-inset-left),env(safe-area-inset-right));
+  --dock-width:min(calc(100% - 2 * var(--dock-side)),510px);
+  --compact-dock-bottom:calc(9px + env(safe-area-inset-bottom));
+  --compact-dock-lift:0px;
+}
+@media (min-width:900px) {body {--compact-dock-bottom:calc(10px + env(safe-area-inset-bottom));}}
+body #bbar {--nav-home-height:50px;display:grid;left:50%;right:auto;direction:ltr;
+  bottom:var(--compact-dock-bottom);transform:translateX(-50%);width:var(--dock-width);
+  container-type:inline-size;
+  grid-template-columns:clamp(18px,calc(14% - 8px),34px) minmax(0,1fr) var(--nav-home-height) minmax(0,1fr) clamp(18px,calc(14% - 8px),34px);
+  align-items:center;gap:2px;}
+body #bbar[hidden],body.kbopen #bbar {display:none;}
+#bbar[inert] {visibility:hidden;}
+#bbar .dock-start {grid-column:2;}
+#bbar .dock-end {grid-column:4;}
+body:has(#signin.on) #bbar #homebtn,body #bbar #homebtn {grid-column:3;width:var(--nav-home-height);height:var(--nav-home-height);order:unset;}
 .dock-start,.dock-end {display:flex;min-width:0;align-items:center;justify-content:space-around;}
-.dock-label {min-width:0;flex:1 1 auto;min-height:44px;padding:1px 2px;border:0;border-radius:7px;
+.dock-label {min-width:0;flex:1 1 auto;min-height:44px;padding:0;border:0;border-radius:7px;
   background:none;color:var(--muted);font:inherit;font-size:var(--dock-text-size);cursor:pointer;}
 .dock-label:is(:hover,:focus-visible,.cur) {color:var(--fg);}
 .dock-label.cur {font-weight:700;}
-.dock-label:focus-visible,.dock-tab:focus-visible,#tabsbtn:focus-visible {outline:2px solid var(--focus);outline-offset:-2px;}
-body:has(#signin.on) {--compact-dock-bottom:calc(9px + env(safe-area-inset-bottom));--compact-dock-lift:0px;--dock-composer-clear:43px;}
-body:not(.kbopen):has(#signin.on) .addbar:not([hidden]) {
-  --composer-left:max(3px,env(safe-area-inset-left));
-  --composer-right:calc(max(8px,env(safe-area-inset-right)) + var(--tabs-width) + var(--tabs-gap));
-  left:var(--composer-left);right:var(--composer-right);margin-inline:auto;
-  top:auto;bottom:calc(var(--compact-dock-bottom) + 50px + 4px)!important;transform:none;
-  /* At ordinary widths the composer keeps its original footprint. At high zoom
-     the available space is the hard limit, rather than clipping the button. */
-  width:min(84%,420px,calc(100% - var(--composer-left) - var(--composer-right)));height:32px;border-radius:10px;}
-body:not(.kbopen):has(#signin.on) .addbar:not([hidden]) :is(.abdot,.abgo) {height:28px;min-height:0;}
-body:not(.kbopen):has(#signin.on) .addbar:not([hidden]) .abdot {width:28px;}
-body:not(.kbopen):has(#signin.on) .addbar:not([hidden]) .abin {font-size:clamp(13px,3.8vw,16px);}
-body:not(.kbopen):has(#signin.on) #view {--nav-home-height:50px;padding-bottom:var(--view-bottom);}
-body:not(.kbopen):has(#signin.on) #view:has(>.gwrap) {padding-bottom:calc(103px + env(safe-area-inset-bottom));}
-.dock-composer-drafts {position:fixed;bottom:calc(var(--draft-bottom,101px) + env(safe-area-inset-bottom));
+:is(.dock-label,.dock-tab,#dock-add,#tabsbtn,.abclose):focus-visible {outline:2px solid var(--focus);outline-offset:-2px;}
+.dock-start-control {position:relative;grid-column:1;}
+.dock-start-control::after {content:"";position:absolute;right:-2px;top:50%;translate:0 -50%;width:1px;height:16px;
+  border-radius:1px;background:var(--qf-ring);pointer-events:none;}
+#dock-add,#tabsbtn {display:grid;place-items:center;width:100%;min-height:44px;padding:0;border:0;border-radius:8px;
+  background:none;color:var(--muted);font:inherit;line-height:1;cursor:pointer;}
+#dock-add span {display:grid;place-items:center;width:20px;height:20px;border-radius:50%;font-size:14px;font-weight:650;
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--qf-ring) 48%,var(--bg));}
+#tabsbtn {font-size:clamp(11px,3.15vw,14px);font-weight:400;}
+#tabsbtn:is(:hover,[aria-expanded=true]) {color:var(--fg);}
+.dock-end-control {position:relative;grid-column:5;}
+@container (max-width:244px) {
+  .dock-label,#tabsbtn {font-size:clamp(8px,4.1cqw,10px);}
+}
+#dock-composer {left:auto;right:max(var(--dock-side),calc((100% - 510px)/2));margin:0;width:var(--dock-width);max-width:none;
+  bottom:calc(var(--compact-dock-bottom) + 4px);height:42px;padding:0 4px 0 7px;gap:5px;border-radius:11px;direction:ltr;}
+body.kbopen #dock-composer {height:46px;}
+#dock-composer .abin {font-size:16px;}
+#dock-composer :is(.abdot,.abgo) {min-height:40px;}
+#dock-composer .abdot {width:30px;background:transparent;box-shadow:none;}
+#dock-composer .abdot i {background:var(--muted);box-shadow:none;width:11px;}
+#dock-composer .abclose {display:grid;place-items:center;flex:none;align-self:stretch;width:38px;margin-inline-start:1px;
+  padding:0;border:0;background:transparent;color:var(--fg);font:inherit;font-size:21px;cursor:pointer;}
+#dock-composer .abclose::before {content:"";position:absolute;height:22px;border-inline-start:1px solid var(--line);align-self:center;justify-self:start;}
+@keyframes dock-composer-reveal {from {clip-path:inset(-18px -18px -18px 100%);} to {clip-path:inset(-18px);}}
+@media (prefers-reduced-motion:no-preference) {
+  #dock-composer:not([hidden]) {animation:dock-composer-reveal 180ms ease-out;}
+}
+body:not(.kbopen):has(#signin.on) #view {--nav-home-height:50px;--view-bottom:calc(22px + env(safe-area-inset-bottom) + 50px);padding-bottom:var(--view-bottom);}
+.dock-composer-drafts {position:fixed;bottom:var(--draft-bottom,calc(var(--compact-dock-bottom) + 50px + 5px));
   left:50%;width:min(100% - 20px,420px);transform:translateX(-50%);max-height:32dvh;overflow:auto;overscroll-behavior:contain;
   z-index:34;background:var(--paper);border-radius:10px;box-shadow:0 4px 15px var(--shadow);}
 .dock-composer-drafts:not(:has(.home-block-line)) {display:none;}
@@ -251,21 +281,8 @@ body:not(.kbopen):has(#signin.on) #view:has(>.gwrap) {padding-bottom:calc(103px 
 .geo-network-edge {stroke:currentColor;stroke-linecap:round;}
 .geo-network-node {fill:currentColor;stroke:var(--paper);stroke-width:.48;}
 .geo-home-hot .geo-network-node {stroke:var(--qf-ring);stroke-width:.95;}
-/* The Tabs control floats beside the composer, outside its input width. */
-#tabs-control {position:absolute;top:0;bottom:0;left:calc(100% + var(--tabs-gap));width:var(--tabs-width);}
-#tabs-control[hidden],body.kbopen #tabs-control,.dock-tabs[hidden] {display:none;}
-#tabsbtn {display:block;width:100%;height:100%;padding:0;border:0;border-radius:8px;background:none;
-  color:var(--qf-ring);cursor:pointer;}
-#tabsbtn:is(:hover,[aria-expanded=true],[aria-current=page]) {color:var(--focus);}
-#tabsbtn svg {display:block;width:100%;height:100%;}
-.tabs-frame {fill:none;stroke:currentColor;stroke-opacity:.78;}
-.tabs-edge {stroke:currentColor;stroke-opacity:.67;stroke-linecap:round;}
-.tabs-node {fill:currentColor;}
-.tabs-hub {fill:currentColor;stroke:var(--bg);stroke-width:.8;filter:drop-shadow(0 0 1.15px currentColor);}
-.addbar:has(.dock-tabs:not([hidden])) {z-index:36;}
-#tabs-control:has(.dock-tabs:not([hidden]))::before {content:"";position:absolute;right:8.5px;bottom:100%;height:8px;
-  border-right:1px solid var(--qf-ring);pointer-events:none;}
-.dock-tabs {position:absolute;right:-8px;bottom:calc(100% + 8px);width:min(236px,calc(100vw - 16px));max-height:min(48dvh,320px);
+.dock-tabs[hidden] {display:none;}
+.dock-tabs {position:absolute;right:0;bottom:100%;width:min(236px,100cqw);max-height:min(48dvh,320px);
   overflow:auto;overscroll-behavior:contain;background:var(--bg);border-radius:8px;padding:0 4px;box-sizing:border-box;}
 .dock-tab {display:flex;direction:ltr;align-items:center;gap:10px;position:relative;width:100%;min-height:44px;flex-direction:row-reverse;text-align:right;
   padding:6px 8px;border:0;background:none;color:var(--muted);font:inherit;cursor:pointer;}
@@ -289,6 +306,9 @@ body:not(.kbopen):has(#signin.on) #view:has(>.gwrap) {padding-bottom:calc(103px 
   }
 }
 @media (min-width:900px) and (pointer:fine) {
+  body {--hh:47px;}
+  #hbar #hright .rbtn {height:42px;width:42px;}
+  #hbar #signin {--account-face-size:28px;}
   #hbar {
     --desktop-header-bg:linear-gradient(to bottom,var(--bg) 75%,transparent);
     max-width:var(--desktop-rail);margin-inline:auto;padding-inline:var(--desktop-inset);gap:12px;
@@ -557,12 +577,9 @@ body.item-open #pathbox > .pseg:not(.ptitle) {flex:none;max-width:none;}
 
 /* Fixed Home has a genuine non-scrollable hit area. Leave the surrounding background open. */
 body:not(.kbopen):has(#signin.on) #view:not(:has(>.gwrap)) {
- --view-dock-clear:calc(var(--compact-dock-bottom) + var(--nav-home-height) + 4px + var(--view-composer-clear,0px));
+ --view-dock-clear:calc(var(--compact-dock-bottom) + var(--nav-home-height) + 4px);
  height:calc(100% - var(--view-dock-clear));
  padding-bottom:max(0px,calc(var(--view-bottom) + var(--compact-dock-lift) - env(safe-area-inset-bottom) - var(--view-dock-clear)));
-}
-body:not(.kbopen):has(#signin.on):has(.addbar:not([hidden])) #view:not(:has(>.gwrap)) {
- --view-composer-clear:var(--dock-composer-clear,43px);
 }
 
 } /* workspace */
