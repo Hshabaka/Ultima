@@ -225,8 +225,8 @@
     });
     /* The tasks filter is a chip like its siblings: it opens a small list for which tasks the
        map shows, and lights up like any non-default filter. The choice is kept on this device. */
-    var mode = taskMode();
-    var tb = U.fields.filterChip({ extraClass: 'gchip gtask', label: 'Tasks in the graph', text: 'Tasks', disabled: true, popup: 'menu' });
+    var mode = taskMode(), chipText = mode === 'all' ? 'All' : mode === 'none' ? 'Hide' : 'Pending';
+    var tb = U.fields.filterChip({ extraClass: 'gchip gtask', label: 'Tasks in the graph', text: chipText, disabled: true, popup: 'menu' });
     /* The drop list is the shared pick list (plain rows, the current choice dotted), like the
        Search and Tasks filter lists. */
     var menu = el('div', null, 'abpick gtmenu'); menu.hidden = true; menu.setAttribute('role', 'menu');
