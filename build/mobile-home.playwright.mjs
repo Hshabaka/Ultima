@@ -41,11 +41,11 @@ async function checkDockStartup(script) {
       assert.equal(await dock.isVisible(), true, 'Basic routing works without the optional network');
       assert.equal(await dock.locator('.geo-network').count(), 0);
       assert.equal(await dock.locator('.home-fallback').isVisible(), true);
-      assert.deepEqual(await dock.locator('button:visible').evaluateAll(buttons => buttons.map(b => b.id)), ['tabsbtn','tagsbtn','homebtn','searchbtn','tasksbtn','graphbtn']);
+      assert.deepEqual(await dock.locator('button:visible').evaluateAll(buttons => buttons.map(b => b.id)), ['tagsbtn','searchbtn','homebtn','tasksbtn','graphbtn']);
     }
     resume();
     await dock.locator('#homebtn .geo-network').waitFor();
-    assert.deepEqual(await dock.locator('button:visible').evaluateAll(buttons => buttons.map(b => b.id)), ['tabsbtn','tagsbtn','homebtn','searchbtn','tasksbtn','graphbtn']);
+    assert.deepEqual(await dock.locator('button:visible').evaluateAll(buttons => buttons.map(b => b.id)), ['tagsbtn','searchbtn','homebtn','tasksbtn','graphbtn']);
     assert.deepEqual(errors, []);
   } finally {
     resume();
@@ -90,7 +90,7 @@ async function checkHomeBar() {
     await page.evaluate(() => { localStorage.removeItem('gateTabs'); window.__releaseTabs(); });
     await dock.locator('#homebtn .geo-network[data-corners="7"]').waitFor();
     assert.equal(await dock.isVisible(), true);
-    assert.deepEqual(await dock.locator('button:visible').evaluateAll(buttons => buttons.map(b => b.id)), ['tabsbtn','tagsbtn','homebtn','searchbtn','tasksbtn','graphbtn']);
+    assert.deepEqual(await dock.locator('button:visible').evaluateAll(buttons => buttons.map(b => b.id)), ['tagsbtn','searchbtn','homebtn','tasksbtn','graphbtn']);
 
     // A sync wave plus OneDrive warnings: no tab read, no redraw.
     await page.evaluate(() => {
@@ -160,7 +160,7 @@ async function checkHomeBar() {
     await page2.goto(base.href);
     await page2.locator('#bbar').waitFor({ state:'visible' });
     assert.deepEqual(await page2.locator('#bbar button:visible').evaluateAll(buttons => buttons.map(b => b.id)),
-      ['tabsbtn','tagsbtn','homebtn','searchbtn','tasksbtn','graphbtn']);
+      ['tagsbtn','searchbtn','homebtn','tasksbtn','graphbtn']);
     for (const [id, hash] of [['tagsbtn', '#/tags'], ['graphbtn', '#/graph'], ['searchbtn', '#/search'], ['homebtn', '']]) {
       await page2.locator('#' + id).tap();
       await page2.waitForFunction(h => location.hash === h, hash);
@@ -290,7 +290,7 @@ for (const touch of [true, false]) {
   assert.equal(await p.evaluate(async () => JSON.parse(await Ultima.data.read('/nodes/move-child.json')).parent),'move-line');
 
   /* Open Reference through the real Add a line slash menu, then choose a page. */
-  await p.locator('.inline-add-input').fill('/');
+  await p.locator('.addbar .abin').fill('/');
   await hit(p.getByRole('option',{name:'Reference',exact:true}));
   await assertTabs();
   assert.equal(await modal.locator('.pickroot').count(),0);

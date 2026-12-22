@@ -18,12 +18,12 @@ try{
  async function until(fn){for(let i=0;i<108;i++){if(await fn())return;await new Promise(r=>setTimeout(r,75));}throw new Error('Expected store state did not arrive.');}
  const label=z.getByRole('textbox',{name:'Tab name'}).first();await label.waitFor();assert.equal(await label.evaluate(e=>getComputedStyle(e).direction),'rtl');
  if(mode==='order'||mode==='independent-order'){
-  const prior=['tabs','search','tags','tasks','graph'];
+  const prior=['search','tags','tasks','graph'];
   await a.getByRole('button',{name:'Move Search up',exact:true}).click();
   await until(async()=>JSON.stringify((await read()).dockOrder)===JSON.stringify(prior));
   assert.deepEqual((await read()).tabs.map(t=>t.id),['tab-0','tab-1','tab-2']);
   if(mode==='order'){
-   await z.getByRole('button',{name:'Move Tabs down',exact:true}).click();
+   await z.getByRole('button',{name:'Move Search down',exact:true}).click();
    await z.getByText('The shortcuts changed in another tab.',{exact:false}).waitFor();
    assert.deepEqual((await read()).dockOrder,prior);
    assert.deepEqual(await z.locator('.shortcut-order .sttabrow').evaluateAll(els=>els.map(e=>e.dataset.route)),prior);

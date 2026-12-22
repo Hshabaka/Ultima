@@ -38,7 +38,27 @@ try {
   await center();
   await p.locator('#homebtn .geo-network').evaluate(e=>e.ownerDocument.defaultView.focus());
   await p.waitForFunction(()=>Number(document.querySelector('#homebtn .geo-network')?.dataset.networkBeat)>1);
+  const glyph = tabs.locator('svg');
+  const dots = () => glyph.locator('circle').evaluateAll(xs=>xs.map(x=>[x.getAttribute('cx'),x.getAttribute('cy')]));
+  const firstDots = await dots();
+  await p.waitForFunction(first=>[...document.querySelectorAll('#tabsbtn .tabs-node')].every((x,i)=>
+    x.getAttribute('cx')!==first[i][0] || x.getAttribute('cy')!==first[i][1]),firstDots);
+  const movingDots=await dots(); assert.deepEqual(movingDots.at(-1),firstDots.at(-1));
+  assert.notDeepEqual(movingDots[0].map((v,i)=>v-firstDots[0][i]),movingDots[1].map((v,i)=>v-firstDots[1][i]));
   await p.emulateMedia({reducedMotion:'reduce'});
+  await p.waitForTimeout(50);
+  const stillDots=await dots(); await p.waitForTimeout(140); assert.deepEqual(await dots(),stillDots);
+  const size=await p.evaluate(()=>{
+    const measure=s=>document.querySelector(s).getBoundingClientRect(), g=document.createRange();g.selectNodeContents(document.querySelector('#graphbtn'));
+    const bar=measure('.addbar'), icon=measure('#tabsbtn');
+    return {barWidth:bar.width,barHeight:bar.height,barRight:bar.right,iconLeft:icon.left,iconRight:icon.right,iconHeight:icon.height,iconWidth:icon.width,graphWidth:g.getBoundingClientRect().width};
+  });
+  assert(Math.abs(size.barWidth - Math.min(width*.84,420)) < .03,JSON.stringify(size));
+  assert.equal(size.barHeight,32); assert.equal(size.iconHeight,size.barHeight);
+  assert(Math.abs(size.iconWidth-size.graphWidth)<1 && size.iconLeft>size.barRight && size.iconRight<width,JSON.stringify(size));
+  assert.deepEqual(await dock.locator('.dock-start .dock-label').allTextContents(),['Tags','Search']);
+  assert.deepEqual(await dock.locator('.dock-end .dock-label').allTextContents(),['Tasks','Graph']);
+  if(process.env.SHOTS) await p.screenshot({path:process.env.SHOTS+`/dock-home-${width}.png`,animations:'disabled'});
   await input.fill('No implicit destination');await input.press('Enter');
   const destination=p.getByRole('group',{name:'Choose where the line goes'});
   await destination.waitFor();await destination.getByRole('button',{name:'Work',exact:true}).click();
@@ -51,11 +71,26 @@ try {
   assert.deepEqual(await branch.locator('button').allTextContents(),['Not defined','Work','شخصي']);
   assert.equal(await branch.locator('.dock-tab-dot').count(),3);
   if(!touch){assert.equal(await p.locator(':focus').innerText(),'Not defined');await p.keyboard.press('ArrowDown');assert.equal(await p.locator(':focus').innerText(),'Work');}
-  if(process.env.SHOTS&&width>320)await p.screenshot({path:process.env.SHOTS+`/center-dock-${width}.png`,animations:'disabled'});
+  if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+`/center-dock-${width}.png`,animations:'disabled'});
   await p.keyboard.press('Escape');await branch.waitFor({state:'hidden'});
   assert.equal(await tabs.getAttribute('aria-expanded'),'false');
   await tabs.click();await branch.getByRole('button',{name:'Work',exact:true}).click();await p.waitForURL('**/#/h/work');
   await p.locator('#view .ltxt').first().waitFor();await center();
+  assert.equal(await p.locator('#view input[placeholder="Add a line"]').count(),0);
+  await p.locator('.abcontext').getByText('Work',{exact:true}).waitFor();
+  assert.equal(await p.locator('.abgo').isVisible(),false);
+  await input.fill('Saved in the current tab');await input.press('Enter');
+  await expectStore(async()=>JSON.stringify(await got('Saved in the current tab'))==='[["work",null]]');
+  await input.fill('Work-only draft');
+  await tabs.click();await branch.getByRole('button',{name:'شخصي',exact:true}).click();
+  await p.locator('.abcontext').getByText('شخصي',{exact:true}).waitFor();
+  assert.equal(await input.inputValue(),'');
+  await input.fill('Saved to the Arabic tab');await input.press('Enter');
+  await expectStore(async()=>JSON.stringify(await got('Saved to the Arabic tab'))==='[["personal",null]]');
+  await tabs.click();await branch.getByRole('button',{name:'Work',exact:true}).click();
+  await p.locator('.abcontext').getByText('Work',{exact:true}).waitFor();
+  assert.equal(await input.inputValue(),'Work-only draft');
+  await input.fill('');
   await p.getByRole('button',{name:'Graph',exact:true}).click();await p.waitForURL('**/#/graph');await center();
   await p.getByRole('button',{name:'Search',exact:true}).click();await p.waitForURL('**/#/search');await center();
   await input.fill('Saved from Search');await input.press('Enter');
@@ -63,6 +98,7 @@ try {
   assert.deepEqual(await got('Saved from Search'),[['work',null]]);
   await p.evaluate(()=>Ultima.go('p/dock-item'));
   const child=p.getByRole('textbox',{name:'Add a child line to this item'});
+  assert.equal(await p.locator('#view input[placeholder="Add a line"]').count(),0);
   await child.fill('Child from the item control');await child.press('Enter');
   await expectStore(async()=>(await got('Child from the item control')).some(([,parent])=>parent==='dock-item'));
   await home.click();await p.waitForURL(u=>!u.hash);await center();
@@ -88,7 +124,7 @@ try {
   await p.waitForFunction(async()=>JSON.parse(await Ultima.data.read('/home-tabs.json')).tabs[0].id==='work');
   assert.equal((await settings()).dockOrder,undefined);
   await p.getByRole('button',{name:'Move Search up',exact:true}).click();
-  await p.waitForFunction(async()=>JSON.parse(await Ultima.data.read('/home-tabs.json')).dockOrder?.[1]==='search');
+  await p.waitForFunction(async()=>JSON.parse(await Ultima.data.read('/home-tabs.json')).dockOrder?.[0]==='search');
   assert.deepEqual((await settings()).tabs.map(t=>t.id),['work','nd','personal']);
   assert.equal((await settings()).unknown,'keep');
   assert.equal(await legacyRoot(),rootBefore);
@@ -111,7 +147,7 @@ try {
    document.documentElement.dir='ltr'; document.documentElement.style.zoom='';
    await Ultima.home.editTabs((rows,data)=>{
     rows.push(...Array.from({length:12},(_,i)=>({id:'extra'+i,name:'Extra tab '+(i+1),icon:'list',tint:'gray'})));
-    data.dockOrder=['tags','search','tasks','graph','tabs'];
+    data.dockOrder=['tags','search','tasks','graph','tabs']; // retained legacy preference must not restore the old label
    });
    await Ultima.home.load();
   });
