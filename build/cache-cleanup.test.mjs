@@ -4,32 +4,11 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { createHash, webcrypto } from 'node:crypto';
 
-/* C09: deterministic cleanup after a successful install. Keep the new
-   current release plus exactly one immediate rollback target (the
-   previous release, or — during migration, before any v2 pointer
-   exists — the one complete legacy cache current() would serve).
-   Delete superseded releases, orphan staging caches and excess legacy
-   caches, so repeated publishes cannot accumulate caches. Unrelated
-   caches (e.g. dismiss-v1) are never touched, a staging cache newer
-   than this install (possibly still being populated by another
-   worker) survives this round and is removed by a later publish if
-   orphaned, and a failed update cleans up nothing.
-   C09 rework (multi-worker): a still-loading install claims its
-   staging cache with a heartbeat, so another worker's cleanup never
-   deletes it however old it is; only a stopped heartbeat is orphaned.
-   Pointer commit + cleanup are coordinated across workers (Web Locks
-   where available, plus a pointer re-check inside), so an older
-   install finishing late cannot replace a confirmed current pointer.
-   C09 rework #2 (upgrade): the live pre-claim worker holds no claim
-   and writes the pointer unconditionally, so a staging cache this
-   worker cannot classify (never a known committed release, no live
-   or stale claim) may be that old worker still loading. Such caches
-   are preserved for a 24h grace from first sight (ledger in the
-   pointer cache) and only then deleted if still unclassified; known
-   superseded releases and stopped-heartbeat staging still go at
-   once. The real-browser versions of these scenarios are
-   build/cache-cleanup.playwright.mjs. Synthetic contents only; no
-   user data or accounts. */
+/* C09 with Web Locks: only positive, scoped commit receipts authorize
+   retiring older releases. Legacy, unclassified and claimed staging
+   caches stay untouched, even when their timestamps look old. A new
+   complete release keeps its immediate predecessor and the newest
+   hash-verified viable rollback if that predecessor was damaged. */
 
 const base = 'https://local.invalid/Ultima/';
 const worker = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
@@ -165,16 +144,14 @@ test('C09: repeated publishes keep only current + immediate rollback, no accumul
   const h = harness(), w = h.emit();
   h.seed('dismiss-v1', { '__dismiss/x': '1' });
   h.seed('some-other-cache', { './': 'not ours' });
-  /* Orphan staging + a superseded release from before this worker. */
-  h.seed('ult-release-v2-9999999999-' + (h.now - 5000) + '-orphan', { './': 'partial' });
-  h.seed('ult-release-v2-8888888888-' + (h.now - 9000) + '-superseded', contentsFor('8888888888'));
+  /* Older cache names have no proof of past commitment. */
+  h.seed('ult-release-v2-9999999999-' + (h.now - 3 * 86400000) + '-11111111-1111-4111-8111-111111111111', { './': 'partial' });
+  h.seed('ult-release-v2-8888888888-' + (h.now - 5 * 86400000) + '-22222222-2222-4222-8222-222222222222', contentsFor('8888888888'));
 
-  /* The seeded orphan/superseded caches are unclassified (never known
-     committed, no claim): either could be a pre-claim worker still
-     loading, so both get the 24h first-sight grace. Every release
-     this worker itself committed and later superseded is known and
-     is deleted at once, so publishes do not accumulate. */
   const unclassified = h.releases();
+  h.seed('ult-release-pointer-v2', { '__cleanup-ledger__': JSON.stringify({
+    known: [], seen: Object.fromEntries(unclassified.map(k => [k, h.now - 4 * 86400000]))
+  }) });
   const versions = ['1111111111', '2222222222', '3333333333', '4444444444', '5555555555', '6666666666'];
   let previous = null;
   for (const v of versions) {
@@ -182,21 +159,20 @@ test('C09: repeated publishes keep only current + immediate rollback, no accumul
     assert.ok(current.startsWith('ult-release-v2-' + v + '-'), 'pointer at ' + v);
     const expected = [...unclassified, ...(previous ? [previous] : []), current].sort();
     assert.deepEqual(h.releases(), expected,
-      `after publishing ${v}: current + rollback + graced unclassified only`);
+      `after publishing ${v}: current + rollback + the fixed set of unknown caches`);
     assert.deepEqual(h.legacy(), []);
     previous = current;
   }
 
   /* Same-version re-check must not delete the rollback target. */
   await w.check();
-  assert.equal(h.releases().length, 4, 'rollback + graced unclassified survive a same-version re-check');
+  assert.equal(h.releases().length, 4, 'rollback and unknown caches survive a same-version re-check');
 
-  /* Once the grace expires, the next publish deletes the still
-     unclassified caches; back to exactly current + rollback. */
-  h.now += 24 * 3600000;
+  /* Elapsed time and the old ledger's first-sight entries are not receipts. */
+  h.now += 48 * 3600000;
   const current = await h.publish(w, '7777777777');
-  assert.deepEqual(h.releases(), [previous, current].sort(),
-    'unclassified caches deleted after the 24h grace');
+  assert.deepEqual(h.releases(), [...unclassified, previous, current].sort(),
+    'all and only positively known superseded releases were retired');
   previous = current;
 
   /* Unrelated caches are never cleanup targets. */
@@ -213,7 +189,7 @@ test('C09: repeated publishes keep only current + immediate rollback, no accumul
   assert.equal(await h.stores.get(rollback).get(base + 'js/app.js').clone().text(), '6666666666:js/app.js');
 });
 
-test('C09: staging newer than this install survives, then the unclassified grace, then removal', async () => {
+test('C09: staging never changes ownership due to timestamp or elapsed time', async () => {
   const h = harness(), w = h.emit();
   await h.publish(w, '1111111111');
   const inflight = 'ult-release-v2-7777777777-' + (h.now + 90000) + '-inflight';
@@ -224,39 +200,41 @@ test('C09: staging newer than this install survives, then the unclassified grace
     'newer staging (possibly another worker still populating) is not deleted mid-flight');
   assert.equal(h.releases().length, 3, 'current + rollback + in-flight staging only');
 
-  /* Once time passes it, it is unclassified (no claim): the 24h
-     first-sight grace starts at this publish, so it still survives. */
+  /* Time passing does not prove whether an unclaimed install stopped. */
   await h.publish(w, '3333333333');
-  assert.ok(h.stores.has(inflight), 'unclassified staging preserved through its grace');
-  assert.equal(h.releases().length, 3, 'current + rollback + graced staging only');
+  assert.ok(h.stores.has(inflight), 'unclassified staging preserved');
+  assert.equal(h.releases().length, 3, 'current + rollback + unclassified staging only');
 
   h.now += 24 * 3600000;
   await h.publish(w, '4444444444');
-  assert.equal(h.stores.has(inflight), false, 'orphaned staging removed after the grace');
-  assert.equal(h.releases().length, 2, 'back to current + rollback');
+  assert.ok(h.stores.has(inflight), 'elapsed time does not establish ownership');
+  assert.equal(h.releases().length, 3, 'current + rollback + unclassified staging');
 });
 
-test('C09: migration keeps one complete legacy rollback, excess legacy deleted, then legacy fully retired', async () => {
+test('C09: migration keeps the working legacy fallback and does not classify any legacy cache by name', async () => {
   const h = harness(), w = h.emit();
   const complete = { './': 'old shell', 'index.html': 'old shell', 'js/app.js': 'old app' };
   h.seed('ultima-aaaaaaaaaa', complete);
   h.seed('ultima-bbbbbbbbbb', complete);
   h.seed('ultima-cccccccccc', { './': 'incomplete' });
 
+  const legacy = ['ultima-aaaaaaaaaa','ultima-bbbbbbbbbb','ultima-cccccccccc'];
+  h.network = false;
+  assert.equal(await (await w.request('js/app.js')).text(), 'old app');
+  h.network = true;
   await h.publish(w, '1111111111');
-  assert.deepEqual(h.legacy(), ['ultima-bbbbbbbbbb'],
-    'exactly the complete legacy cache current() would serve is kept as rollback');
+  assert.deepEqual(h.legacy(), legacy, 'no legacy cache was classified by name');
   assert.equal(h.releases().length, 1, 'only the new current release');
 
   await h.publish(w, '2222222222');
-  assert.deepEqual(h.legacy(), [], 'legacy retired once a v2 rollback target exists');
+  assert.deepEqual(h.legacy(), legacy, 'legacy remains distinct from positively identified release commits');
   assert.equal(h.releases().length, 2, 'current + v2 rollback');
 });
 
-test('C09: failed update cleans up nothing; the successful retry does', async () => {
+test('C09: failed update cleans up nothing; a later success only cleans up proven commits', async () => {
   const h = harness(), w = h.emit();
   const first = await h.publish(w, '1111111111');
-  const orphan = 'ult-release-v2-9999999999-' + (h.now - 5000) + '-orphan';
+  const orphan = 'ult-release-v2-9999999999-' + (h.now - 3 * 86400000) + '-11111111-1111-4111-8111-111111111111';
   h.seed(orphan, { './': 'partial' });
   h.seed('ultima-dddddddddd', { './': 'old', 'index.html': 'old', 'js/app.js': 'old' });
 
@@ -270,15 +248,15 @@ test('C09: failed update cleans up nothing; the successful retry does', async ()
   const second = await h.publish(w, '2222222222');
   assert.ok(second.startsWith('ult-release-v2-2222222222-'));
   assert.ok(h.stores.has(orphan),
-    'unclassified orphan preserved through its grace after the successful retry');
-  assert.deepEqual(h.legacy(), [], 'legacy removed after the successful retry');
+    'unclassified staging preserved after the successful retry');
+  assert.deepEqual(h.legacy(), ['ultima-dddddddddd'], 'legacy not classified by name after the successful retry');
   assert.deepEqual(h.releases(), [first, second, orphan].sort(),
-    'current + rollback + graced unclassified only');
+    'current + rollback + the fixed set of unknown caches');
 
   h.now += 24 * 3600000;
   const third = await h.publish(w, '3333333333');
-  assert.equal(h.stores.has(orphan), false, 'orphan removed once its grace expires');
-  assert.deepEqual(h.releases(), [second, third].sort(), 'back to current + rollback');
+  assert.ok(h.stores.has(orphan), 'staging without a receipt is retained');
+  assert.deepEqual(h.releases(), [second, third, orphan].sort(), 'old confirmed first release retired, not the unknown cache');
 });
 
 test('C09 rework: older install still loading survives newer cleanup and cannot replace its pointer', async () => {
@@ -303,9 +281,9 @@ test('C09 rework: older install still loading survives newer cleanup and cannot 
   assert.ok(v2Staging, 'v2 staging cache exists');
   assert.deepEqual(h.claims(), ['ult-installing-' + v2Staging], 'still-loading v2 holds an install claim');
 
-  /* New worker installs v3 to completion; its cleanup must spare the
-     claimed v2 staging cache even though it started earlier. */
-  h.now += 60000;
+  /* Advance beyond the former heartbeat timeout while the download is
+     still blocked, then confirm v3 without deleting v2. */
+  h.now += 10 * 60000;
   await newWorker.check();
   const v3 = await h.pointer();
   assert.ok(v3.startsWith('ult-release-v2-3333333333-'), 'pointer confirmed at v3');
@@ -322,7 +300,7 @@ test('C09 rework: older install still loading survives newer cleanup and cannot 
   assert.deepEqual(h.claims(), [], 'no install claims left behind');
 });
 
-test('C09 rework: live claim protects an old staging cache; stopped heartbeat is orphaned and pruned', async () => {
+test('C09: a claim timestamp cannot prove that staging stopped', async () => {
   const h = harness(), w = h.emit();
   const loading = 'ult-release-v2-7777777777-' + (h.now - 3600000) + '-loading';
   h.seed(loading, { './': 'partial' });
@@ -334,15 +312,13 @@ test('C09 rework: live claim protects an old staging cache; stopped heartbeat is
   await h.publish(w, '1111111111');
   assert.ok(h.stores.has(loading), 'claimed staging survives cleanup however old it is');
   assert.ok(h.stores.has('ult-installing-' + loading), 'live claim kept');
-  assert.equal(h.stores.has(orphan), false, 'stopped-heartbeat staging is orphaned and deleted');
-  assert.equal(h.stores.has('ult-installing-' + orphan), false, 'stale claim pruned with it');
-
-  /* Once that heartbeat also stops, a later publish removes it. */
+  assert.ok(h.stores.has(orphan), 'old-looking heartbeat does not prove that work is abandoned');
+  assert.ok(h.stores.has('ult-installing-' + orphan), 'old-looking claim remains');
   h.now += 10 * 60000;
   await h.publish(w, '2222222222');
-  assert.equal(h.stores.has(loading), false, 'formerly loading staging removed after heartbeat stopped');
-  assert.deepEqual(h.claims(), [], 'no install claims left behind');
-  assert.equal(h.releases().length, 2, 'current + rollback only');
+  assert.ok(h.stores.has(loading) && h.stores.has(orphan));
+  assert.deepEqual(h.claims(), ['ult-installing-' + loading,'ult-installing-' + orphan].sort());
+  assert.equal(h.releases().length, 4, 'known current and rollback plus the two unproven caches');
 });
 
 test('C09 rework #2: upgrade from live pre-claim worker never leaves a dangling pointer', async () => {
@@ -390,16 +366,30 @@ test('C09 rework #2: upgrade from live pre-claim worker never leaves a dangling 
     '2222222222:js/app.js', 'v2 cache is complete');
 
   /* Next check reconverges to the newest manifest: fresh v3 current,
-     v2 becomes the rollback, known v1/old v3 are deleted at once. */
+     v2 is the immediate rollback and the previous verified v3 stays available. */
   h.now += 60000;
   await newWorkerInstance.check();
   const reconverged = await h.pointer();
   assert.ok(reconverged.startsWith('ult-release-v2-3333333333-'), 'reconverged to v3');
   assert.notEqual(reconverged, v3, 'reconverged v3 is a fresh complete cache');
   assert.ok(h.stores.has(reconverged), 'reconverged pointer target exists');
-  assert.deepEqual(h.releases(), [v2Staging, reconverged].sort(),
-    'exactly current v3 + rollback v2 remain');
+  assert.deepEqual(h.releases(), [v2Staging, reconverged, v3].sort(),
+    'the independently verified v3 receipt is kept alongside the uncertified immediate predecessor');
+  const next = await h.publish(h.emit(), '4444444444');
+  assert.deepEqual(h.releases(), [reconverged, next].sort(), 'verified v3 is now the sole rollback');
   assert.deepEqual(h.claims(), [], 'no install claims left behind');
+});
+
+test('C09: a corrupt immediate predecessor cannot evict a valid offline rollback', async () => {
+  const h = harness(), w = h.emit();
+  const oldest = await h.publish(w, '1111111111');
+  const damaged = await h.publish(w, '2222222222');
+  h.stores.get(damaged).set(base + 'js/app.js', new Response('synthetic damaged bytes'));
+  const current = await h.publish(w, '3333333333');
+  assert.deepEqual(h.releases(), [oldest, damaged, current].sort());
+  assert.equal(await h.stores.get(oldest).get(base + 'js/app.js').clone().text(), '1111111111:js/app.js');
+  const next = await h.publish(w, '4444444444');
+  assert.deepEqual(h.releases(), [current, next].sort());
 });
 
 test('C09 fallback: without either coordinator, complete offline releases still update and nothing is retired', async () => {

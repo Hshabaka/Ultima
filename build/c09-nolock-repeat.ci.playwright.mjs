@@ -25,7 +25,7 @@ try{
  const seed=await p.evaluate(async()=>{
   // Older workers can legally hold these caches without cooperative metadata.
   await (await caches.open('ultima-9999999999')).put(location.origin+'/v/',new Response('legacy remains'));
-  const unknown='ult-release-v2-8888888888-'+String(Date.now()-48*3600000)+'-older-work';
+  const unknown='ult-release-v2-8888888888-'+String(Date.now()-48*3600000)+'-c09f-11111111-1111-4111-8111-111111111111';
   await (await caches.open(unknown)).put(location.origin+'/v/js/app.js',new Response('old still loading'));
   await (await caches.open('dismiss-v1')).put(location.origin+'/v/fixture',new Response('unrelated copy'));
   await navigator.serviceWorker.register('/v/sw.js',{scope:'/v/'});return unknown;
@@ -35,12 +35,14 @@ try{
   const response=await m.match(location.origin+'/v/__current-release__');const pointer=response&&await response.text();
   const cache=pointer&&await caches.has(pointer)?await caches.open(pointer):null;
   const data=cache?await Promise.all(['','js/app.js','pdf-fixture.txt'].map(x=>cache.match(location.origin+'/v/'+x).then(r=>r?.text()))):[];
-  return {caches:cachesNow,pointer,data,release:cachesNow.filter(k=>k.startsWith('ult-release-v2-')&&!k.includes('8888888888')).sort()};
+  const receipt=await m.match(location.origin+'/v/__fallback-confirmed-v1__');
+  const committed=receipt&&(await receipt.json())[0]?.name;
+  return {caches:cachesNow,pointer,data,committed,release:cachesNow.filter(k=>k.startsWith('ult-release-v2-')&&!k.includes('8888888888')).sort()};
  });
  const confirm=async expected=>{
   for(let i=0;i<80;i++){
    const s=await state();
-   if(s.pointer?.startsWith('ult-release-v2-'+expected+'-')){
+   if(s.pointer?.startsWith('ult-release-v2-'+expected+'-')&&s.pointer===s.committed){
     assert.deepEqual(s.data,files.map(f=>expected+':'+f));return s;
    }
    await p.waitForTimeout(65);

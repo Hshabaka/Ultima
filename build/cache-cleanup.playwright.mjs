@@ -148,6 +148,43 @@ try {
   }, v3Name);
   assert.equal(served, '3333333333:js/app.js', 'v3 cache holds the complete v3 bytes');
   console.log('PASS multi-worker: v3 cleanup spared still-loading v2 staging; late v2 finish did not replace confirmed v3 pointer; final caches v3+v1 only.');
+  /* Real CacheStorage: use old exact names and legacy first-sight metadata. */
+  const unknown = await page.evaluate(async () => {
+    const old = Date.now() - 5 * 86400000;
+    const names = ['ult-release-v2-7777777777-'+old+'-11111111-1111-4111-8111-111111111111',
+      'ultima-8888888888', 'ult-release-v2-9999999999-'+old+'-22222222-2222-4222-8222-222222222222'];
+    names.push('ult-installing-'+names[2]);
+    const meta = await caches.open('ult-release-pointer-v2');
+    const key = new URL('w1/__cleanup-ledger__', location.href);
+    const ledger = await (await meta.match(key)).json();
+    ledger.seen[names[0]] = old;
+    await meta.put(key, new Response(JSON.stringify(ledger)));
+    for (const n of names) await (await caches.open(n)).put(new URL('w1/__unknown_sample__', location.href), new Response(n));
+    await (await caches.open(names[3])).put(new URL('w1/__installing__', location.href), new Response(String(old)));
+    return names;
+  });
+  const publish = async version => {
+    scopeVersion.w1 = version;
+    await page.evaluate(async () => (await navigator.serviceWorker.getRegistration('w1/')).active.postMessage('check'));
+    return waitFor('completed '+version, s => s.pointer?.startsWith('ult-release-v2-'+version+'-') &&
+      s.pointerExists && !s.keys.includes('ult-installing-'+s.pointer));
+  };
+  const v4 = await publish('4444444444');
+  assert.deepEqual(v4.keys.filter(k => k.startsWith('ult-release-v2-') && !unknown.includes(k)).sort(), [v3Name, v4.pointer].sort());
+  const v5 = await publish('5555555555');
+  await page.evaluate(async name => (await caches.open(name)).put(new URL('w1/js/app.js', location.href), new Response('damaged')), v5.pointer);
+  const v6 = await publish('6666666666');
+  assert.equal(await page.evaluate(async name => (await caches.match(new URL('w1/js/app.js', location.href), {cacheName: name})).text(), v4.pointer), '4444444444:js/app.js');
+  const v7 = await publish('abcdef0123');
+  assert.deepEqual(v7.keys.filter(k => k.startsWith('ult-release-v2-') && !unknown.includes(k)).sort(), [v6.pointer, v7.pointer].sort());
+  assert.deepEqual(await page.evaluate(async names => Promise.all(names.map(async n => (await caches.match(new URL('w1/__unknown_sample__', location.href), {cacheName: n})).text())), unknown), unknown);
+  const app = await ctx.newPage();
+  await ctx.setOffline(true);
+  try {
+    assert.equal(await (await app.goto(new URL('w1/', base).href)).text(), 'abcdef0123:./');
+    assert.equal(await app.evaluate(async () => (await fetch('js/app.js')).text()), 'abcdef0123:js/app.js');
+  } finally { await ctx.setOffline(false); await app.close(); }
+  console.log('PASS guarded Web Locks: legacy, old sighting and old-looking claim untouched; owned history bounded, valid rollback kept, app serves offline.');
   /* ---- Scenario 2: upgrade from the live pre-claim worker ---- */
   const oldWorker=await readFile(new URL('./fixtures/c09-public-310-preclaim.js', import.meta.url),'utf8');
   assert.equal(sha(oldWorker),'f39ae7afd897aa08064b1efcd86aea5daa043e28fe691c1c220f00d8068c7595','exact publicly served pre-claim #310 worker');
@@ -256,7 +293,7 @@ try {
   assert.equal(upServed, '2222222222:js/app.js', 'upgrade: v2 cache holds the complete v2 bytes');
 
   /* Next check reconverges to the newest manifest: fresh v3 current,
-     v2 rollback, known v1/old v3 deleted, no claims left. */
+     v2 immediate rollback and the last verified receipt. */
   await page2.evaluate(async () => {
     const reg = await navigator.serviceWorker.getRegistration('w1/');
     (reg.active || reg.waiting || reg.installing).postMessage('check');
@@ -269,10 +306,10 @@ try {
   assert.ok(upEnd.pointerExists, 'upgrade: reconverged pointer target exists');
   assert.deepEqual(
     upEnd.keys.filter(k => k.startsWith('ult-release-v2-')).sort(),
-    [upV2Name, upReconverged.pointer].sort(),
-    'upgrade: exactly current v3 + rollback v2 release caches remain');
+    [upV2Name, upReconverged.pointer, upV3Name].sort(),
+    'upgrade: preserve immediate rollback and verified v3 receipt');
   assert.deepEqual(upEnd.keys.filter(k => k.startsWith('ult-installing-')), [],
     'upgrade: no install claim caches left behind');
-  console.log('PASS upgrade: v3 cleanup preserved unclassified pre-claim v2 staging; old pointer write landed on a complete existing cache; reconverged to v3+v2 only.');
+  console.log('PASS upgrade: v3 cleanup preserved unclassified pre-claim v2 staging; old pointer write landed on a complete existing cache; reconverged to v3, preserving v2 and the verified rollback.');
   await ctx2.close();
 } finally { await browser.close(); }
