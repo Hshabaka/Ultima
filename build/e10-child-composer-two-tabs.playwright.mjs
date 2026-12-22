@@ -13,7 +13,7 @@ try{
  const name=mode==='stale-text'?'نص محفوظ (Draft)':'ملف طفل (Draft).txt', bytes=Buffer.from('Synthetic child file.');
  await a.evaluate(async()=>{const U=Ultima;await U.tree.createFromDraft('stale-child-parent',{title:'Fixture parent'});await U.home.editTabs(t=>t.push({id:'alternate-home',name:'وجهة جديدة (Home)',order:9}));});
  const item=new URL('#/p/stale-child-parent',base).href;await Promise.all([a.goto(item),b.goto(item)]);
- const composer=a.getByRole('textbox',{name:'Add a line at the end of this page'});await composer.waitFor();
+ const composer=a.getByRole('textbox',{name:'Add a child line to this item'});await composer.waitFor();
  const read=()=>b.evaluate(async()=>{const U=Ultima;return{notes:(await U.data.list('/nodes/')).map(r=>JSON.parse(r.content)),media:(await U.data.list('/media/')).map(r=>JSON.parse(r.content))};});
  async function until(fn){for(let i=0;i<110;i++){if(await fn())return;await new Promise(r=>setTimeout(r,75));}throw new Error('Expected fixture state did not arrive.');}
  let picker;

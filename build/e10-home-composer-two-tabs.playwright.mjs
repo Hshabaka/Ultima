@@ -16,10 +16,10 @@ try{
  },{source,dest});
  const from=new URL('#/h/fixture-old',base).href;
  await Promise.all([a.goto(from),z.goto(route==='full'?from:base.href)]);
- if(route==='compact'){
+ {
   await z.locator('.abgo').click();await z.getByRole('group',{name:'Choose where the line goes'}).getByRole('button',{name:source,exact:true}).click();
  }
- const input=z.getByRole('textbox',{name:'Add a line at the end of this page'});await input.fill(text);
+ const input=z.getByRole('textbox',{name:'Add a line to the selected tab'});await input.fill(text);
  await a.locator('#signin.on').click();await a.getByRole('button',{name:'Settings',exact:true}).click();await a.locator('button[data-tab="view"]').click();
  await a.getByRole('button',{name:'Delete '+source,exact:true}).click();
  await a.getByRole('dialog',{name:'Delete tab',exact:true}).getByRole('button',{name:'Delete',exact:true}).click();
@@ -30,10 +30,10 @@ try{
  if(process.env.BASELINE==='1'){
   await until(async()=>(await read()).length===1);
   assert.equal((await read())[0].tab,'fixture-old');
-  await a.goto(new URL('#/h/fixture-new',base).href);await a.getByRole('textbox',{name:'Add a line at the end of this page'}).waitFor();
+  await a.goto(new URL('#/h/fixture-new',base).href);await a.getByRole('textbox',{name:'Add a line to the selected tab'}).waitFor();
   await a.waitForFunction(value=>Array.from(document.querySelectorAll('.oitem textarea')).some(e=>e.value===value),text);
  }else{
-  await z.getByText('This Home tab was deleted in another tab.',{exact:false}).waitFor();
+  await z.getByText('The chosen tab changed or was removed.',{exact:false}).waitFor();
   assert.equal((await read()).length,0);assert.equal(await input.inputValue(),text);
   assert.equal(await input.evaluate(e=>getComputedStyle(e).direction),'rtl');
   if(process.env.SHOTS)await z.screenshot({path:process.env.SHOTS+`/home-composer-${route}-${engine}-stale.png`,animations:'disabled'});
@@ -43,10 +43,10 @@ try{
    await a.getByRole('button',{name:'Log out anyway',exact:true}).click();
    await a.locator('#signin.on').waitFor({state:'hidden'});
    await z.waitForFunction(()=>document.querySelector('.abin')?.value==='');
-   await z.getByText('This Home tab was deleted in another tab.',{exact:false}).waitFor({state:'hidden'});
+   await z.getByText('The chosen tab changed or was removed.',{exact:false}).waitFor({state:'hidden'});
   }else{
-   await z.getByRole('button',{name:'Reload Home tabs'}).click();
-   await z.waitForFunction(()=>Ultima.outline.current?.host.isConnected&&Ultima.outline.current?.opts?.tab==='fixture-new');
+   await z.locator('.abgo').click();
+   await z.getByRole('group',{name:'Choose where the line goes'}).getByRole('button',{name:dest,exact:true}).click();
    await input.waitFor();assert.equal(await input.inputValue(),text);
    await input.press('Enter');await until(async()=>(await read()).length===1);assert.equal((await read())[0].tab,'fixture-new');
   }

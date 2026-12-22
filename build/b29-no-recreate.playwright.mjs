@@ -48,7 +48,7 @@ try{
  });
  assert.deepEqual(await b.evaluate(async()=>{const n=JSON.parse(await Ultima.data.read('/nodes/new-draft.json'));return [n.title,n.order,n.plain];}),['Edited draft',2,true]);
  await a.goto(new URL('#/h/nd',base).href);
- const composer=a.locator('[aria-label="Add a line at the end of this page"]');
+ const composer=a.locator('[aria-label="Add a line to this tab"]');
  await composer.waitFor();await composer.fill('B29 new line created through Outline');await composer.press('Enter');
  await b.waitForFunction(async()=>Object.values((await Ultima.tree.load()).nodes).some(n=>n.title==='B29 new line created through Outline'));
  if(process.env.SHOTS)await a.screenshot({path:process.env.SHOTS+'/b29-new-outline-'+name+'.png',animations:'disabled'});

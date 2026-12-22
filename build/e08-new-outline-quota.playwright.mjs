@@ -18,7 +18,7 @@ try{
  const p=await c.newPage();p.setDefaultTimeout(11000);await p.goto(base.href);await p.locator('#signin.on').waitFor();
  await p.evaluate(()=>Ultima.data.save('/nodes/newline-root.json',JSON.stringify({id:'newline-root',v:1,title:'Existing root'})));
  await p.goto(new URL('#/p/newline-root',base).href);
- const add=p.getByRole('textbox',{name:'Add a line at the end of this page'});await add.fill(text);await add.press('Enter');
+ const add=p.getByRole('textbox',{name:'Add a child line to this item'});await add.fill(text);await add.press('Enter');
  await p.waitForFunction(()=>window.refusals>0);
  await p.waitForFunction(async t=>(await Ultima.store.readOutlineDrafts()).some(d=>d.text===t),text);
  const paths=()=>p.evaluate(async()=> (await Ultima.store.list('/nodes/')).map(r=>r.path));

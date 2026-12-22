@@ -65,25 +65,9 @@ try {
       return d.id;
     });
     const search = p.getByRole('textbox', { name: title, exact: true }), results = p.locator('.srow');
-    const finger = mobile && await ctx.newCDPSession(p);
     const choose = async name => {
-      if (!mobile) {
-        await p.mouse.move(4, 74);
-        await p.locator('#homebtn').hover();
-        await p.locator('#home-tab-dial').getByRole('button', {name, exact:true}).click();
-        await p.locator('#home-tab-dial').waitFor({state:'hidden'});
-        return;
-      }
-      const home = await p.locator('#homebtn').boundingBox();
-      const x = home.x + home.width/2, y = home.y + home.height/2;
-      await finger.send('Input.dispatchTouchEvent', { type:'touchStart', touchPoints:[{ x, y }] });
-      const choice = p.locator('.hts-tool').filter({ hasText:name });
-      await choice.waitFor();
-      const vertex = await choice.boundingBox();
-      await finger.send('Input.dispatchTouchEvent', { type:'touchMove', touchPoints:[{ x:vertex.x + vertex.width/2, y:vertex.y + vertex.height/2 }] });
-      await choice.and(p.locator('.hot')).waitFor();
-      await finger.send('Input.dispatchTouchEvent', { type:'touchEnd', touchPoints:[] });
-      await p.locator('#home-tab-dial').waitFor({ state:'hidden' });
+      const button = p.locator('#bbar').getByRole('button', {name, exact:true});
+      if (mobile) await button.tap(); else await button.click();
     };
     const go = async () => { await choose('Search'); await p.locator('.srch').waitFor(); };
     const hit = (value, path) => results.filter({ has: p.locator('.stitle', { hasText: value }) }).filter({ hasText: path || value });
@@ -140,54 +124,21 @@ try {
       U.tree.load = async function () { const data = await actual(); await new Promise(r => setTimeout(r, 250)); return data; };
       return (await U.data.snapshot()).files.map(x => x.path+':'+x.content).sort();
     });
-    if (mobile) {
-      await p.locator('#homebtn').tap();
-    } else {
-      const home = p.locator('#homebtn'), dial = p.locator('#home-tab-dial');
+    const home = p.locator('#homebtn'), branch = p.locator('#dock-tabs');
+    if (!mobile) {
       await home.hover();
-      await dial.waitFor({state:'visible'});
-      assert.equal(new URL(p.url()).hash, '#/search');
-      await dial.getByRole('button', {name:'Tabs', exact:true}).hover();
-      const target = dial.getByRole('button', {name:'Orchard Work', exact:true});
-      await target.waitFor();
-      const hb = await home.boundingBox(), tb = await target.boundingBox();
-      const hx = hb.x + hb.width/2, hy = hb.y + hb.height/2;
-      const tx = tb.x + tb.width/2, ty = tb.y + tb.height/2;
-      // Approach from inside the shape. The label below the icon is also a hover target.
-      const caption = await target.locator('bdi').boundingBox();
-      const below = Math.max(tb.y + tb.height, caption.y + caption.height) + 10;
-      await p.mouse.move(hx, below, {steps:12});
-      await p.mouse.move(tx, below, {steps:12});
-      assert.equal(new URL(p.url()).hash, '#/search');
-      await p.mouse.move(tx, ty);
-      assert(await target.evaluate(b => b.matches(':hover')));
-      await p.waitForTimeout(140);
-      await p.mouse.move(tx, below);
-      assert(await target.evaluate(b => !b.matches(':hover')), 'the pointer actually left the tab');
-      await p.waitForTimeout(400);
-      assert.equal(new URL(p.url()).hash, '#/search', 'passing over a tab does not navigate');
-      await p.mouse.move(tx, ty);
-      await p.waitForTimeout(120);
-      assert.equal(new URL(p.url()).hash, '#/search', 'hovering briefly does not navigate');
+      assert.equal(await branch.isVisible(), false, 'hovering Home never opens Tabs');
+      await choose('Tabs'); await branch.waitFor();
+      const target = branch.getByRole('button', {name:'Orchard Work', exact:true});
+      await target.hover(); await p.waitForTimeout(450);
+      assert.equal(new URL(p.url()).hash, '#/search', 'hovering a tab does not navigate');
+      await target.click();
       await p.waitForURL(new URL('#/h/work', base).href);
-      const wash = p.locator('.hts-wash');
-      assert.equal(await p.locator('#view .srchnote').isVisible(), false, 'the removed Search explanation stays hidden during delayed navigation');
-      assert.equal(await dial.isVisible(), true, 'the dial must not vanish while the old view is mounted');
-      assert.equal(await dial.evaluate(el => el.inert && !el.classList.contains('hts-reveal')), true);
-      assert.equal(await wash.evaluate(el => getComputedStyle(el).opacity), '1');
+      assert.equal(await p.locator('#view .srchnote').isVisible(), false);
+      await branch.waitFor({state:'hidden'});
       await p.locator('.oitem[data-id="completed"]').waitFor();
-      await dial.waitFor({state:'hidden'});
-      await p.locator('.hts-wash').waitFor({state:'hidden'});
-      await home.hover();
-      await dial.waitFor({state:'visible'});
-      await p.mouse.click(hx, hy);
-      await p.waitForURL(url => !url.hash);
-      assert.equal(await dial.isVisible(), true, 'Home click keeps the handoff covered until Home has rendered');
-      await p.locator('#view .home-composer .abin').waitFor();
-      await dial.waitFor({state:'hidden'});
-      await p.waitForTimeout(350);
-      assert.equal(await dial.isVisible(), false, 'a stationary pointer must not reopen the shortcuts after clicking Home');
-    }
+      await home.click();
+    } else await home.tap();
     await p.waitForURL(url => !url.hash);
     await choose('Search'); await search.fill('orchard');
     await choose('Graph'); await p.waitForURL(new URL('#/graph',base).href);
@@ -221,7 +172,7 @@ try {
     await p.waitForTimeout(1000); // covers the composer’s scheduled synchronization
     assert.equal(await p.evaluate(() => Ultima.outline.current.host.isConnected), true);
     assert(await p.locator('.addbar').isVisible());
-    const blocks = p.getByRole('button', {name:'Blocks', exact:true});
+    const blocks = p.locator('#view').getByRole('button', {name:'Blocks', exact:true});
     await blocks.focus(); await p.keyboard.press('Enter');
     const listbox = p.getByRole('listbox', {name:'Blocks', exact:true});
     await listbox.waitFor();

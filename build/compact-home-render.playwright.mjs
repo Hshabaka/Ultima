@@ -19,7 +19,7 @@ try {
         localStorage.setItem('ultima.od.token', JSON.stringify({ access: 'synthetic', exp: Date.now() + 3600000 }));
       });
       await page.goto(base.href);
-      const go = page.locator('.home-composer .abgo'), o = page.locator('.home-pane .outline');
+      const go = page.locator('.addbar .abgo'), o = page.locator('.dock-composer-drafts .outline');
       await go.waitFor();
       await page.evaluate(async () => {
         await Ultima.data.save('/home-tabs.json', JSON.stringify({v:1,tabs:[{id:'nd',name:'Not defined',icon:'hash',order:0},{id:'work',name:'Work',icon:'list',order:1}]}));
@@ -50,9 +50,9 @@ try {
       await ctx.setOffline(true);
       await go.click();
       await page.getByRole('button', { name: 'Work', exact: true }).click();
-      assert.equal(await go.textContent(), 'Work');
+      assert.equal(await go.locator('.abtarget').textContent(), 'Work');
       assert.equal(await o.locator('.oitem').count(), 0);
-      const input = page.getByRole('textbox', { name: 'Add a line at the end of this page' });
+      const input = page.getByRole('textbox', { name: 'Add a line to the selected tab' });
       await input.fill('/');
       await page.getByRole('option', { name: 'Heading', exact: true }).waitFor();
       const selected = page.getByRole('listbox', { name: 'Blocks' }).getByRole('option', { selected: true });

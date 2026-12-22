@@ -23,7 +23,7 @@ try{
   if(process.env.SHOTS&&mode==='child')await a.screenshot({path:process.env.SHOTS+`/single-selected-delete-${route}-review.png`,animations:'disabled'});
  }
  if(mode==='child'){
-  const input=b.getByRole('textbox',{name:'Add a line at the end of this page'});await input.fill('New child in other tab');await input.press('Enter');
+  const input=b.getByRole('textbox',{name:'Add a child line to this item'});await input.fill('New child in other tab');await input.press('Enter');
   await until(async()=>(await read()).length===2);
  }else if(mode==='title'){
   const title=b.getByRole('textbox',{name:'Page title',exact:true});await title.fill('Title changed in second tab');await title.press('Tab');

@@ -14,31 +14,24 @@ try {
    CanvasRenderingContext2D.prototype.fillText=function(text,x,y,...rest){if(this.canvas.matches('.gcv')&&text==='Home'){const t=this.getTransform(), p=new DOMPoint(x,y-2-Math.min(10,15*Math.min(2,devicePixelRatio)/t.a)).matrixTransform(t);window.graphRoot=[p.x/Math.min(2,devicePixelRatio),p.y/Math.min(2,devicePixelRatio)];}return label.call(this,text,x,y,...rest);};
  });
  const p=await c.newPage();p.setDefaultTimeout(7000);const errors=[];p.on('pageerror',e=>errors.push(e.message));
- await p.goto(base.href);await p.locator('#signin.on').waitFor();await p.locator('.home-composer .abin').waitFor();
- const xy=async l=>{const r=await l.boundingBox();assert(r);return{x:r.x+r.width/2,y:r.y+r.height/2};};
- const home=p.locator('#homebtn'),dial=p.locator('.hts-dial'),entry=dial.getByRole('button',{name:'Graph',exact:true});
+ await p.goto(base.href);await p.locator('#signin.on').waitFor();await p.locator('.addbar .abin').waitFor();
+ const entry=p.locator('#graphbtn'), branch=p.locator('#dock-tabs');
  const cd=touch&&engine==='chromium'?await c.newCDPSession(p):null;
  if(touch)assert.ok(cd,'Actual touch drag is provided by the Chromium input driver');
  let unhold,held=false;
  if(process.env.HOLD)await p.route('**/js/graph.js',async route=>{held=true;await new Promise(resolve=>{unhold=resolve;});await route.continue();});
  const td=(type,point)=>cd.send('Input.dispatchTouchEvent',{type,touchPoints:point?[point]:[]});
  const interpolate=async(a,z)=>{for(let n=1;n<=8;n++)await td('touchMove',{x:a.x+(z.x-a.x)*n/8,y:a.y+(z.y-a.y)*n/8});};
- if(cd){const from=await xy(home);await td('touchStart',from);await entry.waitFor();await interpolate(from,await xy(entry));await td('touchEnd');}
- else {await home.hover();await entry.waitFor();await entry.click();}
+ if(touch)await entry.tap();else await entry.click();
  await p.waitForURL('**/#/graph');
  if(process.env.HOLD){
   try{
-   if(process.env.BASELINE){
-    await p.waitForFunction(()=>document.querySelector('.hts-dial')?.inert);
-    await p.waitForTimeout(380);
-    assert.equal(held,true);assert.equal(await dial.isVisible(),true);assert.equal(await p.locator('.hts-wash').isVisible(),true);assert.equal(await p.locator('.gcv').count(),0);
-    assert.equal(await p.getByText('Loading Graph…',{exact:true}).count(),0);
-    console.log('Prior release: the inert Home dial still covers Home while the Graph script waits.');
-   }else{await p.getByText('Loading Graph…',{exact:true}).waitFor({timeout:2000});await dial.waitFor({state:'hidden',timeout:2000});assert.equal(held,true);}
-  }
-  finally{if(unhold)unhold();}
+   await p.getByText('Loading Graph…',{exact:true}).waitFor({timeout:2000});
+   await branch.waitFor({state:'hidden',timeout:2000});assert.equal(held,true);
+   assert.equal(await p.locator('.gcv').count(),0);
+  } finally {if(unhold)unhold();}
  }
- await dial.waitFor({state:'hidden'});
+ await branch.waitFor({state:'hidden'});
  const cv=p.locator('canvas.gcv');await p.waitForFunction(()=>window.graphRoot&&document.querySelector('.gtask')?.disabled===false).catch(async err=>{console.error(await p.evaluate(()=>({body:document.getElementById('view').innerText,root:window.graphRoot,graph:typeof Ultima.graphRender,canvas:!!document.querySelector('.gcv'),disabled:document.querySelector('.gtask')?.disabled})),errors);throw err;});
  const rect=await cv.boundingBox();assert(rect.width>250&&rect.height>250);const empty={x:rect.x+40,y:rect.y+145};
  assert.equal(await p.evaluate(a=>document.elementFromPoint(a.x,a.y).className,empty),'gcv');
@@ -67,5 +60,5 @@ try {
  await p.waitForURL('**/#/graph');
  assert.deepEqual(errors,[]);
  if(process.env.SHOTS)await p.screenshot({path:`${process.env.SHOTS}/${engine}-${touch?'touch':'mouse'}-${process.env.BASELINE?'before':'after'}.png`,animations:'disabled'});
- console.log(JSON.stringify({engine,touch,homeMenu:true,canvasHit:true,before,panned,after,nodeDrag:true,buttonCount,inputs}));
+ console.log(JSON.stringify({engine,touch,graphShortcut:true,canvasHit:true,before,panned,after,nodeDrag:true,buttonCount,inputs}));
 }finally{await b.close();}
