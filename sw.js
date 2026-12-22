@@ -12,15 +12,11 @@
 // Web Locks can coordinate cleanup of the historical cache layout. Without them,
 // an IndexedDB commit mutex retires only the fallback worker's proven commits,
 // preserving active windows' shell caches, old unowned caches and all uncertain state.
-// Workers coordinate across installs: a loading release claims its staging cache
-// (heartbeat, refreshed per batch) so another worker's cleanup never deletes it
-// mid-load however long it takes, and the pointer commit + cleanup run under a
-// cross-worker lock after re-checking the pointer, so an older install that
-// finishes late cannot replace a confirmed current release. Upgrading from the
-// live pre-claim worker is covered too: that worker holds no claim and writes
-// the pointer unconditionally, so a staging cache this worker cannot classify
-// (never a known committed release, no claim) may be it still loading and is
-// preserved for a 24h first-sight grace before it counts as orphaned.
+// The commit lock preserves a coherent pointer. Installing workers claim
+// their staging caches for older workers that still check the heartbeat.
+// Recent or old, a claim alone is not a receipt for a committed cache.
+// Only a cache recorded as confirmed and superseded can be retired, never
+// unknown staging, legacy caches, or an active claim based on age alone.
 // The confirmed current release also heals itself: if one of its entries
 // is missing or no longer matches the manifest digest, the next online
 // check (or a bounded 'repair' ask on reconnect, which the page sends
@@ -35,8 +31,7 @@
 // and shows a notice. Nothing is posted on the first install or a repair.
 'use strict';
 var PREFIX = 'ult-release-v2-', META = 'ult-release-pointer-v2';
-var CLAIM = 'ult-installing-', CLAIM_TTL = 5 * 60 * 1000;
-var UNCLASSIFIED_GRACE = 24 * 60 * 60 * 1000;
+var CLAIM = 'ult-installing-';
 var LEGACY = /^ultima-[a-f0-9]{10}$/;
 var refreshing = null, repairing = null, lastRepairAttempt = null, currentName = null;
 var REPAIR_EVERY_MS = 30 * 1000;
@@ -85,9 +80,8 @@ async function putVerified(cache, path, expected, previous) {
 }
 
 /* A loading install claims its staging cache before creating it and
-   refreshes the heartbeat after every batch, so cleanup in another
-   worker can tell "still loading, however long it takes" apart from
-   "orphaned". The claim is best-effort: if it cannot be written, the
+   refreshes the heartbeat after every batch for older workers which
+   still use one. The claim is best-effort: if it cannot be written, the
    commit-time pointer/cache re-check below is the backstop that keeps
    the pointer from ever naming a missing cache. */
 async function claim(name) {
@@ -176,7 +170,14 @@ async function fallbackMigration(pointer, name, previousName) {
     .map(function (p) { return fallbackClientKey(p.id); });
   await pointer.put(key, new Response(JSON.stringify(ids)));
 }
-async function fallbackComplete(entry) {
+function validReceipt(entry) {
+  return entry && typeof entry.name === 'string' && Array.isArray(entry.files) &&
+    entry.files.includes('./') && entry.sha256 && entry.files.every(function (f) {
+      return typeof f === 'string' && (f === './' || /^[\w.-]+(?:\/[\w.-]+)*$/.test(f)) &&
+        url(f).startsWith(self.registration.scope) && /^[a-f0-9]{64}$/.test(entry.sha256[f]);
+    });
+}
+async function completeAccordingToReceipt(entry) {
   for (var file of entry.files) {
     var hit = await caches.match(url(file), { cacheName: entry.name });
     if (!hit || await digestHex(hit) !== entry.sha256[file]) return false;
@@ -197,14 +198,13 @@ async function fallbackCleanup(pointer, key, name, previousName, list) {
       old = JSON.parse(await stored.text());
       if (!Array.isArray(old)) return;
       old = old.filter(function (e) {
-        return e && fallbackName(e.name) && Array.isArray(e.files) && e.files.includes('./') && e.sha256 &&
-          e.files.every(function (f) { return typeof f === 'string' && (f === './' || /^[\w.-]+(?:\/[\w.-]+)*$/.test(f)) && url(f).startsWith(self.registration.scope) && /^[a-f0-9]{64}$/.test(e.sha256[f]); });
+        return validReceipt(e) && fallbackName(e.name);
       });
     }
     var current = { name: name, files: list.files, sha256: list.sha256 };
     var keep = [current], rollback;
     for (var entry of old) {
-      if (entry.name !== name && await fallbackComplete(entry)) { rollback = entry; break; }
+      if (entry.name !== name && await completeAccordingToReceipt(entry)) { rollback = entry; break; }
     }
     if (rollback) keep.push(rollback);
     var pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
@@ -230,7 +230,8 @@ async function fallbackCleanup(pointer, key, name, previousName, list) {
       for (var row of old) {
         if (row.name === name || row.name === rollback.name) continue;
         var latest = await pointer.match(key);
-        if (row.name === previousName || pinned.has(row.name) || !latest || await latest.text() !== name) {
+        if (row.name === previousName || pinned.has(row.name) || !latest || await latest.text() !== name ||
+            await caches.has(CLAIM + row.name)) {
           keep.push(row); continue;
         }
         if (await caches.delete(row.name)) continue;
@@ -243,119 +244,55 @@ async function fallbackCleanup(pointer, key, name, previousName, list) {
   } catch (e) { /* Uncertain classification keeps caches, and the verified publish remains usable. */ }
 }
 
-/* Deterministic cleanup, run only after the pointer commit below has
-   succeeded (a failed install deletes its own staging cache and cleans
-   up nothing else). Keep the new current cache and exactly one
-   immediate rollback target: the previous release when it still
-   exists, otherwise — during migration, before any v2 rollback
-   exists — the one complete legacy cache current() would serve.
-   Delete every other release/legacy cache, with exceptions: caches
-   that are not ours (pointer, dismiss-v1, anything unknown) are never
-   touched; a staging cache with a live install claim is still being
-   populated by another worker and survives however old it is (only a
-   claim whose heartbeat has stopped for CLAIM_TTL is orphaned, and
-   its claim cache is pruned with it); an unclaimed staging cache
-   started after this install survives this round; and an
-   unclassified release cache — never recorded as a committed
-   current/rollback in the cleanup ledger kept in the pointer cache,
-   and holding no claim — survives for UNCLASSIFIED_GRACE from first
-   sight. That last case is the upgrade path: the live pre-claim
-   worker holds no claim and writes the pointer unconditionally, so
-   deleting its still-loading staging cache would leave its pointer
-   naming a missing cache; preserving it lets it finish complete,
-   after which the next check reconverges to the newest manifest
-   with it as rollback. A known superseded release and a
-   stopped-heartbeat staging cache are classified and deleted at
-   once, and an unclassified cache still unclassified after the
-   grace is deleted by that publish, so nothing accumulates beyond
-   the grace window. An unreadable ledger, or a ledger write that
-   fails, only ever delays deletion (first sight restarts), never
-   the reverse. Release caches whose name does not parse are left
-   alone rather than guessed at. */
-async function readLedger() {
-  try {
-    var hit = await (await caches.open(META)).match(url('__cleanup-ledger__'));
-    if (!hit) return { known: [], seen: {} };
-    var parsed = JSON.parse(await hit.text());
-    if (!parsed || !Array.isArray(parsed.known) || !parsed.seen || typeof parsed.seen !== 'object') {
-      throw new Error('Invalid cleanup ledger');
-    }
-    return {
-      known: parsed.known.filter(function (k) { return typeof k === 'string'; }),
-      seen: parsed.seen
-    };
-  } catch (e) { return { known: [], seen: {} }; }
+/* Web Locks use the commit ledger, never a cache-name search as evidence
+   of ownership. A prior version's known list records confirmed commits;
+   its first-sight "seen" list is only historical and never authorizes
+   deletion. Leave fallback-owned names, legacy caches, missing receipts,
+   and all claimed staging untouched, including stale-looking claims. */
+function lockedName(name) {
+  return typeof name === 'string' && /^ult-release-v2-[a-f0-9]{10}-[0-9]+-[a-f0-9-]{36}$/.test(name) && !fallbackName(name);
 }
-async function cleanup(name, previousName, started) {
-  var keep = [META, name], rollback = null;
-  if (previousName && previousName !== name && previousName.startsWith(PREFIX)
-      && await caches.has(previousName)) rollback = previousName;
-  var keys = await caches.keys();
-  if (!rollback) {
-    var legacy = keys.filter(function (k) { return LEGACY.test(k); }).reverse();
-    for (var i = 0; i < legacy.length; i++) {
-      var old = await caches.open(legacy[i]);
-      if (await old.match(url('./')) && await old.match(url('index.html')) && await old.match(url('js/app.js'))) {
-        rollback = legacy[i];
-        break;
-      }
-    }
-  }
-  if (rollback) keep.push(rollback);
-  var ledger = await readLedger();
-  var loading = [], staleClaims = [], staleTargets = [];
-  for (var j = 0; j < keys.length; j++) {
-    if (!keys[j].startsWith(CLAIM)) continue;
-    var target = keys[j].slice(CLAIM.length), heartbeat = null;
-    try {
-      if (await caches.has(keys[j])) {
-        var hit = await (await caches.open(keys[j])).match(url('__installing__'));
-        if (hit) heartbeat = Number(await hit.text());
-      }
-    } catch (e) { heartbeat = null; }
-    /* Missing/unreadable heartbeat: assume a worker is mid-claim and
-       keep both the claim and its staging cache. */
-    if (heartbeat === null || !(Date.now() - heartbeat > CLAIM_TTL)) {
-      loading.push(target);
-      keep.push(keys[j]);
-    } else { staleClaims.push(keys[j]); staleTargets.push(target); }
-  }
-  var now = Date.now(), seen = {}, doomed = [];
-  for (var m = 0; m < keys.length; m++) {
-    var k = keys[m];
-    if (keep.includes(k) || loading.includes(k)) continue;
-    if (LEGACY.test(k)) { doomed.push(k); continue; }
-    if (!k.startsWith(PREFIX) || fallbackName(k)) continue;  /* separate owner and window proof */
-    var parts = k.split('-'), timestamp = Number(parts[4]);
-    if (!/^[a-f0-9]{10}$/.test(parts[3] || '') || !(timestamp > 0) || timestamp > started) continue;
-    if (staleTargets.includes(k) || ledger.known.includes(k)) { doomed.push(k); continue; }
-    /* Unclassified: possibly a pre-claim worker still loading.
-       Preserve through the grace from first sight (clamped against
-       clock skew); delete only once the grace has expired. */
-    var first = Number(ledger.seen[k]);
-    if (!(first > 0) || first > now) first = now;
-    if (now - first > UNCLASSIFIED_GRACE) doomed.push(k);
-    else seen[k] = first;
-  }
-  await Promise.allSettled(doomed.concat(staleClaims).map(function (k) { return caches.delete(k); }));
-  /* Record this round's classification, pruned to caches that still
-     exist: current + rollback are known committed (so superseding
-     them later deletes at once), a known cache whose deletion failed
-     stays known for the next round, and graced unclassified caches
-     keep their first-sight time. Best-effort: failure only restarts
-     first sight next round, which preserves longer, never less. */
+async function readLockedLedger(pointer) {
   try {
-    var known = [name];
-    if (rollback && rollback.startsWith(PREFIX)) known.push(rollback);
-    for (var n = 0; n < ledger.known.length; n++) {
-      if (!known.includes(ledger.known[n]) && await caches.has(ledger.known[n])) known.push(ledger.known[n]);
+    var hit = await pointer.match(url('__cleanup-ledger__'));
+    var row = hit && await hit.json();
+    if (row && Array.isArray(row.known)) return {
+      known: row.known.filter(lockedName),
+      verified: Array.isArray(row.verified) ? row.verified.filter(function (r) {
+        return validReceipt(r) && lockedName(r.name);
+      }) : []
+    };
+  } catch (e) { /* Unreadable evidence cannot authorize cleanup. */ }
+  return { known: [], verified: [] };
+}
+async function cleanup(pointer, key, name, previousName, list) {
+  try {
+    var ledger = await readLockedLedger(pointer);
+    var keep = new Set([name]);
+    if (lockedName(previousName) && await caches.has(previousName)) keep.add(previousName);
+    /* If the newest predecessor is damaged, keep the latest fully
+       verifiable rollback as well. On migration, the previous confirmed
+       pointer is still protected even before it has a digest receipt. */
+    var rollback = null;
+    for (var entry of ledger.verified) {
+      if (entry.name !== name && await completeAccordingToReceipt(entry)) {
+        rollback = entry.name; keep.add(rollback); break;
+      }
     }
-    for (var graced in seen) {
-      if (!await caches.has(graced)) delete seen[graced];
+    for (var old of ledger.known) {
+      if (keep.has(old) || !await caches.has(old)) continue;
+      var latest = await pointer.match(key);
+      if (!rollback || !latest || await latest.text() !== name || await caches.has(CLAIM + old) || !await caches.delete(old)) {
+        keep.add(old);
+      }
     }
-    await (await caches.open(META)).put(url('__cleanup-ledger__'),
-      new Response(JSON.stringify({ known: known, seen: seen })));
-  } catch (e) { /* preservation above already happened this round */ }
+    var known = Array.from(keep);
+    var receipt = { name: name, files: list.files, sha256: list.sha256 };
+    var verified = [receipt].concat(ledger.verified.filter(function (r) { return r.name !== name && keep.has(r.name); }));
+    /* Keep the old schema readable. Do not carry its time-only ownership
+       guesses forward, even when an older worker can still run. */
+    await pointer.put(url('__cleanup-ledger__'), new Response(JSON.stringify({ known: known, seen: {}, verified: verified })));
+  } catch (e) { /* Publication is already complete. On uncertainty keep remaining caches. */ }
 }
 
 /* Same-version self-heal for the confirmed current cache. Completeness
@@ -546,7 +483,7 @@ async function refreshOnce() {
     if (db) await fallbackMigration(pointer, name, previousName).catch(function () {});
     await pointer.put(key, new Response(name));  /* this is the only commit point */
     currentName = name;
-    if (locks) await cleanup(name, previousName, started);
+    if (locks) await cleanup(pointer, key, name, previousName, list);
     else if (db) await fallbackCleanup(pointer, key, name, previousName, list);
     /* With neither mutex, allow a verified install but never retire a
        prior cache based on an uncoordinated snapshot. */
