@@ -1,0 +1,8 @@
+{
+ "js/vendor/pdf.min.js": "522ad2c83bc8a0010e7f0cc60d0892b77c8d2bf2c9702dc12288311d94270f42",
+ "js/vendor/pdf.worker.part1.txt": "085f2270dda2f489a9f4d9faed237f7c2234362451de0eafb340c4845ace79f5",
+ "js/vendor/pdf.worker.part2.txt": "13218f14e1fecc76164bca5a99ed9832bafd96f57f51c68232679624c0f7096d",
+ "js/vendor/pdf.worker.part3.txt": "84f4a365a699b69a4508172b30306a131a406b78c23f83fc0c139ac08a1db48a",
+ "js/vendor/wasm/jbig2_nowasm_fallback.js": "70150223396487e1ccfef7eac61fc780074ad7fcc9e843b702a8a3bc23107494",
+ "js/vendor/wasm/openjpeg_nowasm_fallback.js": "2855f1590e7fd7abbbf204cd13a5c09d30c92fe2c9313fb72b64aa763fe8b4f3"
+}

@@ -168,19 +168,6 @@
     } catch (error) { closeViewer(); throw error; }
   }
 
-  function prepareOfflinePdf() {
-    var worker = navigator.serviceWorker && navigator.serviceWorker.controller;
-    if (!worker) return Promise.resolve(false);
-    return new Promise(function (resolve) {
-      var channel = new MessageChannel();
-      function done(ready) { clearTimeout(timer); channel.port1.close(); resolve(ready); }
-      var timer = setTimeout(function () { done(false); }, 12000);
-      channel.port1.onmessage = function (event) { done(event.data === true); };
-      try { worker.postMessage('prepare-pdf', [channel.port2]); }
-      catch (e) { done(false); }
-    });
-  }
-
   async function renderPdf() {
     var status = document.createElement('p');
     status.className = 'pdfstatus';
@@ -188,7 +175,7 @@
     document.body.classList.add('pdf-viewer');
     document.body.prepend(status);
     status.textContent = navigator.onLine ? 'Preparing the PDF viewer for offline use…' : 'Checking offline PDF availability…';
-    var ready = await prepareOfflinePdf();
+    var ready = await import('./pdf-offline.js').then(function (pdf) { return pdf.preparePdf(); }).catch(function () { return false; });
     if (!ready && !navigator.onLine) {
       status.textContent = 'Open a PDF while online to prepare the viewer for offline use.';
       downloadFallback('This PDF cannot be shown here.');
