@@ -549,19 +549,22 @@ body.item-open #pathbox > .pseg:not(.ptitle) {flex:none;max-width:none;}
   body.item-open #hbar .pchiprow {max-width:100%;padding:0 1px 2px;}
 }
 
-/* Graph relations read like text links, with a single restrained Tasks menu frame. */
+/* Graph relations and filters read like plain text; the Tasks choices live in the popup. */
 :is(#hbar,#view) .gbar .tkflab {display:inline;}
 :is(#hbar,#view) .gbar .gtask .tkfchev {display:block;}
 :is(#hbar,#view) .gbar .gchip {border:1px solid transparent;background:transparent;box-shadow:none;}
 :is(#hbar,#view) .gbar .gchip:not(.gtask):hover {text-decoration:underline;text-underline-offset:3px;}
-/* Keep the Tasks chip's visible frame inside the header while preserving its 44px target. */
+/* Graph filters use the plain-text top-bar treatment, including Tasks in every state. */
 #hbar .gbar .gtask {
- border-color:color-mix(in srgb,var(--focus) 23%,transparent);padding-inline:9px;min-width:57px;
+ border:0;border-color:transparent;padding-inline:9px;min-width:57px;
  height:44px;min-height:44px;padding-block:0;box-sizing:border-box;
 }
-#hbar .gbar .gtask:focus-visible {outline-offset:-2px;}
+#hbar .gbar .gtask:hover,
+#hbar .gbar .gtask[aria-expanded=true] {border-color:transparent;background:transparent;box-shadow:none;}
+#hbar .gbar .gtask:hover,
+#hbar .gbar .gtask:focus-visible {text-decoration:underline;text-underline-offset:3px;}
+#hbar .gbar .gtask:focus-visible {outline:none;}
 :root[data-theme=night] #hbar .gbar .gchip:not(.gtask).on {color:var(--night-violet);}
-:root[data-theme=night] #hbar .gbar .gtask {border-color:color-mix(in srgb,var(--night-violet) 29%,transparent);}
 :root[data-theme=night] #hbar .gbar .gtask.on {color:var(--night-violet);}
 
 /* Only the ordinary running OneDrive countdown has the Night gradient. */
