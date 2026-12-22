@@ -42,7 +42,6 @@ var REPAIR_EVERY_MS = 30 * 1000;
 var PDF = ['js/vendor/pdf.min.js', 'js/vendor/pdf.worker.part1.txt', 'js/vendor/pdf.worker.part2.txt',
   'js/vendor/pdf.worker.part3.txt', 'js/vendor/wasm/jbig2_nowasm_fallback.js',
   'js/vendor/wasm/openjpeg_nowasm_fallback.js'];
-var preparingPdf = new Map();
 
 function url(p) { return new URL(p, self.registration.scope).href; }
 
@@ -359,7 +358,7 @@ async function refreshOnce() {
   /* A release that keeps the same PDF renderer can preserve already prepared
      offline viewing. Check every digest and never download PDF bytes here. */
   if (list.pdf && previousCache) {
-    await pdfAssets(previousCache, list, false).then(function (copies) {
+    await copyablePdfAssets(previousCache, list).then(function (copies) {
       if (copies) return storePdfAssets(cache, copies);
     }).catch(function () {});
   }
@@ -443,19 +442,12 @@ self.addEventListener('activate', function (e) {
     if (pending) { var v = pending; pending = null; return tell(v); }
   }));
 });
-/* Collect and verify a full set before writing any optional assets. A download
-   failure never changes the shell or moves the release pointer. */
-async function pdfAssets(cache, list, allowDownload) {
+/* Read only the previous release and carry the pack forward only if the
+   entire set matches the new release. Preparing fresh PDFs is not startup work. */
+async function copyablePdfAssets(cache, list) {
   var copies = await Promise.all(PDF.map(async function (path) {
     var response = await cache.match(url(path));
-    if (!response || await digestHex(response.clone()) !== list.sha256[path]) {
-      if (!allowDownload) return null;
-      response = await fetch(url(path), { cache: 'reload', redirect: 'error' });
-      if (!response.ok || await digestHex(response.clone()) !== list.sha256[path]) {
-        throw new Error('PDF asset unavailable: ' + path);
-      }
-    }
-    return [path, response];
+    return response && await digestHex(response.clone()) === list.sha256[path] ? [path, response] : null;
   }));
   return copies.every(Boolean) ? copies : null;
 }
@@ -464,32 +456,10 @@ async function storePdfAssets(cache, copies) {
   for (var copy of copies) await cache.put(url(copy[0]), copy[1]);
 }
 
-async function preparePdf() {
-  var cache = await current(), name = currentName;
-  if (!cache || !name) return false;
-  if (preparingPdf.has(name)) return preparingPdf.get(name);
-  var work = (async function () {
-    /* A complete set in a confirmed release was previously verified as a group. */
-    if ((await Promise.all(PDF.map(function (f) { return cache.match(url(f)); }))).every(Boolean)) return true;
-    var list = await listing();
-    if (!list.pdf || !name.startsWith(PREFIX + list.v + '-')) return false;
-    var copies = await pdfAssets(cache, list, true);
-    if (!await caches.has(name) || name !== currentName) return false;
-    await storePdfAssets(cache, copies);
-    return name === currentName;
-  })().finally(function () { preparingPdf.delete(name); });
-  preparingPdf.set(name, work);
-  return work;
-}
-
 self.addEventListener('message', function (e) {
   if (e.data === 'check') e.waitUntil(check().catch(function () {}));
   if (e.data === 'repair') e.waitUntil(repairCheck().catch(function () {}));
-  if (e.data === 'prepare-pdf' && e.ports && e.ports[0]) {
-    e.waitUntil(preparePdf().catch(function () { return false; }).then(function (ready) {
-      e.ports[0].postMessage(ready);
-    }));
-  }
+
 });
 
 self.addEventListener('notificationclick', function (e) {
