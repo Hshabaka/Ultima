@@ -50,7 +50,10 @@ const server=createServer((req,res)=>{
   if (badPart && p === next.pdf.at(-1) && url.searchParams.has('pdf-prepare')) {
     return res.writeHead(200,{'Content-Type':'text/plain'}).end('incorrect synthetic asset');
   }
-  const b=readFileSync(join(roots[keepOldWorker&&p==='sw.js'?0:current],p));
+  let b=readFileSync(join(roots[keepOldWorker&&p==='sw.js'?0:current],p));
+  if (p==='sw.js' && process.env.FORCE_NO_LOCK==='1') {
+    b=Buffer.concat([Buffer.from("Object.defineProperty(self.navigator,'locks',{value:undefined});\n"),b]);
+  }
   res.writeHead(200,{'Content-Type':mime[extname(p)]??'text/plain','Cache-Control':'no-store'}).end(b);
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -137,7 +140,7 @@ try {
   const actual=await viewer.evaluate(async()=>Array.from(new Uint8Array(await(await fetch(new URLSearchParams(location.search).get('src'))).arrayBuffer())));
   assert.deepEqual(Buffer.from(actual),Buffer.from(b64,'base64'));
   assert.equal(await reopened.evaluate(()=>fixtureCalls),0);
-  console.log(`C03 saved PDF offline, ${order}: renderer ready, original bytes rendered, zero provider requests.`);
+  console.log(`C03 saved PDF offline, ${order}: renderer ready, original bytes rendered, zero provider requests${process.env.FORCE_NO_LOCK==='1'?' (Web Locks disabled)':''}.`);
   await ctx.close();
  }
 } finally {await browser.close();server.close();rmSync(scratch,{recursive:true,force:true});}

@@ -26,6 +26,16 @@ function harness() {
     async keys() { return [...stores.keys()]; },
     async has(name) { return stores.has(name); },
     async delete(name) { return stores.delete(name); },
+    async match(request, { cacheName, ignoreSearch } = {}) {
+      const entries = stores.get(cacheName);
+      const key = request.url || request;
+      if (!entries || !ignoreSearch) return entries?.get(key)?.clone();
+      const href = new URL(key); href.search = '';
+      for (const [k, response] of entries) {
+        const target = new URL(k); target.search = '';
+        if (target.href === href.href) return response.clone();
+      }
+    },
     async open(name) {
       if (!stores.has(name)) stores.set(name, new Map());
       const map = stores.get(name);
@@ -146,6 +156,16 @@ test('C08: at real manifest scale, one changed file out of the full list downloa
     async keys() { return [...stores.keys()]; },
     async has(name) { return stores.has(name); },
     async delete(name) { return stores.delete(name); },
+    async match(request, { cacheName, ignoreSearch } = {}) {
+      const entries = stores.get(cacheName);
+      const key = request.url || request;
+      if (!entries || !ignoreSearch) return entries?.get(key)?.clone();
+      const href = new URL(key); href.search = '';
+      for (const [k, response] of entries) {
+        const target = new URL(k); target.search = '';
+        if (target.href === href.href) return response.clone();
+      }
+    },
     async open(name) {
       if (!stores.has(name)) stores.set(name, new Map());
       const map = stores.get(name);
