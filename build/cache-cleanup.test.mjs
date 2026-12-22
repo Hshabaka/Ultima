@@ -78,6 +78,16 @@ function harness({ noLocks = false } = {}) {
     async keys() { return [...stores.keys()]; },
     async has(name) { return stores.has(name); },
     async delete(name) { return stores.delete(name); },
+    async match(request, { cacheName, ignoreSearch } = {}) {
+      const entries = stores.get(cacheName);
+      const key = request.url || request;
+      if (!entries || !ignoreSearch) return entries?.get(key)?.clone();
+      const href = new URL(key); href.search = '';
+      for (const [k, response] of entries) {
+        const target = new URL(k); target.search = '';
+        if (target.href === href.href) return response.clone();
+      }
+    },
     async open(name) {
       if (!stores.has(name)) stores.set(name, new Map());
       const map = stores.get(name);
@@ -392,18 +402,18 @@ test('C09 rework #2: upgrade from live pre-claim worker never leaves a dangling 
   assert.deepEqual(h.claims(), [], 'no install claims left behind');
 });
 
-test('C09 fallback: without Web Locks, complete offline releases still update and only the older legacy age guard runs', async () => {
+test('C09 fallback: without either coordinator, complete offline releases still update and nothing is retired', async () => {
   const h=harness({ noLocks:true }), w=h.emit();
   h.seed('dismiss-v1',{'__dismiss/x':'unrelated'});
   const legacy='ultima-7777777777';
   h.seed(legacy,{'./':'legacy root', 'index.html':'legacy index', 'js/app.js':'legacy app'});
-  const recent='ult-release-v2-8888888888-'+h.now+'-recent';
-  h.seed(recent,{'./':'unclassified'});
+  const unclassified='ult-release-v2-8888888888-'+(h.now-48*3600000)+'-aging';
+  h.seed(unclassified,{'./':'unclassified'});
   const v1=await h.publish(w,'1111111111');
   const v2=await h.publish(w,'2222222222');
   const v3=await h.publish(w,'3333333333');
   assert.ok(h.stores.has(v1)&&h.stores.has(v2)&&h.stores.has(v3));
-  assert.ok(h.stores.has(legacy)&&h.stores.has(recent)&&h.stores.has('dismiss-v1'));
+  assert.ok(h.stores.has(legacy)&&h.stores.has(unclassified)&&h.stores.has('dismiss-v1'));
   assert.deepEqual(h.claims(),[]);
   assert.equal((await h.stores.get('ult-release-pointer-v2').get(base+'__cleanup-ledger__')),undefined);
   h.network=false;
