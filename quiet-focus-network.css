@@ -554,7 +554,12 @@ body.item-open #pathbox > .pseg:not(.ptitle) {flex:none;max-width:none;}
 :is(#hbar,#view) .gbar .gtask .tkfchev {display:block;}
 :is(#hbar,#view) .gbar .gchip {border:1px solid transparent;background:transparent;box-shadow:none;}
 :is(#hbar,#view) .gbar .gchip:not(.gtask):hover {text-decoration:underline;text-underline-offset:3px;}
-#hbar .gbar .gtask {border-color:color-mix(in srgb,var(--focus) 23%,transparent);padding-inline:9px;min-width:57px;}
+/* Keep the Tasks chip's visible frame inside the header while preserving its 44px target. */
+#hbar .gbar .gtask {
+ border-color:color-mix(in srgb,var(--focus) 23%,transparent);padding-inline:9px;min-width:57px;
+ height:44px;min-height:44px;padding-block:0;box-sizing:border-box;
+}
+#hbar .gbar .gtask:focus-visible {outline-offset:-2px;}
 :root[data-theme=night] #hbar .gbar .gchip:not(.gtask).on {color:var(--night-violet);}
 :root[data-theme=night] #hbar .gbar .gtask {border-color:color-mix(in srgb,var(--night-violet) 29%,transparent);}
 :root[data-theme=night] #hbar .gbar .gtask.on {color:var(--night-violet);}
