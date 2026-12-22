@@ -1,27 +1,13 @@
-/* Static guards for the radial haptics: home-network-dock.js is a DOM module
-   with no extractable core, so these pin the wiring that matters.
-   The first-time hint was removed at the owner's request (Dec 16);
-   these also pin that it stays gone. */
+/* Static guards against reintroducing the removed Home opening or arc. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-
-const js = readFileSync(new URL('../js/home-network-dock.js', import.meta.url), 'utf8');
-const css = readFileSync(new URL('../css/app.css', import.meta.url), 'utf8');
-
-test('haptics: guarded vibrate, perceptible pulses, touch only', () => {
-  assert.match(js, /try \{ if \(navigator\.vibrate\) navigator\.vibrate\(ms\); \} catch/);
-  assert.match(js, /buzz\(6\);/);
-  assert.match(js, /if \(!mouse && Date\.now\(\) - arcOpenedAt > 150\) buzz\(3\);/);
-  assert.match(js, /if \(chosen\) \{ buzz\(5\); choose\(chosen\);/);
-});
-
-test('haptics fire synchronously in the gesture, never after an await', () => {
-  assert.match(js, /buzz\(6\);\s*var options;\s*try \{ options = await U\.home\.shortcuts\(\); \}/,
-    'arc-open buzz must precede the destinations await');
-});
-
-test('first-time hint is gone', () => {
-  assert.doesNotMatch(js, /tabArcHintSeen|hts-first-hint|refreshHint|retireHint/);
-  assert.doesNotMatch(css, /hts-first-hint|hts-hinting|hts-hint-pulse/);
+import {readFileSync} from 'node:fs';
+const read = name => readFileSync(new URL('../'+name, import.meta.url),'utf8');
+const js = read('js/home-network-dock.js');
+const css = read('css/app.css') + read('quiet-focus-network.css');
+test('Legacy Home opening, tab arc, haptics, and appearance rules are removed', () => {
+  assert.doesNotMatch(js, /arcOpenedAt|navigator\.vibrate|tabArcHintSeen|hts-first-hint|menuEntries|showDial|hts-dial|hts-wash|pointercancel/);
+  assert.doesNotMatch(css, /hts-dial|hts-wash|hts-filament|hts-node|hts-hinting|--hts-unit|--hts-inverse/);
+  assert.match(js, /tabButton\.addEventListener\('click'/);
+  assert.match(read('js/app.js'), /'homebtn'\)\.addEventListener\('click', function \(\) \{ U\.go\('home'\)/);
 });

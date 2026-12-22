@@ -14,8 +14,8 @@ try{
  await a.evaluate(async names=>{await Ultima.home.editTabs(t=>t.splice(0,t.length,{id:'block-old',name:names[0],order:0},{id:'block-new',name:names[1],order:1}));},[old,next]);
  const full=new URL('#/h/block-old',base).href;
  await Promise.all([a.goto(full),z.goto(route==='full'?full:base.href)]);
- if(route==='compact'){await z.locator('.abgo').click();await z.getByRole('group',{name:'Choose where the line goes'}).getByRole('button',{name:old,exact:true}).click();}
- const composer=z.getByRole('textbox',{name:'Add a line at the end of this page'});await composer.fill(title);
+ {await z.locator('.abgo').click();await z.getByRole('group',{name:'Choose where the line goes'}).getByRole('button',{name:old,exact:true}).click();}
+ const composer=z.getByRole('textbox',{name:'Add a line to the selected tab'});await composer.fill(title);
  await z.locator('.addbar').getByRole('button',{name:'Blocks',exact:true}).click();
  const option=z.getByRole('option',{name:block==='heading'?'Heading':'Text',exact:true});await option.waitFor();
  await a.locator('#signin.on').click();await a.getByRole('button',{name:'Settings',exact:true}).click();await a.locator('button[data-tab="view"]').click();

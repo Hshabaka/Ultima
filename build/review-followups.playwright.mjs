@@ -563,7 +563,7 @@ try {
   /* Later unrelated success cannot hide uncommitted work; same-record retry preserves order. */
   {
     const ctx = await makeContext(), page = await boot(ctx, '#/h/nd');
-    await page.locator('[aria-label="Add a line at the end of this page"]').waitFor();
+    await page.locator('[aria-label="Add a line to the selected tab"]').waitFor();
     await page.evaluate(async () => {
       const U = window.Ultima, outline = U.outline.current;
       const create = U.tree.createFromDraft;

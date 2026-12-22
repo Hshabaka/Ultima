@@ -26,7 +26,7 @@ try{
   if(process.env.SHOTS&&mode==='child')await a.screenshot({path:process.env.SHOTS+'/item-delete-confirmation-rtl.png',animations:'disabled'});
  }
  if(mode==='child'){
-  const input=b.getByRole('textbox',{name:'Add a line at the end of this page'});await input.fill(child);await input.press('Enter');
+  const input=b.getByRole('textbox',{name:'Add a child line to this item'});await input.fill(child);await input.press('Enter');
   await until(async()=>(await read()).length===2);
  }else if(mode==='title'){
   const input=b.getByRole('textbox',{name:'Page title',exact:true});await input.fill(changed);await input.press('Tab');

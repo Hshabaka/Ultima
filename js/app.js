@@ -809,7 +809,11 @@
   document.addEventListener('click', function (e) { if (!pop.contains(e.target)) closePop(); });
   document.getElementById('tagsbtn').addEventListener('click', function () { U.go('tags'); });
   document.getElementById('homebtn').addEventListener('click', function () { U.go('home'); });
-  document.getElementById('graphbtn').addEventListener('click', function () { U.go('graph'); });
+  document.getElementById('tasksbtn').addEventListener('click', function () { U.go('tasks'); });
+  document.getElementById('graphbtn').addEventListener('click', function () {
+    var current = location.hash, from = /^#\/(?:p|h|t)\/[\w-]+$/.test(current) ? current.slice(2) : null;
+    U.go('graph', {graphOrigin:from});
+  });
   document.getElementById('searchbtn').addEventListener('click', function () { U.go('search'); });
 
   /* ============ Pull to refresh (touch, at the top of the view) ============

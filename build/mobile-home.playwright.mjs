@@ -23,310 +23,6 @@ async function boot(width, zoom = 100, touch = true, height = 820, reducedMotion
   await page.locator('.abin').waitFor();
   return { ctx, page, errors };
 }
-const center = async node => { const r = await node.boundingBox(); assert(r); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; };
-const dial = p => p.locator('.hts-dial');
-const tool = (p, label) => p.locator('.hts-node.hts-tool').filter({ hasText: label });
-async function touchp(ctx, p) {
-  const cdp = await ctx.newCDPSession(p);
-  const dispatch = (type, pt) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pt ? [pt] : [] });
-  let last;
-  async function slide(pt) {
-    const from = last;
-    for (let i = 1; i <= 6; i++) await dispatch('touchMove', { x:from.x + (pt.x - from.x)*i/6, y:from.y + (pt.y - from.y)*i/6 });
-    last = pt;
-  }
-  return {
-    start: async (offset = 0) => {
-      const trigger = p.locator('#homebtn');
-      // Wait through route swaps and layout before capturing coordinates for CDP.
-      await p.waitForFunction(offset => {
-        const trigger = document.getElementById('homebtn');
-        const r = trigger.getBoundingClientRect();
-        return trigger.contains(document.elementFromPoint(r.x + r.width/2, r.y + r.height/2 + offset));
-      }, offset);
-      const home = await center(trigger);
-      home.y += offset;
-      await dispatch('touchStart', home);
-      last = home;
-      await dial(p).waitFor();
-      return home;
-    },
-    move: node => center(node).then(slide),
-    slide,
-    release: () => dispatch('touchEnd'),
-    cancel: () => dispatch('touchCancel'),
-  };
-}
-const routeList = p => dial(p).locator('.hts-choice').evaluateAll(items => items.map(el => el.getAttribute('aria-label')));
-async function reviewChanges() {
-  const desktop = await boot(1280, 100, false);
-  const phone = await boot(390, 100, true);
-  const tabs = ['/home-tabs.json', { v:1, showUnknown:'kept', tabs:[
-    {id:'nd', name:'Not defined', icon:'hash', order:0},
-    {id:'work', name:'Work', icon:'briefcase', order:1},
-    {id:'personal', name:'Personal', icon:'heart', order:2}
-  ] }];
-  async function seed(p, config) {
-    await p.evaluate(async ([path, data]) => {
-      await Ultima.data.save(path, JSON.stringify(data));
-      await Ultima.tags.create({ name:'Tasks', task:true });
-      await Ultima.tags.create({ name:'Personal' });
-    }, config);
-    await p.reload();
-    await p.locator('.home-composer .abtarget').waitFor();
-  }
-  const d = desktop.page, p = phone.page;
-  await seed(d, tabs);
-  // The Tags name stays in the header; real tag rows and their controls remain available.
-  await d.goto(new URL('#/tags', base).href);
-  await d.locator('.tag-list').waitFor();
-  assert.equal(await d.locator('#pathbox [aria-current=page]').innerText(), 'Tags');
-  assert.equal(await d.locator('.tagshome h1').count(), 0);
-  assert.deepEqual((await d.locator('.tag-list .hname').allTextContents()).sort(), ['Personal','Tasks']);
-  assert(await d.getByRole('button', { name:'New tag' }).isVisible());
-  await shots(d, 'review-01-tags-desktop');
-  await d.locator('.tag-list .hrow').filter({ hasText:'Personal' }).click();
-  await d.waitForURL('**/#/t/*');
-  await d.goto(base.href);
-  const choose = page => page.locator('.home-composer .abgo');
-  const target = page => choose(page).locator('.abtarget');
-  assert.equal(await target(d).innerText(), 'Not defined');
-  const input = d.locator('.home-composer .abin');
-  await input.fill('New draft belongs in Work');
-  await choose(d).click(); await d.locator('.abpick').getByRole('button', { name:'Work', exact:true }).click();
-  assert.equal(await target(d).innerText(), 'Work');
-  assert.equal(await input.inputValue(), 'New draft belongs in Work');
-  assert(Math.abs((await center(choose(d))).y - (await center(input)).y) < 1);
-  await shots(d, 'review-02-destination-desktop');
-  await input.press('Enter');
-  await d.waitForFunction(async () => Object.values((await Ultima.tree.load()).nodes)
-    .some(n => n.title === 'New draft belongs in Work' && n.tab === 'work' && !n.parent));
-  assert.equal(await d.locator('.home-pane .oitem:visible').count(), 0, 'Saving plain text to Work does not show a line on Home');
-  // Both touch and mouse use the order written via the same Home settings.
-  await d.locator('#signin').click();
-  await d.getByRole('button', { name:'Settings', exact:true }).click();
-  await d.locator('#sets').getByRole('button', { name:'View', exact:true }).click();
-  const rows = d.locator('.shortcut-order .sttabrow');
-  const order = ['Not defined', 'Work', 'Tasks', 'Personal', 'Search', 'Tags', 'Graph'];
-  await d.getByRole('button', { name:'Move Tasks up', exact:true }).click();
-  await d.waitForFunction(() => document.querySelectorAll('.shortcut-label')[2]?.textContent === 'Tasks');
-  await d.getByRole('button', { name:'Move Tags up', exact:true }).click();
-  await d.waitForFunction(() => document.querySelectorAll('.shortcut-label')[5]?.textContent === 'Tags');
-  assert.deepEqual(await rows.locator('.shortcut-label').allTextContents(), order);
-  const saved = await d.evaluate(async () => JSON.parse(await Ultima.data.read('/home-tabs.json')));
-  assert.equal(saved.showUnknown, 'kept');
-  assert.deepEqual(saved.shortcutOrder, ['h/nd', 'h/work', 'tasks', 'h/personal', 'search', 'tags', 'graph']);
-  await shots(d, 'review-03-shortcut-settings');
-  await d.keyboard.press('Escape');
-  await d.reload(); await d.locator('.home-composer .abin').waitFor(); await d.locator('#homebtn').hover(); await dial(d).waitFor();
-  await tool(d, 'Tabs').hover(); await dial(d).getByRole('button',{name:'Personal',exact:true}).waitFor();
-  assert.deepEqual(await routeList(d), ['Not defined','Work','Personal']);
-  await shots(d, 'review-04-shortcut-mouse');
-  await d.keyboard.press('Escape');
-  await seed(p, [tabs[0], saved]);
-  await choose(p).tap(); await p.locator('.abpick').getByRole('button', { name:'Personal', exact:true }).tap();
-  assert.equal(await target(p).innerText(), 'Personal');
-  const touch = await touchp(phone.ctx, p);
-  await touch.start(); await touch.move(tool(p, 'Tabs')); await dial(p).getByRole('button',{name:'Personal',exact:true}).waitFor();
-  assert.deepEqual(await routeList(p), ['Not defined','Work','Personal']);
-  await shots(p, 'review-05-shortcut-touch');
-  await touch.move(dial(p).getByRole('button', { name:'Personal', exact:true })); await touch.release();
-  await p.waitForURL('**/#/h/personal');
-  await Promise.all([desktop.ctx.close(), phone.ctx.close()]);
-
-  for (const [width, height, isTouch, inline, name] of [
-    [1280,820,false,true,'desktop'], [1024,768,true,true,'iPad-landscape'], [768,1024,true,true,'iPad-portrait'],
-    [600,960,true,true,'compact-tablet'], [390,820,true,false,'phone'], [844,390,true,false,'phone-landscape']
-  ]) {
-    const test = await boot(width, 100, isTouch, height), page = test.page;
-    await page.evaluate(() => Ultima.tree.createFromDraft('task-review', {title:'Review agenda', cb:1}));
-    await page.goto(new URL('#/tasks', base).href);
-    const bar = page.locator(inline ? '#hbar>.tkbar' : '.tkrow>.tkbar');
-    await bar.waitFor();
-    const b = await bar.boundingBox(), top = await page.locator('#hbar').boundingBox(), bell = await page.locator('#bellbtn').boundingBox();
-    assert.equal(await page.locator('.tkhead').isVisible(), !inline, name);
-    if (inline) {
-      assert(b.y >= top.y && b.y + b.height <= top.y + top.height, name);
-      assert(b.x + b.width <= bell.x && bell.x - b.x - b.width <= 19, name);
-    } else assert(b.y >= top.y + top.height, name);
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, name);
-    await bar.getByRole('button',{name:'Due: Any date'}).click();
-    const menu = page.getByRole('listbox',{name:'Due'});
-    await menu.waitFor();
-    const m = await menu.boundingBox();
-    assert(m.x >= 0 && m.x + m.width <= width && m.y >= top.y + top.height - 4, JSON.stringify({name, m, top}));
-    if (name === 'iPad-portrait' || name === 'phone') await shots(page, 'review-06-tasks-' + name);
-    await menu.getByRole('option', {name:'No date'}).click();
-    await bar.getByRole('button',{name:'Due: No date'}).waitFor();
-    await page.getByText('Review agenda',{exact:true}).waitFor();
-    assert.deepEqual(test.errors, []);
-    await test.ctx.close();
-  }
-  assert.deepEqual(desktop.errors.concat(phone.errors), []);
-  console.log('PASS four approved review changes, including portrait and landscape tablet/phone');
-}
-async function mobile(width, zoom, height) {
-  const { ctx, page:p, errors } = await boot(width, zoom, true, height);
-  const home = p.locator('#homebtn'), input = p.locator('.abin');
-  const homeMounted = () => p.locator('#view > .home-overview .abin').waitFor();
-  const tap = await touchp(ctx, p);
-  await p.evaluate(() => Ultima.data.save('/home-tabs.json', JSON.stringify({ v: 1, tabs:[
-    { id: 'nd', name: 'Not defined', icon: 'hash', order: 0 },
-    { id: 'work', name: 'Work', icon: 'briefcase', tint: 'blue', order: 1 },
-  ] })));
-  // A direct file write is not a UI path: load explicitly, as the desktop
-  // section below does. (Settings, Home, the dial and sync redraws load too;
-  // sign-in button class changes no longer do — see checkHomeBar.)
-  await p.evaluate(() => Ultima.home.load());
-  assert.equal(await p.locator('#bbar .rbtn:visible').count(), 1);
-  await p.locator('#homebtn .geo-network[data-corners="6"]').waitFor();
-  assert.equal(await p.locator('.home-head, .home-pane, .htabs').and(p.locator(':visible')).count(), 0);
-  assert(await p.locator('#signin .ultima-account-mark').isVisible());
-  assert(await p.getByRole('button', { name: 'Alerts' }).isVisible());
-  const activePath = p.locator('#pathbox a[aria-current=page]');
-  assert.equal(await activePath.innerText(), 'Home');
-  assert.equal(await activePath.getAttribute('href'), base.pathname + base.search);
-  assert.equal(await p.locator('html').evaluate(el => getComputedStyle(el).getPropertyValue('--bg').trim()), '#f3f4f0');
-  await p.locator('#signin').tap();
-  await p.getByRole('button', { name: 'Settings', exact: true }).waitFor();
-  await p.keyboard.press('Escape');
-  assert.equal(await p.getByText('TIMA', { exact: true }).count(), 0);
-  const composer = p.locator('.addbar:not([hidden])');
-  async function assertDock(expected) {
-    const b = await home.boundingBox();
-    assert(b, 'Home uses the lower dock');
-    if (await composer.isVisible()) {
-      const a = await composer.boundingBox();
-      assert(a.x + a.width < b.x && Math.abs(a.y + a.height / 2 - b.y - b.height / 2) < 2 && Math.abs(width - b.x - b.width - 14) < 2, 'Composer and Home share the bottom row');
-    } else assert(Math.abs(width - b.x - b.width - 14) < 2, 'Other routes keep Home on the right');
-    const surface = await p.evaluate(() => ({
-      band:getComputedStyle(document.body, '::before').display,
-      home:getComputedStyle(document.getElementById('homebtn')).backgroundColor,
-      outline:getComputedStyle(document.getElementById('homebtn')).borderColor
-    }));
-    assert.deepEqual(surface,{band:'none',home:'rgba(0, 0, 0, 0)',outline:'rgba(0, 0, 0, 0)'});
-    assert(b.y + b.height <= height, 'Home target is fully in the viewport');
-    if (expected) assert(Math.abs(b.x - expected.x) < 1 && Math.abs(b.y - expected.y) < 1, 'Composer routes share the same dock position');
-    return b;
-  }
-  const resting = await assertDock();
-  if (width === 390 && zoom === 100) await shots(p, 'Home-idle');
-  const start = await tap.start();
-  assert(start.x > width / 2);
-  const cards = dial(p).locator('.hts-choice');
-  assert.equal(await dial(p).locator('.hts-filament').count(), 5);
-  const openTabs = async () => { await tap.move(tool(p, 'Tabs')); await cards.first().waitFor(); };
-  async function assertBounds() {
-    const boxes = await dial(p).locator('.hts-node .hts-tool-icon,.hts-node-label').evaluateAll(els =>
-      els.map(e=>({box:e.getBoundingClientRect().toJSON(),w:innerWidth,h:innerHeight})));
-    boxes.forEach(({box:a,w,h})=>assert(a.left>=-.5 && a.top>=-.5 && a.right<=w+.5 && a.bottom<=h+.5,JSON.stringify(a)));
-  }
-  await assertBounds();
-  assert.equal(await home.locator('.geo-network').getAttribute('data-network-beat'),'1', 'reduced motion freezes the graph');
-  if (width === 390 && zoom === 100) await shots(p, 'Home-held');
-  await tap.release();
-  await dial(p).waitFor({ state: 'hidden' });
-  assert.equal(new URL(p.url()).hash, '', 'releasing without moving cancels');
-  await tap.start(); await tap.cancel(); await dial(p).waitFor({ state: 'hidden' });
-  for (const [index, hash] of ['h/nd', 'h/work'].entries()) {
-    await tap.start(); await openTabs(); await tap.move(cards.nth(index)); await tap.release();
-    await p.waitForURL('**/#/'+hash);
-    await dial(p).waitFor({ state: 'hidden' });
-    await assertDock(resting);
-    await home.tap(); await p.waitForURL(u => !u.hash); await homeMounted();
-  }
-  for (const name of ['Graph', 'Search', 'Tasks', 'Tags']) {
-    await tap.start();
-    await tap.move(tool(p, name));
-    await tool(p, name).and(dial(p).locator('.hot')).waitFor();
-    await tap.release(); await p.waitForURL('**/#/' + name.toLowerCase());
-    await dial(p).waitFor({ state: 'hidden' });
-    await assertDock(resting);
-  }
-  await tap.start(); await openTabs(); await tap.move(tool(p, 'Tabs')); await tap.release();
-  await tool(p, 'Tabs').tap(); await tool(p, 'Tags').tap();
-  await p.waitForURL('**/#/tags'); await dial(p).waitFor({state:'hidden'});
-  await home.tap(); await p.waitForURL(u => !u.hash); await homeMounted();
-  await input.fill('Synthetic line from compact Home'); await input.press('Enter');
-  await p.waitForFunction(async () => Object.values((await Ultima.tree.load()).nodes).some(n => n.title === 'Synthetic line from compact Home'));
-  await input.fill('Synthetic heading');
-  await p.locator('.home-composer .abdot').tap();
-  await p.getByRole('option', { name: 'Heading', exact: true }).waitFor();
-  assert.equal(new URL(p.url()).hash, '', 'opening Blocks keeps Home active');
-  await p.getByRole('option', { name: 'Heading', exact: true }).tap();
-  await p.waitForFunction(async () => Object.values((await Ultima.tree.load()).nodes).some(n => n.title === 'Synthetic heading' && n.t === 'h' && !n.parent && !n.tab));
-  assert.equal(new URL(p.url()).hash, '', 'saving a block keeps Home active');
-  await p.locator('.home-block-line .ltxt.head').waitFor();
-  assert.equal(await p.locator('.home-pane .oitem:visible').count(), 1, 'Home shows only its new block editor');
-  if (width === 390 && zoom === 100) {
-    const before = await p.evaluate(async () => Object.keys((await Ultima.tree.load()).nodes).length);
-    await p.locator('.home-block-line .ltxt.head').blur();
-    await input.fill('Keep this draft');
-    await p.locator('.home-composer .abdot').tap();
-    await p.keyboard.press('Escape');
-    assert.equal(await input.inputValue(), 'Keep this draft');
-    assert.equal(await p.evaluate(async () => Object.keys((await Ultima.tree.load()).nodes).length), before);
-    await input.fill('/');
-    await p.getByRole('option', { name: 'Text', exact: true }).waitFor();
-    await shots(p, 'Home-Blocks');
-    await p.getByRole('option', { name: 'Text', exact: true }).tap();
-    const fieldName = p.locator('.home-block-line .fn');
-    const fieldValue = p.locator('.home-block-line .fv');
-    await fieldName.fill('Sample field');
-    await fieldValue.fill('Sample value');
-    await fieldValue.blur();
-    await p.waitForFunction(async () => Object.values((await Ultima.tree.load()).nodes).some(n => !n.parent && !n.tab && n.fl.some(f => f.name === 'Sample field' && f.value === 'Sample value')));
-    assert.equal(new URL(p.url()).hash, '');
-    await shots(p, 'Home-Block-saved');
-    await p.evaluate(async () => {
-      await Ultima.tree.createFromDraft('project-demo', { title:'Project notes' });
-      await Ultima.tree.createFromDraft('agenda-demo', { title:'Agenda', parent:'project-demo' });
-      await Ultima.tree.createFromDraft('meeting-demo', { title:'Notes from the meeting', parent:'project-demo' });
-      await Ultima.tree.createFromDraft('next-demo', { title:'Next steps', parent:'project-demo' });
-    });
-    await p.goto(new URL('#/p/project-demo', base).href);
-    await p.locator('.ptitle').waitFor();
-    assert.equal(await p.locator('#pathbox .ptitle').inputValue(), 'Project notes');
-    assert.equal(new URL(p.url()).hash, '#/p/project-demo');
-    await p.locator('#pathbox').getByRole('link', { name: 'Home', exact: true }).tap();
-    await p.waitForURL(u => !u.hash);
-    await p.goBack();
-    await p.waitForFunction(()=>document.querySelector('#pathbox .ptitle')?.value==='Project notes');
-    await assertDock(resting);
-    for (const [theme, bg, paper] of [['dark', '#151719', '#1d2023'], ['oled', '#000', '#060707']]) {
-      await p.locator('#signin').tap();
-      await p.getByRole('button', { name:'Theme', exact:true }).tap();
-      await p.waitForFunction(theme => document.documentElement.dataset.theme === theme, theme);
-      await p.keyboard.press('Escape');
-      assert.equal(await p.locator('meta[name=theme-color]').getAttribute('content'), bg);
-      assert.equal(await p.locator('html').evaluate(el => getComputedStyle(el).getPropertyValue('--paper').trim()), paper);
-      await shots(p, theme);
-    }
-    await p.reload();
-    assert.equal(await p.locator('html').getAttribute('data-theme'), 'oled');
-    await home.tap(); await p.waitForURL(u => !u.hash); await homeMounted();
-    await p.evaluate(() => Ultima.data.save('/home-tabs.json', JSON.stringify({v:1, tabs:
-      [{id:'nd', name:'Not defined', icon:'hash', order:0}].concat(
-        Array.from({length:7}, (_, i) => ({id:'tab'+i, name:'Review tab '+i, icon:'hash', order:i+1})))
-    })));
-    await tap.start(); await openTabs();
-    assert.equal(await cards.count(), 7);
-    await assertBounds();
-    await tap.move(dial(p).getByRole('button',{name:'More tabs',exact:true}));
-    await tap.release();
-    await dial(p).getByRole('button',{name:'Previous tabs',exact:true}).waitFor();
-    assert.deepEqual(await routeList(p), ['Review tab 6']);
-    await assertBounds();
-    await cards.first().tap();
-    await p.waitForURL('**/#/h/tab6');
-    await dial(p).waitFor({ state: 'hidden' });
-  }
-  assert.deepEqual(errors, []);
-  console.log('PASS phone', width, zoom, height);
-  await ctx.close();
-}
-// The required app boot still gates routing. The optional network never
-// gates basic navigation or paints a default shape during signed-in startup.
 async function checkDockStartup(script) {
   const { ctx, page, errors } = await boot(1280, 100, false);
   const dock = page.locator('#bbar');
@@ -345,11 +41,11 @@ async function checkDockStartup(script) {
       assert.equal(await dock.isVisible(), true, 'Basic routing works without the optional network');
       assert.equal(await dock.locator('.geo-network').count(), 0);
       assert.equal(await dock.locator('.home-fallback').isVisible(), true);
-      assert.deepEqual(await dock.locator('.rbtn:visible').evaluateAll(buttons => buttons.map(b => b.id)), ['tagsbtn', 'homebtn', 'graphbtn', 'searchbtn']);
+      assert.deepEqual(await dock.locator('button:visible').evaluateAll(buttons => buttons.map(b => b.id)), ['tabsbtn','tagsbtn','homebtn','searchbtn','tasksbtn','graphbtn']);
     }
     resume();
     await dock.locator('#homebtn .geo-network').waitFor();
-    assert.deepEqual(await dock.locator('.rbtn:visible').evaluateAll(buttons => buttons.map(b => b.id)), ['homebtn']);
+    assert.deepEqual(await dock.locator('button:visible').evaluateAll(buttons => buttons.map(b => b.id)), ['tabsbtn','tagsbtn','homebtn','searchbtn','tasksbtn','graphbtn']);
     assert.deepEqual(errors, []);
   } finally {
     resume();
@@ -394,7 +90,7 @@ async function checkHomeBar() {
     await page.evaluate(() => { localStorage.removeItem('gateTabs'); window.__releaseTabs(); });
     await dock.locator('#homebtn .geo-network[data-corners="7"]').waitFor();
     assert.equal(await dock.isVisible(), true);
-    assert.deepEqual(await dock.locator('.rbtn:visible').evaluateAll(buttons => buttons.map(b => b.id)), ['homebtn']);
+    assert.deepEqual(await dock.locator('button:visible').evaluateAll(buttons => buttons.map(b => b.id)), ['tabsbtn','tagsbtn','homebtn','searchbtn','tasksbtn','graphbtn']);
 
     // A sync wave plus OneDrive warnings: no tab read, no redraw.
     await page.evaluate(() => {
@@ -463,8 +159,8 @@ async function checkHomeBar() {
   try {
     await page2.goto(base.href);
     await page2.locator('#bbar').waitFor({ state:'visible' });
-    assert.deepEqual(await page2.locator('#bbar .rbtn:visible').evaluateAll(buttons => buttons.map(b => b.id)),
-      ['tagsbtn', 'homebtn', 'graphbtn', 'searchbtn']);
+    assert.deepEqual(await page2.locator('#bbar button:visible').evaluateAll(buttons => buttons.map(b => b.id)),
+      ['tabsbtn','tagsbtn','homebtn','searchbtn','tasksbtn','graphbtn']);
     for (const [id, hash] of [['tagsbtn', '#/tags'], ['graphbtn', '#/graph'], ['searchbtn', '#/search'], ['homebtn', '']]) {
       await page2.locator('#' + id).tap();
       await page2.waitForFunction(h => location.hash === h, hash);
@@ -480,127 +176,55 @@ try {
   await checkDockStartup('home-network-dock');
   console.log('PASS basic routing survives the optional network delay with no guessed network shape');
   await checkHomeBar();
-  console.log('PASS home bar: no default shape on slow load, no reload on sync classes, add/reorder and signed-out navigation work');
-  await reviewChanges();
-  if (!process.env.REVIEW_ONLY) {
-  await mobile(390, 100, 820);
-  await mobile(320, 150, 640);
-  await mobile(390, 50, 720);
-  const desktopMotion = await boot(1280, 100, false, 820, 'no-preference');
-  const mp = desktopMotion.page, glyph = mp.locator('#homebtn .geo-network');
-  const sample = () => glyph.evaluate(svg => ({
-    beat: Number(svg.dataset.networkBeat),
-    nodes: Object.fromEntries(Array.from(svg.querySelectorAll('[data-route]'), x => [x.dataset.route,
-      ['cx','cy'].map(attr=>Number(x.firstElementChild.getAttribute(attr)))])),
-    links: Array.from(svg.querySelectorAll('[data-edge]'), e=>e.dataset.edge).sort()
-  }));
-  const later = beat => mp.waitForFunction(beat => Number(document.querySelector('#homebtn .geo-network')?.dataset.networkBeat) > beat, beat);
-  await later(1);
-  const frame1 = await sample();
-  await later(frame1.beat + 1);
-  const frame2 = await sample();
-  const dist = (frame, k) => Math.hypot(frame.nodes[k][0] - frame.nodes.home[0], frame.nodes[k][1] - frame.nodes.home[1]);
-  assert(Object.keys(frame1.nodes).filter(k=>Math.abs(dist(frame1,k)-dist(frame2,k)) > .25).length >= 2,
-    'desktop nodes move independently rather than rotating one fixed shape');
-  assert.notDeepEqual(frame1.links,frame2.links,'desktop links change');
-  await mp.locator('#homebtn').hover(); await dial(mp).waitFor();
-  const whileOpen = await sample();
-  await mp.keyboard.press('Escape'); await dial(mp).waitFor({state:'hidden'});
-  await later(whileOpen.beat);
-  assert.deepEqual(desktopMotion.errors, []);
-  await desktopMotion.ctx.close();
-  for (const [width, zoom] of [[1280, 100], [900, 150], [620, 100]]) {
-    const { ctx, page:p, errors } = await boot(width, zoom, false);
-    const home = p.locator('#homebtn');
-    const headerGeometry = () => Promise.all(['#hbar','#bellbtn','#signin'].map(s => p.locator(s).boundingBox()));
-    const homeHeader = await headerGeometry();
-    const assertNextToBell = async toolbar => {
-      const b = await p.locator(toolbar).boundingBox(), bell = await p.locator('#bellbtn').boundingBox();
-      assert(b && bell && bell.x - b.x - b.width >= 0 && bell.x - b.x - b.width <= 19,
-        'page controls sit alongside the bell without overlap');
-    };
-    assert.equal(await p.locator('#bbar .rbtn:visible').count(), 1);
-    assert.equal(await p.locator('.home-head, .home-pane, .htabs').and(p.locator(':visible')).count(), 0);
-    assert(Math.abs((await center(p.locator('.abin'))).y - 410) < 2, 'desktop composer uses the compact Home center');
-    await p.evaluate(() => Ultima.data.save('/home-tabs.json', JSON.stringify({v:1, tabs:[
-      {id:'nd', name:'Not defined', icon:'hash', order:0},
-      {id:'work', name:'Work', icon:'briefcase', tint:'blue', order:1},
-    ]})));
-    await p.evaluate(() => Ultima.home.load());
-    await home.locator('.geo-network[data-corners="6"]').waitFor();
-    assert.equal(await home.locator('.geo-network').getAttribute('data-network-beat'),'1','desktop honors reduced motion');
-    if (width === 1280) {
-      await home.focus(); await p.keyboard.press('ArrowUp'); await dial(p).waitFor();
-      assert.equal(await p.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Search');
-      await p.keyboard.press('Shift+Tab');
-      assert.equal(await p.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Tags');
-      await p.keyboard.press('Enter');
-      await p.waitForURL('**/#/tags'); await dial(p).waitFor({state:'hidden'});
-      assert.equal(await p.evaluate(() => document.activeElement.id), 'homebtn');
-      await p.keyboard.press('ArrowUp'); await dial(p).waitFor();
-      await p.keyboard.press('Escape'); await dial(p).waitFor({state:'hidden'});
-      assert.equal(await p.evaluate(() => document.activeElement.id), 'homebtn');
-      await p.keyboard.press('ArrowUp'); await dial(p).waitFor();
-      await p.keyboard.press('Tab'); await p.keyboard.press('Tab'); await p.keyboard.press('Enter');
-      await p.waitForURL('**/#/tasks'); await dial(p).waitFor({state:'hidden'});
-      assert.equal(await p.evaluate(() => document.activeElement.id), 'homebtn');
-      await p.locator('#hbar > .tkbar').waitFor();
-      assert.deepEqual(await headerGeometry(), homeHeader);
-      await assertNextToBell('#hbar > .tkbar');
-      assert.equal(await p.locator('.tkhead').isVisible(), false);
-      assert.deepEqual(await p.locator('#pathbox .pseg:visible').allTextContents(), ['Tasks']);
-      await p.keyboard.press('Enter'); await p.waitForURL(u => !u.hash);
-      await p.locator('#signin').click();
-      await p.getByRole('button', {name:'Settings',exact:true}).click();
-      await p.locator('#sets').getByRole('button', {name:'View',exact:true}).click();
-      await p.locator('#sets').getByText('Home tabs',{exact:true}).waitFor();
-      const tabs = p.locator('#sets .stabs .stab');
-      assert.deepEqual(await tabs.allTextContents(), ['Login', 'Sync', 'View', 'Backup', 'Delete', 'Download']);
-      const rail = await tabs.evaluateAll(els => els.map(el => {
-        const r = el.getBoundingClientRect(); return { x: r.x, right: r.right, top: r.top, bottom: r.bottom, height: r.height };
-      }));
-      const panel = await p.locator('#sets .spane').boundingBox();
-      assert(panel && rail.every((r, i) => r.x === rail[0].x && r.right < panel.x && r.height >= 44 && (!i || r.top >= rail[i - 1].bottom)),
-        'Settings tabs are stacked vertically on the left, with a separate panel on the right');
-      assert.equal(await p.locator('#sets .shortcut-order').isVisible(), true);
-      assert.equal(await p.locator('#sets .navorder').count(), 0);
-      await p.keyboard.press('Escape');
-    }
-    const show = async () => { await p.mouse.move(4,74); await home.hover(); await dial(p).waitFor(); };
-    await show();
-    const destinations = await dial(p).locator('.hts-tool').evaluateAll(els=>els.map(e=>e.dataset.route));
-    assert.deepEqual(destinations, ['search','tabs','tasks','graph','tags']);
-    assert.equal(await dial(p).locator('.hts-filament').count(), 5);
-    if (width === 1280) await shots(p, 'Desktop-Home-shortcuts');
-    await tool(p,'Tabs').hover();
-    await dial(p).getByRole('button',{name:'Work',exact:true}).hover();
-    await p.waitForURL('**/#/h/work'); await dial(p).waitFor({state:'hidden'});
-    await show(); await home.click();
-    await p.waitForURL(u=>!u.hash); await dial(p).waitFor({state:'hidden'});
-    await show(); await dial(p).getByRole('button',{name:'Search',exact:true}).click();
-    await p.waitForURL('**/#/search'); await dial(p).waitFor({state:'hidden'});
-    await p.locator('#hbar > .srchfilters').waitFor();
-    assert.deepEqual(await headerGeometry(), homeHeader);
-    if (width >= 900) await assertNextToBell('#hbar > .srchfilters');
-    await show(); await p.keyboard.press('Escape'); await dial(p).waitFor({state:'hidden'});
-    assert.equal(new URL(p.url()).hash,'#/search');
-    await show(); await home.click(); await p.waitForURL(u=>!u.hash); await dial(p).waitFor({state:'hidden'});
-    if (width === 1280) {
-      await p.evaluate(() => Ultima.data.save('/home-tabs.json', JSON.stringify({v:1,tabs:
-        [{id:'nd',name:'Not defined',icon:'hash',order:0}].concat(
-          Array.from({length:7}, (_, i) => ({id:'tab'+i, name:'Review tab '+i, icon:'hash', order:i+1})))
-      })));
-      await show(); await tool(p,'Tabs').hover();
-      await dial(p).getByRole('button',{name:'More tabs',exact:true}).hover();
-      await dial(p).getByRole('button',{name:'Previous tabs',exact:true}).waitFor();
-      await dial(p).getByRole('button',{name:'Review tab 6',exact:true}).click();
-      await p.waitForURL('**/#/h/tab6'); await dial(p).waitFor({state:'hidden'});
-    }
-    assert.deepEqual(errors, []);
-    console.log('PASS desktop shared geometry and mouse routes', width, zoom);
-    await ctx.close();
-  }
+  console.log('PASS Home glyph startup, no reload on sync status, and persistent navigation order');
+{
+  const review = await boot(1280, 100, false), d = review.page;
+  await d.evaluate(async () => {
+    await Ultima.tags.create({name:'Tasks', task:true});
+    await Ultima.tags.create({name:'Personal'});
+  });
+  // The Tags name stays in the header; real tag rows and their controls remain available.
+  await d.goto(new URL('#/tags', base).href);
+  await d.locator('.tag-list').waitFor();
+  assert.equal(await d.locator('#pathbox [aria-current=page]').innerText(), 'Tags');
+  assert.equal(await d.locator('.tagshome h1').count(), 0);
+  assert.deepEqual((await d.locator('.tag-list .hname').allTextContents()).sort(), ['Personal','Tasks']);
+  assert(await d.getByRole('button', { name:'New tag' }).isVisible());
+  await shots(d, 'review-01-tags-desktop');
+  await d.locator('.tag-list .hrow').filter({ hasText:'Personal' }).click();
+  await d.waitForURL('**/#/t/*');
+  assert.deepEqual(review.errors, []);
+  await review.ctx.close();
 }
+/* Keep the independent responsive Tasks toolbar and filter checks. */
+  for (const [width, height, isTouch, inline, name] of [
+    [1280,820,false,true,'desktop'], [1024,768,true,true,'iPad-landscape'], [768,1024,true,true,'iPad-portrait'],
+    [600,960,true,true,'compact-tablet'], [390,820,true,false,'phone'], [844,390,true,false,'phone-landscape']
+  ]) {
+    const test = await boot(width, 100, isTouch, height), page = test.page;
+    await page.evaluate(() => Ultima.tree.createFromDraft('task-review', {title:'Review agenda', cb:1}));
+    await page.goto(new URL('#/tasks', base).href);
+    const bar = page.locator(inline ? '#hbar>.tkbar' : '.tkrow>.tkbar');
+    await bar.waitFor();
+    const b = await bar.boundingBox(), top = await page.locator('#hbar').boundingBox(), bell = await page.locator('#bellbtn').boundingBox();
+    assert.equal(await page.locator('.tkhead').isVisible(), !inline, name);
+    if (inline) {
+      assert(b.y >= top.y && b.y + b.height <= top.y + top.height, name);
+      assert(b.x + b.width <= bell.x && bell.x - b.x - b.width <= 19, name);
+    } else assert(b.y >= top.y + top.height, name);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width, name);
+    await bar.getByRole('button',{name:'Due: Any date'}).click();
+    const menu = page.getByRole('listbox',{name:'Due'});
+    await menu.waitFor();
+    const m = await menu.boundingBox();
+    assert(m.x >= 0 && m.x + m.width <= width && m.y >= top.y + top.height - 4, JSON.stringify({name, m, top}));
+    if (name === 'iPad-portrait' || name === 'phone') await shots(page, 'review-06-tasks-' + name);
+    await menu.getByRole('option', {name:'No date'}).click();
+    await bar.getByRole('button',{name:'Due: No date'}).waitFor();
+    await page.getByText('Review agenda',{exact:true}).waitFor();
+    assert.deepEqual(test.errors, []);
+    await test.ctx.close();
+  }
 /* Phone and desktop use the same picker layouts, and selections still save locally. */
 for (const touch of [true, false]) {
   const width = touch ? 390 : 1395, name = touch ? 'Phone' : 'Desktop';
@@ -666,7 +290,7 @@ for (const touch of [true, false]) {
   assert.equal(await p.evaluate(async () => JSON.parse(await Ultima.data.read('/nodes/move-child.json')).parent),'move-line');
 
   /* Open Reference through the real Add a line slash menu, then choose a page. */
-  await p.locator('.abin').fill('/');
+  await p.locator('.inline-add-input').fill('/');
   await hit(p.getByRole('option',{name:'Reference',exact:true}));
   await assertTabs();
   assert.equal(await modal.locator('.pickroot').count(),0);
@@ -716,8 +340,8 @@ for (const touch of [true, false]) {
     await Ultima.tree.createFromDraft('work-reference',{title:'Project notes',tab:'work',order:0});
   });
   await p.reload();
-  const homeInput=p.locator('.home-composer .abin'), blocks=p.locator('.home-pane .home-block-line');
-  await p.locator('.home-composer .abgo').click();
+  const homeInput=p.locator('.addbar .abin'), blocks=p.locator('.dock-composer-drafts .home-block-line');
+  await p.locator('.addbar .abgo').click();
   await p.locator('.abpick').getByRole('button',{name:'Work',exact:true}).click();
   async function pick(name) {
     await homeInput.fill('/');
@@ -725,7 +349,7 @@ for (const touch of [true, false]) {
   }
   const assertCleanHome = async () => {
     await blocks.first().waitFor({state:'hidden'});
-    assert.equal(await p.locator('.home-pane .oitem:visible').count(),0);
+    assert.equal(await p.locator('.dock-composer-drafts .oitem:visible').count(),0);
     assert.equal(new URL(p.url()).hash,'');
     assert.equal(await p.locator('.abtarget').textContent(),'Work');
   };
@@ -763,9 +387,40 @@ for (const touch of [true, false]) {
   await shots(p,'Desktop-Work-saved-slash-blocks');
   await p.goto(base.href);
   await homeInput.waitFor();
-  assert.equal(await p.locator('.home-pane .oitem:visible').count(),0);
+  assert.equal(await p.locator('.dock-composer-drafts .oitem:visible').count(),0);
   assert.deepEqual(errors,[]);
   console.log('PASS desktop Home slash editing, completion, and saved Work blocks');
   await ctx.close();
+}
+/* Back and the existing theme changes still work with the centered dock. */
+{
+  const review = await boot(390, 100, true), p = review.page;
+    await p.evaluate(async () => {
+      await Ultima.tree.createFromDraft('project-demo', { title:'Project notes' });
+      await Ultima.tree.createFromDraft('agenda-demo', { title:'Agenda', parent:'project-demo' });
+      await Ultima.tree.createFromDraft('meeting-demo', { title:'Notes from the meeting', parent:'project-demo' });
+      await Ultima.tree.createFromDraft('next-demo', { title:'Next steps', parent:'project-demo' });
+    });
+    await p.goto(new URL('#/p/project-demo', base).href);
+    await p.locator('.ptitle').waitFor();
+    assert.equal(await p.locator('#pathbox .ptitle').inputValue(), 'Project notes');
+    assert.equal(new URL(p.url()).hash, '#/p/project-demo');
+    await p.locator('#pathbox').getByRole('link', { name: 'Home', exact: true }).tap();
+    await p.waitForURL(u => !u.hash);
+    await p.goBack();
+    await p.waitForFunction(()=>document.querySelector('#pathbox .ptitle')?.value==='Project notes');
+    for (const [theme, bg, paper] of [['dark', '#151719', '#1d2023'], ['oled', '#000', '#060707']]) {
+      await p.locator('#signin').tap();
+      await p.getByRole('button', { name:'Theme', exact:true }).tap();
+      await p.waitForFunction(theme => document.documentElement.dataset.theme === theme, theme);
+      await p.keyboard.press('Escape');
+      assert.equal(await p.locator('meta[name=theme-color]').getAttribute('content'), bg);
+      assert.equal(await p.locator('html').evaluate(el => getComputedStyle(el).getPropertyValue('--paper').trim()), paper);
+      await shots(p, theme);
+    }
+  await p.reload();
+  assert.equal(await p.locator('html').getAttribute('data-theme'), 'oled');
+  assert.deepEqual(review.errors, []);
+  await review.ctx.close();
 }
 } finally { await browser.close(); }

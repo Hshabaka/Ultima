@@ -29,10 +29,17 @@
 </div>
 </header>
 <nav id="bbar" aria-label="Main" hidden>
-<button id="tagsbtn" class="rbtn" type="button" aria-label="Tags" title="Tags"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3 6 21m12-18-3 18M4 9h17M3 15h17"/></svg></button>
+<div class="dock-start">
+<button id="tabsbtn" class="dock-label" type="button" data-dock-route="tabs" aria-expanded="false" aria-controls="dock-tabs">Tabs</button>
+<button id="tagsbtn" class="dock-label" type="button" data-dock-route="tags">Tags</button>
+</div>
 <button id="homebtn" class="rbtn" type="button" aria-label="Home" title="Home"><svg class="home-fallback" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7M5 9v11h14V9M10 20v-6h4v6"/></svg></button>
-<button id="graphbtn" class="rbtn" type="button" aria-label="Graph" title="Graph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 8l8 1m-7 2 3 6m6-6-4 6"/><circle cx="6" cy="7" r="2.5"/><circle cx="18" cy="8" r="2.5"/><circle cx="13" cy="19" r="2.5"/></svg></button>
-<button id="searchbtn" class="rbtn" type="button" aria-label="Search" title="Search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 15l5 5"/><circle cx="10" cy="10" r="6.5"/></svg></button>
+<div class="dock-end">
+<button id="searchbtn" class="dock-label" type="button" data-dock-route="search">Search</button>
+<button id="tasksbtn" class="dock-label" type="button" data-dock-route="tasks">Tasks</button>
+<button id="graphbtn" class="dock-label" type="button" data-dock-route="graph">Graph</button>
+</div>
+<div id="dock-tabs" class="dock-tabs" role="group" aria-label="Tabs" hidden></div>
 </nav>
 <div id="pop" hidden role="dialog" aria-label="Account"></div>
 <div id="sets" hidden role="dialog" aria-modal="true" aria-label="Settings"></div>

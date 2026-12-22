@@ -98,7 +98,7 @@ async function boot(ctx) {
   page.on('pageerror', e => console.log('PAGEERROR', String(e).slice(0, 300)));
   page.on('console', m => { if (m.type() === 'error') console.log('PAGE[error]', m.text().slice(0, 200)); });
   await page.goto(BASE + '/');
-  await page.waitForSelector('[aria-label="Add a line at the end of this page"]', { timeout: 20000 });
+  await page.waitForSelector('[aria-label="Add a line to the selected tab"]', { timeout: 20000 });
   return page;
 }
 

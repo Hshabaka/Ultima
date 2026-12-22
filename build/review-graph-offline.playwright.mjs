@@ -31,12 +31,7 @@ try{
  assert.equal(await p.evaluate(()=>navigator.onLine),false);
  assert.equal(await p.locator('#pathbox .ptitle').inputValue(),'Offline sample page');
  assert.equal(await p.evaluate(()=>typeof Ultima.graphRender),'undefined');
- const xy=async l=>{const r=await l.boundingBox();return{x:r.x+r.width/2,y:r.y+r.height/2};};
- const cd=await c.newCDPSession(p), td=(type,point)=>cd.send('Input.dispatchTouchEvent',{type,touchPoints:point?[point]:[]});
- const from=await xy(p.locator('#homebtn')), target=p.locator('.hts-dial').getByRole('button',{name:'Graph',exact:true});
- await td('touchStart',from);await target.waitFor();const to=await xy(target);
- for(let i=1;i<=8;i++)await td('touchMove',{x:from.x+(to.x-from.x)*i/8,y:from.y+(to.y-from.y)*i/8});
- await td('touchEnd');const cv=p.locator('.gcv');
+ await p.locator('#graphbtn').tap();const cv=p.locator('.gcv');
  await p.waitForFunction(()=>/^Graph, 3 nodes/.test(document.querySelector('.gcv')?.getAttribute('aria-label')));
  assert.equal(await cv.evaluate(e=>e.getBoundingClientRect().top===e.parentElement.getBoundingClientRect().top),true);
  assert.equal(await p.locator('.graph-source').count(),0);

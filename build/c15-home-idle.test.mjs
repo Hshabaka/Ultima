@@ -15,7 +15,6 @@ test('C15: loop gate covers keyboard, dialog, popover, Alerts, sign-out, hidden,
   assert.match(js, /U\.session\.signedIn\(\)/);
   assert.match(js, /!document\.hidden/);
   assert.match(js, /document\.hasFocus\(\)/);
-  assert.match(js, /trigger\.getAttribute\('aria-expanded'\)!=='true'/);
 });
 
 test('C15: stopped states cancel the frame; wake-ups observe class/hidden flips', () => {

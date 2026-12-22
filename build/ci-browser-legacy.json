@@ -21,6 +21,9 @@
     "file": "repair-ui-only.playwright.mjs"
   },
   {
+    "file": "center-dock.playwright.mjs"
+  },
+  {
     "file": "mobile-home.playwright.mjs"
   },
   {

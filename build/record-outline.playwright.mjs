@@ -101,7 +101,7 @@ try {
   /* B: error on a brand-new empty line from the add bar -> the line and its
      Retry stay instead of the draft silently vanishing; retry succeeds. */
   await setMode('error');
-  await page.locator('.abin').fill('/');
+  await page.locator('.inline-add-input').fill('/');
   await page.getByRole('option', { name: 'Add record', exact: true }).click();
   const alertB = page.getByRole('alert');
   await alertB.waitFor();
@@ -125,7 +125,7 @@ try {
 
   /* C: microphone refused -> same clear failure; Dismiss removes it. */
   await setMode('deny');
-  await page.locator('.abin').fill('/');
+  await page.locator('.inline-add-input').fill('/');
   await page.getByRole('option', { name: 'Add record', exact: true }).click();
   await page.getByRole('alert').waitFor();
   assert.equal(await page.getByRole('button', { name: 'Retry recording', exact: true }).isVisible(), true);

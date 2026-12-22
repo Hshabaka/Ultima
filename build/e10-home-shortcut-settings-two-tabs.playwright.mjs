@@ -16,21 +16,22 @@ try{
  await Promise.all([a,z].map(async p=>{await p.goto(href);await p.locator('#signin.on').click();await p.getByRole('button',{name:'Settings',exact:true}).click();await p.locator('button[data-tab="view"]').click();}));
  const read=()=>a.evaluate(async()=>JSON.parse(await Ultima.data.read('/home-tabs.json')));
  async function until(fn){for(let i=0;i<108;i++){if(await fn())return;await new Promise(r=>setTimeout(r,75));}throw new Error('Expected store state did not arrive.');}
- const label=z.locator('.shortcut-label').getByText(names[0],{exact:true});await label.waitFor();assert.equal(await label.evaluate(e=>getComputedStyle(e).direction),'rtl');
+ const label=z.getByRole('textbox',{name:'Tab name'}).first();await label.waitFor();assert.equal(await label.evaluate(e=>getComputedStyle(e).direction),'rtl');
  if(mode==='order'||mode==='independent-order'){
-  await a.getByRole('button',{name:'Move '+names[2]+(mode==='order'?' up':' down'),exact:true}).click();
-  const prior=mode==='order'?['h/tab-0','h/tab-2','h/tab-1','tasks']:['h/tab-0','h/tab-1','tasks','h/tab-2'];
-  await until(async()=>JSON.stringify((await read()).shortcutOrder?.slice(0,4))===JSON.stringify(prior));
-  await z.getByRole('button',{name:'Move '+names[0]+' down',exact:true}).click();
-  if(process.env.BASELINE==='1'||mode==='independent-order'){
-   const desired=mode==='order'?['h/tab-2','h/tab-1','h/tab-0','tasks']:['h/tab-1','h/tab-0','tasks','h/tab-2'];
-   await until(async()=>JSON.stringify((await read()).shortcutOrder?.slice(0,4))===JSON.stringify(desired));
-  }else{
+  const prior=['tabs','search','tags','tasks','graph'];
+  await a.getByRole('button',{name:'Move Search up',exact:true}).click();
+  await until(async()=>JSON.stringify((await read()).dockOrder)===JSON.stringify(prior));
+  assert.deepEqual((await read()).tabs.map(t=>t.id),['tab-0','tab-1','tab-2']);
+  if(mode==='order'){
+   await z.getByRole('button',{name:'Move Tabs down',exact:true}).click();
    await z.getByText('The shortcuts changed in another tab.',{exact:false}).waitFor();
-   assert.deepEqual((await read()).shortcutOrder.slice(0,4),prior);
-   const current=z.locator('.shortcut-order .sttabrow');
-   assert.deepEqual(await current.evaluateAll(els=>els.slice(0,4).map(e=>e.dataset.route)),prior);
+   assert.deepEqual((await read()).dockOrder,prior);
+   assert.deepEqual(await z.locator('.shortcut-order .sttabrow').evaluateAll(els=>els.map(e=>e.dataset.route)),prior);
    if(process.env.SHOTS){await z.getByRole('alert').filter({hasText:'The shortcuts changed in another tab.'}).scrollIntoViewIfNeeded();await z.screenshot({path:process.env.SHOTS+'/home-shortcut-stale.png',animations:'disabled'});}
+  }else{
+   await z.getByRole('button',{name:'Move tab '+names[2]+' up',exact:true}).click();
+   await until(async()=>JSON.stringify((await read()).tabs.map(t=>t.id))==='["tab-0","tab-2","tab-1"]');
+   assert.deepEqual((await read()).dockOrder,prior);
   }
  }else{
   const get=p=>p.getByRole('dialog',{name:'Icon for '+names[0],exact:true});

@@ -24,17 +24,15 @@ try{
    U.go('p/review-task');
   },leaf);
   await p.locator('#hbar .ptitle').waitFor();
-  assert.equal(await p.evaluate(()=>!!Ultima.graphRender),false,'Graph remains lazy before the first dial visit');
+  assert.equal(await p.evaluate(()=>!!Ultima.graphRender),false,'Graph remains lazy before the first shortcut visit');
   const cd=touch?await c.newCDPSession(p):null;
   const td=(type,point)=>cd.send('Input.dispatchTouchEvent',{type,touchPoints:point?[point]:[]});
-  const xy=async l=>{const b=await l.boundingBox();assert(b);return{x:b.x+b.width/2,y:b.y+b.height/2};};
-  const home=p.locator('#homebtn'), dial=p.locator('.hts-dial'), choice=dial.getByRole('button',{name:'Graph',exact:true});
-  async function viaDial(){
-   if(touch){const start=await xy(home);await td('touchStart',start);await choice.waitFor();const end=await xy(choice);for(let i=1;i<=8;i++)await td('touchMove',{x:start.x+(end.x-start.x)*i/8,y:start.y+(end.y-start.y)*i/8});await td('touchEnd');}
-   else {await home.hover();await choice.waitFor();await choice.click();}
-   await dial.waitFor({state:'hidden'});await p.locator('.gtask:enabled').waitFor();
+  const choice=p.locator('#graphbtn');
+  async function viaShortcut(){
+   if(touch)await choice.tap();else await choice.click();
+   await p.locator('.gtask:enabled').waitFor();
   }
-  await viaDial();
+  await viaShortcut();
   const cv=p.locator('.gcv');
   await p.waitForFunction(()=>/^Graph, 6 nodes/.test(document.querySelector('.gcv')?.getAttribute('aria-label')));
   assert.equal(await p.locator('.graph-source').count(),0);
@@ -53,9 +51,9 @@ try{
   assert.equal(await p.evaluate(()=>localStorage.getItem('ultima.graph.tasks')),'none');
   if(process.env.SHOTS&&theme==='night')await p.screenshot({path:`${process.env.SHOTS}/ultima-graph-reset-night-390.png`});
   await p.goBack();await p.locator('#hbar .ptitle').waitFor();
-  await viaDial();await p.waitForFunction(()=>/^Graph, 6 nodes/.test(document.querySelector('.gcv')?.getAttribute('aria-label')));
-  await p.evaluate(()=>Ultima.go('home'));await p.locator('.home-composer .abin').waitFor();
-  await viaDial();assert.match(await cv.getAttribute('aria-label'),/^Graph, 7 nodes/);
+  await viaShortcut();await p.waitForFunction(()=>/^Graph, 6 nodes/.test(document.querySelector('.gcv')?.getAttribute('aria-label')));
+  await p.evaluate(()=>Ultima.go('home'));await p.locator('.addbar .abin').waitFor();
+  await viaShortcut();assert.match(await cv.getAttribute('aria-label'),/^Graph, 7 nodes/);
   assert.deepEqual(errors,[]);console.log({theme,touch,context:true,reset:true,preservedTaskMode:true,ordinaryGraphUnaffected:true});
   await c.close();
  }
