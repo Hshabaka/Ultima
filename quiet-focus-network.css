@@ -556,7 +556,7 @@ body.item-open #pathbox > .pseg:not(.ptitle) {flex:none;max-width:none;}
 :is(#hbar,#view) .gbar .gchip:not(.gtask):hover {text-decoration:underline;text-underline-offset:3px;}
 /* Graph filters use the plain-text top-bar treatment, including Tasks in every state. */
 #hbar .gbar .gtask {
- padding-inline:9px;min-width:57px;
+ border:0;border-color:transparent;padding-inline:9px;min-width:57px;
  height:44px;min-height:44px;padding-block:0;box-sizing:border-box;
 }
 #hbar .gbar .gtask:hover,
