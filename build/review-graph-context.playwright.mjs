@@ -52,7 +52,7 @@ try{
   if(process.env.SHOTS&&theme==='night')await p.screenshot({path:`${process.env.SHOTS}/ultima-graph-reset-night-390.png`});
   await p.goBack();await p.locator('#hbar .ptitle').waitFor();
   await viaShortcut();await p.waitForFunction(()=>/^Graph, 6 nodes/.test(document.querySelector('.gcv')?.getAttribute('aria-label')));
-  await p.evaluate(()=>Ultima.go('home'));await p.locator('.addbar .abin').waitFor();
+  await p.evaluate(()=>Ultima.go('home'));await p.locator('#dock-add').waitFor();
   await viaShortcut();assert.match(await cv.getAttribute('aria-label'),/^Graph, 7 nodes/);
   assert.deepEqual(errors,[]);console.log({theme,touch,context:true,reset:true,preservedTaskMode:true,ordinaryGraphUnaffected:true});
   await c.close();

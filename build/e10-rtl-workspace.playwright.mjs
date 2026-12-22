@@ -32,7 +32,8 @@ try{
  async function shot(name){if(process.env.SHOTS)await p.screenshot({path:`${process.env.SHOTS}/rtl-${name}-${engine}-${width}.png`,animations:'disabled'});}
  const saved=()=>p.evaluate(async()=>Promise.all(['/home-tabs.json','/nodes/e10-parent.json','/nodes/e10-child.json','/nodes/e10-latin.json','/nodes/e10-deleted.json','/tags/e10-tag.json','/tagdata/e10-child.json'].map(path=>Ultima.data.read(path))));
  const original=await saved();
- await p.reload({waitUntil:'domcontentloaded'});await check('Home composer destination',p.locator('.abtarget').filter({hasText:tx.tab}),tx.tab);
+ await p.reload({waitUntil:'domcontentloaded'});if(process.env.BASELINE!=='1')await p.locator('#dock-add').click();
+ await check('Home composer destination',p.locator('.abtarget').filter({hasText:tx.tab}),tx.tab);
  await p.locator('.abgo').click();await check('Home composer picker row',p.locator('.abpick .abp-lab').filter({hasText:tx.tab}),tx.tab);await p.keyboard.press('Escape');
  await go('#/h/rtlhome');await check('Home tab breadcrumb',p.locator('#pathbox .pcur').filter({hasText:tx.tab}),tx.tab);
  const root=p.locator('.oitem[data-id="e10-parent"]');await check('Outline title',root.locator('textarea[data-id="e10-parent"]'),tx.parent);

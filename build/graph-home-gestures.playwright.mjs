@@ -14,7 +14,7 @@ try {
    CanvasRenderingContext2D.prototype.fillText=function(text,x,y,...rest){if(this.canvas.matches('.gcv')&&text==='Home'){const t=this.getTransform(), p=new DOMPoint(x,y-2-Math.min(10,15*Math.min(2,devicePixelRatio)/t.a)).matrixTransform(t);window.graphRoot=[p.x/Math.min(2,devicePixelRatio),p.y/Math.min(2,devicePixelRatio)];}return label.call(this,text,x,y,...rest);};
  });
  const p=await c.newPage();p.setDefaultTimeout(7000);const errors=[];p.on('pageerror',e=>errors.push(e.message));
- await p.goto(base.href);await p.locator('#signin.on').waitFor();await p.locator('.addbar .abin').waitFor();
+ await p.goto(base.href);await p.locator('#signin.on').waitFor();await p.locator('#dock-add').waitFor();
  const entry=p.locator('#graphbtn'), branch=p.locator('#dock-tabs');
  const cd=touch&&engine==='chromium'?await c.newCDPSession(p):null;
  if(touch)assert.ok(cd,'Actual touch drag is provided by the Chromium input driver');
