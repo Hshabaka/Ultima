@@ -12,3 +12,6 @@ audio.view{margin:auto}
 .pdfalt{margin:auto;text-align:center;padding:24px}
 .pdfalt .dl{display:inline-block;margin-top:12px;padding:10px 18px;border-radius:8px;background:#2d7ff0;color:#fff;text-decoration:none}
 #bad{margin:auto;padding:24px;text-align:center}
+
+.pdf-viewer{flex-direction:column}
+.pdfstatus{margin:0;padding:8px 16px;text-align:center}
