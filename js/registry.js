@@ -87,21 +87,14 @@
     return out;
   };
 
-  var afterSwap = null, pendingGraphOrigin = null, graphVisit = null;
-  U.go = function (id, reveal, options) {
+  var graphVisit = null, pendingGraphOrigin = null;
+  U.go = function (id, options) {
     var hash = id === 'home' ? '' : '#/' + id;
-    if (hash === location.hash) { if (reveal) reveal(); return; }
+    if (hash === location.hash) return;
     pendingGraphOrigin = id === 'graph' && options && options.graphOrigin || null;
-    if (reveal) afterSwap = reveal; // Keep the dial backdrop until the new content is in place.
     location.hash = hash;
   };
-  function finishSwap() {
-    U._fade = false;
-    if (!afterSwap) return;
-    var reveal = afterSwap;
-    afterSwap = null;
-    reveal();
-  }
+  function finishSwap() { U._fade = false; }
 
   /* Draw the view named by the address. Called on address change and when the sign-in state changes.
      Three address forms:
@@ -131,8 +124,7 @@
       if (U.itemHeader) U.itemHeader(null);
       retireConnectedOutline();
       box.textContent = '';
-      /* The cleared view no longer backs the add bar: free it and hide it, or it floats over the sign-in card */
-      if (U.outline && U.outline.addbar) { U.outline.addbar.unpark(); U.outline.addbar.sync(); }
+      if (U.outline && U.outline.addbar) U.outline.addbar.sync();
       var gate = function () {
         if (seq !== U._renderSeq || U.session.signedIn()) return;
         box.textContent = '';
@@ -173,8 +165,6 @@
     try {
       /* Views render asynchronously. Render into a detached box and swap in only if this is still
          the latest render, so two quick renders (address change + refresh) never double the page. */
-      /* Free a bar parked by the previous view before its box is cleared; the new view re-parks it if it wants it. */
-      if (U.outline && U.outline.addbar) U.outline.addbar.unpark();
       var host = document.createElement('div'), itemHeader = null;
       var swap = function () {
         if (seq !== U._renderSeq) return;
@@ -182,15 +172,13 @@
         box.textContent = '';
         while (host.firstChild) box.appendChild(host.firstChild);
         if (U.itemHeader) U.itemHeader(itemHeader);
-        if (afterSwap) box.classList.remove('vfade');
-        if (U._fade && !afterSwap) { box.classList.remove('vfade'); void box.offsetWidth; box.classList.add('vfade'); }   /* a short fade when the page changes, not on a redraw (class kept apart from .vin, the value-input style) */
+        if (U._fade) { box.classList.remove('vfade'); void box.offsetWidth; box.classList.add('vfade'); }   /* a short fade when the page changes, not on a redraw (class kept apart from .vin, the value-input style) */
         /* Selection can survive a refresh on this route; its new host was detached during draw. */
         if (U.select) {
           var list = id === 'tasks' && box.querySelector('.tklist');
           U.select.setTaskView(list ? list.taskSelection : null);
           U.select.place();
         }
-        /* The add bar reads the outline host's connected state, which is only true now that the host is in the page. */
         if (U.outline && U.outline.addbar) U.outline.addbar.sync();
         finishSwap();
       };
@@ -278,8 +266,7 @@
   }
   U.register({ id: 'graph', title: 'Graph', parent: 'home', render: function (box, ctx) {
     if (U.graphRender) return U.graphRender(box, ctx.graphVisit);
-    /* Swap in an explicit loading state immediately so the Home dial releases
-       its backdrop even when fetching the optional module takes a while. */
+    /* Give the new view an immediate loading state while the optional module arrives. */
     var card = el('div', null, 'gate'), text = el('p', 'Loading Graph…');
     text.setAttribute('role', 'status');
     card.appendChild(text); box.appendChild(card);

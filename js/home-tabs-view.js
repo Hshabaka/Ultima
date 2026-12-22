@@ -1,6 +1,4 @@
-/* Home lists the chosen stored tab and keeps the composer above the dock. Tab buttons open full
-   tab pages, and the composer picker changes which outline and destination are active on Home.
-   The shortcut dial shares the order in Settings > View; tab destinations and root-line mapping stay intact. */
+/* Stored tabs, independent dock shortcut order, and saved tab pages. */
 (function () {
   'use strict';
   var U = window.Ultima, el = U.el;
@@ -15,7 +13,7 @@
   /* The colors a tab icon can take. 'dark' and 'gray' are the two the first version stored; the rest are new. */
   var TINTS = { dark: '', gray: 'var(--muted)', blue: '#3b82f6', teal: '#14b8a6', green: '#22c55e', yellow: '#eab308', orange: '#f97316', red: '#ef4444', pink: '#ec4899', purple: '#8b5cf6' };
 
-  var cache = null;   /* parsed Home settings, re-read after every save */
+  var cache = null, newestRead = 0, publishedRead = 0;   /* parsed settings, re-read after every save */
 
   function norm(t, i) {
     return {
@@ -50,10 +48,10 @@
       'The selected Home tab changed again.' : 'This Home tab was deleted in another tab.');
     error.kind = 'home-composer-stale'; throw error;
   }
-  async function load() { await shortcuts(); return cache.tabs; }
+  async function load() { return (await readTabs()).tabs; }
   /* Serialize the tab list, v stamped and unknown keys (top level and per tab) kept. */
   function encodeTabs(data) { return U.format.encode(data); }
-  function editTabs(doEdit) {
+  function editTabs(doEdit, keepTabRanks) {
     return U.data.change(TPATH, function (text) {
       /* A corrupt home-tabs file reads as the default tab but is never overwritten
          by an edit; a newer-format one is refused by the data API. */
@@ -66,7 +64,7 @@
       }
       var data = decode(text);
       if (doEdit(data.tabs, data) === false) return;
-      data.tabs.forEach(function (t, i) { t.order = i; });
+      if (!keepTabRanks) data.tabs.forEach(function (t, i) { t.order = i; });
       return encodeTabs(data);
     });
   }
@@ -93,9 +91,6 @@
     return tabs.find(function (t) { return t.id === (id || 'nd'); }) || tabs[0];
   }
 
-  /* Where new lines typed on Home go. "Not defined" until the arrow picks another tab; a session choice. */
-  var target = ND;
-
   function targetId(t) { return t.id === 'nd' ? ND : t.id; }
 
   function ticon(t, cls) {
@@ -104,7 +99,7 @@
     return s;
   }
 
-  /* Render Home and both global switchers from the same ordered destination list. */
+  /* Preserve the existing animated Home glyph inputs, including older stored order. */
   function destinations(tabs) {
     return tabs.map(function (t) { return { tab: t, route: 'h/' + t.id }; }).concat([
       { tab: { name: 'Tasks', icon: 'checkbox' }, route: 'tasks' }
@@ -127,20 +122,37 @@
     });
     return ordered.concat(Array.from(byRoute.values()));
   }
-  async function shortcuts() {
+  var dockDefaults = [{route:'tabs',name:'Tabs'}, {route:'tags',name:'Tags'}, {route:'search',name:'Search'},
+    {route:'tasks',name:'Tasks'}, {route:'graph',name:'Graph'}];
+  function dockEntries(data) {
+    var byRoute = new Map(dockDefaults.map(function (d) { return [d.route,d]; })), order = [];
+    var orderSource = Array.isArray(data.dockOrder) ? data.dockOrder : Array.isArray(data.shortcutOrder) ?
+      data.shortcutOrder.map(function (r) { return typeof r === 'string' && r.indexOf('h/') === 0 ? 'tabs' : r; }) : [];
+    orderSource.forEach(function (r) {
+      if (!byRoute.has(r)) return;
+      order.push(byRoute.get(r)); byRoute.delete(r);
+    });
+    return order.concat(Array.from(byRoute.values()));
+  }
+  async function readTabs() {
+    var seq = ++newestRead;
+    var binding = U.outline && U.session.signedIn() ? U.outline.recoveryContext() : null;
     var data = decode(await U.data.read(TPATH));
-    cache = data;
-    var entries = shortcutEntries(data);
-    if (U.home.onTabsLoaded) U.home.onTabsLoaded(entries);
-    return entries;
+    if (binding) U.outline.checkRecoveryAccount(binding);
+    if (seq > publishedRead) {
+      publishedRead = seq;
+      cache = data;
+      if (U.home.onTabsLoaded) U.home.onTabsLoaded(shortcutEntries(data), data.tabs, dockEntries(data));
+    }
+    return data;
   }
   function shortcutIcon(d) {
-    return d.tab ? ticon(d.tab) : document.getElementById(d.route + 'btn').querySelector('svg').cloneNode(true);
+    return U.fields.svg(({tabs:'tiles',tags:'hash',search:'search',tasks:'checkbox',graph:'graph'})[d.route] || 'list');
   }
   function moveShortcut(route, neighbor, step, check) {
-    return editTabs(function (tabs, data) {
+    return editTabs(function (_tabs, data) {
       check();
-      var entries = shortcutEntries(data).map(function (d) { return d.route; });
+      var entries = dockEntries(data).map(function (d) { return d.route; });
       var at = entries.indexOf(route), to = entries.indexOf(neighbor);
       if (at >= 0 && to >= 0 && to - at === -step) return false;
       if (at < 0 || to < 0 || to - at !== step) {
@@ -148,116 +160,20 @@
         error.kind = 'home-shortcut-stale'; throw error;
       }
       entries.splice(to, 0, entries.splice(at, 1)[0]);
-      data.shortcutOrder = entries;
-      // Keep existing tab-only consumers (and older installations) in the same tab order.
-      var ranks = new Map(entries.map(function (r, i) { return [r, i]; }));
-      tabs.sort(function (a, b) { return ranks.get('h/' + a.id) - ranks.get('h/' + b.id); });
-    });
+      data.dockOrder = entries;
+    }, true);
   }
 
-  /* The visible outline and the fixed composer always point to the same tab. */
-  async function render(box, ctx) {
-    var tabs = await load();
-    if (ctx.seq !== U._renderSeq) return;
-    var selected = effectiveTab(tabs, target);
-    target = targetId(selected);
-    var screen = el('section', null, 'home-overview');
-    box.appendChild(screen);
-    var head = el('header', null, 'home-head');
-    head.appendChild(el('p', 'Workspace', 'home-eyebrow'));
-    head.appendChild(el('h1', 'Home'));
-    head.appendChild(el('p', 'Your outline and page tabs', 'home-description'));
-    screen.appendChild(head);
-    var hts = el('nav', null, 'htabs');
-    hts.setAttribute('aria-label', 'Home tabs');
-    var buttons = [];
-    destinations(tabs).forEach(function (d) {
-      var b = el('button', null, 'htab');
-      b.type = 'button';
-      b.appendChild(ticon(d.tab));
-      b.appendChild(el('bdi', d.tab.name));
-      b.addEventListener('click', function () { U.go(d.route); });
-      buttons.push({ el: b, id: d.tab.id });
-      hts.appendChild(b);
-    });
-    screen.appendChild(hts);
-    var pane = el('section', null, 'home-pane');
-    pane.setAttribute('aria-label', 'Home outline');
-    var title = el('h2', 'Outline', 'home-eyebrow');
-    var empty = el('p', 'No lines in this tab yet. Add a line below to start.', 'home-empty');
-    var wrap = el('div', null, 'home home-lines');
-    pane.append(title, empty, wrap);
-    screen.appendChild(pane);
-    var o = await U.outline.mount(wrap, null, { tab: target, tabName: selected.name, homeTabs: tabs, compactHome: true }, ctx.seq);
-    if (!o || ctx.seq !== U._renderSeq) return;
-
-    var host = el('div', null, 'home-composer');
-    screen.appendChild(host);
-    U.outline.addbar.park(host);
-    var go = el('button', null, 'abgo');
-    go.type = 'button';
-    go.setAttribute('aria-expanded', 'false');
-    var label = el('bdi', null, 'abtarget');
-    var arrow = el('span', null, 'abarrow');
-    arrow.appendChild(U.fields.svg('chevd'));
-    go.append(label, arrow);
-    function showTarget(t) {
-      label.textContent = t.name;
-      go.title = 'Choose where the line goes (current tab: ' + t.name + ')';
-      go.setAttribute('aria-label', go.title);
-      buttons.forEach(function (b) { b.el.classList.toggle('htab-source', b.id === t.id); });
-    }
-    showTarget(selected);
-    U.outline.addbar.el.appendChild(go);
-
-    var pick = null, releasePickLayer = null;   /* B22 */
-    function closePick(focus) {
-      if (!pick) return;
-      var old = pick;
-      pick = null;
-      if (releasePickLayer) { releasePickLayer(); releasePickLayer = null; }
-      old.remove();
-      go.setAttribute('aria-expanded', 'false');
-      if (focus) go.focus();
-    }
-    host.addEventListener('focusout', function (e) { if (!host.contains(e.relatedTarget)) closePick(false); });
-    go.addEventListener('click', function () {
-      if (pick) { closePick(true); return; }
-      pick = el('div', null, 'abpick');
-      pick.setAttribute('role', 'group');
-      pick.setAttribute('aria-label', 'Choose where the line goes');
-      tabs.forEach(function (t) {
-        var r = el('button', null, 'abp-row' + (targetId(t) === target ? ' on' : ''));
-        r.type = 'button';
-        r.setAttribute('aria-pressed', targetId(t) === target ? 'true' : 'false');
-        r.appendChild(el('span', null, 'abp-dot'));
-        var name = el('bdi', t.name, 'abp-lab');
-        r.appendChild(name);
-        if (t.id === 'nd') r.appendChild(el('span', 'default', 'abp-tag'));
-        r.addEventListener('click', function () {
-          if (target !== targetId(t)) {
-            U.select.clear();
-            target = targetId(t);
-            o.opts = { tab: target, tabName: t.name, homeTabs: tabs, compactHome: true };
-            o.draw();
-            showTarget(t);
-          }
-          closePick(true);
-        });
-        pick.appendChild(r);
-      });
-      U.outline.addbar.el.appendChild(pick);
-      releasePickLayer = U.layers.push(function () { closePick(true); }, { isOpen: function () { return !!pick; } });
-      go.setAttribute('aria-expanded', 'true');
-      (pick.querySelector('.on') || pick.firstElementChild).focus();
-    });
+  function render(box) {
+    box.appendChild(el('section', null, 'home-overview'));
   }
 
   /* ---------- a tab as a full page (#/h/<id>): the usual list, add bar at the bottom ---------- */
   async function renderTab(box, args) {
     var tabs = await load();
     if (args.seq !== U._renderSeq) return;
-    var t = effectiveTab(tabs, args.id);
+    var t = tabs.find(function (entry) { return entry.id === args.id; });
+    if (!t) { box.appendChild(el('p', 'This tab is no longer available.', 'gate')); return; }
     var wrap = el('div', null, 'home');
     box.appendChild(wrap);
     await U.outline.mount(wrap, null, { tab: targetId(t), homeTabs: tabs }, args.seq);
@@ -279,7 +195,7 @@
       }
     }
 
-    cache.tabs.forEach(function (t) {
+    cache.tabs.forEach(function (t, index) {
       var row = el('div', null, 'sttabrow');
 
       var ib = el('button', null, 'stico');
@@ -346,6 +262,28 @@
         });
       });
       row.appendChild(inp);
+      [-1, 1].forEach(function (step) {
+        var other = cache.tabs[index + step], move = el('button', null, 'stmv');
+        move.type = 'button';
+        move.title = 'Move tab ' + t.name + (step < 0 ? ' up' : ' down');
+        move.setAttribute('aria-label', move.title);
+        move.appendChild(U.fields.svg(step < 0 ? 'chevu' : 'chevd'));
+        move.disabled = !other;
+        move.onclick = function () {
+          saved(function () { return editTabs(function (tabs) {
+            U.outline.checkRecoveryAccount(binding);
+            var at = tabs.findIndex(function (entry) { return entry.id === t.id; });
+            var to = tabs.findIndex(function (entry) { return entry.id === other.id; });
+            if (at >= 0 && to >= 0 && to - at === -step) return false;
+            if (at < 0 || to < 0 || to - at !== step) {
+              var error = new Error('The tabs changed in another window. No tab moved. Review the order and try again.');
+              error.kind = 'move-stale'; throw error;
+            }
+            tabs.splice(to, 0, tabs.splice(at, 1)[0]);
+          }); });
+        };
+        row.appendChild(move);
+      });
 
       var del = el('button', null, 'stmv');
       del.type = 'button';
@@ -367,8 +305,6 @@
             U.outline.checkRecoveryAccount(binding);
             return true;
           });
-          var from = targetId(t), to = targetId(home0);
-          if (target === from) target = to;
         });
       });
       row.appendChild(del);
@@ -393,10 +329,10 @@
   function shortcutSettings(box, done, previous, warning) {
     var sec = el('div', null, 'stsec shortcut-order'), binding = U.outline.recoveryContext();
     sec.appendChild(el('div', 'Home shortcut order', 'stsechead'));
-    var note = el('p', warning || 'Sets the order of the Home network and of the saved tabs in the menu. Tools keep fixed positions. Shared across your devices.', 'note');
+    var note = el('p', warning || 'Reorders the text shortcuts around Home. Home stays centered. Use Home tabs above to order the Tabs list.', 'note');
     note.setAttribute('role', warning ? 'alert' : 'status');
     sec.appendChild(note);
-    var entries = shortcutEntries(cache);
+    var entries = dockEntries(cache);
     var busy = false;
     entries.forEach(function (d, i) {
       var row = el('div', null, 'sttabrow');
@@ -444,5 +380,5 @@
     else box.appendChild(sec);
   }
 
-  U.home = { checkComposerTab: checkComposerTab, shortcutEntries: shortcutEntries, shortcuts: shortcuts, shortcutIcon: shortcutIcon, shortcutSettings: shortcutSettings, effectiveTab: effectiveTab, ticon: ticon, render: render, renderTab: renderTab, settingsBuild: settingsBuild, load: load, decode: decode, encodeTabs: encodeTabs, editTabs: editTabs, TPATH: TPATH };
+  U.home = { checkComposerTab: checkComposerTab, shortcutEntries: shortcutEntries, dockEntries: dockEntries, shortcutIcon: shortcutIcon, shortcutSettings: shortcutSettings, effectiveTab: effectiveTab, ticon: ticon, render: render, renderTab: renderTab, settingsBuild: settingsBuild, load: load, decode: decode, encodeTabs: encodeTabs, editTabs: editTabs, TPATH: TPATH };
 })();

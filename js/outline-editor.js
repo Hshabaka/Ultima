@@ -626,11 +626,7 @@
     recoveryDialog = null;
   }
   function syncRecovery(force) {
-    if (addbar && addbar.rejected && !itemRecoveryCurrent(addbar.rejected.binding)) {
-      addbar.inp.value = '';
-      if (addbar.rejected.note) addbar.rejected.note.remove();
-      addbar.rejected = null;
-    }
+    if (addbar && addbar.binding && !itemRecoveryCurrent(addbar.binding)) addbar.reset();
     var owner = outlineOwner(), snapshot = JSON.stringify(owner);
     if (!force && recoveryScope === snapshot) return;
     if (recoveryScope !== snapshot) { durableCount = 0; saveMsg(); }
@@ -1235,7 +1231,7 @@
     fields.forEach(function (k) { if (n[k] !== undefined) patch[k] = structuredClone(n[k]); });
     var me = this, binding = { owner: me.recoveryOwner, session: me.recoverySession };
     var homeLine = firstWrite && !patch.parent && typeof patch.tab === 'string' && patch.tab !== 'tasks';
-    var childLine = firstWrite && !!patch.parent, reviewedName;
+    var childLine = firstWrite && !!patch.parent, reviewedName = me.opts && me.opts.dockComposer ? me.opts.tabName : undefined;
     function check() { checkItemRecoveryAccount(binding); }
     var review = (homeLine || childLine) && !homeComposer && reviewHomeDraft(n, check, function (t) {
       patch.parent = null; patch.tab = t.id === 'nd' ? '' : t.id;
@@ -1271,7 +1267,7 @@
     }
     if (protect) write.outlineText = itemCopyEntry(binding, {
       label: 'new Outline line', text: patch.title,
-      visible: function () { return me.host.isConnected && U.outline.current === me; },
+      visible: function () { return outlineVisible(me); },
       redact: function (accountChanged) {
         var ta = me.taOf(id);
         if (accountChanged || n.title === patch.title) n.title = n._storedTitle || '';
@@ -1299,7 +1295,7 @@
         ta.value = saved;
         ta.parentNode.setAttribute('data-v', saved + ' ');
       }
-    }, function () { return me.host.isConnected && U.outline.current === me; }, {
+    }, function () { return outlineVisible(me); }, {
       owner: me.recoveryOwner, session: me.recoverySession,
       redact: function (pending, accountChanged) {
         var ta = me.taOf(id);
@@ -1452,6 +1448,7 @@
       this.appendItems(wrap, rows, this.opts && this.opts.compactHome ? function (n) { return n._homeBlock; } : null);
     } finally { this._kidx = null; }
     host.appendChild(wrap);
+    if (!(this.opts && this.opts.compactHome)) host.appendChild(this.inlineComposer || contextualAdd(this));
     this.connect();
     if (this.ro) this.ro.disconnect();
     /* the observer reports once when it starts: connect again only when the size really differs from the last connect */
@@ -2160,7 +2157,7 @@
     box.textContent = '';
     box.setAttribute('role', 'listbox');
     box.setAttribute('aria-label', m.kind === 'slash' ? 'Blocks' : 'Super tags');
-    var grouped = m.anchor !== addbar.inp;
+    var grouped = !(m.anchor && m.anchor.matches('.abin,.inline-add-input'));
     var section = box, previous = '';
     items.forEach(function (it, i) {
       if (grouped && it.group && previous !== it.group) {
@@ -2261,13 +2258,14 @@
   P.finishBlock = function (id, picked) {
     var n = this.nodes[id];
     if (!n) return;
-    var fromBar = n._fromBar, hadTrigger = n._hadTrigger;
+    var fromBar = n._fromBar, hadTrigger = n._hadTrigger, input = n._composerInput;
+    delete n._composerInput;
     delete n._fromBar;
     delete n._pendingBlock;
     delete n._hadTrigger;
     if (picked) return;
     if (((fromBar && n._new) || this.emptyDraft(n)) && !n._recError) {   /* a failed recording keeps its line: the error and Retry live there */
-      if (fromBar && this.host.isConnected && !addbar.inp.value) addbar.inp.value = n.title;
+      if (fromBar && input && input.isConnected && this.host.isConnected && !input.value) input.value = n.title;
       delete this.nodes[id];
       var row = this.rowOf(id);
       if (row) row.parentNode.remove();
@@ -2643,7 +2641,7 @@
   P.splitStoredLine = function (n, ta, before, after) {
     var me = this, id = n.id, tokens;
     var source = { id: id, parent: n.parent, order: n.order, t: n.t, cb: n.cb, tab: n.tab };
-    function showing() { return me.host.isConnected && U.outline.current === me; }
+    function showing() { return outlineVisible(me); }
     function credentialSnapshot() { return JSON.stringify([localStorage.getItem('ultima.dbx.token'), localStorage.getItem('ultima.od.token')]); }
     function say(message) {
       if (!showing()) return;
@@ -2694,7 +2692,7 @@
     var pos = ta.selectionStart, end = ta.selectionEnd;
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      if (n._homeBlock && !n._fromBar && matchMedia('(hover:hover) and (pointer:fine)').matches && addbar.parked) {
+      if (n._homeBlock && !n._fromBar && matchMedia('(hover:hover) and (pointer:fine)').matches && this === addbar.outline) {
         n.title = ta.value;
         this.flush(id);
         this.savePlainTitle(id);
@@ -2775,7 +2773,7 @@
   P.removeKeyboardLine = function (n, expected, focusId, input) {
     if (n._removingKey) return;
     var me = this, binding = { owner: me.recoveryOwner, session: me.recoverySession };
-    function visible() { return me.host.isConnected && U.outline.current === me && itemRecoveryCurrent(binding); }
+    function visible() { return outlineVisible(me) && itemRecoveryCurrent(binding); }
     n._removingKey = true;
     append(async function () {
       try {
@@ -3066,6 +3064,10 @@
 
   /* ---------- lifecycle ---------- */
 
+  function outlineVisible(o) {
+    return o.host.isConnected && (U.outline.current === o || !!(addbar && addbar.outline === o));
+  }
+
   function retireOutline(o) {
     if (!o) return;
     /* Failures after a split do not carry text into another page or sign-in.
@@ -3079,7 +3081,11 @@
 
   /* Pending title saves are written when the page is hidden or closed: one listener for the page that is on screen
      (each page used to add its own, and they were never removed). */
-  function flushCurrent() { var o = U.outline && U.outline.current; if (o) o.flushAll(); }
+  function flushCurrent() {
+    var o = U.outline && U.outline.current;
+    if (o) o.flushAll();
+    if (addbar && addbar.outline) addbar.outline.flushAll();
+  }
   document.addEventListener('visibilitychange', function () { if (document.hidden) flushCurrent(); });
   addEventListener('pagehide', function () {
     var o = U.outline && U.outline.current;
@@ -3430,160 +3436,252 @@
     });
   })();
 
-  /* The menu follows the visible area when the keyboard opens or closes, and a tap outside it closes it. */
-  if (window.visualViewport) visualViewport.addEventListener('resize', function () {
+  /* The page outline and the dock's provisional outline have independent drafts. */
+  function activeMenu() {
     var o = U.outline.current;
-    if (o && o.menu && o.host.isConnected) o.placeMenu();
-  });
-  addEventListener('resize', function () {
-    var o = U.outline.current;
-    if (o && o.host.isConnected) o.placeMenu();
-  });
+    if (o && o.menu) return o;
+    return addbar.outline && addbar.outline.menu ? addbar.outline : null;
+  }
+  function placeActiveMenu() { var o = activeMenu(); if (o && o.host.isConnected) o.placeMenu(); }
+  if (window.visualViewport) visualViewport.addEventListener('resize', placeActiveMenu);
+  addEventListener('resize', placeActiveMenu);
   document.addEventListener('keydown', function (e) {
-    var o = U.outline.current;
-    if (o && o.menu && o.menu.anchor && (document.activeElement === document.body || e.target === o.menu.anchor || e.target === o.menu.control)) o.menuKey(e);
+    var o = activeMenu();
+    if (o && o.menu.anchor && (document.activeElement === document.body || e.target === o.menu.anchor || e.target === o.menu.control)) o.menuKey(e);
   }, true);
   document.addEventListener('pointerdown', function (e) {
-    var o = U.outline.current;
-    if (o && o.menu && o.menu.el && !o.menu.el.contains(e.target)) { o.dismissMenu(); }
+    var o = activeMenu();
+    if (o && o.menu.el && !o.menu.el.contains(e.target)) o.dismissMenu();
   }, true);
 
+  function lastChild(o) { var kids = o.kids(o.root); return kids.length ? kids[kids.length - 1].id : null; }
+  function openBlocks(o, input, control, compact) {
+    var v = input.value, restore = control && control === document.activeElement;
+    input.value = '';
+    input.blur();
+    var n = o.newNode(o.root, lastChild(o), v, { _fromBar: true, _homeBlock: compact, _composerInput: input });
+    o.draw();
+    var ta = o.taOf(n.id);
+    if (!ta) return;
+    ta.value = v + '/';
+    o.openMenu('slash', n.id, ta, v.length, '', input);
+    if (o.menu && control) {
+      o.menu.control = control; control.setAttribute('aria-expanded', 'true');
+      if (restore) control.focus({preventScroll:true});
+    }
+  }
 
-  /* ============ Add bar: one fixed input at the bottom of every page, just above the bottom icon bar ============ */
+  function lineInput(className, label, add, blocks) {
+    var input = el('input', null, className);
+    input.type = 'text'; input.placeholder = 'Add a line'; input.dir = 'auto';
+    input.setAttribute('aria-label', label); input.autocomplete = 'off'; input.enterKeyHint = 'done';
+    input.addEventListener('keydown', function (e) {
+      if (!e.defaultPrevented && !e.isComposing && e.key === 'Enter') { e.preventDefault(); add(input); }
+    });
+    input.addEventListener('input', function (e) {
+      if (!e.isComposing && input.value.trim() === '/') { input.value = ''; blocks(input); }
+    });
+    return input;
+  }
+  function blockButton(className, click) {
+    var b = el('button', null, className);
+    b.type = 'button'; b.setAttribute('aria-label', 'Blocks'); b.setAttribute('aria-expanded', 'false');
+    b.appendChild(el('i'));
+    b.addEventListener('mousedown', function (e) { e.preventDefault(); });
+    b.addEventListener('click', function () { click(b); });
+    return b;
+  }
+
+  /* Keep contextual additions available inside real outlines, separate from the shared dock. */
+  function contextualAdd(o) {
+    var wrap = el('div', null, 'outline-inline-add'), input = lineInput('inline-add-input',
+      o.root ? 'Add a child line to this item' : 'Add a line to this tab', function () {
+        var v = input.value;
+        if (!v.trim() || !outlineVisible(o)) return;
+        var n = o.newNode(o.root, lastChild(o), v);
+        input.value = '';
+        o.save(n.id, ['title']);
+        o.draw();
+        var r = o.rowOf(n.id);
+        if (r) r.scrollIntoView({block:'nearest'});
+      }, function () { if (outlineVisible(o)) openBlocks(o, input, null, false); });
+    var blocks = blockButton('inline-blocks', function (b) { if (outlineVisible(o)) openBlocks(o, input, b, false); });
+    wrap.append(blocks, input);
+    o.inlineComposer = wrap;
+    return wrap;
+  }
+
   var addbar = {
-    el: null, inp: null,
+    el: null, inp: null, outline: null, binding: null,
     build: function () {
       var bar = el('div', null, 'addbar');
       bar.hidden = true;
-      var dot = el('button', null, 'abdot');
-      dot.type = 'button';
-      dot.setAttribute('aria-label', 'Blocks');
-      dot.setAttribute('aria-expanded', 'false');
-      dot.appendChild(el('i'));
-      dot.addEventListener('mousedown', function (e) { e.preventDefault(); });
-      dot.addEventListener('click', function () { addbar.blocks(dot); });
-      var inp = el('input', null, 'abin');
-      inp.type = 'text';
-      inp.placeholder = 'Add a line'; inp.dir = 'auto';
-      inp.setAttribute('aria-label', 'Add a line at the end of this page');
-      inp.autocomplete = 'off';
-      inp.enterKeyHint = 'done';
-      inp.addEventListener('keydown', function (e) {
-        if (!e.defaultPrevented && e.key === 'Enter') { e.preventDefault(); addbar.add(); }
-      });
-      inp.addEventListener('input', function (e) {
-        if (!e.isComposing && inp.value.trim() === '/') { inp.value = ''; addbar.blocks(); }
-      });
-      bar.appendChild(dot);
-      bar.appendChild(inp);
-      document.body.appendChild(bar);
-      addbar.el = bar; addbar.inp = inp;
+      var blocks = blockButton('abdot', addbar.blocks);
+      var inp = lineInput('abin', 'Add a line to the selected tab', addbar.add, function () { addbar.blocks(); });
+      var go = el('button', null, 'abgo');
+      go.type = 'button'; go.setAttribute('aria-expanded','false');
+      var lead = el('span', 'To', 'abto'), label = el('bdi', 'Choose tab', 'abtarget'), arrow = el('span', null, 'abarrow');
+      arrow.appendChild(U.fields.svg('chevd'));
+      go.append(lead, label, arrow);
+      go.onclick = addbar.togglePicker;
+      var note = el('div', null, 'home-composer-status');
+      note.hidden = true; note.setAttribute('role', 'status');
+      var drafts = el('div', null, 'dock-composer-drafts');
+      drafts.setAttribute('aria-label', 'Block drafts for the selected tab');
+      bar.append(blocks, inp, go, note);
+      document.body.append(bar, drafts);
+      addbar.el = bar; addbar.inp = inp; addbar.go = go; addbar.label = label; addbar.note = note; addbar.drafts = drafts;
+      addbar.showTarget();
+      bar.addEventListener('focusout', function (e) { if (!bar.contains(e.relatedTarget)) addbar.closePicker(false); });
       if (window.visualViewport) {
         visualViewport.addEventListener('resize', addbar.place);
         visualViewport.addEventListener('scroll', addbar.place);
       }
       addEventListener('resize', addbar.place);
     },
-    cur: function () {
-      var o = U.outline.current;
-      return o && o.host.isConnected ? o : null;
+    say: function (text) { addbar.note.textContent = text; addbar.note.hidden = !text; },
+    showTarget: function () {
+      var tab = addbar.target;
+      addbar.label.textContent = tab ? tab.name : 'Choose tab';
+      addbar.go.setAttribute('aria-label', tab ? 'Choose where the line goes (current tab: ' + tab.name + ')' : 'Choose where the line goes');
     },
-    last: function (o) { var k = o.kids(o.root); return k.length ? k[k.length - 1].id : null; },
-    /* Enter: the typed text becomes the last line of the page. */
-    add: async function () {
-      var o = addbar.cur(), v = addbar.inp.value;
-      if (!o || addbar.committing || v.trim() === '') return;
-      if (addbar.rejected && addbar.rejected.note) addbar.rejected.note.remove();
-      addbar.rejected = null;
-      var n = o.newNode(o.root, addbar.last(o), v);
-      if (!o.root && o.opts && o.opts.tab != null && o.opts.tab !== 'tasks') {
-        var moved, binding = { owner: o.recoveryOwner, session: o.recoverySession };
-        addbar.committing = true; addbar.inp.readOnly = true;
-        try { await o.save(n.id, ['title'], function (message) { moved = message; }); }
-        finally { addbar.committing = false; addbar.inp.readOnly = false; }
-        if (addbar.inp.value === v && (!moved || !itemRecoveryCurrent(binding))) addbar.inp.value = '';
-        if (moved) {
-          if (itemRecoveryCurrent(binding) && o.host.isConnected && addbar.cur() === o) {
-            o.draw();
-            var note = el('div', null, 'home-composer-status');
-            var text = el('p', moved + ' Your text is still in the composer.');
-            text.setAttribute('role', 'alert'); note.appendChild(text);
-            var reopen = recoveryButton('Reload Home tabs', function () {
-              if (!itemRecoveryCurrent(binding)) { addbar.inp.value = ''; return; }
-              note.remove(); U.refresh();
-            });
-            note.appendChild(reopen);
-            addbar.rejected = { binding: binding, note: note, outline: o };
-            addbar.el.appendChild(note);
+    closePicker: function (focus) {
+      ++addbar.request;
+      if (!addbar.pick) return;
+      var pick = addbar.pick; addbar.pick = null; pick.remove();
+      if (addbar.releaseLayer) { addbar.releaseLayer(); addbar.releaseLayer = null; }
+      addbar.go.setAttribute('aria-expanded','false');
+      if (focus) addbar.go.focus({preventScroll:true});
+    },
+    request: 0,
+    togglePicker: async function () {
+      if (addbar.pick) { addbar.closePicker(true); return; }
+      if (!addbar.binding || addbar.committing) return;
+      var request = ++addbar.request, seq = U._renderSeq, binding = addbar.binding, tabs;
+      try { tabs = await U.home.load(); checkItemRecoveryAccount(binding); }
+      catch (e) { if (request === addbar.request) addbar.say('Could not load the saved tabs. Try again.'); return; }
+      if (request !== addbar.request || seq !== U._renderSeq || addbar.el.hidden) return;
+      var pick = el('div', null, 'abpick');
+      pick.setAttribute('role','group'); pick.setAttribute('aria-label','Choose where the line goes');
+      tabs.forEach(function (t) {
+        if (tabs.filter(function (tab) { return tab.id === t.id; }).length !== 1) return;
+        var on = addbar.target && addbar.target.id === t.id, row = el('button', null, 'abp-row' + (on ? ' on' : ''));
+        row.type = 'button'; row.setAttribute('aria-pressed', on ? 'true' : 'false');
+        row.append(el('span', null, 'abp-dot'), el('bdi', t.name, 'abp-lab'));
+        row.onclick = function () {
+          if (!itemRecoveryCurrent(binding)) { addbar.reset(); return; }
+          if (addbar.outline && addbar.drafts.querySelector('.home-block-line') && (!addbar.target || t.id !== addbar.target.id)) {
+            addbar.say('Finish or cancel the open block before changing tabs.'); addbar.closePicker(true); return;
           }
-          return;
-        }
-        if (!o.host.isConnected || addbar.cur() !== o) return;
-      } else {
-        o.save(n.id, ['title']);
-        addbar.inp.value = '';
-      }
-      o.draw();
-      var r = o.rowOf(n.id);
-      if (r && r.scrollIntoView) r.scrollIntoView({ block: 'nearest' });
+          addbar.target = {id:t.id, name:t.name};
+          addbar.showTarget(); addbar.say(''); addbar.closePicker(true);
+        };
+        pick.appendChild(row);
+      });
+      if (!pick.firstElementChild) { addbar.say('No saved tabs are available.'); return; }
+      addbar.pick = pick;
+      addbar.el.appendChild(pick);
+      addbar.releaseLayer = U.layers.push(function () { addbar.closePicker(true); }, {isOpen:function () { return !!addbar.pick; }});
+      addbar.go.setAttribute('aria-expanded','true');
+      (pick.querySelector('.on') || pick.firstElementChild).focus({preventScroll:true});
     },
-    /* The gray dot works like typing "/": the keyboard closes and the blocks menu opens for a new last line. */
-    blocks: function (control) {
-      var o = addbar.cur();
-      if (!o || addbar.committing || (addbar.rejected && addbar.rejected.note && addbar.rejected.note.isConnected)) return;
+    reset: function () {
+      addbar.closePicker(false);
+      if (addbar.outline) {
+        /* The account no longer owns these provisional editors. Do not flush their rows into it. */
+        var old = addbar.outline;
+        Object.keys(old.timers).forEach(function (id) { clearTimeout(old.timers[id]); });
+        old.closeMenu();
+        if (old.ro) old.ro.disconnect();
+        addbar.outline = null; addbar.drafts.replaceChildren();
+      }
+      addbar.binding = null; addbar.target = null;
+      if (addbar.inp) { addbar.inp.value = ''; addbar.say(''); addbar.showTarget(); }
+    },
+    prepare: async function () {
+      if (!addbar.binding || addbar.committing) return null;
+      if (!addbar.target) { addbar.say('Choose a saved tab first.'); addbar.togglePicker(); return null; }
+      var binding = addbar.binding, target = addbar.target;
+      var o = addbar.outline || new Outline(addbar.drafts, null);
+      try {
+        checkItemRecoveryAccount(binding);
+        if (!addbar.outline || !addbar.drafts.querySelector('.home-block-line')) {
+          await o.load();
+          checkItemRecoveryAccount(binding);
+        }
+        var tabs = await U.home.load();
+        checkItemRecoveryAccount(binding);
+        if (target !== addbar.target || binding !== addbar.binding) return null;
+        var matches = tabs.filter(function (t) { return t.id === target.id && t.name === target.name; });
+        if (matches.length !== 1 || tabs.filter(function (t) { return t.id === target.id; }).length !== 1) {
+          addbar.target = null; addbar.showTarget();
+          addbar.say('The chosen tab changed or was removed. Your text is still here. Choose a saved tab again.');
+          return null;
+        }
+        o.opts = { tab: target.id === 'nd' ? '' : target.id, tabName:target.name, homeTabs:tabs, compactHome:true, dockComposer:true };
+        addbar.outline = o;
+        return o;
+      } catch (e) {
+        if (binding === addbar.binding) addbar.say('Could not check the selected tab. Your text is still here. Try again.');
+        return null;
+      }
+    },
+    add: async function () {
       var v = addbar.inp.value;
-      addbar.inp.value = '';
-      addbar.inp.blur();
-      /* Keep the draft in the Home outline so it still inherits the active tab and save path. */
-      var n = o.newNode(o.root, addbar.last(o), v, { _fromBar: true, _homeBlock: addbar.parked });
-      o.draw();
-      var ta = o.taOf(n.id);
-      if (!ta) return;
-      ta.value = v + '/';
-      o.openMenu('slash', n.id, ta, v.length, '', addbar.inp);
-      if (o.menu && control) {
-        o.menu.control = control;
-        control.setAttribute('aria-expanded', 'true');
+      if (!v.trim() || addbar.committing || addbar.preparing) return;
+      addbar.preparing = true;
+      var o;
+      try { o = await addbar.prepare(); } finally { addbar.preparing = false; }
+      if (!o || addbar.inp.value !== v || addbar.el.hidden) return;
+      var n = o.newNode(null, lastChild(o), v), moved, ok, binding = addbar.binding;
+      addbar.committing = true; addbar.inp.readOnly = true;
+      try { ok = await o.save(n.id, ['title'], function (message) { moved = message; }); }
+      finally { addbar.committing = false; addbar.inp.readOnly = false; }
+      if (binding !== addbar.binding || !itemRecoveryCurrent(binding)) return;
+      if (moved) {
+        addbar.target = null; addbar.showTarget();
+        addbar.say(moved + ' Your text is still here. Choose a saved tab again.'); return;
+      }
+      if (addbar.inp.value === v) addbar.inp.value = '';
+      if (!ok) { addbar.say('The line did not save. Check the save warning.'); return; }
+      addbar.say('');
+      var page = U.outline.current;
+      if (page && outlineVisible(page) && page.opts && page.opts.tab === o.opts.tab && n._storedTitle !== undefined) {
+        page.nodes[n.id] = n; page.draw();
+      }
+    },
+    blocks: async function (control) {
+      if (addbar.preparing || addbar.committing) return;
+      var v = addbar.inp.value;
+      addbar.preparing = true;
+      var o;
+      try { o = await addbar.prepare(); } finally { addbar.preparing = false; }
+      if (o && !addbar.el.hidden && v === addbar.inp.value) {
+        addbar.say(''); openBlocks(o, addbar.inp, control, true);
       }
     },
     place: function () {
       if (!addbar.el) return;
-      var kb = tool.kbHeight(), bb = document.getElementById('bbar');
+      var kb = tool.kbHeight();
       document.body.classList.toggle('kbopen', kb > 0);
-      var bottom = kb > 0 ? kb / Zf() + 8 : ((bb && bb.offsetHeight) || 54) + 14 + 10;   /* the icon row is hidden while lines are selected: use its usual height then */
-      addbar.el.style.bottom = kb > 0 ? bottom + 'px' : 'calc(' + bottom + 'px + var(--compact-dock-lift, 0px))';
-      /* Width is set by the shared page rail, including while the keyboard hides the dock. */
-      var o = addbar.cur();
-      if (o && o.menu && o.menu.anchor === addbar.inp) o.placeMenu();
-    },
-    /* Home owns the composer destination picker until navigation, without moving its fixed position. */
-    park: function (host) {
-      if (!addbar.el) addbar.build();
-      addbar.unpark();
-      addbar.parked = true;
-      addbar.el.style.removeProperty('bottom');
-      host.appendChild(addbar.el);
-      addbar.el.hidden = !addbar.cur();
-    },
-    unpark: function () {
-      if (!addbar.el || !addbar.parked) return;
-      addbar.parked = false;
-      addbar.el.querySelectorAll('.abgo,.abpick').forEach(function (node) { node.remove(); });
-      document.body.appendChild(addbar.el);
-      addbar.place();
+      var bottom = kb > 0 ? kb / Zf() + 8 : 63;
+      addbar.el.style.bottom = bottom + 'px';
+      addbar.drafts.style.setProperty('--draft-bottom', (bottom + 38) + 'px');
+      placeActiveMenu();
     },
     sync: function () {
       if (!addbar.el) addbar.build();
-      var o = addbar.cur();
-      if (addbar.rejected && addbar.rejected.note && o !== addbar.rejected.outline) addbar.rejected.note.remove();
-      var show = !!o && !(tool.on && tool.el && !tool.el.hidden);
+      if (addbar.binding && !itemRecoveryCurrent(addbar.binding)) addbar.reset();
+      var signedIn = U.session.signedIn() && !U.session.changing;
+      if (signedIn && !addbar.binding) addbar.binding = itemRecoveryContext();
+      var show = signedIn && !(tool.on && tool.el && !tool.el.hidden);
       addbar.el.hidden = !show;
+      if (!show) addbar.closePicker(false);
       if (show) addbar.place();
     }
   };
-  /* the bar follows the page: it shows on pages that have an outline and hides on the others */
   var syncBar = function () { [30, 300, 900].forEach(function (ms) { setTimeout(addbar.sync, ms); }); };
-  addEventListener('hashchange', syncBar);
+  addEventListener('hashchange', function () { addbar.closePicker(false); syncBar(); });
   addEventListener('resize', function () { setTimeout(addbar.sync, 100); });
   syncBar();
   document.addEventListener('focusin', function () { setTimeout(addbar.sync, 90); });
