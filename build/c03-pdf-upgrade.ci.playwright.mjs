@@ -97,7 +97,7 @@ try {
   assert.equal(hits.filter(([,p])=>next.pdf.includes(p)).length,fresh?0:6);
   if (fresh) {
     badPart = true;
-    const failed = await app.evaluate(async()=> (await import('./js/pdf-offline.js')).preparePdf());
+    const failed = await app.evaluate(async()=> { await import('./js/pdf-offline.js'); return window.UltimaPdfOffline.preparePdf(); });
     assert.equal(failed,false,'wrong bytes never mark the optional pack ready');
     assert.equal(await cachePack(app),0,'no optional assets were committed after bad bytes');
     badPart = false;
