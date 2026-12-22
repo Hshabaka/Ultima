@@ -17,7 +17,7 @@ try{
  },{names:[old,next],mode});
  const full=new URL('#/h/block-old',base).href;await Promise.all([a.goto(full),z.goto(full)]);
  if(mode==='existing')await z.locator('.oitem[data-id="old-existing"] textarea.ltxt').fill('Existing title /');
- else await z.locator('#view').getByRole('button',{name:'Blocks',exact:true}).click();
+ else await z.locator('.addbar').getByRole('button',{name:'Blocks',exact:true}).click();
  const [chooser]=await Promise.all([z.waitForEvent('filechooser'),z.getByRole('option',{name:'Image / file',exact:true}).click()]);
  async function until(fn){for(let i=0;i<115;i++){if(await fn())return;await new Promise(r=>setTimeout(r,75));}throw new Error('Expected state did not arrive.');}
  const stale=mode==='stale'||mode==='existing';

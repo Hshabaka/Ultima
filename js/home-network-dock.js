@@ -6,6 +6,7 @@
   var fallback = trigger.querySelector('.home-fallback');
   var tabButton = document.getElementById('tabsbtn');
   var left = dock.querySelector('.dock-start'), right = dock.querySelector('.dock-end');
+  var tabsControl = document.getElementById('tabs-control');
   var branch = document.getElementById('dock-tabs');
   var dockItems = new Map(Array.from(dock.querySelectorAll('[data-dock-route]')).map(function (b) {
     return [b.dataset.dockRoute, b];
@@ -18,6 +19,32 @@
     Object.keys(attrs).forEach(function (k) { s.setAttribute(k, attrs[k]); });
     return s;
   }
+  /* An unfilled frame and a stationary hub. The rest of the graph is a single
+     small SVG: each dot drifts on its own path, and the edges follow it. */
+  var tabsGlyph = svg('svg', {viewBox:'0 0 44 32',preserveAspectRatio:'none','aria-hidden':'true',focusable:'false'});
+  tabsGlyph.appendChild(svg('rect', {x:1,y:.55,width:35.5,height:30.9,rx:7,class:'tabs-frame'}));
+  var tabsEdge = tabsGlyph.appendChild(svg('path', {class:'tabs-edge',fill:'none','stroke-width':.68}));
+  var tabsNodes = tabsGlyph.appendChild(svg('g', {}));
+  var tabsPoints = [[8,10],[12,21],[16,7],[18,15],[21,25],[25,9],[28,19],[30,14],[36.5,16]].map(function (xy,i) {
+    var attrs = {r:i === 8 ? 4.6 : (i % 3 === 0 ? 1.45 : 1.17),class:i === 8 ? 'tabs-hub' : 'tabs-node'};
+    return {base:xy, node:tabsNodes.appendChild(svg('circle', attrs))};
+  });
+  var tabsLinks = [[0,2],[0,1],[1,3],[1,4],[2,3],[2,5],[3,5],[3,6],[4,6],[5,7],[6,8],[7,8]].map(function (pair) {
+    return {a:tabsPoints[pair[0]],b:tabsPoints[pair[1]]};
+  });
+  function paintTabs(t) {
+    tabsPoints.forEach(function (p,i) {
+      var moving = i < tabsPoints.length - 1;
+      p.x = p.base[0] + (moving ? Math.sin(t*(.91+i*.082)+i*1.63)*(1.05+i%3*.22) : 0);
+      p.y = p.base[1] + (moving ? Math.cos(t*(.78+i*.097)+i*2.05)*(1.08+i%2*.42) : 0);
+      p.node.setAttribute('cx',p.x.toFixed(2)); p.node.setAttribute('cy',p.y.toFixed(2));
+    });
+    tabsEdge.setAttribute('d', tabsLinks.map(function (e) {
+      return 'M'+e.a.x.toFixed(2)+' '+e.a.y.toFixed(2)+'L'+e.b.x.toFixed(2)+' '+e.b.y.toFixed(2);
+    }).join(' '));
+  }
+  paintTabs(0);
+  tabButton.appendChild(tabsGlyph);
   var dockGraph, dockKey, lastEntries;
   function geometryAngle(i, tabCount, n) {
     return -Math.PI / 2 + (i - (tabCount - 1) / 2) * 2 * Math.PI / n;
@@ -118,16 +145,7 @@
        resume) so motion continues smoothly instead of jumping ahead.
        The static first paint and reduced-motion stillness are unchanged. */
     var raf=0, pausedAt=0;
-    function visible() {
-      var sets=document.getElementById('sets'), pop=document.getElementById('pop'),
-        bell=document.getElementById('bellbtn');
-      return graph.isConnected && !networkMotion.matches && !document.hidden &&
-        (!document.hasFocus || document.hasFocus()) && U.session.signedIn() &&
-        !document.body.classList.contains('kbopen') &&
-        !(sets && !sets.hidden) && !(pop && !pop.hidden) &&
-        !document.getElementById('alp') &&
-        !(bell && bell.getAttribute('aria-expanded')==='true');
-    }
+    function visible() { return graph.isConnected && dockMotionVisible(); }
     function pause() {
       cancelAnimationFrame(raf); raf=0;
       if (!pausedAt) pausedAt=performance.now();
@@ -141,7 +159,9 @@
       raf=0;
       if (!visible()) { pause(); return; }
       if (now-lastTick>=30) {
-        lastTick=now;paint((now-origin)/1000,false);
+        var phase = (now-origin)/1000;
+        lastTick=now;paint(phase,false);
+        if (!tabsControl.hidden && !tabsControl.parentNode.hidden) paintTabs(phase);
       }
       resume();
     }
@@ -154,8 +174,20 @@
     reset();
     return graph;
   }
+  function dockMotionVisible() {
+    var sets=document.getElementById('sets'), pop=document.getElementById('pop'), bell=document.getElementById('bellbtn');
+    return !networkMotion.matches && !document.hidden && (!document.hasFocus || document.hasFocus()) &&
+      U.session.signedIn() && !document.body.classList.contains('kbopen') && !(sets && !sets.hidden) && !(pop && !pop.hidden) &&
+      !document.getElementById('alp') && !(bell && bell.getAttribute('aria-expanded')==='true');
+  }
   function syncRestMotion() { if (restMotion) restMotion.resume(); }
-  networkMotion.addEventListener('change',function () { if (restMotion) restMotion.reset(); });
+  networkMotion.addEventListener('change',function () {
+    if (restMotion) restMotion.reset();
+    paintTabs(0);
+  });
+  if (window.ResizeObserver) new ResizeObserver(function () {
+    if (!tabButton.getClientRects().length) { ++branchRequest; closeBranch(false); }
+  }).observe(tabButton);
   document.addEventListener('visibilitychange',syncRestMotion);
   window.addEventListener('pageshow',syncRestMotion);
   window.addEventListener('focus',syncRestMotion);
@@ -190,33 +222,12 @@
     syncRestMotion();
     activateNode(dockGraph, U.current);
   }
-  function placeBranch() {
-    var rect = tabButton.getBoundingClientRect(), box = dock.getBoundingClientRect();
-    var zoom = box.width / dock.offsetWidth || 1;
-    var x = (rect.left + rect.width / 2 - box.left) / zoom;
-    var width = dock.offsetWidth, pane = Math.min(236, width - 4);
-    var composer = document.querySelector('.addbar:not([hidden])');
-    var band = composer && composer.getBoundingClientRect();
-    var fromRight = x > width / 2;
-    var rail = band ? (fromRight ? (band.right - box.left) / zoom + 6 : (band.left - box.left) / zoom - 6) : x;
-    rail = Math.min(width - 7, Math.max(7, rail));
-    var edge = Math.min(width - pane + 9, Math.max(-9, rail - (fromRight ? pane - 16 : 16)));
-    rail = edge + (fromRight ? pane - 16 : 16);
-    branch.classList.toggle('from-right', fromRight);
-    dock.style.setProperty('--tab-rail-left', Math.min(rail, x) + 'px');
-    dock.style.setProperty('--tab-rail-width', Math.max(1, Math.abs(x - rail)) + 'px');
-    dock.classList.toggle('rail-right', fromRight);
-    branch.style.left = edge + 'px';
-  }
   function showCurrent() {
     if (lastEntries) setRestingGraph(lastEntries);
-    var route = U.current || 'home';
-    [['tasks', 'tasks'], ['tabs', 'h/']].forEach(function (pair) {
-      var b = dockItems.get(pair[0]);
-      var active = pair[0] === 'tabs' ? route.indexOf(pair[1]) === 0 : route === pair[1];
-      b.classList.toggle('cur', active);
-      if (active) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
-    });
+    var route = U.current || 'home', tasks = dockItems.get('tasks');
+    tasks.classList.toggle('cur', route === 'tasks');
+    if (route === 'tasks') tasks.setAttribute('aria-current', 'page'); else tasks.removeAttribute('aria-current');
+    if (route.indexOf('h/') === 0) tabButton.setAttribute('aria-current', 'page'); else tabButton.removeAttribute('aria-current');
   }
   function closeBranch(restore) {
     if (branch.hidden) return;
@@ -238,7 +249,6 @@
       b.onclick = function () { closeBranch(false); U.go(route); };
       branch.appendChild(b);
     });
-    placeBranch();
     if (focused) {
       var next = Array.from(branch.children).find(function (b) { return b.dataset.route === focused; });
       if (next) next.focus({preventScroll:true});
@@ -248,9 +258,9 @@
   tabButton.addEventListener('click', async function (e) {
     if (!branch.hidden) { ++branchRequest; closeBranch(true); return; }
     var request = ++branchRequest, seq = U._renderSeq, keyboard = !e.detail;
-    if (!U.session.signedIn()) return;
+    if (!tabButton.getClientRects().length || !U.session.signedIn()) return;
     try { await U.home.load(); } catch (e) { return; }
-    if (request !== branchRequest || seq !== U._renderSeq || !U.session.signedIn() || !currentTabs.length) return;
+    if (request !== branchRequest || seq !== U._renderSeq || !tabButton.getClientRects().length || !U.session.signedIn() || !currentTabs.length) return;
     branch.hidden = false;
     renderBranch();
     tabButton.setAttribute('aria-expanded', 'true');
@@ -271,7 +281,6 @@
     if (!branch.contains(e.target) && !tabButton.contains(e.target)) closeBranch(false);
   });
   window.addEventListener('hashchange', function () { ++branchRequest; closeBranch(false); requestAnimationFrame(showCurrent); });
-  if (window.ResizeObserver) new ResizeObserver(function () { if (!branch.hidden) placeBranch(); }).observe(dock);
   function placeShortcuts(order) {
     if (dock.dataset.order === order.map(function (d) { return d.route; }).join('|')) return;
     dock.dataset.order = order.map(function (d) { return d.route; }).join('|');
@@ -288,6 +297,7 @@
   function defaultEntries() { return U.home.shortcutEntries(U.home.decode(null)); }
   function loadRealTabs() { U.home.load().catch(function () {}); }
   U.onRefresh(function () { if (U.current === 'home' && U.session.signedIn()) loadRealTabs(); });
+  tabsControl.hidden = false;
   var signedInShown = U.session.signedIn();
   if (signedInShown) loadRealTabs(); else setRestingGraph(defaultEntries());
   new MutationObserver(function () {

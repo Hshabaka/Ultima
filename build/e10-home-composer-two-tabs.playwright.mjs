@@ -16,10 +16,10 @@ try{
  },{source,dest});
  const from=new URL('#/h/fixture-old',base).href;
  await Promise.all([a.goto(from),z.goto(route==='full'?from:base.href)]);
- {
+ if(route!=='full'){
   await z.locator('.abgo').click();await z.getByRole('group',{name:'Choose where the line goes'}).getByRole('button',{name:source,exact:true}).click();
  }
- const input=z.getByRole('textbox',{name:'Add a line to the selected tab'});await input.fill(text);
+ const input=z.getByRole('textbox',{name:route==='full'?'Add a line to this tab':'Add a line to the selected tab'});await input.fill(text);
  await a.locator('#signin.on').click();await a.getByRole('button',{name:'Settings',exact:true}).click();await a.locator('button[data-tab="view"]').click();
  await a.getByRole('button',{name:'Delete '+source,exact:true}).click();
  await a.getByRole('dialog',{name:'Delete tab',exact:true}).getByRole('button',{name:'Delete',exact:true}).click();
@@ -30,8 +30,15 @@ try{
  if(process.env.BASELINE==='1'){
   await until(async()=>(await read()).length===1);
   assert.equal((await read())[0].tab,'fixture-old');
-  await a.goto(new URL('#/h/fixture-new',base).href);await a.getByRole('textbox',{name:'Add a line to the selected tab'}).waitFor();
+  await a.goto(new URL('#/h/fixture-new',base).href);await a.getByRole('textbox',{name:'Add a line to this tab'}).waitFor();
   await a.waitForFunction(value=>Array.from(document.querySelectorAll('.oitem textarea')).some(e=>e.value===value),text);
+ }else if(route==='full'){
+  assert.equal((await read()).length,0);
+  await z.getByRole('button',{name:'Review Home destination',exact:true}).click();
+  const modal=z.getByRole('dialog',{name:'Choose where to save the draft'});
+  await modal.getByText(text,{exact:true}).waitFor();
+  await modal.getByRole('button',{name:dest,exact:true}).click();
+  await until(async()=>(await read()).length===1);assert.equal((await read())[0].tab,'fixture-new');
  }else{
   await z.getByText('The chosen tab changed or was removed.',{exact:false}).waitFor();
   assert.equal((await read()).length,0);assert.equal(await input.inputValue(),text);

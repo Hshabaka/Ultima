@@ -30,17 +30,19 @@
 </header>
 <nav id="bbar" aria-label="Main" hidden>
 <div class="dock-start">
-<button id="tabsbtn" class="dock-label" type="button" data-dock-route="tabs" aria-expanded="false" aria-controls="dock-tabs">Tabs</button>
 <button id="tagsbtn" class="dock-label" type="button" data-dock-route="tags">Tags</button>
+<button id="searchbtn" class="dock-label" type="button" data-dock-route="search">Search</button>
 </div>
 <button id="homebtn" class="rbtn" type="button" aria-label="Home" title="Home"><svg class="home-fallback" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7M5 9v11h14V9M10 20v-6h4v6"/></svg></button>
 <div class="dock-end">
-<button id="searchbtn" class="dock-label" type="button" data-dock-route="search">Search</button>
 <button id="tasksbtn" class="dock-label" type="button" data-dock-route="tasks">Tasks</button>
 <button id="graphbtn" class="dock-label" type="button" data-dock-route="graph">Graph</button>
 </div>
-<div id="dock-tabs" class="dock-tabs" role="group" aria-label="Tabs" hidden></div>
 </nav>
+<div id="tabs-control" hidden>
+<button id="tabsbtn" type="button" aria-label="Tabs" title="Tabs" aria-expanded="false" aria-controls="dock-tabs"></button>
+<div id="dock-tabs" class="dock-tabs" role="group" aria-label="Tabs" hidden></div>
+</div>
 <div id="pop" hidden role="dialog" aria-label="Account"></div>
 <div id="sets" hidden role="dialog" aria-modal="true" aria-label="Settings"></div>
 <script src="js/store.js"></script>

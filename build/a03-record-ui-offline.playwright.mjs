@@ -53,9 +53,9 @@ try {
   await page.goto(base.href);
   await page.locator('#signin.on').waitFor();
   await page.evaluate(async()=>{const U=Ultima;await U.tree.createFromDraft('proof-page',{title:'Offline recorder test'});window.__recMock.mode='ok';});
-  await page.goto(new URL('#/p/proof-page',base).href);await page.locator('.inline-add-input').waitFor();
+  await page.goto(new URL('#/p/proof-page',base).href);await page.locator('.addbar .abin').waitFor();
   await ctx.setOffline(true);
-  const composer=page.locator('.inline-add-input');await composer.fill('/');
+  const composer=page.locator('.addbar .abin');await composer.fill('/');
   await page.getByRole('option',{name:'Add record',exact:true}).click();
   const stop=page.getByRole('button',{name:'Stop',exact:true});await stop.waitFor();
   const id=await stop.evaluate(el=>el.closest('.oitem').dataset.id);

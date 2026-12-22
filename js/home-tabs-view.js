@@ -122,12 +122,12 @@
     });
     return ordered.concat(Array.from(byRoute.values()));
   }
-  var dockDefaults = [{route:'tabs',name:'Tabs'}, {route:'tags',name:'Tags'}, {route:'search',name:'Search'},
+  var dockDefaults = [{route:'tags',name:'Tags'}, {route:'search',name:'Search'},
     {route:'tasks',name:'Tasks'}, {route:'graph',name:'Graph'}];
   function dockEntries(data) {
     var byRoute = new Map(dockDefaults.map(function (d) { return [d.route,d]; })), order = [];
     var orderSource = Array.isArray(data.dockOrder) ? data.dockOrder : Array.isArray(data.shortcutOrder) ?
-      data.shortcutOrder.map(function (r) { return typeof r === 'string' && r.indexOf('h/') === 0 ? 'tabs' : r; }) : [];
+      data.shortcutOrder : [];
     orderSource.forEach(function (r) {
       if (!byRoute.has(r)) return;
       order.push(byRoute.get(r)); byRoute.delete(r);
@@ -147,7 +147,7 @@
     return data;
   }
   function shortcutIcon(d) {
-    return U.fields.svg(({tabs:'tiles',tags:'hash',search:'search',tasks:'checkbox',graph:'graph'})[d.route] || 'list');
+    return U.fields.svg(({tags:'hash',search:'search',tasks:'checkbox',graph:'graph'})[d.route] || 'list');
   }
   function moveShortcut(route, neighbor, step, check) {
     return editTabs(function (_tabs, data) {
@@ -176,7 +176,7 @@
     if (!t) { box.appendChild(el('p', 'This tab is no longer available.', 'gate')); return; }
     var wrap = el('div', null, 'home');
     box.appendChild(wrap);
-    await U.outline.mount(wrap, null, { tab: targetId(t), homeTabs: tabs }, args.seq);
+    await U.outline.mount(wrap, null, { tab: targetId(t), tabName: t.name, homeTabs: tabs }, args.seq);
   }
 
   /* ---------- Settings > View: the "Home tabs" section ---------- */
