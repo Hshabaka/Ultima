@@ -8,9 +8,10 @@
 // A release becomes current only when all expected assets match their SHA-256 digests.
 // Assets whose digest is unchanged are copied from the previous release cache (after
 // re-checking that digest), so a one-file release downloads only that file + files.json.
-// After a successful install, cleanup is deterministic: keep the new current cache
-// plus one immediate rollback target, and delete superseded releases, orphan staging
-// caches and excess legacy caches, so repeated publishes cannot accumulate caches.
+// After a successful install, keep the new current cache and an offline rollback.
+// Web Locks can coordinate cleanup of the historical cache layout. Without them,
+// an IndexedDB commit mutex retires only the fallback worker's proven commits,
+// preserving active windows' shell caches, old unowned caches and all uncertain state.
 // Workers coordinate across installs: a loading release claims its staging cache
 // (heartbeat, refreshed per batch) so another worker's cleanup never deletes it
 // mid-load however long it takes, and the pointer commit + cleanup run under a
@@ -96,19 +97,150 @@ async function claim(name) {
   } catch (e) { /* commit re-check still protects the pointer */ }
 }
 
-/* A commit re-check is not atomic without Web Locks. Older clients on
-   that path keep their prior age-based cleanup and read the last complete
-   release; they do not opt into newer cross-worker cleanup. */
 function commitLocks() {
   var locks = self.navigator && self.navigator.locks;
   return locks && typeof locks.request === 'function' ? locks : null;
 }
-async function fallbackCleanup(priorKeys, previousName) {
-  var older = priorKeys.filter(function (k) {
-    var timestamp = k.startsWith(PREFIX) && Number(k.split('-')[4]);
-    return k !== previousName && timestamp && Date.now() - timestamp > 86400000;
+
+/* The no-Web-Locks worker uses a separate, origin-scoped IndexedDB
+   transaction as a mutex. Only the short local commit/cleanup is inside
+   it, never network downloads. An ended worker releases its transaction.
+   If we cannot establish a mutex, keep caches rather than guessing. */
+function fallbackDatabase() {
+  return new Promise(function (resolve) {
+    try {
+      var open = indexedDB.open('ultima-offline-commit-v1:' + self.registration.scope, 1), blocked = false;
+      open.onupgradeneeded = function () { open.result.createObjectStore('gate'); };
+      open.onsuccess = function () { if (blocked) open.result.close(); else resolve(open.result); };
+      open.onerror = function () { resolve(null); };
+      open.onblocked = function () { blocked = true; resolve(null); };
+    } catch (e) { resolve(null); }
   });
-  await Promise.allSettled(older.map(function (k) { return caches.delete(k); }));
+}
+function withFallbackCommit(db, work) {
+  return new Promise(function (resolve, reject) {
+    var tx;
+    try { tx = db.transaction('gate', 'readwrite'); }
+    catch (e) { db.close(); reject(e); return; }
+    var gate = tx.objectStore('gate'), began = false, finished = false, result, error;
+    function keepAlive() {
+      gate.get('commit').onsuccess = function () {
+        if (finished) return;
+        keepAlive();
+        if (began) return;
+        began = true;
+        Promise.resolve().then(function () { return work(); }).then(function (value) {
+          result = value; finished = true;
+        }, function (e) { error = e; finished = true; });
+      };
+    }
+    tx.oncomplete = function () { db.close(); if (error) reject(error); else resolve(result); };
+    tx.onabort = function () { db.close(); reject(error || tx.error || new Error('The cache commit could not be coordinated.')); };
+    keepAlive();
+  });
+}
+
+function fallbackName(name) {
+  return /^ult-release-v2-[a-f0-9]{10}-[0-9]+-c09f-[a-f0-9-]{36}$/.test(name);
+}
+var FALLBACK_LEGACY = '__fallback-legacy-windows-v1__';
+var FALLBACK_CLIENTS = '__fallback-client-v1__/', FALLBACK_PIN_GRACE = 5 * 60 * 1000;
+function fallbackClientKey(id) { return url(FALLBACK_CLIENTS + encodeURIComponent(id)); }
+/* A navigation records the exact shell it uses under the commit mutex.
+   Unclassified pre-upgrade windows keep the conservative retirement hold. */
+async function fallbackNavigation(req, u, id) {
+  var db = await fallbackDatabase();
+  if (!db) return null;
+  return withFallbackCommit(db, async function () {
+    var pointer = await caches.open(META);
+    var identified = await pointer.match(url('__current-release__'));
+    var name = identified && await identified.text();
+    if (!name || !name.startsWith(PREFIX)) return null;
+    var index = u.origin + u.pathname === url('index.html');
+    var hit = await caches.match(index ? url('./') : req, { cacheName: name, ignoreSearch: true });
+    if (hit) await pointer.put(fallbackClientKey(id),
+      new Response(JSON.stringify({ cache: name, at: Date.now() }))).catch(function () {});
+    return hit;
+  });
+}
+/* Before the very first owned release is selected, current windows can
+   only have loaded older, unowned shells. Keeping all unowned caches lets
+   those exact windows stay open without retaining every new owned release.
+   If any other owned cache exists, do not infer migration history. */
+async function fallbackMigration(pointer, name, previousName) {
+  var key = url(FALLBACK_LEGACY);
+  if (await pointer.match(key) || fallbackName(previousName || '')) return;
+  if ((await caches.keys()).some(function (k) { return k !== name && fallbackName(k); })) return;
+  var pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  var ids = pages.filter(function (p) { return p.url.startsWith(self.registration.scope); })
+    .map(function (p) { return fallbackClientKey(p.id); });
+  await pointer.put(key, new Response(JSON.stringify(ids)));
+}
+async function fallbackComplete(entry) {
+  for (var file of entry.files) {
+    var hit = await caches.match(url(file), { cacheName: entry.name });
+    if (!hit || await digestHex(hit) !== entry.sha256[file]) return false;
+  }
+  return true;
+}
+/* Only a previously confirmed fallback release can be retired here.
+   Legacy, older-worker and unfinished caches are never classified by age.
+   Keep a proven window's shell without pinning every release after it.
+   An unclassified window defers retirement, and a brief pin grace covers
+   a navigation which has not yet been exposed by clients.matchAll().
+   Keep the newest fully verified rollback even if a newer one is damaged. */
+async function fallbackCleanup(pointer, key, name, previousName, list) {
+  var path = url('__fallback-confirmed-v1__'), old = [];
+  try {
+    var stored = await pointer.match(path);
+    if (stored) {
+      old = JSON.parse(await stored.text());
+      if (!Array.isArray(old)) return;
+      old = old.filter(function (e) {
+        return e && fallbackName(e.name) && Array.isArray(e.files) && e.files.includes('./') && e.sha256 &&
+          e.files.every(function (f) { return typeof f === 'string' && (f === './' || /^[\w.-]+(?:\/[\w.-]+)*$/.test(f)) && url(f).startsWith(self.registration.scope) && /^[a-f0-9]{64}$/.test(e.sha256[f]); });
+      });
+    }
+    var current = { name: name, files: list.files, sha256: list.sha256 };
+    var keep = [current], rollback;
+    for (var entry of old) {
+      if (entry.name !== name && await fallbackComplete(entry)) { rollback = entry; break; }
+    }
+    if (rollback) keep.push(rollback);
+    var pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    var present = new Set(pages.filter(function (p) {
+      return p.url.startsWith(self.registration.scope);
+    }).map(function (p) { return fallbackClientKey(p.id); }));
+    var wasLegacy = await pointer.match(url(FALLBACK_LEGACY));
+    var legacyIds = wasLegacy && await wasLegacy.json();
+    var observed = new Set(Array.isArray(legacyIds) ? legacyIds.filter(function (id) { return present.has(id); }) : []);
+    var pinned = new Set();
+    for (var request of await pointer.keys()) {
+      if (!request.url.startsWith(url(FALLBACK_CLIENTS))) continue;
+      var pin = await pointer.match(request);
+      var record = pin && await pin.json();
+      if (!record || typeof record.cache !== 'string' || !record.cache.startsWith(PREFIX) ||
+          !Number.isFinite(record.at)) continue;
+      if (present.has(request.url) && await caches.has(record.cache)) observed.add(request.url);
+      if (present.has(request.url) || Date.now() - record.at < FALLBACK_PIN_GRACE) pinned.add(record.cache);
+      else await pointer.delete(request);
+    }
+    var stillCurrent = await pointer.match(key);
+    if (observed.size === present.size && rollback && stillCurrent && await stillCurrent.text() === name) {
+      for (var row of old) {
+        if (row.name === name || row.name === rollback.name) continue;
+        var latest = await pointer.match(key);
+        if (row.name === previousName || pinned.has(row.name) || !latest || await latest.text() !== name) {
+          keep.push(row); continue;
+        }
+        if (await caches.delete(row.name)) continue;
+        if (await caches.has(row.name)) keep.push(row);
+      }
+    } else {
+      for (var pending of old) if (!keep.some(function (x) { return x.name === pending.name; })) keep.push(pending);
+    }
+    await pointer.put(path, new Response(JSON.stringify(keep)));
+  } catch (e) { /* Uncertain classification keeps caches, and the verified publish remains usable. */ }
 }
 
 /* Deterministic cleanup, run only after the pointer commit below has
@@ -193,7 +325,7 @@ async function cleanup(name, previousName, started) {
     var k = keys[m];
     if (keep.includes(k) || loading.includes(k)) continue;
     if (LEGACY.test(k)) { doomed.push(k); continue; }
-    if (!k.startsWith(PREFIX)) continue;
+    if (!k.startsWith(PREFIX) || fallbackName(k)) continue;  /* separate owner and window proof */
     var parts = k.split('-'), timestamp = Number(parts[4]);
     if (!/^[a-f0-9]{10}$/.test(parts[3] || '') || !(timestamp > 0) || timestamp > started) continue;
     if (staleTargets.includes(k) || ledger.known.includes(k)) { doomed.push(k); continue; }
@@ -321,8 +453,27 @@ function refresh() {
 }
 
 async function refreshOnce() {
-  var list = await listing(), release = PREFIX + list.v + '-', pointer = await caches.open(META), key = url('__current-release__');
-  var previous = await pointer.match(key), previousName = previous && await previous.text();
+  var locks = commitLocks(), pointer, key = url('__current-release__'), previous, previousName;
+  /* On the fallback path the observed pointer must precede the manifest
+     request, not its response. A slow older listing must not claim the
+     already-published newer release as its starting point. */
+  if (!locks) {
+    pointer = await caches.open(META);
+    previous = await pointer.match(key); previousName = previous && await previous.text();
+  }
+  var list = await listing(), release = PREFIX + list.v + '-';
+  if (locks) {
+    pointer = await caches.open(META);
+    previous = await pointer.match(key); previousName = previous && await previous.text();
+  }
+  if (!locks) {
+    var nowConfirmed = await pointer.match(key);
+    var nowName = nowConfirmed ? await nowConfirmed.text() : null;
+    if (nowName !== (previousName || null)) {
+      if (nowName && nowName.startsWith(PREFIX) && await caches.has(nowName)) currentName = nowName;
+      return { v: list.v, replaced: false };
+    }
+  }
   if (previousName && previousName.startsWith(release) && await caches.has(previousName)) {
     /* Same version already confirmed: verify it is still complete and
        heal any missing/damaged entry in place instead of assuming the
@@ -332,6 +483,7 @@ async function refreshOnce() {
     if (serving && serving.startsWith(PREFIX) && await caches.has(serving)) currentName = serving;
     return { v: list.v, replaced: false };
   }
+  var db = locks ? null : await fallbackDatabase();
   var old = await caches.keys();
   /* Only the pointed-to previous release is a reuse source; uncommitted
      staging caches are never read. The pointer still moves only after
@@ -339,7 +491,8 @@ async function refreshOnce() {
      previous release serving. */
   var previousCache = previousName && previousName.startsWith(PREFIX) && await caches.has(previousName)
     ? await caches.open(previousName) : null;
-  var started = Date.now(), name = release + started + '-' + crypto.randomUUID(), locks = commitLocks();
+  var started = Date.now();
+  var name = release + started + '-' + (db ? 'c09f-' : '') + crypto.randomUUID();
   if (locks) await claim(name);  /* claim before the staging cache exists */
   var cache;
   try {
@@ -351,6 +504,7 @@ async function refreshOnce() {
       if (locks) await claim(name);  /* heartbeat: still loading, do not clean up */
     }
   } catch (e) {
+    if (db) db.close();
     await caches.delete(name);
     await caches.delete(CLAIM + name);
     throw e;
@@ -372,7 +526,7 @@ async function refreshOnce() {
   async function commit() {
     var confirmed = await pointer.match(key);
     var confirmedName = confirmed ? await confirmed.text() : null;
-    if (locks && confirmedName !== (previousName || null)) {
+    if (confirmedName !== (previousName || null)) {
       if (confirmedName && confirmedName.startsWith(PREFIX) && await caches.has(confirmedName)) {
         currentName = confirmedName;
       }
@@ -389,14 +543,17 @@ async function refreshOnce() {
       await caches.delete(CLAIM + name);
       throw new Error('Release staging cache was removed before commit');
     }
+    if (db) await fallbackMigration(pointer, name, previousName).catch(function () {});
     await pointer.put(key, new Response(name));  /* this is the only commit point */
     currentName = name;
     if (locks) await cleanup(name, previousName, started);
-    else await fallbackCleanup(old, previousName);
+    else if (db) await fallbackCleanup(pointer, key, name, previousName, list);
+    /* With neither mutex, allow a verified install but never retire a
+       prior cache based on an uncoordinated snapshot. */
     await caches.delete(CLAIM + name);
     return { v: list.v, replaced: !!previous || old.some(function (k) { return LEGACY.test(k); }) };
   }
-  return locks ? locks.request(META + '-commit', commit) : commit();
+  return locks ? locks.request(META + '-commit', commit) : db ? withFallbackCommit(db, commit) : commit();
 }
 
 // Tell every open page that a new version is ready.
@@ -416,6 +573,7 @@ var pending = null;
 
 // Never pick an uncommitted staging cache. During migration, an old release can keep serving offline.
 async function current() {
+  if (!commitLocks()) currentName = null;
   if (!currentName) {
     var last = await (await caches.open(META)).match(url('__current-release__'));
     if (last) {
@@ -430,7 +588,11 @@ async function current() {
       }
     }
   }
-  return currentName ? caches.open(currentName) : null;
+  if (!currentName) return null;
+  if (commitLocks()) return caches.open(currentName);
+  var name = currentName;
+  /* Never recreate a retired name by opening a missing Cache object. */
+  return { match: function (req, opts) { return caches.match(req, Object.assign({}, opts, { cacheName: name })); } };
 }
 
 self.addEventListener('install', function (e) {
@@ -484,6 +646,10 @@ self.addEventListener('fetch', function (e) {
   var u = new URL(req.url);
   if (req.method !== 'GET' || u.origin !== self.location.origin) return;
   e.respondWith((async function () {
+    if (!commitLocks() && req.mode === 'navigate' && req.url.startsWith(self.registration.scope) && e.resultingClientId) {
+      var navigation = await fallbackNavigation(req, u, e.resultingClientId).catch(function () { return null; });
+      if (navigation) return navigation;
+    }
     var cache = await current().catch(function () { return null; });
     var opts = { ignoreSearch: req.mode === 'navigate' };
     if (cache) {
