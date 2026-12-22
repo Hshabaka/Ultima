@@ -307,7 +307,7 @@ body:not(.kbopen):has(#signin.on) #view {--nav-home-height:50px;--view-bottom:ca
 }
 @media (min-width:900px) and (pointer:fine) {
   body {--hh:47px;}
-  #hbar #hright .rbtn {height:42px;width:42px;}
+  #hbar #hright .rbtn {height:44px;width:44px;}
   #hbar #signin {--account-face-size:28px;}
   #hbar {
     --desktop-header-bg:linear-gradient(to bottom,var(--bg) 75%,transparent);
