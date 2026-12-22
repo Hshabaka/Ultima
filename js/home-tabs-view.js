@@ -122,8 +122,8 @@
     });
     return ordered.concat(Array.from(byRoute.values()));
   }
-  var dockDefaults = [{route:'tags',name:'Tags'}, {route:'search',name:'Search'},
-    {route:'tasks',name:'Tasks'}, {route:'graph',name:'Graph'}];
+  var dockDefaults = [{route:'search',name:'Search'}, {route:'tasks',name:'Tasks'},
+    {route:'graph',name:'Graph'}, {route:'tags',name:'Tags'}];
   function dockEntries(data) {
     var byRoute = new Map(dockDefaults.map(function (d) { return [d.route,d]; })), order = [];
     var orderSource = Array.isArray(data.dockOrder) ? data.dockOrder : Array.isArray(data.shortcutOrder) ?

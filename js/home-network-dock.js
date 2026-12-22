@@ -6,7 +6,6 @@
   var fallback = trigger.querySelector('.home-fallback');
   var tabButton = document.getElementById('tabsbtn');
   var left = dock.querySelector('.dock-start'), right = dock.querySelector('.dock-end');
-  var tabsControl = document.getElementById('tabs-control');
   var branch = document.getElementById('dock-tabs');
   var dockItems = new Map(Array.from(dock.querySelectorAll('[data-dock-route]')).map(function (b) {
     return [b.dataset.dockRoute, b];
@@ -19,32 +18,6 @@
     Object.keys(attrs).forEach(function (k) { s.setAttribute(k, attrs[k]); });
     return s;
   }
-  /* An unfilled frame and a stationary hub. The rest of the graph is a single
-     small SVG: each dot drifts on its own path, and the edges follow it. */
-  var tabsGlyph = svg('svg', {viewBox:'0 0 44 32',preserveAspectRatio:'none','aria-hidden':'true',focusable:'false'});
-  tabsGlyph.appendChild(svg('rect', {x:1,y:.55,width:35.5,height:30.9,rx:7,class:'tabs-frame'}));
-  var tabsEdge = tabsGlyph.appendChild(svg('path', {class:'tabs-edge',fill:'none','stroke-width':.68}));
-  var tabsNodes = tabsGlyph.appendChild(svg('g', {}));
-  var tabsPoints = [[8,10],[12,21],[16,7],[18,15],[21,25],[25,9],[28,19],[30,14],[36.5,16]].map(function (xy,i) {
-    var attrs = {r:i === 8 ? 4.6 : (i % 3 === 0 ? 1.45 : 1.17),class:i === 8 ? 'tabs-hub' : 'tabs-node'};
-    return {base:xy, node:tabsNodes.appendChild(svg('circle', attrs))};
-  });
-  var tabsLinks = [[0,2],[0,1],[1,3],[1,4],[2,3],[2,5],[3,5],[3,6],[4,6],[5,7],[6,8],[7,8]].map(function (pair) {
-    return {a:tabsPoints[pair[0]],b:tabsPoints[pair[1]]};
-  });
-  function paintTabs(t) {
-    tabsPoints.forEach(function (p,i) {
-      var moving = i < tabsPoints.length - 1;
-      p.x = p.base[0] + (moving ? Math.sin(t*(.91+i*.082)+i*1.63)*(1.05+i%3*.22) : 0);
-      p.y = p.base[1] + (moving ? Math.cos(t*(.78+i*.097)+i*2.05)*(1.08+i%2*.42) : 0);
-      p.node.setAttribute('cx',p.x.toFixed(2)); p.node.setAttribute('cy',p.y.toFixed(2));
-    });
-    tabsEdge.setAttribute('d', tabsLinks.map(function (e) {
-      return 'M'+e.a.x.toFixed(2)+' '+e.a.y.toFixed(2)+'L'+e.b.x.toFixed(2)+' '+e.b.y.toFixed(2);
-    }).join(' '));
-  }
-  paintTabs(0);
-  tabButton.appendChild(tabsGlyph);
   var dockGraph, dockKey, lastEntries;
   function geometryAngle(i, tabCount, n) {
     return -Math.PI / 2 + (i - (tabCount - 1) / 2) * 2 * Math.PI / n;
@@ -161,7 +134,6 @@
       if (now-lastTick>=30) {
         var phase = (now-origin)/1000;
         lastTick=now;paint(phase,false);
-        if (!tabsControl.hidden && !tabsControl.parentNode.hidden) paintTabs(phase);
       }
       resume();
     }
@@ -177,16 +149,15 @@
   function dockMotionVisible() {
     var sets=document.getElementById('sets'), pop=document.getElementById('pop'), bell=document.getElementById('bellbtn');
     return !networkMotion.matches && !document.hidden && (!document.hasFocus || document.hasFocus()) &&
-      U.session.signedIn() && !document.body.classList.contains('kbopen') && !(sets && !sets.hidden) && !(pop && !pop.hidden) &&
+      U.session.signedIn() && !dock.hidden && !dock.inert && !document.body.classList.contains('kbopen') && !(sets && !sets.hidden) && !(pop && !pop.hidden) &&
       !document.getElementById('alp') && !(bell && bell.getAttribute('aria-expanded')==='true');
   }
   function syncRestMotion() { if (restMotion) restMotion.resume(); }
   networkMotion.addEventListener('change',function () {
     if (restMotion) restMotion.reset();
-    paintTabs(0);
   });
   if (window.ResizeObserver) new ResizeObserver(function () {
-    if (!tabButton.getClientRects().length) { ++branchRequest; closeBranch(false); }
+    if ((dock.inert || !tabButton.getClientRects().length)) { ++branchRequest; closeBranch(false); }
   }).observe(tabButton);
   document.addEventListener('visibilitychange',syncRestMotion);
   window.addEventListener('pageshow',syncRestMotion);
@@ -197,6 +168,7 @@
      tick() is the backstop that stops within a frame, these observers
      are what restart the loop when the state clears. */
   new MutationObserver(syncRestMotion).observe(document.body, { attributes:true, attributeFilter:['class'] });
+  new MutationObserver(syncRestMotion).observe(dock, { attributes:true, attributeFilter:['hidden','inert'] });
   [['sets','hidden'],['pop','hidden'],['bellbtn','aria-expanded']].forEach(function (pair) {
     var node=document.getElementById(pair[0]);
     if (node) new MutationObserver(syncRestMotion).observe(node, { attributes:true, attributeFilter:[pair[1]] });
@@ -258,9 +230,9 @@
   tabButton.addEventListener('click', async function (e) {
     if (!branch.hidden) { ++branchRequest; closeBranch(true); return; }
     var request = ++branchRequest, seq = U._renderSeq, keyboard = !e.detail;
-    if (!tabButton.getClientRects().length || !U.session.signedIn()) return;
+    if ((dock.inert || !tabButton.getClientRects().length) || !U.session.signedIn()) return;
     try { await U.home.load(); } catch (e) { return; }
-    if (request !== branchRequest || seq !== U._renderSeq || !tabButton.getClientRects().length || !U.session.signedIn() || !currentTabs.length) return;
+    if (request !== branchRequest || seq !== U._renderSeq || (dock.inert || !tabButton.getClientRects().length) || !U.session.signedIn() || !currentTabs.length) return;
     branch.hidden = false;
     renderBranch();
     tabButton.setAttribute('aria-expanded', 'true');
@@ -297,7 +269,6 @@
   function defaultEntries() { return U.home.shortcutEntries(U.home.decode(null)); }
   function loadRealTabs() { U.home.load().catch(function () {}); }
   U.onRefresh(function () { if (U.current === 'home' && U.session.signedIn()) loadRealTabs(); });
-  tabsControl.hidden = false;
   var signedInShown = U.session.signedIn();
   if (signedInShown) loadRealTabs(); else setRestingGraph(defaultEntries());
   new MutationObserver(function () {
