@@ -926,7 +926,6 @@ main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 /* The Graph canvas ends before the nav row. Its live pixels must not feed the footer blur. */
 main#view:has(>.gwrap){padding-bottom:calc(8px + var(--nav-home-height) + env(safe-area-inset-bottom));overflow:hidden}
 body:has(#view>.gwrap)::before{display:none}
-body:has(#view>.gwrap) #bbar{bottom:calc(8px + env(safe-area-inset-bottom))}
 .gwrap{position:relative;height:100%;display:flex;flex-direction:column}
 .gbar{display:flex;flex-wrap:wrap;gap:4px 6px;padding:2px 12px 6px;flex:none;position:relative;align-items:center}
 .gbar .gtask{margin-left:auto;flex:none}
@@ -1180,14 +1179,9 @@ button.tkmini:hover{background:var(--act)}
 
 .tkpreset:focus-visible,.tkfbtn:focus-visible,.seldot:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 
-/* Home is also the radial menu trigger. */
-#homebtn{touch-action:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
-body:has(#signin.on) #bbar{left:50%;gap:calc(12px * var(--hts-unit,1))}
-body:has(#signin.on) #bbar .rbtn{width:calc(40px * var(--hts-unit,1));height:calc(40px * var(--hts-unit,1))}
-#bbar .rbtn svg{width:calc(20px * var(--hts-unit,1));height:calc(20px * var(--hts-unit,1))}
-/* A full-width strip exactly as tall as the Home button. Keep the fitting row unchanged. */
-:root{--nav-home-height:calc(40px * var(--hts-unit,1))}
-:root:not(:has(#signin.on)){--nav-home-height:36px}
+/* Home is a normal navigation button, with a larger visible animated glyph. */
+#homebtn{touch-action:manipulation;user-select:none;-webkit-tap-highlight-color:transparent}
+:root{--nav-home-height:50px}
 /* Reserve only enough scroll room to clear visible controls. The Home composer uses the same fixed position. */
 body{--view-bottom:calc(22px + env(safe-area-inset-bottom) + var(--nav-home-height))}
 body:has(.addbar:not([hidden])){--view-bottom:calc(78px + var(--nav-home-height) + env(safe-area-inset-bottom))}
@@ -1207,29 +1201,6 @@ body:not(.kbopen)::before{
   main#view,#sets .card,#sets .spane,#sets .bview,#pop,.tright,.picklist,.omenu,.alb,.dpanel{scrollbar-width:none}
   :is(main#view,#sets .card,#sets .spane,#sets .bview,#pop,.tright,.picklist,.omenu,.alb,.dpanel)::-webkit-scrollbar{display:none}
 }
-/* Enlarge both the glyphs and the actual touch targets, without affecting mouse layouts. */
-@media (pointer:coarse){
-  :root{--hts-bar-width:274}
-  :root,:root:not(:has(#signin.on)){--nav-home-height:calc(50px * var(--hts-unit,1))}
-  #bbar,body:has(#signin.on) #bbar{gap:calc(12px * var(--hts-unit,1))}
-  #bbar .rbtn,body:has(#signin.on) #bbar .rbtn{flex:none;width:calc(44px * var(--hts-unit,1));height:calc(44px * var(--hts-unit,1))}
-  #bbar .rbtn svg{width:calc(22px * var(--hts-unit,1));height:calc(22px * var(--hts-unit,1))}
-  #bbar #homebtn,body:has(#signin.on) #bbar #homebtn{width:calc(50px * var(--hts-unit,1));height:calc(50px * var(--hts-unit,1))}
-  #bbar #homebtn svg{width:calc(25px * var(--hts-unit,1));height:calc(25px * var(--hts-unit,1))}
-}
-@media (pointer:fine){
-  :root{--hts-bar-width:301;--nav-home-height:calc(57px * var(--hts-unit,1))}
-  :root:not(:has(#signin.on)){--nav-home-height:57px}
-  #bbar .rbtn,body:has(#signin.on) #bbar .rbtn{flex:none;width:calc(49px * var(--hts-unit,1));height:calc(49px * var(--hts-unit,1))}
-  #bbar #homebtn,body:has(#signin.on) #bbar #homebtn{width:calc(57px * var(--hts-unit,1));height:calc(57px * var(--hts-unit,1))}
-  #bbar .rbtn svg{width:calc(24.5px * var(--hts-unit,1));height:calc(24.5px * var(--hts-unit,1))}
-  #bbar #homebtn svg{width:calc(28px * var(--hts-unit,1));height:calc(28px * var(--hts-unit,1))}
-}
-
-/* Home remains centred in the default order; custom orders centre their whole row. */
-#bbar:has(>#tagsbtn:first-child + #homebtn + #graphbtn + #searchbtn:last-child){padding-inline-start:calc(var(--nav-side-space,52px) * var(--hts-unit,1))}
-@media (pointer:coarse){#bbar{--nav-side-space:56px}}
-@media (pointer:fine){#bbar{--nav-side-space:61px}}
 /* Search and Graph filters ride in the top bar's single row as plain text items,
    like the Tasks counts beside its title: no pill, border or background - just the
    words. The current choice turns teal; a dimmed relation is simply grey. The
