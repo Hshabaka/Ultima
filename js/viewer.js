@@ -1,6 +1,6 @@
 /* Ultima file viewer: fills the whole window with a file the app already holds on this device
    (a download, or bytes fetched for this session). It renders one same-origin blob without navigating
-   to it. The service worker also keeps the viewer and its PDF dependencies available offline. */
+   to it. The service worker keeps the viewer offline and prepares PDF dependencies when first used. */
 (function () {
   'use strict';
   var q = new URLSearchParams(location.search);
@@ -168,7 +168,35 @@
     } catch (error) { closeViewer(); throw error; }
   }
 
-  function renderPdf() {
+  function prepareOfflinePdf() {
+    var worker = navigator.serviceWorker && navigator.serviceWorker.controller;
+    if (!worker) return Promise.resolve(false);
+    return new Promise(function (resolve) {
+      var channel = new MessageChannel();
+      function done(ready) { clearTimeout(timer); channel.port1.close(); resolve(ready); }
+      var timer = setTimeout(function () { done(false); }, 12000);
+      channel.port1.onmessage = function (event) { done(event.data === true); };
+      try { worker.postMessage('prepare-pdf', [channel.port2]); }
+      catch (e) { done(false); }
+    });
+  }
+
+  async function renderPdf() {
+    var status = document.createElement('p');
+    status.className = 'pdfstatus';
+    status.setAttribute('role', 'status');
+    document.body.classList.add('pdf-viewer');
+    document.body.prepend(status);
+    status.textContent = navigator.onLine ? 'Preparing the PDF viewer for offline use…' : 'Checking offline PDF availability…';
+    var ready = await prepareOfflinePdf();
+    if (!ready && !navigator.onLine) {
+      status.textContent = 'Open a PDF while online to prepare the viewer for offline use.';
+      downloadFallback('This PDF cannot be shown here.');
+      return;
+    }
+    status.textContent = ready ? 'PDF viewer ready offline for files saved on this device.' :
+      'Offline viewing is not ready. Open a PDF online again to prepare it.';
+    if (ready) setTimeout(function () { status.remove(); }, 4500);
     /* pdf.js 6.5.438 ships only as an ES module (no window.pdfjsLib global), so it is
        loaded with a dynamic import; the vendored file keeps its historical .js name.
        The old isEvalSupported option no longer exists upstream: the eval-based glyph
@@ -176,8 +204,7 @@
        builds an annotation layer, so embedded PDF scripting never runs. */
     import('./vendor/pdf.min.js').then(function (lib) {
       /* The pdf.js worker ships as text parts joined here into a blob: module worker,
-         because the app must stay fully offline: every part is precached by the
-         service worker. */
+         with the prepared parts supplied by the service worker when available. */
       return Promise.all([1, 2, 3].map(function (i) {
         return pdfResponse('js/vendor/pdf.worker.part' + i + '.txt').then(function (r) { return r.text(); });
       })).then(function (parts) {
@@ -189,8 +216,8 @@
            the same pdfjs-dist release); without wasmUrl those images render
            blank, as they did before this was provisioned. The URL must be
            absolute: the worker runs from a blob:, so a relative path would
-           resolve against the blob. Every asset is precached by the service
-           worker, so decoding works offline too.
+           resolve against the blob. The optional asset group includes both decoders, so prepared PDFs
+           can render even if the decoders were not previously used.
            useWasm stays off on purpose: the viewer CSP (unchanged, no
            wasm-unsafe-eval) refuses WebAssembly compilation, so the .wasm
            builds could never run here; pdf.js instead loads the vendored
