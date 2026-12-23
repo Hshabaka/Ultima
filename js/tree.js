@@ -72,8 +72,14 @@
           return f && typeof f === 'object' && !Array.isArray(f);
         }).map(function (f) {  // fields typed on the line itself: { id, name, type, value }; unknown keys ride along in _x
           var fknown = { id: 1, name: 1, type: 1, value: 1 }, fx = {};
+          if (f.type === 'date') { fknown.reminder = 1; fknown.repeat = 1; }
           for (var fk in f) if (!fknown[fk]) fx[fk] = f[fk];
-          return { id: String(f.id || rid()), name: String(f.name || ''), type: ['text', 'date', 'number', 'url'].indexOf(f.type) >= 0 ? f.type : 'text', value: f.value == null ? '' : f.value, _x: fx };
+          var field = { id: String(f.id || rid()), name: String(f.name || ''), type: ['text', 'date', 'number', 'url'].indexOf(f.type) >= 0 ? f.type : 'text', value: f.value == null ? '' : f.value, _x: fx };
+          if (f.type === 'date') {
+            field.reminder = typeof f.reminder === 'string' ? f.reminder : '';
+            field.repeat = typeof f.repeat === 'string' ? f.repeat : '';
+          }
+          return field;
         }) : [],
         fmt: U.format.version(n),            // 0 = written before format versions existed
         _x: x
@@ -262,6 +268,10 @@
       var fo = {};
       for (var fk in (f._x || {})) fo[fk] = f._x[fk];
       fo.id = f.id; fo.name = f.name; fo.type = f.type; fo.value = f.value;
+      if (f.type === 'date') {
+        if (f.reminder) fo.reminder = f.reminder;
+        if (f.repeat) fo.repeat = f.repeat;
+      }
       return fo;
     });
     if (n.a) o.a = n.a;
