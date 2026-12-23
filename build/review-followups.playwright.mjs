@@ -78,7 +78,7 @@ try {
       const U = window.Ultima;
       await U.data.save('/home-tabs.json', JSON.stringify({ v: 1, extra: 'preserve', tabs: [
         { id: 'a', name: 'First', icon: 'list', tint: 'gray', order: 0, other: 'preserve' },
-        { id: 'b', name: 'Second', icon: 'list', tint: 'gray', order: 1 },
+        { id: 'b', name: 'Second', icon: 'star', tint: 'blue', order: 1 },
       ] }));
       await U.tree.createFromDraft('old-tab-note', { tab: 'removed', title: 'Recover this line' });
     });
@@ -86,13 +86,13 @@ try {
     const name1 = first.getByRole('textbox', { name: 'Tab name' }).first();
     await name1.fill('Renamed first'); await name1.press('Tab');
     await first.waitForFunction(async () => JSON.parse(await window.Ultima.data.read('/home-tabs.json')).tabs[0].name === 'Renamed first');
-    await second.getByRole('button', { name: 'Pick an icon for Second' }).click();
-    await second.getByRole('button', { name: 'star', exact: true }).click();
-    await second.waitForFunction(async () => JSON.parse(await window.Ultima.data.read('/home-tabs.json')).tabs[1].icon === 'star');
+    const name2 = second.getByRole('textbox', { name: 'Tab name' }).nth(1);
+    await name2.fill('Renamed second'); await name2.press('Tab');
+    await second.waitForFunction(async () => JSON.parse(await window.Ultima.data.read('/home-tabs.json')).tabs[1].name === 'Renamed second');
     const data = await read(second, '/home-tabs.json');
     assert.equal(data.extra, 'preserve');
     assert.equal(data.tabs[0].other, 'preserve');
-    assert.deepEqual(data.tabs.map(t => [t.name, t.icon]), [['Renamed first', 'list'], ['Second', 'star']]);
+    assert.deepEqual(data.tabs.map(t => [t.name, t.icon, t.tint]), [['Renamed first', 'list', 'gray'], ['Renamed second', 'star', 'blue']]);
     await first.goto(new URL('#/h/a', base).href);
     await first.locator('.oitem[data-id="old-tab-note"]').waitFor();
     await ctx.close();
