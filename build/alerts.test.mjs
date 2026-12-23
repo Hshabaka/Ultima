@@ -234,3 +234,45 @@ test('C14: one refresh listener schedules the existing Alerts debounce', () => {
   w.Ultima.refresh();
   assert.equal(w.timers.filter(t => t.ms === 400).length, count + 1);
 });
+
+const worker = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+const scope = 'https://fixture.invalid/Ultima/';
+function workerTap(target, { clientUrls = [], closedWhileNavigating = false, action = '', key } = {}) {
+  const handlers = new Map(), events = [];
+  const cs = clientUrls.map(url => ({
+    url,
+    focus() { events.push(['focus', this.url]); },
+    async navigate(dest) { events.push(['navigate', dest]); if (closedWhileNavigating) return null; return { focus() { events.push(['focus', dest]); } }; }
+  }));
+  runInNewContext(worker, {
+    URL, Request, Response,
+    caches: { open: async name => ({ put: async request => events.push([name, request.url]) }) },
+    self: {
+      registration: { scope }, addEventListener: (type, fn) => handlers.set(type, fn),
+      clients: { matchAll: async () => cs, openWindow: async url => events.push(['open', url]) }
+    }
+  });
+  return new Promise((resolve, reject) => {
+    handlers.get('notificationclick')({ action,
+      notification: { data: { url: target, key }, close: () => events.push(['close']) },
+      waitUntil: p => p.then(() => resolve(events), reject)
+    });
+  });
+}
+
+test('System notification tap focuses the exact open item, navigates another app window, or opens a new one', async () => {
+  const hash = '#/p/fixture-item', target = scope + hash;
+  assert.deepEqual(await workerTap(hash, {clientUrls: [scope+'#/tasks', target]}), [['close'], ['focus', target]]);
+  assert.deepEqual(await workerTap(hash, {clientUrls: [scope+'viewer.html', scope+'#/tasks']}),
+    [['close'], ['navigate', target], ['focus', target]]);
+  assert.deepEqual(await workerTap(hash, {clientUrls: [scope+'#/tasks'], closedWhileNavigating:true}),
+    [['close'], ['navigate', target], ['open', target]]);
+  assert.deepEqual(await workerTap(hash), [['close'], ['open', target]]);
+  assert.deepEqual(await workerTap('#/bad/value'), [['close'], ['open', scope]]);
+});
+
+test('Dismissing a system reminder records the occurrence without opening the app', async () => {
+  const key = 'fixture-item|@inline|schedule|2026-12-23T16:00';
+  assert.deepEqual(await workerTap('#/p/fixture-item', { action: 'dismiss', key }),
+    [['close'], ['dismiss-v1', scope+'__dismiss/'+encodeURIComponent(key)]]);
+});

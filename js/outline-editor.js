@@ -3262,10 +3262,14 @@
     function field(latest) {
       return latest && !latest.deleted && latest.fl.find(function (f) { return f.id === fid && f.type === type; });
     }
-    function display(f) { var k = Object.keys(edit)[0]; return f[k] == null ? '' : String(f[k]); }
-    var check = checkFieldChange({ owner: me.recoveryOwner, session: me.recoverySession }, async function () { return field((await U.tree.load()).get(n.id)); }, previous, edit, function (current) {
-      var local = field(n), k = Object.keys(edit)[0];
-      if (current && local && local[k] === edit[k]) local[k] = current[k];
+    function view(f) { return f && type === 'date' && 'value' in edit ? U.fields.inlineDate(f) : f; }
+    function display(f) {
+      if (type === 'date' && 'value' in edit) return (f.value || 'No date') + ' | Reminder: ' + (f.reminder === 'at' ? 'on' : 'off') + ' | Repeat: ' + (f.repeat || 'none');
+      var k = Object.keys(edit)[0]; return f[k] == null ? '' : String(f[k]);
+    }
+    var check = checkFieldChange({ owner: me.recoveryOwner, session: me.recoverySession }, async function () { return view(field((await U.tree.load()).get(n.id))); }, previous, edit, function (current) {
+      var local = field(n);
+      if (current && local) Object.keys(edit).forEach(function (k) { if (local[k] === edit[k]) local[k] = current[k]; });
       if (!current && local) n.fl = n.fl.filter(function (f) { return f !== local; });
       if (me.host.isConnected) me.redrawRow(n.id);
     }, display);
@@ -3275,10 +3279,11 @@
       var saved = await U.tree.change(n.id, function (latest) {
         var current = field(latest);
         if (!current) throw inlineStateError('This field is no longer available.');
-        check(current);
+        check(view(current));
         return { fl: latest.fl.map(function (f) { return f === current ? Object.assign({}, f, edit) : f; }) };
       });
       if (!saved) throw inlineStateError('This field is no longer available.');
+      if (type === 'date' && U.alerts) U.alerts.refresh();
     }
     update.inlineField = fid;
     update.preserveQueued = true;
@@ -3333,10 +3338,21 @@
       });
       v.appendChild(ta);
       setTimeout(grow, 0);
+    } else if (f.type === 'date') {
+      var F = U.fields;
+      var dateCtx = F.inlineDateContext(f, function (value, reminder, repeat) {
+        var before = F.inlineDate(f), pending = F.inlineDate({ value: value, reminder: reminder, repeat: repeat });
+        if (sameFieldValue(before, pending)) return true;
+        Object.assign(f, pending);
+        return me.saveInlineField(n, fid, f.type, pending, before);
+      }, n.cb === 2);
+      var date = U.page.editor(f, f.value, n.id, null, function () { me.redrawRow(n.id); }, dateCtx);
+      date.classList.add('item-date');
+      v.appendChild(date);
     } else {
       var inp = el('input');
-      inp.type = f.type === 'date' ? 'date' : f.type === 'number' ? 'number' : 'text';
-      inp.className = 'fv' + (f.type === 'date' ? ' item-date' : '');
+      inp.type = f.type === 'number' ? 'number' : 'text';
+      inp.className = 'fv';
       inp.value = f.value == null ? '' : f.value;
       inp.placeholder = f.type === 'url' ? 'https://' : 'Empty';
       inp.setAttribute('aria-label', 'Field value');
@@ -3344,7 +3360,7 @@
         var before = f.value; f.value = f.type === 'number' && inp.value !== '' ? +inp.value : inp.value;
         me.saveInlineField(n, fid, f.type, { value: f.value }, { value: before });
         var now = f.value != null && String(f.value).trim() !== '';
-        if (f.type === 'date' || now !== filled) me.redrawRow(n.id);
+        if (now !== filled) me.redrawRow(n.id);
       });
       v.appendChild(inp);
     }

@@ -151,7 +151,7 @@ One file per page, folder or line. The tree is built on the device from
 | `url` | string | `link` lines: the address |
 | `img` | string | `img` lines: media id in `/media/` |
 | `cloud` | object | `cloud` lines: a cloud item reference (shape below) |
-| `fl` | array | fields typed on the line itself: `{id, name, type, value}`, type one of `text`, `date`, `number`, `url`; a date value uses the date encoding below |
+| `fl` | array | fields typed on the line itself: `{id, name, type, value}`, type one of `text`, `date`, `number`, `url`; a date value uses the date encoding below and can carry optional `reminder: "at"` and `repeat: "N:unit"` on the field itself |
 | `a` | object | voice recording on the line: `{dur}` duration in seconds; audio is `/records/<id>.webm` in the cloud |
 | `lk` | true, absent = unlocked | page lock: content of this page is not editable |
 | `dt` | number | when deleted, ms since epoch; pages deleted together share it. Only meaningful with `deleted:true` |

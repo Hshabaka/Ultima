@@ -132,7 +132,8 @@
       }
       if (st.rem) {
         var perm = 'Notification' in window ? Notification.permission : 'denied';
-        box.appendChild(el('div', perm === 'granted' ? 'Notifies while the app is open or was used recently.'
+        box.appendChild(el('div', !st.t ? 'Set a time to get a notification.'
+          : perm === 'granted' ? 'Notifies while the web app is running.'
           : perm === 'denied' ? 'Notifications are blocked in this browser. The alerts list still works.'
           : 'Allow notifications in the browser prompt to get a notification.', 'dnote'));
       }

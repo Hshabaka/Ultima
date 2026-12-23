@@ -70,13 +70,20 @@ try {
   assert.deepEqual(await state(), expected, 'candidate opens stored state from previous app');
   await page.evaluate(async () => {
     const U = window.Ultima;
-    await U.tree.patch('gate-note', {title:'Written on candidate'});
+    await U.tree.patch('gate-note', {title:'Written on candidate', fl:[{
+      id:'reminder-fixture', name:'Reminder fixture', type:'date', value:'2026-12-23T16:00', reminder:'at', repeat:'2:week'
+    }]});
     await U.store.setMeta('compat-fixture-cursor', {stage:'candidate',token:'opaque-cursor-v2'});
   });
   await load(PREVIOUS);
   expected.doc.title = 'Written on candidate';
   expected.cursor = {stage:'candidate',token:'opaque-cursor-v2'};
+  expected.doc.fl = [{id:'reminder-fixture',name:'Reminder fixture',type:'date',value:'2026-12-23T16:00',reminder:'at',repeat:'2:week'}];
   assert.deepEqual(await state(), expected, 'rollback opens candidate write, both stored sessions, and preserved markers');
+  await page.evaluate(() => Ultima.tree.patch('gate-note', {title:'Written on rollback'}));
+  await load(CANDIDATE);
+  expected.doc.title = 'Written on rollback';
+  assert.deepEqual(await state(), expected, 'editing in the older app preserves the reminder settings');
   assert.deepEqual(errors, []);
   console.log('D09: actual previous -> candidate -> previous; same origin/IndexedDB, two stored simulated sessions, pending edit, conflict, tombstone, queued recording, cursor and unknown field retained');
 } finally { await browser.close(); }
