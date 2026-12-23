@@ -68,6 +68,11 @@ try {
  await p.getByRole('textbox',{name:'Page title'}).waitFor();
  await p.evaluate(()=>Ultima.go('p/alpha'));await text('tagfirst').waitFor();
  await text('tagfirst').press('End');await text('tagfirst').press('Space');await text('tagfirst').press('/');
+ await listbox.getByRole('option',{name:'Date',exact:true}).waitFor();
+ assert.equal(await listbox.locator(':scope > button[role=option]').count(),14);
+ assert.equal(await listbox.getByRole('group').count(),0);
+ assert.equal(await listbox.evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length),2);
+ if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/ultima-inline-slash.png'});
  await listbox.getByRole('option',{name:'Date',exact:true}).click();
  assert.equal(await row('tagfirst').locator('.bul').evaluate(b=>b.classList.contains('noopen')),false);
  await row('tagfirst').getByRole('checkbox',{name:'Done'}).waitFor();
@@ -140,7 +145,7 @@ try {
  await expectNode('local-bin',{deleted:false});
  await inBin('Cloud bin fixture').getByRole('button',{name:'Delete forever',exact:true}).click();
  await inBin('Cloud bin fixture').getByRole('button',{name:'Delete forever',exact:true}).click();
- await inBin('Cloud bin fixture').getByText('Deleted on this device. Confirming cloud deletion…',{exact:true}).waitFor().catch(async e=>{console.log(await p.locator('#sets').innerText());throw e;});
+ await inBin('Cloud bin fixture').getByText('Deleted on this device. Confirming cloud deletion…',{exact:true}).waitFor();
  assert.equal(await inBin('Cloud bin fixture').getByRole('button',{name:'Retry deletion'}).isEnabled(),false);
  assert.equal(await p.evaluate(()=>Ultima.data.read('/nodes/cloud-bin.json')),null);
  await p.evaluate(()=>window.finishFeedbackSync());
