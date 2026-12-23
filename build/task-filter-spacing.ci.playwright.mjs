@@ -1,4 +1,4 @@
-/* C24: Touch Tasks filters use equal-width columns at folded and unfolded widths; fine-pointer desktop keeps the existing flex row. */
+/* C24: Narrow and folded-cover Tasks filters use equal-width columns; wider touch tablets and fine-pointer desktop keep their existing placement. */
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 
@@ -8,9 +8,9 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN |
 try {
   for (const [width, height, touch, theme] of [
     [320, 800, true, 'light'], [390, 844, true, 'light'], [412, 915, true, 'light'],
-    [810, 1280, true, 'light'], [810, 1280, false, 'light'], [1280, 800, false, 'light'],
+    [540, 1150, true, 'light'], [810, 1280, true, 'light'], [810, 1280, false, 'light'], [1280, 800, false, 'light'],
     [320, 800, true, 'night'], [390, 844, true, 'night'], [412, 915, true, 'night'],
-    [810, 1280, true, 'night'], [810, 1280, false, 'night'], [1280, 800, false, 'night'],
+    [540, 1150, true, 'night'], [810, 1280, true, 'night'], [810, 1280, false, 'night'], [1280, 800, false, 'night'],
   ]) {
     const context = await browser.newContext({
       serviceWorkers: 'block', reducedMotion: 'reduce', viewport: { width, height },
@@ -53,14 +53,20 @@ try {
             textWidth: label?.clientWidth, textScrollWidth: label?.scrollWidth
           };
         });
-        return { bar: { x: barRect.x, y: barRect.y, right: barRect.right, width: barRect.width }, headerBottom: document.querySelector('#hbar').getBoundingClientRect().bottom, display: barStyle.display, buttons };
+        return { bar: { x: barRect.x, y: barRect.y, right: barRect.right, width: barRect.width }, headerBottom: document.querySelector('#hbar').getBoundingClientRect().bottom, inHeader: bar.parentElement === document.querySelector('#hbar'), display: barStyle.display, buttons };
       });
       assert.deepEqual(geometry.buttons.map(button => button.label), ['Open', 'Any date', 'Everywhere']);
       assert.equal(geometry.buttons.length, 3);
-      if (touch || width <= 520) {
+      if (width <= 520 || (touch && width < 600)) {
         assert.equal(geometry.display, 'grid', `${width}px should use the equal-column mobile layout`);
-        assert.ok(geometry.bar.y >= geometry.headerBottom - 0.5, `${width}px touch filters should stay in the full-width row below the top bar: ${JSON.stringify(geometry)}`);
-        assert.ok(geometry.bar.width >= width * 0.85, `${width}px touch filter row should span the mobile width: ${JSON.stringify(geometry)}`);
+        if (width < 600) {
+          assert.equal(geometry.inHeader, false, `${width}px cover-width filters should stay below the top bar`);
+          assert.ok(geometry.bar.y >= geometry.headerBottom - 0.5, `${width}px touch filters should stay below the top bar: ${JSON.stringify(geometry)}`);
+          assert.ok(geometry.bar.width >= width * 0.85, `${width}px touch filter row should span the mobile width: ${JSON.stringify(geometry)}`);
+        } else {
+          assert.equal(geometry.inHeader, true, `${width}px touch tablet filters should remain in the header slot`);
+          assert.ok(geometry.bar.width >= width * 0.55, `${width}px touch filters should spread across the available header slot: ${JSON.stringify(geometry)}`);
+        }
         const widths = geometry.buttons.map(button => button.width);
         assert.ok(Math.max(...widths) - Math.min(...widths) <= 0.5,
           `${width}px filter buttons should be equal width: ${JSON.stringify(geometry)}`);
@@ -80,7 +86,7 @@ try {
         assert.equal(geometry.display, 'flex', 'Desktop should retain the existing flex-row filter layout');
       }
       assert.deepEqual(errors, []);
-      if (process.env.SHOTS && theme === 'light' && [320, 390, 412, 810, 1280].includes(width)) {
+      if (process.env.SHOTS && theme === 'light' && [320, 390, 412, 540, 810, 1280].includes(width)) {
         await page.screenshot({ path: `${process.env.SHOTS}/task-filters-${width}-${touch ? 'coarse' : 'fine'}.png`, animations: 'disabled' });
       }
       console.log(JSON.stringify({ width, touch, theme, geometry }));
