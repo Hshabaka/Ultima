@@ -1,5 +1,5 @@
 {
- "v": "cf69a71d01",
+ "v": "c673dc7339",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -96,7 +96,7 @@
   "js/modal.js": "41a21916f508397c3c9b43b5f3b9b947bd19ddf01e2dcba47571ac87c0c29615",
   "js/onedrive-auth.js": "94281c60a5ea62df7fd6d71a0edddcef98d366d3ca941233ff0885f7d25454cd",
   "js/onedrive.js": "0735823bc4f1f4e252951dae383fefd1344e80ee25d0287f115d0bd261cb9348",
-  "js/outline-editor.js": "155525303a35f6326ac12bd478445a2333819f4d7d2e183851ce304fc5f8c935",
+  "js/outline-editor.js": "2f23322b235d257aa3cf661fa06b999c7bf0fe02154bd0168590497b00a8b2c1",
   "js/pathbar.js": "4ee28f470b3ad7b65b1f0ebae1a5023e13b3c45447b615bc6b2b6edfec9bdcf5",
   "js/pdf-offline.js": "01710e84b4b88865e4a0aa0e6dd90dc116c70483e11c809054cc0d3522db0e84",
   "js/pdf-pack.json": "a98e041ab56899ed46b6518aade556fd09b247715a7e8dff22a2893c8aec6c1c",
