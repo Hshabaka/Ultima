@@ -242,7 +242,7 @@
         if (byKey[k]) byKey[k].items.push(it); else byKey[''].items.push(it);
       });
     }
-    var expandedIds = st.expanded || (st.expanded = {});
+    var expandedIds = st.expanded[view.id] || (st.expanded[view.id] = {});
     groups.forEach(function (g) {
       var box = el('div', null, 'grp');
       if (g.name != null) {
@@ -867,6 +867,7 @@
     if (!answer) return;
     var w = { id: U.tags.rid(), type: answer, name: VN[answer], range: 'agenda', groupBy: null, filters: [] };
     st.viewId = w.id;
+    if (st.panel === 'filter') st.panel = null;
     editTag(def0.id, function (d) { d.views.push(w); });
   }
 
@@ -917,7 +918,10 @@
       t.setAttribute('aria-label', w.name);
       t.appendChild(icon({ calendar: 'date', cards: 'cards', tiles: 'tiles' }[w.type] || 'list'));
       var vl = el('span', w.name, 'lbl'); vl.dir = 'auto'; t.appendChild(vl);
-      t.addEventListener('click', function () { st.viewId = w.id; U.refresh(); });
+      t.addEventListener('click', function () {
+        if (st.viewId !== w.id && st.panel === 'filter') st.panel = null;
+        st.viewId = w.id; U.refresh();
+      });
       if (w.id === view.id && def0.views.length > 1) {
         t.classList.add('hasx');
         var tw = el('div', null, 'vtabwrap sel');
@@ -952,7 +956,10 @@
     tabs.appendChild(av);
     var sp = el('span', null, 'tabspace');
     tabs.appendChild(sp);
-    var fb = btn('filter', 'gbtn tgico' + (st.panel === 'filter' ? ' on' : ''), 'Filter and group');
+    var filtering = view.filters.some(function (f) { return !!fieldById(def0, f.field); }) || !!fieldById(def0, view.groupBy);
+    var fb = btn('filter', 'gbtn tgico' + (filtering ? ' filter-active' : ''), 'Filter and group');
+    fb.title = filtering ? 'Filter and group (active)' : 'Filter and group';
+    fb.setAttribute('aria-expanded', String(st.panel === 'filter'));
     fb.addEventListener('click', function () { st.panel = st.panel === 'filter' ? null : 'filter'; U.refresh(); });
     tabs.appendChild(fb);
     var db = btn('dots', 'gbtn tgico' + (st.panel === 'settings' ? ' on' : ''), 'Tag settings');

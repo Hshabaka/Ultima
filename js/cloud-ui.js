@@ -365,38 +365,14 @@
         var e = new Error('Allow pop-ups for Ultima to open the file viewer.'); e.kind = 'viewer'; throw e;
       }
       var blob = preview && type !== d.blob.type ? d.blob.slice(0, d.blob.size, type) : d.blob;
-      var url = URL.createObjectURL(blob);
       if (preview) {
-        var view = new URL('viewer.html', location.href);
-        view.search = new URLSearchParams({ src: url, name: d.item.name, type: type }).toString();
-        win.location.replace(view.href);
-        /* The temporary link lives as long as the preview does: a fixed timeout
-           broke long previews (video seek, PDF paging) at 10 minutes while the
-           viewer was still open. Instead watch the preview window this click
-           opened and revoke exactly once when it truly ends -- the window is
-           closed, or it navigates away from the viewer (a cross-origin
-           navigation makes its location unreadable, which also ends it).
-           Until the viewer URL is first seen, only closing counts, so a slow
-           first load is never mistaken for leaving. A hash change on the
-           viewer URL is still the same preview. If this app window itself
-           goes away, the browser revokes its blob links with it, as before. */
-        var seen = false, watch = setInterval(function () {
-          var ended = false;
-          try {
-            if (win.closed) ended = true;
-            else if (win.location.href.split('#')[0] === view.href) seen = true;
-            else if (seen) ended = true;
-          } catch (e) { ended = seen; }
-          if (!ended) return;
-          clearInterval(watch);
-          URL.revokeObjectURL(url);
-        }, 1000);
+        showViewer(win, blob, d.item.name, type);
         if (notice) await warn('Version uncertain', notice);
         return;
       }
       if (win) win.close();
       /* Never navigate to a same-origin blob supplied by the cloud (e.g. HTML or SVG). */
-      var a = el('a');
+      var url = URL.createObjectURL(blob), a = el('a');
       a.href = url; a.download = d.item.name; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
       setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
       if (notice) await warn('Version uncertain', notice);
@@ -1113,9 +1089,36 @@
     };
     return w;
   }
+  function showViewer(win, blob, name, type) {
+    var url = URL.createObjectURL(blob);
+    var view = new URL('viewer.html', location.href);
+    view.search = new URLSearchParams({ src: url, name: name, type: type }).toString();
+    win.location.replace(view.href);
+    /* The temporary link lives as long as the preview does: a fixed timeout
+       broke long previews (video seek, PDF paging) at 10 minutes while the
+       viewer was still open. Instead watch the preview window this click
+       opened and revoke exactly once when it truly ends -- the window is
+       closed, or it navigates away from the viewer (a cross-origin
+       navigation makes its location unreadable, which also ends it).
+       Until the viewer URL is first seen, only closing counts, so a slow
+       first load is never mistaken for leaving. A hash change on the
+       viewer URL is still the same preview. If this app window itself
+       goes away, the browser revokes its blob links with it, as before. */
+    var seen = false, watch = setInterval(function () {
+      var ended = false;
+      try {
+        if (win.closed) ended = true;
+        else if (win.location.href.split('#')[0] === view.href) seen = true;
+        else if (seen) ended = true;
+      } catch (e) { ended = seen; }
+      if (!ended) return;
+      clearInterval(watch);
+      URL.revokeObjectURL(url);
+    }, 1000);
+  }
   U.cloudUI = { choose: choose, line: line, fileName: fileName, icon: branded, valid: valid, names: names, downloads: downloads, delLocal: delLocal, clear: clearDevice, remember: remember, deleteScope: deleteScope, lineOnlyReview: lineOnlyReview, bulkDelete: bulkCloudDelete, pendingDeletes: pendingCloudDeletions,
     deleteResult: cloudDeletionResult, deleteAccountsMatch: isOriginalAccount, checkDeletion: checkCloudDeletion, dismissDeletion: dismissCloudDeletion,
     pendingDeviceDeletes: pendingDeviceDeletes, deviceReview: deviceReview, bulkDeviceDelete: bulkDeviceDelete, deviceAccountsMatch: deviceAccountsMatch,
     deviceResult: deviceResult, checkDeviceDelete: checkDeviceDelete, finishDeviceDelete: finishDeviceDelete, dismissDeviceDelete: dismissDeviceDelete,
-    openDownload: openDownload };
+    openDownload: openDownload, showViewer: showViewer };
 })();

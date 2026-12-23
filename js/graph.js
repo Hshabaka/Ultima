@@ -138,6 +138,10 @@
       return 'h/' + (tabs.some(function (t) { return t.id === k; }) ? k : tabs[0].id);
     }
     var need = {}, links = [], tagEdges = [], seen = new Set();
+    function page(id) {
+      var td = tdata[id];
+      return U.outline.isRealPage(live[id], td && td.tags.some(function (t) { return !!byTag[t]; }));
+    }
     function refEdge(from, to) {
       if (hide[to] || (from.charAt(0) === 'n' && hide[from.slice(1)])) return;
       var key = JSON.stringify([from, to]);
@@ -149,7 +153,7 @@
     Object.keys(live).forEach(function (id) {
       if (hide[id]) return;
       var n = live[id], pid = par(id);
-      if (sourcePath.has(id) || kids[id] || U.outline.isRealPage(n)) need[id] = 1;
+      if (sourcePath.has(id) || kids[id] || page(id)) need[id] = 1;
       if (n.t === 'ref' && n.ref && live[n.ref]) {
         if (pid) { refEdge('n' + pid, n.ref); need[pid] = 1; }
         else if (!orphan(id)) refEdge(topKey(n), n.ref);
@@ -172,7 +176,7 @@
     tabs.forEach(function (t) { add({ key: 'h/' + t.id, id: t.id, kind: 'tab', label: t.name, link: 'h/' + t.id }); });
     Object.keys(need).forEach(function (id) {
       var n = live[id];
-      add({ key: 'n' + id, id: id, kind: 'page', required: sourcePath.has(id) || U.outline.isRealPage(n), label: n.title || 'Untitled', link: 'p/' + id });
+      add({ key: 'n' + id, id: id, kind: 'page', required: sourcePath.has(id) || page(id), label: n.title || 'Untitled', link: 'p/' + id });
     });
     defs.forEach(function (d) { add({ key: 't' + d.id, id: d.id, kind: 'tag', label: '#' + d.name, color: d.color, link: 't/' + d.id }); });
     var edges = [];
