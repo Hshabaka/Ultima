@@ -70,6 +70,7 @@ try {
   const defaultId=await p.evaluate(async()=>(await Ultima.home.load()).find(t=>t.name==='Default').id);
   await input.fill('Automatic fallback destination');await input.press('Enter');
   await expectStore(async()=>JSON.stringify(await got('Automatic fallback destination'))===JSON.stringify([[defaultId,null]]));
+  assert.equal(new URL(p.url()).hash,'','filing to the fallback leaves Home open');
   await pick.click();await destination.getByRole('button',{name:'Work',exact:true}).click();
   await input.fill('');await closeComposer();
   if(touch) await tabs.tap();else {await tabs.focus();await tabs.press('Enter');}
