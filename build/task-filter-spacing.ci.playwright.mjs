@@ -1,4 +1,5 @@
 /* C24: Narrow and folded-cover Tasks filters use equal-width columns; wider touch tablets and fine-pointer desktop keep their existing placement. */
+// Keep the merged fix covered by the required checks on the final PR head.
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 
