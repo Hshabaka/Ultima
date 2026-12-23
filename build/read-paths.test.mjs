@@ -9,6 +9,7 @@ const graphRoot = 'https://graph.microsoft.com/v1.0/me/drive/special/approot';
 
 function drive(fetch) {
   const Ultima = { session: { add() {} }, odAuth: { token: async () => 'synthetic' } };
+  runInNewContext(script('file-size-policy'), { window: { Ultima } });
   runInNewContext(script('onedrive'), { window: { Ultima }, URL, fetch });
   return Ultima.od;
 }

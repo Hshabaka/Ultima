@@ -63,12 +63,9 @@ function makeApp({ records = [], queue = [], signedIn = true, testImportLimit } 
     document: { activeElement: null, addEventListener() {} },
     setTimeout: () => 0, clearTimeout: () => {}
   };
-  for (const name of ['zip', 'format', 'guard', 'sync', 'backup']) {
-    const source = script(name);
-    const limit = 'var IMPORT_BYTES = 512 * 1024 * 1024;';
-    if (name === 'backup' && testImportLimit !== undefined) assert.ok(source.includes(limit));
-    runInNewContext(name === 'backup' && testImportLimit !== undefined ? source.replace(limit, `var IMPORT_BYTES = ${testImportLimit};`) : source, ctx);
-  }
+  runInNewContext(script('file-size-policy'), ctx);
+  if (testImportLimit !== undefined) Ultima.fileSizePolicy = { ...Ultima.fileSizePolicy, importPayloadBytes: testImportLimit };
+  for (const name of ['zip', 'format', 'guard', 'sync-presentation', 'sync', 'backup']) runInNewContext(script(name), ctx);
   return { U: Ultima, files, waiting };
 }
 

@@ -70,7 +70,7 @@ function makeApp({ records = [], queue = [] } = {}) {
     crypto: webcrypto, document: { activeElement: null, addEventListener() {} },
     setTimeout: () => 0, clearTimeout: () => {}
   };
-  for (const name of ['format', 'zip', 'guard', 'sync', 'tree', 'fields', 'cloud-ui', 'tags', 'backup', 'home-tabs-view']) {
+  for (const name of ['format', 'zip', 'guard', 'sync-presentation', 'sync', 'tree', 'fields', 'file-size-policy', 'cloud-ui', 'tags', 'backup', 'home-tabs-view']) {
     runInNewContext(script(name), ctx);
   }
   return { U: Ultima, files, waiting };

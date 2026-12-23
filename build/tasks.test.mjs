@@ -8,7 +8,11 @@ const script = name => readFileSync(new URL(`../js/${name}.js`, import.meta.url)
 function hub() {
   const Ultima = { el: () => ({}), register() {} };
   const ctx = { window: { Ultima } };
+  runInNewContext(script('format'), ctx);
+  runInNewContext(script('tree'), ctx);
   runInNewContext(script('fields'), ctx);
+  runInNewContext(script('task-state'), ctx);
+  runInNewContext(script('page-label'), ctx);
   runInNewContext(script('tasks'), ctx);
   return Ultima.tasksHub;
 }
