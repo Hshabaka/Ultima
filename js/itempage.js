@@ -370,13 +370,6 @@
       });
     }
     function patchPage(patch) { return lane(function () { return U.tree.change(node.id, function () { return patch; }); }); }
-    function saveInline(id, raw, retryPending) {
-      var value = raw == null ? '' : raw;
-      return lane(function () { return U.tree.change(node.id, function (latest) {
-        if (!latest.fl.some(function (f) { return f.id === id; })) throw new Error('This field is no longer available.');
-        return { fl: latest.fl.map(function (f) { return f.id === id ? Object.assign({}, f, { value: value }) : f; }) };
-      }); }, retryPending);
-    }
     /* The path owns the single editable title. Item actions are mounted with this route. */
     var header = el('div', null, 'item-tools');
     var actions = el('div', null, 'item-actions');
@@ -660,36 +653,39 @@
           });
         });
         setTimeout(grow2, 0);
-      } else {
-        var dateCommitted = scalarText(f.value, f.type);
-        ctl = editor({ type: f.type, name: f.name }, f.value, node.id, function (val) {
-          if (f.type === 'url' || f.type === 'number') {
-            var pendingText = scalarText(val, f.type);
-            return saveCopyableText(fieldKey, f, ctl, pendingText, function () { return dateCommitted; }, async function (check, expected) {
-              var saved = await U.tree.change(node.id, function (latest) {
-                check();
-                var current = latest.fl.find(function (x) { return x.id === f.id && x.type === f.type; });
-                if (latest.deleted || !current) throw new Error('This field is no longer available.');
-                compareItemText(current.value, expected, pendingText, f.type);
-                return { fl: latest.fl.map(function (x) { return x.id === f.id ? Object.assign({}, x, { value: val == null ? '' : val }) : x; }) };
-              });
-              if (!saved) throw new Error('This field is no longer available.');
-              dateCommitted = pendingText;
-            });
-          }
-          if (f.type !== 'date') return saveInline(f.id, val, false);
-          var attempt, expected, pending = val == null ? '' : String(val);
-          return saveCopyableDate(fieldKey, f, ctl, dateCopy(pending, null, null), async function (check) {
-            if (!attempt) { expected = dateCommitted; attempt = true; }
+      } else if (f.type === 'date') {
+        var F = U.fields, committedDate = F.inlineDate(f);
+        var dateCtx = F.inlineDateContext(f, function (value, reminder, repeat) {
+          var attempt, expected, pending = F.inlineDate({ value: value, reminder: reminder, repeat: repeat });
+          return saveCopyableDate(fieldKey, f, ctl, dateCopy(pending.value, pending.reminder, pending.repeat), async function (check) {
+            if (!attempt) { expected = committedDate; attempt = true; }
             var saved = await U.tree.change(node.id, function (latest) {
               check();
               var current = latest.fl.find(function (x) { return x.id === f.id && x.type === 'date'; });
               if (latest.deleted || !current) throw new Error('This date field is no longer available.');
-              compareItemText(current.value, expected, pending);
-              return { fl: latest.fl.map(function (x) { return x.id === f.id ? Object.assign({}, x, { value: pending }) : x; }) };
+              var before = F.inlineDate(current);
+              Object.keys(pending).forEach(function (key) { compareItemText(before[key], expected[key], pending[key]); });
+              return { fl: latest.fl.map(function (x) { return x === current ? Object.assign({}, x, pending) : x; }) };
             });
             if (!saved) throw new Error('This date field is no longer available.');
-            dateCommitted = pending;
+            committedDate = pending;
+          });
+        }, node.cb === 2);
+        ctl = editor(f, f.value, node.id, null, redraw, dateCtx);
+      } else {
+        var scalarCommitted = scalarText(f.value, f.type);
+        ctl = editor(f, f.value, node.id, function (val) {
+          var pendingText = scalarText(val, f.type);
+          return saveCopyableText(fieldKey, f, ctl, pendingText, function () { return scalarCommitted; }, async function (check, expected) {
+            var saved = await U.tree.change(node.id, function (latest) {
+              check();
+              var current = latest.fl.find(function (x) { return x.id === f.id && x.type === f.type; });
+              if (latest.deleted || !current) throw new Error('This field is no longer available.');
+              compareItemText(current.value, expected, pendingText, f.type);
+              return { fl: latest.fl.map(function (x) { return x === current ? Object.assign({}, x, { value: val == null ? '' : val }) : x; }) };
+            });
+            if (!saved) throw new Error('This field is no longer available.');
+            scalarCommitted = pendingText;
           });
         }, redraw);
       }
