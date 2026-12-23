@@ -1174,7 +1174,7 @@ button.tkmini:hover{background:var(--act)}
 .tkpreset{flex:none;min-height:28px;padding:0;border:0;background:transparent;color:var(--muted);font:inherit;font-size:12px;white-space:nowrap;cursor:pointer}
 .tkpreset.on{color:var(--teal);font-weight:600}
 .tktotal{flex:none;padding-inline-start:10px;border-inline-start:1px solid var(--line);color:var(--muted);font-size:12px;white-space:nowrap}
-@media (max-width:520px){.tkhead{padding-inline:4px}.tkrow{gap:2px 6px;padding-inline:0}.tkbar{gap:4px;flex:1 1 100%}.tkfbtn{flex:1 1 auto;padding:0 8px;gap:3px;height:28px;border-radius:14px;font-size:12px}.tkfbtn svg{width:13px;height:13px}.tkfbtn .tkfchev{width:10px;height:10px}.tkpreset{font-size:11.5px;min-height:24px}.tktotal{padding-inline-start:6px;font-size:11.5px}}
+@media (max-width:520px){.tkhead{padding-inline:4px}.tkrow{gap:2px 6px;padding-inline:0}.tkbar{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;flex:1 1 100%}.tkfbtn{flex:1 1 auto;padding:0 8px;gap:3px;height:28px;border-radius:14px;font-size:12px}.tkfbtn svg{width:13px;height:13px}.tkfbtn .tkfchev{width:10px;height:10px}.tkpreset{font-size:11.5px;min-height:24px}.tktotal{padding-inline-start:6px;font-size:11.5px}}
 .tkmore{display:block;margin:10px auto}
 
 .tkpreset:focus-visible,.tkfbtn:focus-visible,.seldot:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
