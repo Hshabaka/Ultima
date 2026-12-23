@@ -1028,14 +1028,14 @@
     recBox.setAttribute('aria-label', 'Include cloud voice recordings in exports');
     recRow.appendChild(recBox);
     box.appendChild(recRow);
-    box.appendChild(el('div', 'Fetches uploaded audio from your cloud into the zip under recordings/. Off by default; waiting recordings are always included.', 'note'));
-    exportRow(box, 'Export everything', 'One zip: raw files and readable Markdown. Use Download imported recordings for separate device copies.', 'full', note, recBox);
-    exportRow(box, 'Raw only', 'Local library files and waiting recordings. Previously imported recording copies are downloaded separately.', 'raw', note, recBox);
+    box.appendChild(el('div', 'Adds uploaded audio to the ZIP.', 'note'));
+    exportRow(box, 'Export everything', 'Raw files and readable Markdown.', 'full', note, recBox);
+    exportRow(box, 'Raw only', 'Library files for restoring Ultima.', 'raw', note, recBox);
     var recovery = el('button', 'Download pre-Replace export');
     recovery.type = 'button'; recovery.disabled = true;
     var recoveryRow = el('div', null, 'row');
     recoveryRow.hidden = true;
-    recoveryRow.appendChild(el('div', 'Latest pre-Replace copy on this device'));
+    recoveryRow.appendChild(el('div', 'Latest pre-Replace copy'));
     recoveryRow.appendChild(recovery);
     box.appendChild(recoveryRow);
     U.data.replaceRecovery().then(function (saved) {
@@ -1050,7 +1050,7 @@
       };
     }).catch(function () { note.textContent = 'Could not check for a pre-Replace export.'; });
     var soundRow = el('div', null, 'row'); soundRow.hidden = true;
-    var soundLabel = el('div', 'Imported recording copies (kept separately on this device)');
+    var soundLabel = el('div', 'Imported recordings on this device');
     var sound = el('button', 'Download imported recordings'); sound.type = 'button';
     soundRow.appendChild(soundLabel); soundRow.appendChild(sound); box.appendChild(soundRow);
     U.data.importedAudio().then(function (items) {
@@ -1062,7 +1062,7 @@
       try { await downloadImportedAudio(); }
       catch (e) { note.textContent = 'Recording download failed: ' + (e && e.message || e); }
     };
-    exportRow(box, 'Markdown only', 'Readable pages, tags, dates, media as real files.', 'markdown', note, recBox);
+    exportRow(box, 'Markdown only', 'Readable notes and their media.', 'markdown', note, recBox);
     var autoRow = el('div', null, 'row');
     autoRow.appendChild(el('span', 'Automatic snapshot'));
     var autoSel = el('select');
@@ -1077,8 +1077,8 @@
     };
     autoRow.appendChild(autoSel);
     box.appendChild(autoRow);
-    box.appendChild(el('div', 'While Ultima is open, saves an automatic snapshot only after a recent successful pull from every signed-in store. Older copies are kept until the new upload is confirmed by all of them. Includes local notes and media, not cloud attachment files, uploaded audio or sign-in credentials.', 'note'));
-    var savedRow = el('div', null, 'row'), savedLabel = el('label', 'Saved snapshots');
+    box.appendChild(el('div', 'Saves local notes and media after all stores sync.', 'note'));
+    var savedRow = el('div', null, 'row saved-snapshot-row'), savedLabel = el('label', 'Saved snapshots');
     var savedList = el('select'); savedList.id = 'saved-snapshot-list'; savedLabel.htmlFor = savedList.id;
     var restoreButton = el('button', 'Restore snapshot'); restoreButton.type = 'button'; restoreButton.disabled = true;
     savedRow.append(savedLabel, savedList, restoreButton); box.appendChild(savedRow);
@@ -1088,13 +1088,13 @@
         opt.value = r.path; savedList.appendChild(opt);
       });
       restoreButton.disabled = !savedList.options.length;
-      if (restoreButton.disabled) savedList.appendChild(el('option', 'No saved snapshots on this device'));
+      if (restoreButton.disabled) savedList.appendChild(el('option', 'No saved snapshots'));
     }).catch(function () { note.textContent = 'Could not read saved snapshots.'; });
     restoreButton.onclick = function () { U.modal.close(); restoreSavedSnapshot(savedList.value, again); };
     var row = el('div', null, 'row');
     var left = el('div');
     left.appendChild(el('span', 'Import'));
-    left.appendChild(el('div', 'A raw or full export. Merge is the safe default.', 'note'));
+    left.appendChild(el('div', 'Choose a raw or full ZIP. Merge is safest.', 'note'));
     row.appendChild(left);
     var input = el('input');
     input.type = 'file';
@@ -1114,9 +1114,7 @@
     box.appendChild(input);
     box.appendChild(note);
     box.appendChild(el('div',
-      'Exports are made from this device\'s copy, including edits not yet synced. ' +
-      'Uploaded voice audio and cloud files stay in Dropbox/OneDrive and are named, not included; ' +
-      'recordings still waiting on this device are included. Tokens are never exported.', 'note'));
+      'Exports include unsynced edits and waiting recordings; cloud attachments stay in your cloud.', 'note'));
   }
 
   async function hasLocal() {

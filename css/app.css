@@ -761,6 +761,9 @@ body:has(#sets.outline-recovery:not([hidden])) #savemsg{visibility:hidden}
 #sets .stab.on{background:var(--act);font-weight:600}
 #sets .spane{flex:1;min-width:0;overflow:auto}
 #sets .spane .row+.row{margin-top:8px}
+#sets .spane .saved-snapshot-row{flex-wrap:wrap;gap:6px 8px}
+#sets .saved-snapshot-row select{min-width:0;max-width:100%}
+#sets .saved-snapshot-row button{margin-left:auto}
 #sets .lout{width:100%;margin-top:14px}
 #sets .btop:not(:empty){margin-bottom:6px}
 #sets .btop .ball{margin:0}
@@ -1068,29 +1071,21 @@ body.selmode .otool{display:none !important}
 #sets .stsec{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);max-width:100%;overflow:hidden}
 #sets .stsechead{font-weight:600;margin-bottom:8px}
 .sttabrow{display:flex;align-items:center;gap:4px;padding:5px 0;max-width:100%}
-.sttabrow .stico{flex:none;width:30px;height:30px;border-radius:50%;border:1px solid var(--line);background:var(--chipbg);box-shadow:var(--chsh);display:grid;place-items:center;color:var(--f2);cursor:pointer;padding:0}
-.sttabrow .stico svg{width:16px;height:16px}
 .sttabrow .sttabin{flex:1;min-width:0;width:0;box-sizing:border-box;font:inherit;font-size:13.5px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;height:34px;padding:0 7px}
 .sttabrow .stmv{flex:none;width:26px;height:26px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--muted);display:grid;place-items:center;padding:0;cursor:pointer}
 .sttabrow .stmv:disabled{opacity:.35;cursor:default}
 .sttabrow .stmv svg{width:14px;height:14px}
-.shortcut-order .shortcut-icon{cursor:default}
 .shortcut-label{flex:1;min-width:0;padding:0 4px;color:var(--fg);font-size:13.5px;overflow-wrap:anywhere}
 .shortcut-order .stmv{width:32px;height:32px}
 .stadd{margin-top:10px;height:36px;width:100%;padding:0 14px;border:1px dashed var(--line);border-radius:10px;background:transparent;color:var(--f2);font:inherit;cursor:pointer}
 .stadd:hover{background:var(--hov)}
-.icogrid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
-.icocell{aspect-ratio:1;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--f2);display:grid;place-items:center;cursor:pointer;padding:0}
-.icocell svg{width:18px;height:18px}
-.icocols{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
-.icocol{width:28px;height:28px;border-radius:50%;border:1px solid var(--line);background:var(--bg);display:grid;place-items:center;padding:0;cursor:pointer}
-.icocol i{width:16px;height:16px;border-radius:50%;display:block}
-.icocol.on{border-color:var(--teal);box-shadow:0 0 0 1px var(--teal)}
-.icocell.on{border-color:var(--teal);background:color-mix(in srgb,var(--teal) 14%,var(--bg))}
 
 /* Settings > Sync: compact controls, with larger targets on touch screens. */
 #sets .spane[data-tab=sync]{--sync-ctl:32px}
 #sets .spane[data-tab=sync] .row{min-height:var(--sync-ctl);gap:6px 8px;font-size:14px}
+#sets .spane[data-tab=sync] .sync-status{margin:8px 0 4px;overflow-wrap:anywhere}
+#sets .spane[data-tab=sync] .sync-manual{justify-content:flex-end}
+#sets .spane[data-tab=sync] .ival{margin-left:auto}
 #sets .spane[data-tab=sync] .row input[type=checkbox]{width:16px;height:16px}
 #sets .spane[data-tab=sync] .row input[type=number]{width:46px}
 #sets .spane[data-tab=sync] :is(button,input[type=number],select){height:var(--sync-ctl);padding-inline:8px;font-size:13px}

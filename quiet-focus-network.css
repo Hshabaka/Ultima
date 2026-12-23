@@ -85,7 +85,7 @@ body:not(.kbopen)::before {display:none;}
   #sets.st {padding:10px;}
   #sets.st .card {max-height:88dvh;min-height:min(320px,88dvh);padding:12px;}
   #sets.st .stabs {width:clamp(77px,27%,98px);padding-inline-end:5px;}
-  #sets.st .stab {gap:4px;padding-inline:3px;font-size:12px;}
+  #sets.st .stab {gap:3px;padding-inline:2px;font-size:12px;}
   #sets.st .stab svg {width:13px;height:13px;}
 }
 /* Keep the long Download label in its existing 44px rail button. */
