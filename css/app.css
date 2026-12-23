@@ -1,12 +1,53 @@
 /* Workspace cascade: keep the app rules and the existing theme/network overrides in the same layer so selector priority and sheet order stay unchanged. */
 @layer workspace {
-/* Ultima styles.
-   Colors come from the variables at the top (light and dark). Change a color there, it changes everywhere.
-   Sections: variables, page, round buttons, header ring, menu, modal, update notice, sign-in gate. */
-:root{--fbox:#ecece9;--fbox2:#e4e4e1;--f2:#3a3c40;--f3:#5a5d62;--bg:#f3f3f1;--fg:#1b1c1e;--muted:#5a5d62;--line:#d3d3d0;--hov:#e9e9e6;--act:#dcdcd9;--ico:#1b1c1e;--shadow:rgba(27,28,30,.10);--err:#b42318;--focus:#0b625b;--red:#ef4444;--green:#86efac;--chipbg:#e4e4e1;--paper:#e9e9e6;--teal:#0b625b;color-scheme:light}
-:root[data-theme=dark]{--fbox:#1f2022;--fbox2:#26272a;--f2:#d3d4d7;--f3:#b4b6ba;--bg:#2a2b2e;--fg:#f2f2f3;--muted:#b4b6ba;--line:#3d3e41;--hov:#333437;--act:#3a3b3e;--ico:#f2f2f3;--shadow:rgba(0,0,0,.35);--err:#f97066;--focus:#5eead4;--chipbg:#1a1b1d;--paper:#1f2022;--teal:#1aa699;color-scheme:dark}
-/* OLED black: the same dark theme on a true black base, so black pixels stay off on OLED screens */
-:root[data-theme=oled]{--fbox:#101113;--fbox2:#151619;--f2:#d3d4d7;--f3:#b4b6ba;--bg:#000000;--fg:#f2f2f3;--muted:#b4b6ba;--line:#242528;--hov:#141518;--act:#1a1b1e;--ico:#f2f2f3;--shadow:rgba(0,0,0,.5);--err:#f97066;--focus:#5eead4;--chipbg:#0b0c0d;--paper:#101113;--teal:#1aa699;color-scheme:dark}
+/* Workspace theme palette. Edit shared color tokens here; the network sheet
+   only applies them to surfaces. Values preserve the shipped cascade. */
+:root {
+  color-scheme:light;
+  --bg:#f3f4f0; --paper:#fcfdfb; --chipbg:#edf1eb; --fbox:#f4f6f2; --fbox2:#edf1eb;
+  --fg:#192621; --ico:#21362d; --f2:#32463c; --f3:#516359; --muted:#516359;
+  --line:#dce3da; --hov:#eaf0e8; --act:#e1eae2; --teal:#086251; --focus:#086251;
+  --err:#a3313a; --red:var(--err); --green:#86efac; --okc:#22c55e; --shadow:#14282220; --chsh:none;
+  --qf-active:#cce9df; --qf-active-ink:var(--focus); --qf-ring:#207d6c; --ring:var(--qf-ring);
+  --outline-spine:var(--muted);
+  --dock-link-ink:var(--qf-ring); --dock-node-ink:var(--qf-active-ink); --dock-node-outline:var(--paper);
+  --dock-node-glow:color-mix(in srgb,var(--qf-ring) 74%,transparent); --dock-node-halo:color-mix(in srgb,var(--qf-ring) 60%,transparent);
+  --dock-aux-ink:color-mix(in srgb,var(--qf-ring) 56%,var(--qf-active-ink)); --dock-aux-outline:var(--dock-node-outline);
+  --dock-aux-glow:var(--dock-node-glow); --dock-aux-halo:var(--dock-node-halo);
+  --dock-active-ink:var(--focus); --dock-active-outline:var(--qf-ring); --dock-active-glow:var(--dock-node-glow); --dock-active-halo:var(--dock-node-halo);
+}
+:root:is([data-theme=dark],[data-theme=oled]) {
+  color-scheme:dark;
+  --err:#ffb7bb; --shadow:#0007;
+}
+:root[data-theme=dark] {
+  --bg:#151719; --paper:#1d2023; --chipbg:#25292c; --fbox:#24282a; --fbox2:#2a2e30;
+  --fg:#eff1f1; --ico:#eff1f1; --f2:#dce0e1; --f3:#afb7bb; --muted:#afb7bb;
+  --line:#373d41; --hov:#2a2f32; --act:#333a3d; --teal:#507e76; --focus:#a5cdc5;
+  --qf-active:#293b39; --qf-active-ink:#bad8d2; --qf-ring:#749d94;
+}
+:root[data-theme=oled] {
+  --bg:#000; --paper:#060707; --chipbg:#111514; --fbox:#111514; --fbox2:#191e1c;
+  --fg:#eef2ef; --ico:#eef2ef; --f2:#e2eae5; --f3:#afbbb5; --muted:#afbbb5;
+  --line:#303b36; --hov:#202823; --act:#2c3732; --teal:#377969; --focus:#addfce;
+  --qf-active:#203d34; --qf-active-ink:#b0ddd0; --qf-ring:#79bca9;
+}
+:root[data-theme=night] {
+  --bg:#030409; --paper:#080a13; --chipbg:#0c101c; --fbox:#0d1220; --fbox2:#111626;
+  --fg:#f0f3fa; --ico:#e9eef9; --f2:#d7deee; --f3:#9da9bd; --muted:#9da9bd;
+  --line:#20283d; --hov:#101727; --act:#171e34; --focus:#b3dfff;
+  --teal:#84b9ef; --qf-active-ink:#d4e7ff; --qf-active:#121e33; --qf-ring:#98b8fb;
+  --err:#ff9cab; --okc:#a8c9fb; --shadow:#000a; --outline-spine:#7784ac; --graph-node-glow:0.24;
+  --night-ice:#b2e5ff; --night-blue:#5eaaff; --night-violet:#a28aff;
+  --night-header-bg:linear-gradient(to bottom,#050711 0,#04050bdc 75%,#04050b00);
+  --night-frame:#8196e445; --night-frame-on:#a6adff73; --night-fill:#10152a; --night-fill-on:#192343;
+  --dock-link-ink:#7f9ad9; --dock-node-ink:#a3dbff; --dock-node-outline:#d2edff; --dock-node-glow:#9ad4ffbd; --dock-node-halo:#639eff99;
+  --dock-aux-ink:#ae98ff; --dock-aux-outline:#e4d9ff; --dock-aux-glow:#b29cffbd; --dock-aux-halo:#9476ff99;
+  --dock-active-ink:#d8eaff; --dock-active-outline:#f0eaff; --dock-active-glow:#d5e6ffb7; --dock-active-halo:#7fa4ffab;
+}
+/* Graph keeps the shipped Night-specific ink when its canvas is mounted. */
+:root[data-theme=night]:has(.gwrap) {--teal:#a5d0ff;--muted:#8e9ab8;}
+
 html{background:var(--bg)}
 html,body{height:100%;overflow:hidden;overscroll-behavior:none}
 body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
@@ -265,7 +306,7 @@ textarea.vtxtarea{resize:none;overflow:hidden;height:auto;line-height:1.4;white-
 .hcount{font-size:12.5px;color:var(--muted)}
 
 /* ============ Round 1-4: shell (bottom bar), outline, item page, tag views ============ */
-:root{--tint:12%;--okc:#22c55e}
+:root{--tint:12%}
 main#view{display:block;padding:0 0 var(--view-bottom);height:100%;overflow-y:auto;box-sizing:border-box;font-size:13.5px}
 #bbar .rbtn{width:42px;height:42px;border:2px solid transparent}
 #bbar .rbtn svg{width:21px;height:21px}
@@ -296,8 +337,8 @@ main#view{display:block;padding:0 0 var(--view-bottom);height:100%;overflow-y:au
 .agrow{display:grid;flex:1 1 140px;min-width:60px}
 .agrow::after{content:attr(data-v);white-space:pre-wrap;word-break:break-word;visibility:hidden;grid-area:1/1;font-size:15px;line-height:1.4;padding:4px 2px;border:0}
 .agrow>textarea{grid-area:1/1;resize:none;overflow:hidden;border:0;background:transparent;font:inherit;font-size:15px;line-height:1.4;color:inherit;padding:4px 2px;outline:0;min-width:0;width:100%;box-sizing:border-box}
-.agrow:has(.head)::after{font-size:20px;font-weight:650;line-height:1.3}
-.agrow:has(.call)::after{padding-left:12px}
+.agrow.head::after{font-size:20px;font-weight:650;line-height:1.3}
+.agrow.call::after{padding-left:12px}
 .ltxt.head{font-size:20px;font-weight:650;line-height:1.3}
 .ltxt.call{padding-left:12px;box-shadow:inset 3px 0 0 var(--focus);border-radius:2px;background:var(--hov)}
 .ltxt.done{text-decoration:line-through;color:var(--muted)}
@@ -503,12 +544,12 @@ html,body{overscroll-behavior-x:none}
 
 /* Line alignment: the bullet centre sits on the centre of the first text line. */
 .oline>.bul{height:29px}
-.oline:has(.ltxt.head)>.bul{height:34px}
+.oline.head-line>.bul{height:34px}
 /* Tags sit right after the text, in the same line. The X stays while the line is edited. */
-.lmain:has(.chip) .agrow{flex:0 1 auto}
+.lmain.tagged .agrow{flex:0 1 auto}
 .oline.sel .cx{display:inline-grid}
-.lmain:has(.chip) .agrow>textarea{width:0;min-width:100%}
-.oline:has(.ltxt.head)>.arrowbtn{height:34px}
+.lmain.tagged .agrow>textarea{width:0;min-width:100%}
+.oline.head-line>.arrowbtn{height:34px}
 
 /* two-column slash menu */
 .omenu.two{width:min(340px,calc(100vw - 16px));display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 4px;padding:4px}
@@ -828,7 +869,7 @@ body:has(#sets.outline-recovery:not([hidden])) #savemsg{visibility:hidden}
 
 
 /* ============ Header (path bar at the top left, bell and user at the top right) and bottom bar: round chips ============ */
-:root{--hh:56px;--chsh:0 1px 4px rgba(0,0,0,.12)}
+:root{--hh:56px}
 main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 #hbar{position:fixed;top:0;left:0;right:0;z-index:24;box-sizing:border-box;height:calc(var(--hh) + env(safe-area-inset-top));padding:env(safe-area-inset-top) 10px 0 10px;display:flex;align-items:center;gap:8px;background:var(--bg)}
 #pathbox{flex:1 1 auto;min-width:0;height:34px;box-sizing:border-box;display:flex;align-items:center;gap:2px;padding:0 8px;border:1px solid var(--line);border-radius:999px;background:var(--chipbg);box-shadow:var(--chsh);font-size:13px;line-height:1;color:var(--muted);overflow-x:auto;overflow-y:hidden;white-space:nowrap;scrollbar-width:none}
@@ -967,8 +1008,6 @@ body:has(#view>.gwrap)::before{display:none}
 .gcap{flex:none;margin:0;padding:6px 14px;color:var(--muted);font-size:12.5px}
 #pathbox .psearch{flex:1 1 60px;width:60px;min-width:40px;max-width:none;padding:6px 5px;border:0;background:transparent;color:var(--fg);font:inherit;font-size:14px;font-weight:600;outline:none;text-overflow:clip;cursor:text}
 #pathbox .psearch::placeholder{color:var(--muted);font-weight:400}
-/* One ring color: the signed-in ring on the user icon and the current-page ring on the bottom bar share it */
-:root{--ring:var(--teal)}
 /* Home is the primary navigation button: keep its outline and shadow the same in every view. */
 #bbar #homebtn{border-color:var(--ring);box-shadow:0 0 0 1px var(--ring),var(--chsh)}
 #bbar .rbtn.cur{border-color:var(--ring);box-shadow:0 0 0 1px var(--ring),var(--chsh)}
@@ -1010,7 +1049,7 @@ body:has(#view>.gwrap)::before{display:none}
 .oline .seldot.on::before{background:#5f6368;border-color:#5f6368}
 :root[data-theme=dark] .oline .seldot::before,:root[data-theme=oled] .oline .seldot::before{border-color:rgba(200,204,210,.22)}
 :root[data-theme=dark] .oline .seldot.on::before,:root[data-theme=oled] .oline .seldot.on::before{background:#b4b7bc;border-color:#b4b7bc}
-.oline:has(.ltxt.head)>.seldot{height:34px}
+.oline.head-line>.seldot{height:34px}
 /* the select action bar sits inline under the selected line, pushing the content below it down;
    the bottom icon bar and the add bar never change while selecting */
 .selbar{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;padding:6px 8px 10px;border-bottom:1px solid var(--line)}

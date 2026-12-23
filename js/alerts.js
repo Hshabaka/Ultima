@@ -95,17 +95,15 @@
     if (stamp.getUTCMonth() !== +m[2] - 1 || stamp.getUTCDate() !== +m[3]) return null;
     return { day: U.fields.dpart(value), time: U.fields.tpart(value) };
   }
-  function itemPlace(tree, tabs, node) {
-    var parts = tree.path(node.id).map(function (id) { return tree.get(id); });
-    var tabId = parts[0] && parts[0].tab || 'nd';
-    var tab = tabs.get(tabId) || (tabId === 'tasks' ? 'Tasks' : tabs.get('nd') || 'Not defined');
-    return ['Home', tab].concat(parts.slice(0, -1).map(function (n) { return n.title.trim() || 'Untitled'; })).join(' › ');
+  function itemPlace(tree, locations, node) {
+    var loc = locations.forNode(tree, node.id), parts = loc.source ? ['Home', loc.source.name] : ['Home'];
+    return parts.concat(loc.path.slice(0, -1).map(function (id) { return U.pageLabel.title(tree.get(id), true); })).join(' › ');
   }
   function collect(parts) {
     var out = [];
     if (!parts || !U.session.signedIn()) return out;
     var tree = parts[0], t0 = U.fields.today(), byTag = new Map(), fieldsByItem = new Map();
-    var tabs = new Map(parts[3].map(function (t) { return [t.id, t.name]; }));
+    var locations = U.tree.locationIndex(parts[3]);
     parts[1].forEach(function (d) { if (!d.deleted) byTag.set(d.id, d); });
     parts[2].forEach(function (r) { var d = U.tags.parseData(r); fieldsByItem.set(d.id, d); });
     Object.keys(tree.nodes).forEach(function (id) {
@@ -119,9 +117,9 @@
         var stamp = timedDate(value, reminder);
         if (!stamp) return;
         var eff = U.fields.nextDay(stamp.day, repeat), state = U.fields.dateState(eff, false);
-        if (!place) place = itemPlace(tree, tabs, node);
+        if (!place) place = itemPlace(tree, locations, node);
         var p = { f: f, eff: eff, time: stamp.time, rep: repeat };
-        out.push({ id: id, title: node.title.trim() || f.name.trim() || 'Untitled', place: place, tag: tag, p: p,
+        out.push({ id: id, title: U.pageLabel.describe(node, [['field', f.name]], true).text, place: place, tag: tag, p: p,
           late: Math.max(0, days(eff, t0)), state: state });
       }
       node.fl.forEach(function (f) { if (f.type === 'date') add(f, f.value, f.reminder, f.repeat, null); });

@@ -46,7 +46,13 @@ try{
  },{provider,profile});
  const a=await c.newPage(),b=await c.newPage();for(const p of [a,b])p.setDefaultTimeout(9500);
  await a.goto(base.href);await a.locator('#signin.on').waitFor();
- await a.evaluate(async item=>{await Ultima.tree.createFromDraft('rename-collision',{title:item.name,t:'cloud',cloud:item});await Ultima.cloudUI.remember(item,'Fixture Home');},{provider,id,name:old,rev:'older-local-metadata',size:3});
+ await a.evaluate(async item=>{
+  const U=Ultima;await U.tree.createFromDraft('rename-collision',{title:item.name,t:'cloud',cloud:item});await U.cloudUI.remember(item,'Fixture Home');
+  // A bare cloud attachment is an outline line; a live tag makes this fixture
+  // a real page with an editable title for the independent-title assertion.
+  await U.data.save('/tags/rename-fixture.json',U.format.encode({id:'rename-fixture',name:'Fixture',fields:[]}));
+  await U.tags.saveData({id:'rename-collision',tags:['rename-fixture'],values:{}});
+ },{provider,id,name:old,rev:'older-local-metadata',size:3});
  const home=new URL('#/h/nd',base).href;
  await Promise.all([a.goto(home),b.goto(new URL('#/p/rename-collision',base).href)]);
  if(mode!=='same'){const itemTitle=b.getByRole('textbox',{name:'Page title',exact:true});await itemTitle.fill(ownTitle);await itemTitle.press('Tab');}

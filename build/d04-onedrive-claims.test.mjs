@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
-const modules = ['remotes', 'onedrive-auth', 'onedrive', 'cloudfiles'].map(name => ({
+const modules = ['remotes', 'onedrive-auth', 'file-size-policy', 'onedrive', 'cloudfiles'].map(name => ({
   name, source: readFileSync(new URL(`../js/${name}.js`, import.meta.url), 'utf8')
 }));
 const profiles = [

@@ -215,9 +215,7 @@
       var route = 'h/' + t.id, b = el('button', null, 'dock-tab');
       b.type = 'button'; b.dataset.route = route;
       if (U.current === route) b.setAttribute('aria-current', 'page');
-      var dot = el('span', null, 'dock-tab-dot');
-      dot.setAttribute('aria-hidden', 'true');
-      b.append(dot, el('bdi', t.name));
+      b.append(U.home.tabMarker(t, 'dock'), el('bdi', t.name));
       b.onclick = function () { closeBranch(false); U.go(route); };
       branch.appendChild(b);
     });

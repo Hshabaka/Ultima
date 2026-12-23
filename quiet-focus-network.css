@@ -1,22 +1,7 @@
 /* Continues the workspace layer after css/app.css. Keeping one layer preserves existing specificity between these rules and the base sheet. */
 @layer workspace {
 /* Quiet Focus. The presentation layer does not change paths, account state, or stored data. */
-:root {
-  --bg:#f3f4f0; --paper:#fcfdfb; --chipbg:#edf1eb; --fbox:#f4f6f2; --fbox2:#edf1eb;
-  --fg:#192621; --ico:#21362d; --f2:#32463c; --f3:#516359; --muted:#516359;
-  --line:#dce3da; --hov:#eaf0e8; --act:#e1eae2; --teal:#086251; --focus:#086251;
-  --err:#a3313a; --shadow:#14282220; --chsh:none; --qf-active:#cce9df; --qf-active-ink:#086251;
-  --qf-ring:#207d6c; --qf-page:780px; --hh:36px;
-}
-:root[data-theme=dark],:root[data-theme=oled] {
-  --paper:#171f1a; --chipbg:#1c2721; --fbox:#1c2721; --fbox2:#233027;
-  --fg:#edf4ed; --ico:#edf4ed; --f2:#e1ece2; --f3:#adbeaf; --muted:#adbeaf;
-  --line:#36483c; --hov:#233027; --act:#2c3c32; --teal:#20806c; --focus:#a2e6d1;
-  --err:#ffb7bb; --shadow:#0007; --qf-active:#254938; --qf-active-ink:#a2e6d1; --qf-ring:#77c6ae;
-}
-:root[data-theme=dark] { --bg:#101713; }
-:root[data-theme=oled] { --paper:#050706; --chipbg:#111510; --fbox:#111510; }
-:root { --ring:var(--qf-ring); }
+:root {--qf-page:780px;--hh:36px;}
 body { font-family:system-ui,-apple-system,"Segoe UI",sans-serif; }
 #hbar {padding-inline:max(9px,calc((100vw - 1160px)/2));gap:7px;background:var(--paper);border-bottom:1px solid var(--line);}
 #hbar #pathbox:not(:has(.psearch)) {background:transparent;border:0;box-shadow:none;padding-inline:0;}
@@ -155,8 +140,6 @@ body:not(.kbopen)::before {display:none;}
 .recline {min-height:40px;}
 /* Dim secondary text by choosing a readable color, not by lowering its opacity. */
 .tvals {opacity:1;color:var(--muted);}
-:root {--red:#a3313a;}
-:root:is([data-theme=dark],[data-theme=oled]) {--red:#ffb7bb;}
 .chip {color:color-mix(in srgb,var(--c,var(--muted)) 55%,var(--fg));}
 
 /* Page detail, tag views, result groups, account and recovery share the same visual system. */
@@ -193,19 +176,7 @@ body:not(.kbopen)::before {display:none;}
   .vtab.hasx {padding-inline-end:34px;}
 }
 
-/* Shared mobile-first palette, Home and dock. Input gestures stay pointer-specific. */
-:root[data-theme=dark] {
-  --bg:#151719; --paper:#1d2023; --chipbg:#25292c; --fbox:#24282a; --fbox2:#2a2e30;
-  --fg:#eff1f1; --ico:#eff1f1; --f2:#dce0e1; --f3:#afb7bb; --muted:#afb7bb;
-  --line:#373d41; --hov:#2a2f32; --act:#333a3d; --teal:#507e76; --focus:#a5cdc5;
-  --qf-active:#293b39; --qf-active-ink:#bad8d2; --qf-ring:#749d94;
-}
-:root[data-theme=oled] {
-  --bg:#000; --paper:#060707; --chipbg:#111514; --fbox:#111514; --fbox2:#191e1c;
-  --fg:#eef2ef; --ico:#eef2ef; --f2:#e2eae5; --f3:#afbbb5; --muted:#afbbb5;
-  --line:#303b36; --hov:#202823; --act:#2c3732; --teal:#377969; --focus:#addfce;
-  --qf-active:#203d34; --qf-active-ink:#b0ddd0; --qf-ring:#79bca9;
-}
+/* Shared mobile-first Home and dock. Input gestures stay pointer-specific. */
 /* Home has its own column, independent of shortcut order. The first and last
    columns are equal so adding the composer and Tabs cannot move Home. */
 body {
@@ -312,17 +283,7 @@ body:not(.kbopen):has(#signin.on) #view {--nav-home-height:50px;--view-bottom:ca
   }
 }
 
-/* Night palette and shared surfaces. Other theme modes do not match these selectors. */
-:root[data-theme=night] {
-  --bg:#030409; --paper:#080a13; --chipbg:#0c101c; --fbox:#0d1220; --fbox2:#111626;
-  --fg:#f0f3fa; --ico:#e9eef9; --f2:#d7deee; --f3:#9da9bd; --muted:#9da9bd;
-  --line:#20283d; --hov:#101727; --act:#171e34; --focus:#b3dfff;
-  --teal:#84b9ef; --qf-active-ink:#d4e7ff; --qf-active:#121e33;
-  --qf-ring:#98b8fb; --graph-node-glow:0.24; --shadow:#000a; --err:#ff9cab; --red:#ff9cab;
-  --okc:#a8c9fb;
-  --night-ice:#b2e5ff; --night-blue:#5eaaff; --night-violet:#a28aff;
-  --night-header-bg:linear-gradient(to bottom,#050711 0,#04050bdc 75%,#04050b00);
-}
+/* Night surface treatments; shared palette tokens live in css/app.css. */
 :root[data-theme=night] body {
   background: radial-gradient(ellipse 80% 30% at 52% 100%, #8170f21d, transparent 76%),
     radial-gradient(ellipse 54% 16% at 48% 91%, #3c87f312, transparent 79%), #030409;
@@ -365,8 +326,7 @@ body:not(.kbopen):has(#signin.on) #view {--nav-home-height:50px;--view-bottom:ca
 
 
 /* All themes share thread and dot measurements; Night keeps its own glow and tint. */
-:root {--outline-dot:7.2px;--outline-child-dot:3.6px;--outline-spine:var(--muted);}
-:root[data-theme=night] {--outline-spine:#7784ac;}
+:root {--outline-dot:7.2px;--outline-child-dot:3.6px;}
 .outline > .oitem > .oline > .bul:not(.num,.lit)::before,.picktree-root .pkdot {
  width:var(--outline-dot);height:var(--outline-dot);margin:calc(-1 * var(--outline-dot)/2) 0 0 calc(-1 * var(--outline-dot)/2);
 }
@@ -406,7 +366,6 @@ body:not(.kbopen):has(#signin.on) #view {--nav-home-height:50px;--view-bottom:ca
 .tag-date-meta {opacity:.63;}
 
 /* Night controls and User ring. Other theme modes do not match these selectors. */
-:root[data-theme=night] {--night-frame:#8196e445;--night-frame-on:#a6adff73;--night-fill:#10152a;--night-fill-on:#192343;}
 :root[data-theme=night] .chip {
  background:color-mix(in srgb,var(--c,#acb9ce) 7%,#090b13);
  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--c,#acb9ce) 31%,transparent),0 0 4px #8196e41b;
@@ -417,7 +376,7 @@ body:not(.kbopen):has(#signin.on) #view {--nav-home-height:50px;--view-bottom:ca
 :root[data-theme=night] :is(#hbar,#view) :is(.tkbar,.srchfilters) .tkfbtn:is(.on,[aria-expanded=true],:hover) {
  background:var(--night-fill-on);border-color:transparent;box-shadow:inset 0 0 0 1px var(--night-frame-on),0 0 5px #7996f71c;color:#d3e7ff;
 }
-:root[data-theme=night] #hbar #signin.on {--ring:#98b8fb;}
+:root[data-theme=night] #hbar #signin.on {--ring:var(--qf-ring);}
 :root[data-theme=night] #hbar #signin.on .account-face {box-shadow:0 0 6px #8e8bff2b;}
 :root[data-theme=night] #hbar #signin.on:not(.sync,.od-timed,.od-warning) .account-face {
  border-color:transparent;
@@ -435,19 +394,7 @@ body:not(.kbopen):has(#signin.on) #view {--nav-home-height:50px;--view-bottom:ca
  mask:no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 20 20%22%3E%3Cpath fill=%22none%22 stroke=%22white%22 stroke-width=%221.35%22 stroke-linejoin=%22round%22 d=%22M8 3.5l1.8 4.7 4.7 1.8-4.7 1.8L8 16.5l-1.8-4.7L1.5 10l4.7-1.8z%22/%3E%3Cpath stroke=%22white%22 stroke-width=%221.25%22 stroke-linecap=%22round%22 d=%22M15.8 2v4.4M13.6 4.2H18%22/%3E%3C/svg%3E");
 }
 :root[data-theme=night] .addbar .abin::placeholder {color:#83889b;opacity:1;}
-/* Use the same Home network size, motion geometry and glow in each theme. Only the inks change. */
-:root {
- --dock-link-ink:var(--qf-ring);--dock-node-ink:var(--qf-active-ink);--dock-node-outline:var(--paper);
- --dock-node-glow:color-mix(in srgb,var(--qf-ring) 74%,transparent);--dock-node-halo:color-mix(in srgb,var(--qf-ring) 60%,transparent);
- --dock-aux-ink:color-mix(in srgb,var(--qf-ring) 56%,var(--qf-active-ink));--dock-aux-outline:var(--dock-node-outline);
- --dock-aux-glow:var(--dock-node-glow);--dock-aux-halo:var(--dock-node-halo);
- --dock-active-ink:var(--focus);--dock-active-outline:var(--qf-ring);--dock-active-glow:var(--dock-node-glow);--dock-active-halo:var(--dock-node-halo);
-}
-:root[data-theme=night] {
- --dock-link-ink:#7f9ad9;--dock-node-ink:#a3dbff;--dock-node-outline:#d2edff;--dock-node-glow:#9ad4ffbd;--dock-node-halo:#639eff99;
- --dock-aux-ink:#ae98ff;--dock-aux-outline:#e4d9ff;--dock-aux-glow:#b29cffbd;--dock-aux-halo:#9476ff99;
- --dock-active-ink:#d8eaff;--dock-active-outline:#f0eaff;--dock-active-glow:#d5e6ffb7;--dock-active-halo:#7fa4ffab;
-}
+/* Home network geometry is shared; the inks come from the theme palette. */
 #bbar #homebtn .geo-network {scale:1.16;}
 #bbar #homebtn .geo-network-edge {color:var(--dock-link-ink);}
 #bbar #homebtn .geo-network .geo-network-front .geo-network-node {
@@ -468,7 +415,6 @@ body:not(.kbopen):has(#signin.on) #view {--nav-home-height:50px;--view-bottom:ca
   background:radial-gradient(ellipse 104% 63% at 50% 48%,#14152d9c,transparent 75%),
     radial-gradient(ellipse 80% 28% at 53% 100%,#8170f223,transparent 76%),var(--bg);
 }
-:root[data-theme=night]:has(.gwrap) {--teal:#a5d0ff;--muted:#8e9ab8;}
 :root[data-theme=night] #sets.st {background:#040510aa;}
 :root[data-theme=night] #sets.st .card {
   border-color:#313b5e;

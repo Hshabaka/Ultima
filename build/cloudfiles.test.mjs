@@ -11,7 +11,7 @@ const root='/v1.0/me/drive';
 function harness(handler, providers=['od','dbx']) {
   const calls=[], tokens=[], U={ dbxAuth:{}, odAuth:{}, session:{add:()=>{},get(id){return providers.includes(id)?{auth:{signedIn:()=>true,token:async(refresh)=>{tokens.push([id,refresh]);return 'sample-'+id;}}}:null;}} };
   const context={window:{Ultima:U},fetch:async (url,opts)=>{const u=new URL(url), h=new Headers(opts.headers); const call={u,h,m:opts.method||'GET',b:opts.body}; calls.push(call); const r=handler(call); assert.ok(r,`Unexpected mock request: ${call.m} ${u.origin}${u.pathname}`); return r;},Headers,Response,TextEncoder,Blob,URL,DOMException,setTimeout};
-  for(const p of ['dropbox','onedrive','cloudfiles']) runInNewContext(readFileSync(new URL('../js/'+p+'.js',import.meta.url),'utf8'),context);
+  for(const p of ['dropbox','file-size-policy','onedrive','cloudfiles']) runInNewContext(readFileSync(new URL('../js/'+p+'.js',import.meta.url),'utf8'),context);
   return {U,api:U.cloudFiles,calls,tokens};
 }
 function odStructure({u,m}) {

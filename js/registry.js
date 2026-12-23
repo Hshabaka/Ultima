@@ -239,31 +239,9 @@
   /* Preserve the route and its place in the path bar without loading the Graph
      screen for Home, sign-in or any other view. The shell pins the bytes it
      expects, so an already-open tab cannot execute a different Graph version. */
-  var graphIntegrity = document.currentScript && document.currentScript.dataset.graphIntegrity;
-  var graphLoad;
-  function loadGraph() {
-    if (U.graphRender) return Promise.resolve(U.graphRender);
-    if (!graphLoad) {
-      graphLoad = new Promise(function (resolve, reject) {
-        if (!graphIntegrity) { reject(new Error('Graph version is missing')); return; }
-        var script = document.createElement('script');
-        script.integrity = graphIntegrity;
-        script.src = 'js/graph.js';
-        var timer = setTimeout(function () { finish(false); }, 12000);
-        function finish(loaded) {
-          clearTimeout(timer);
-          script.onload = script.onerror = null;
-          script.remove();
-          if (loaded && U.graphRender) resolve(U.graphRender);
-          else reject(new Error('Graph version did not load'));
-        }
-        script.onload = function () { finish(true); };
-        script.onerror = function () { finish(false); };
-        document.head.appendChild(script);
-      }).catch(function (err) { graphLoad = null; throw err; });
-    }
-    return graphLoad;
-  }
+  var registryData = document.currentScript && document.currentScript.dataset;
+  var loadGraph = pinnedLoader('graph', registryData && registryData.graphIntegrity, function () { return U.graphRender; },
+    'Graph', ['Graph version is missing', 'Graph version did not load']);
   U.register({ id: 'graph', title: 'Graph', parent: 'home', render: function (box, ctx) {
     if (U.graphRender) return U.graphRender(box, ctx.graphVisit);
     /* Give the new view an immediate loading state while the optional module arrives. */
@@ -289,30 +267,8 @@
 
   /* The Tags overview stays eager. Load the detail only on #/t/ and keep the
      exact release's script in the existing precache for a first offline visit. */
-  var tagpageIntegrity = document.currentScript && document.currentScript.dataset.tagpageIntegrity;
-  var tagpageLoad;
-  function loadTagPage() {
-    if (!tagpageLoad) {
-      tagpageLoad = new Promise(function (resolve, reject) {
-        if (!tagpageIntegrity) { reject(new Error('Tag page version is missing')); return; }
-        var script = document.createElement('script');
-        script.integrity = tagpageIntegrity;
-        script.src = 'js/tagpage.js';
-        var timer = setTimeout(function () { finish(false); }, 12000);
-        function finish(loaded) {
-          clearTimeout(timer);
-          script.onload = script.onerror = null;
-          script.remove();
-          if (loaded && U.tagpage && U.tagpage.render) resolve(U.tagpage.render);
-          else reject(new Error('Tag page version did not load'));
-        }
-        script.onload = function () { finish(true); };
-        script.onerror = function () { finish(false); };
-        document.head.appendChild(script);
-      }).catch(function (err) { tagpageLoad = null; throw err; });
-    }
-    return tagpageLoad;
-  }
+  var loadTagPage = pinnedLoader('tagpage', registryData && registryData.tagpageIntegrity, function () { return U.tagpage && U.tagpage.render; },
+    'Tag page', ['Tag page version is missing', 'Tag page version did not load']);
   function renderTagPage(box, ctx) {
     if (U.tagpage && U.tagpage.render) return U.tagpage.render(box, ctx);
     var card = el('div', null, 'gate'), text = el('p', 'Loading tag…');
@@ -335,14 +291,13 @@
 
   /* Backup readers and ZIP code are both in the release cache. Load only the
      parts a workflow needs, matching the exact signed-out or signed-in shell. */
-  var registryData = document.currentScript && document.currentScript.dataset;
-  function pinnedLoader(name, pin, installed, label) {
+  function pinnedLoader(name, pin, installed, label, messages) {
     var pending;
     return function () {
       if (installed()) return Promise.resolve(installed());
       if (!pending) {
         pending = new Promise(function (resolve, reject) {
-          if (!pin) { reject(new Error('The ' + label + ' version is missing.')); return; }
+          if (!pin) { reject(new Error(messages ? messages[0] : 'The ' + label + ' version is missing.')); return; }
           var script = document.createElement('script');
           script.src = 'js/' + name + '.js'; script.integrity = pin;
           var timer = setTimeout(function () { finish(false); }, 12000);
@@ -350,7 +305,7 @@
             clearTimeout(timer);
             script.onload = script.onerror = null; script.remove();
             if (loaded && installed()) resolve(installed());
-            else reject(new Error('The ' + label + ' could not load. Try again.'));
+            else reject(new Error(messages ? messages[1] : 'The ' + label + ' could not load. Try again.'));
           }
           script.onload = function () { finish(true); };
           script.onerror = function () { finish(false); };

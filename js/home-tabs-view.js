@@ -96,43 +96,47 @@
     }, true).then(async function () { await load(); check(); return current; });
   }
 
-  function effectiveTab(tabs, id) {
-    return tabs.find(function (t) { return t.id === (id || 'nd'); }) || tabs[0];
-  }
-
   function targetId(t) { return t.id === 'nd' ? ND : t.id; }
 
-  function ticon(t, cls) {
-    var s = U.fields.svg(t.icon, cls || '');
-    if (TINTS[t.tint]) s.style.color = TINTS[t.tint];
-    return s;
+  /* The tabs share one definition, but not every surface has the same job.
+     Settings uses the name alone; the dock and quick composer use dots;
+     the page picker still displays the saved legacy icon and tint. */
+  function tabMarker(t, surface) {
+    if (surface === 'pagePicker') {
+      var glyph = U.fields.svg(t.icon, '');
+      if (TINTS[t.tint]) glyph.style.color = TINTS[t.tint];
+      return glyph;
+    }
+    if (surface === 'dock' || surface === 'composer') {
+      var dot = el('span', null, surface === 'dock' ? 'dock-tab-dot' : 'abp-dot');
+      if (surface === 'dock') dot.setAttribute('aria-hidden', 'true');
+      return dot;
+    }
+    return null;
   }
 
-  /* Preserve the animated Home glyph's branches and existing order. */
-  function shortcutEntries(data) {
-    var entries = data.tabs.map(function (t) { return { route: 'h/' + t.id, tab: true }; }).concat([
-      { route: 'tasks', tab: true }, { route: 'search' }, { route: 'graph' }, { route: 'tags' }
-    ]);
+  /* Use only routes this surface knows. Preserve saved order for those routes,
+     then add new/missing defaults in order. Branch and dock still have different
+     routes and stored preferences; Home itself is fixed in the dock. */
+  function orderRoutes(entries, savedOrder) {
     var byRoute = new Map(entries.map(function (d) { return [d.route, d]; }));
     var ordered = [];
-    if (Array.isArray(data.shortcutOrder)) data.shortcutOrder.forEach(function (route) {
+    if (Array.isArray(savedOrder)) savedOrder.forEach(function (route) {
       if (!byRoute.has(route)) return;
       ordered.push(byRoute.get(route));
       byRoute.delete(route);
     });
     return ordered.concat(Array.from(byRoute.values()));
   }
+  function shortcutEntries(data) {
+    return orderRoutes(data.tabs.map(function (t) { return { route: 'h/' + t.id, tab: true }; }).concat([
+      { route: 'tasks', tab: true }, { route: 'search' }, { route: 'graph' }, { route: 'tags' }
+    ]), data.shortcutOrder);
+  }
   var dockDefaults = [{route:'search',name:'Search'}, {route:'tasks',name:'Tasks'},
     {route:'graph',name:'Graph'}, {route:'tags',name:'Tags'}];
   function dockEntries(data) {
-    var byRoute = new Map(dockDefaults.map(function (d) { return [d.route,d]; })), order = [];
-    var orderSource = Array.isArray(data.dockOrder) ? data.dockOrder : Array.isArray(data.shortcutOrder) ?
-      data.shortcutOrder : [];
-    orderSource.forEach(function (r) {
-      if (!byRoute.has(r)) return;
-      order.push(byRoute.get(r)); byRoute.delete(r);
-    });
-    return order.concat(Array.from(byRoute.values()));
+    return orderRoutes(dockDefaults, Array.isArray(data.dockOrder) ? data.dockOrder : data.shortcutOrder);
   }
   async function readTabs() {
     var seq = ++newestRead;
@@ -192,10 +196,7 @@
     cache.tabs.forEach(function (t, index) {
       var row = el('div', null, 'sttabrow');
 
-      var inp = el('input', null, 'sttabin');
-      inp.type = 'text';
-      inp.value = t.name;
-      inp.setAttribute('aria-label', 'Tab name'); inp.dir = 'auto';
+      var inp = U.fields.nameInput({ cls: 'sttabin', label: 'Tab name', value: t.name, dir: 'auto' });
       inp.addEventListener('change', function () {
         var name = inp.value.trim() || t.name;
         if (name === t.name) return;
@@ -330,5 +331,5 @@
     else box.appendChild(sec);
   }
 
-  U.home = { composerDefault: composerDefault, checkComposerTab: checkComposerTab, shortcutEntries: shortcutEntries, dockEntries: dockEntries, shortcutSettings: shortcutSettings, effectiveTab: effectiveTab, ticon: ticon, render: render, renderTab: renderTab, settingsBuild: settingsBuild, load: load, decode: decode, encodeTabs: encodeTabs, editTabs: editTabs, TPATH: TPATH };
+  U.home = { composerDefault: composerDefault, checkComposerTab: checkComposerTab, shortcutEntries: shortcutEntries, dockEntries: dockEntries, shortcutSettings: shortcutSettings, tabMarker: tabMarker, render: render, renderTab: renderTab, settingsBuild: settingsBuild, load: load, decode: decode, encodeTabs: encodeTabs, editTabs: editTabs, TPATH: TPATH };
 })();

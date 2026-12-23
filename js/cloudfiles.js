@@ -4,7 +4,7 @@
   'use strict';
   var U = window.Ultima, FOLDER = 'Cloud files', MARKER = '.ultima-file';
   var MS = 'https://graph.microsoft.com/v1.0/me/drive', DB = 'https://api.dropboxapi.com/2/', CONTENT = 'https://content.dropboxapi.com/2/';
-  var DB_CHUNK = 4 * 1024 * 1024, OD_CHUNK = 12 * 327680;
+  var DB_CHUNK = U.fileSizePolicy.dropboxChunkBytes, OD_CHUNK = U.fileSizePolicy.oneDriveChunkBytes;
   var LIST_PATH = '/cloud files';
 
   function err(kind, msg) { var e = new Error(msg); e.kind = kind; return e; }

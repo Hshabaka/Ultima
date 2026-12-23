@@ -1,34 +1,7 @@
-/* Ultima Tasks hub (#/tasks): every task in the app, in one place.
-   A line is a task when any of these is true, wherever it lives (any Home tab, any page):
-   - it carries a checkbox (cb 1 open, cb 2 done), or
-   - it is a root line filed under the built-in "tasks" tab (where new captures land), or
-   - it carries a task tag (a tag definition with task: true, e.g. #Task), or
-   - one of its tag Dates has Reminder on or a Repeat.
-   It reads through the same data API as Search (tree, Home tabs, tag definitions, tag data).
-   The shared selection bar works on these source lines. Up/Down changes only their
-   Tasks ranking (tk); Move, tag and delete affect the source. */
+/* Tasks reads shared Task State rules. Reorder changes Tasks rank only; Move, tag and delete act at the source. */
 (function () {
   'use strict';
   var U = window.Ultima, el = U.el;
-
-  /* The due date to show: the earliest Reminder/Repeat date across the item's tags,
-     else the first filled Date (so a plain dated task still sorts and filters by it). */
-  function dueOf(defs, td) {
-    var best = null, plain = null;
-    defs.forEach(function (d) {
-      var vals = (td && td.values && td.values[d.id]) || {};
-      (d.fields || []).forEach(function (f) {
-        if (f.type !== 'date') return;
-        var v = vals[f.id], day = U.fields.dpart(v);
-        if (!day) return;
-        var rep = vals[U.fields.repKey(f)] || '', rem = vals[U.fields.remKey(f)] === 'at';
-        var p = { eff: U.fields.nextDay(day, rep), time: U.fields.tpart(v), rem: rem, rep: rep, tag: d, tagId: d.id, fieldId: f.id, value: v, day: day };
-        if (rem || rep) { if (!best || p.eff < best.eff) best = p; }
-        else if (!plain || p.eff < plain.eff) plain = p;
-      });
-    });
-    return { due: best || plain, reminded: !!best };
-  }
 
   function fieldValues(tags, td, due, tree) {
     var out = [];
@@ -37,7 +10,7 @@
       (tag.fields || []).forEach(function (field) {
         if (due && due.tagId === tag.id && due.fieldId === field.id) return;
         var value = vals[field.id], target = field.type === 'node' && tree.nodes[value];
-        var text = U.fields.text(field, value, target && !target.deleted ? target.title || 'Untitled' : '');
+        var text = U.fields.text(field, value, U.pageLabel.reference(target, ''));
         if (text !== '') out.push({ name: field.name, tag: tag.name, text: text });
       });
     });
@@ -48,33 +21,23 @@
   function buildFrom(tree, defs, tdata, tabs) {
     var byTag = {}, t0 = U.fields.today();
     defs.forEach(function (d) { byTag[d.id] = d; });
-    var byTab = new Map(tabs.map(function (t) { return [t.id, t]; }));
-    function sourceTab(path) {
-      var top = tree.nodes[path[0]], k = top && top.tab ? top.tab : 'nd';
-      if (k === 'tasks') return byTab.get(k) || { id: k, name: 'Tasks' };
-      return byTab.get(k) || byTab.get('nd') || null;
-    }
+    var locations = U.tree.locationIndex(tabs);
     var out = [];
     Object.keys(tree.nodes).forEach(function (id) {
       var n = tree.nodes[id];
       if (!tree.visible(id)) return;
       var td = tdata[id], tags = [];
       if (td) td.tags.forEach(function (tid) { if (byTag[tid]) tags.push(byTag[tid]); });
-      var d = dueOf(tags, td);
-      var isTask = n.cb === 1 || n.cb === 2 || (!n.parent && n.tab === 'tasks') ||
-        tags.some(function (t) { return t.task; }) || d.reminded;
-      if (!isTask) return;
-      var done = n.cb === 2 || tags.some(function (t) {
-        return U.fields.isDone(t, (td && td.values && td.values[t.id]) || {}, n);
-      });
-      var path = tree.path(id), tab = sourceTab(path);
+      var status = U.taskState.classify(n, tags, td && td.values, true), due = status.due;
+      if (!status.isTask) return;
+      var loc = locations.forNode(tree, id), path = loc.path, tab = loc.source;
       out.push({
-        id: id, title: n.title || '', cb: n.cb || 0, done: done, tags: tags, due: d.due, parent: n.parent || null,
-        values: fieldValues(tags, td, d.due, tree),
-        captureOnly: !n.parent && n.tab === 'tasks' && !n.cb && !tags.some(function (t) { return t.task; }) && !d.reminded,
-        state: d.due ? (d.due.eff < t0 ? 'overdue' : d.due.eff === t0 ? 'today' : 'later') : 'nodate',
+        id: id, title: n.title || '', cb: n.cb || 0, done: status.done, tags: tags, due: due, parent: n.parent || null,
+        values: fieldValues(tags, td, due, tree),
+        captureOnly: status.captureOnly,
+        state: due ? (due.eff < t0 ? 'overdue' : due.eff === t0 ? 'today' : 'later') : 'nodate',
         tab: tab ? tab.name : '', tabId: tab ? tab.id : '',
-        path: path.slice(0, -1).map(function (x) { return (tree.nodes[x] && tree.nodes[x].title) || 'Untitled'; }),
+        path: path.slice(0, -1).map(function (x) { return U.pageLabel.title(tree.nodes[x]); }),
         order: n.order || 0, tk: n.tk != null && isFinite(+n.tk) ? +n.tk : null
       });
     });
@@ -157,13 +120,7 @@
   /* Which filter drop list a tap leaves open: tapping the open one closes it. */
   function menuToggle(open, key) { return open === key ? null : key; }
 
-  /* B27 (option A, minimal): the section a root task's tree sits under. The tree,
-     order and folding are untouched; only the heading name changes. A tree whose
-     open dated tasks span more than one date state (or a dateless root over dated
-     descendants) gets the neutral 'scheduled' instead of claiming the root's own
-     state for the whole group. Pure groups keep their title; dateless or done
-     descendants do not make a group mixed, and a done root over open descendants
-     is not 'Completed'. */
+  /* Section headings do not affect order or folding. Mixed open dates, and a dateless root with dated descendants, use Scheduled. Done descendants do not make a group mixed. */
   function sectionState(it, groups) {
     var dated = new Set(), openBelow = false, stack = (groups.get(it.id) || []).slice();
     while (stack.length) {
@@ -192,22 +149,30 @@
 
   /* Filter choices survive leaving and returning, and across sessions on this
      device. Completed hidden by default. */
-  var filter = { status: 'open', due: 'all', source: 'all' };
-  var FILTER_KEY = 'ultima.tasks.filter.v2';
-  try {
-    var savedFilter = JSON.parse(localStorage.getItem(FILTER_KEY) || localStorage.getItem('ultima.tasks.filter') || 'null');
-    if (savedFilter && savedFilter.status && savedFilter.due && savedFilter.source) filter = savedFilter;
-  } catch (e) { /* storage blocked */ }
+  var FILTER_KEY = 'ultima.tasks.filter.v2', LEGACY_FILTER_KEY = 'ultima.tasks.filter';
+  function readFilter(key) {
+    try {
+      var saved = JSON.parse(localStorage.getItem(key) || 'null');
+      return saved && saved.status && saved.due && typeof saved.source === 'string' && saved.source ? saved : null;
+    } catch (e) { return null; }
+  }
+  function loadFilter() {
+    return readFilter(FILTER_KEY) || readFilter(LEGACY_FILTER_KEY) || { status: 'open', due: 'all', source: 'all' };
+  }
+  var filter = loadFilter();
   function saveFilter() {
     try { localStorage.setItem(FILTER_KEY, JSON.stringify(filter)); } catch (e) { /* storage blocked */ }
   }
-
-  function tagChip(d) {
-    var c = el('span', '# ' + d.name, 'chip');
-    c.style.setProperty('--c', d.color);
-    c.style.setProperty('--cb', d.color + '22');
-    return c;
+  function clearAccountSource() {
+    [FILTER_KEY, LEGACY_FILTER_KEY].forEach(function (key) {
+      var saved = readFilter(key);
+      if (!saved || saved.source === 'all' || saved.source === 'home:tasks') return;
+      saved.source = 'all';
+      localStorage.setItem(key, JSON.stringify(saved));
+    });
+    reloadFilter();
   }
+  function reloadFilter() { filter = loadFilter(); }
 
   function taskDate(it) {
     return U.fields.dateText(it.due.eff) + (it.due.time ? ', ' + U.fields.timeText(it.due.time) : '');
@@ -247,9 +212,7 @@
     head.appendChild(row); head.appendChild(menuSlot);
     wrap.appendChild(head); wrap.appendChild(note); wrap.appendChild(list);
     box.appendChild(wrap);
-    /* The filter strip is fixed below the top bar: a sticky strip visibly lagged a few
-       pixels behind a fling on the phone. Keep the same room free at the top of the list.
-       While a drop list is open the strip grows over the list instead of pushing it. */
+    /* Keep space under the fixed filter strip while scrolling. */
     function syncHeadSpace() {
       if (openMenu || !head.isConnected) return;
       wrap.style.paddingTop = head.offsetHeight + 'px';
@@ -465,11 +428,11 @@
       row.tabIndex = -1; row.appendChild(bul);
       var main = el('div', null, 'tkmain');
       var heading = el('div', null, 'tkheading');
-      var title = el(opens ? 'button' : 'span', it.title || 'Untitled', 'tktitle' + (it.done ? ' tkdone' : ''));
+      var title = el(opens ? 'button' : 'span', U.pageLabel.text(it.title), 'tktitle' + (it.done ? ' tkdone' : ''));
       title.setAttribute('dir', 'auto');
       if (opens) { title.type = 'button'; title.addEventListener('click', open); }
       heading.appendChild(title);
-      it.tags.forEach(function (t) { heading.appendChild(tagChip(t)); });
+      it.tags.forEach(function (t) { heading.appendChild(U.fields.tagChip(t)); });
       main.appendChild(heading);
       var meta = el('div', null, 'tvals tkmeta'); meta.dir = 'ltr';
       var textLine = el('span', null, 'tktextline');
@@ -566,6 +529,6 @@
     placeBar(); draw();
   }
 
-  U.tasksHub = { build: build, buildFrom: buildFrom, leave: leave, groupsOf: groupsOf, rankStep: rankStep, menuToggle: menuToggle, sectionState: sectionState, dateShade: dateShade };
+  U.tasksHub = { build: build, buildFrom: buildFrom, leave: leave, groupsOf: groupsOf, rankStep: rankStep, menuToggle: menuToggle, sectionState: sectionState, dateShade: dateShade, clearAccountSource: clearAccountSource, reloadFilter: reloadFilter };
   U.register({ id: 'tasks', title: 'Tasks', parent: 'home', render: render });
 })();

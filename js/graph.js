@@ -132,11 +132,8 @@
       var p = par(id);
       if (p) kids[p] = (kids[p] || 0) + 1;
     });
-    function topKey(n) {
-      if (!tabs.length) return 'root';
-      var k = n.tab ? n.tab : 'nd';
-      return 'h/' + (tabs.some(function (t) { return t.id === k; }) ? k : tabs[0].id);
-    }
+    var locations = U.tree.locationIndex(tabs), tasksKey = U.tree.tasksSource.route;
+    function topKey(n) { return locations.forTab(n.tab).route || 'root'; }
     var need = {}, links = [], tagEdges = [], seen = new Set();
     function page(id) {
       var td = tdata[id];
@@ -173,10 +170,15 @@
     var nodes = [], idx = {};
     function add(o) { idx[o.key] = nodes.length; o.deg = 0; nodes.push(o); }
     add({ key: 'root', id: 'home', kind: 'root', label: 'Home', link: 'home' });   /* the root is always there */
-    tabs.forEach(function (t) { add({ key: 'h/' + t.id, id: t.id, kind: 'tab', label: t.name, link: 'h/' + t.id }); });
+    var sources = tabs.filter(function (t) { return t.id !== U.tree.tasksSource.id; }).map(function (t) {
+      return locations.forTab(t.id);
+    });
+    if (Object.keys(need).some(function (id) { return !live[id].parent && topKey(live[id]) === tasksKey; }) ||
+        links.some(function (l) { return l[0] === tasksKey; })) sources.push(U.tree.tasksSource);
+    sources.forEach(function (t) { add({ key: t.route, id: t.id, kind: 'tab', label: t.name, link: t.route }); });
     Object.keys(need).forEach(function (id) {
       var n = live[id];
-      add({ key: 'n' + id, id: id, kind: 'page', required: sourcePath.has(id) || page(id), label: n.title || 'Untitled', link: 'p/' + id });
+      add({ key: 'n' + id, id: id, kind: 'page', required: sourcePath.has(id) || page(id), label: U.pageLabel.title(n), link: 'p/' + id });
     });
     defs.forEach(function (d) { add({ key: 't' + d.id, id: d.id, kind: 'tag', label: '#' + d.name, color: d.color, link: 't/' + d.id }); });
     var edges = [];
@@ -185,7 +187,7 @@
       if (p && need[p]) edges.push({ a: idx['n' + id], b: idx['n' + p], type: 'parent' });
       else if (!p && !orphan(id)) edges.push({ a: idx['n' + id], b: idx[topKey(live[id])], type: 'parent' });
     });
-    tabs.forEach(function (t) { edges.push({ a: idx['h/' + t.id], b: idx['root'], type: 'parent' }); });
+    sources.forEach(function (t) { edges.push({ a: idx[t.route], b: idx['root'], type: 'parent' }); });
     links.forEach(function (l) { edges.push({ a: idx[l[0]], b: idx[l[1]], type: 'link' }); });
     tagEdges.forEach(function (e) { edges.push({ a: idx['n' + e[0]], b: idx['t' + e[1]], type: 'tag' }); });
     edges.forEach(function (e) { nodes[e.a].deg++; nodes[e.b].deg++; });
@@ -202,7 +204,7 @@
       if (p && map['n' + id] != null && map['n' + p] != null) E.push({ a: map['n' + id], b: map['n' + p], type: 'parent' });
       else if (!p && !orphan(id) && map['n' + id] != null && map[topKey(live[id])] != null) E.push({ a: map['n' + id], b: map[topKey(live[id])], type: 'parent' });
     });
-    tabs.forEach(function (t) { if (map['h/' + t.id] != null) E.push({ a: map['h/' + t.id], b: map['root'], type: 'parent' }); });
+    sources.forEach(function (t) { if (map[t.route] != null) E.push({ a: map[t.route], b: map['root'], type: 'parent' }); });
     links.forEach(function (l) { if (map[l[0]] != null && map[l[1]] != null) E.push({ a: map[l[0]], b: map[l[1]], type: 'link' }); });
     tagEdges.forEach(function (e) { if (map['n' + e[0]] != null && map['t' + e[1]] != null) E.push({ a: map['n' + e[0]], b: map['t' + e[1]], type: 'tag' }); });
     nodes.forEach(function (n) { n.deg = 0; });

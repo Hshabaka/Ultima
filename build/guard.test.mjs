@@ -143,6 +143,7 @@ function makeSync({ records = [], meta = {}, identity = { id: 'acct-a', email: '
   };
   runInNewContext(script('format'), ctx);
   runInNewContext(script('guard'), ctx);
+  runInNewContext(script('sync-presentation'), ctx);
   runInNewContext(script('sync'), ctx);
   Ultima.runSync = async () => { await Ultima.sync.run(); };
   return { U: Ultima, files, metas, calls, prompts, R, connect: (value, principal = identity) => { online = value; identity = principal; } };

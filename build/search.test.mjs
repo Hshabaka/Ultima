@@ -9,6 +9,8 @@ function core() {
   const Ultima = { el: () => ({}), register() {} };
   const ctx = { window: { Ultima }, document: { createDocumentFragment: () => ({}) } };
   runInNewContext(script('fields'), ctx);
+  runInNewContext(script('task-state'), ctx);
+  runInNewContext(script('page-label'), ctx);
   runInNewContext(script('search'), ctx);
   return Ultima.searchCore;
 }
@@ -260,8 +262,14 @@ function searchView() {
     AbortController, setTimeout, clearTimeout
   };
   const { svg, text } = Ultima.fields;
+  const loadTree = Ultima.tree.load;
+  runInNewContext(script('format'), ctx);
+  runInNewContext(script('tree'), ctx);
+  Ultima.tree.load = loadTree;
   runInNewContext(script('fields'), ctx);
   Object.assign(Ultima.fields, { svg, text });
+  runInNewContext(script('task-state'), ctx);
+  runInNewContext(script('page-label'), ctx);
   runInNewContext(script('search'), ctx);
   const counts = () => ({
     document: document.listenerCount(), window: win.listenerCount(), input: inp.listenerCount()

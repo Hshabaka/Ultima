@@ -60,7 +60,7 @@
     });
     return { ids: out };
   }
-  function note(title, text) { return U.modal.ask(title, text, [{ label: 'OK', value: 1, primary: true }], 1); }
+  function note(title, text) { return U.modal.acknowledge(title, text); }
 
   function reviewTrashGroups(o, ids) {
     var seen = new Set(), byParent = new Map();
@@ -116,8 +116,8 @@
       detail = document.createDocumentFragment();
       detail.append(document.createTextNode('Delete '), el('bdi', title || 'this line'), document.createTextNode(extra + bin));
     }
-    var v = await U.modal.ask('Delete lines', detail, [{ label: 'Cancel', value: 'no' }, { label: 'Delete', value: 'yes', primary: true }], 'no', o.hub ? 'selectpick' : '');
-    if (v !== 'yes' || !stillHere()) return;
+    var v = await U.modal.confirmDelete('Delete lines', detail, { primaryDelete: true, cls: o.hub ? 'selectpick' : '' });
+    if (!v || !stillHere()) return;
     try { await saveTrashGroups(o, groups, stillHere); }
     catch (e) {
       if (e.kind !== 'trash-stale') throw e;
@@ -144,7 +144,7 @@
     }
     function placeOf(id) {
       var n = o.nodes[id];
-      var p = ['Home'].concat(o.tree.path(n.parent || '').map(function (x) { return (o.nodes[x] && o.nodes[x].title) || 'Untitled'; })).join(' › ');
+      var p = ['Home'].concat(o.tree.path(n.parent || '').map(function (x) { return U.pageLabel.title(o.nodes[x]); })).join(' › ');
       if (!n.parent && n.tab && o.opts && o.opts.tabName) p += ' › ' + o.opts.tabName;
       return p;
     }

@@ -160,6 +160,39 @@
     return svg;
   }
 
+  /* Shared name controls only. Callers retain naming rules, review, and writes
+     for their own records and providers. */
+  function nameInput(spec) {
+    var input = U.el('input', null, spec.cls);
+    input.type = 'text'; input.value = spec.value;
+    input.setAttribute('aria-label', spec.label);
+    if (spec.dir) input.dir = spec.dir;
+    if (spec.maxLength) input.maxLength = spec.maxLength;
+    if (spec.spellcheck === false) input.spellcheck = false;
+    return input;
+  }
+  function renameActions(form) {
+    var bar = U.el('div', null, 'bar'), cancel = U.el('button', 'Cancel', 'ubtn'), rename = U.el('button', 'Rename', 'ubtn pri');
+    cancel.type = 'button'; rename.type = form ? 'submit' : 'button';
+    bar.appendChild(cancel); bar.appendChild(rename);
+    return { bar: bar, cancel: cancel, rename: rename };
+  }
+
+  /* Semantic notice wrapper; placement, timeout and actions belong to caller. */
+  function liveNote(tag, text, cls, kind) {
+    var note = U.el(tag, text, cls);
+    note.setAttribute('role', kind === 'alert' ? 'alert' : 'status');
+    return note;
+  }
+  function replaceInlineAlert(host, selector, message, cls) {
+    var old = host.querySelector(selector);
+    if (old) old.remove();
+    if (message) host.prepend(liveNote('p', message, cls, 'alert'));
+  }
+
+  /* Reader-facing names follow the browser locale. Never use this for stored IDs, paths or revision order. */
+  function compareDisplayName(a, b) { return a.localeCompare(b); }
+
   function dot(color, cls) {
     var c = /^#[0-9a-f]{3,8}$/i.test(color || '') ? color : '#9aa0a6';
     return filledMarker('circle', { cx: '12', cy: '12', r: '9' }, c, cls || 'dot');
@@ -168,6 +201,25 @@
   function tagMark(color) {
     var c = /^#[0-9a-f]{6}$/i.test(color) ? color : '#34a46c';
     return filledMarker('rect', { x: '1', y: '1', width: '22', height: '22', rx: '6' }, c, 'thashdot');
+  }
+
+  /* A Tag's text and color come from its definition. Interactive surfaces
+     attach their own existing name/remove controls to the same chip shell. */
+  function tagAppearance(node, color, strong) {
+    var c = /^#[0-9a-f]{6}$/i.test(color || '') ? color : '#9aa0a6';
+    node.style.setProperty('--c', c);
+    node.style.setProperty('--cb', c + '22');
+    if (strong) node.style.setProperty('--cs', c + '2e');
+  }
+  function tagLabel(node, name) {
+    node.append(document.createTextNode('# '), U.el('bdi', name));
+    return node;
+  }
+  function tagChip(tag, opts) {
+    var chip = U.el('span', null, 'chip');
+    tagAppearance(chip, tag.color, opts && opts.strong);
+    if (!opts || !opts.interactive) chip.appendChild(tagLabel(U.el('span'), tag.name));
+    return chip;
   }
 
   /* Shared pick rows for Search, Tasks and Graph. Each view keeps its own
@@ -444,6 +496,10 @@
   U.fields = {
     TYPES: TYPES, OPS: OPS,
     svg: svg, dot: dot, tagMark: tagMark, cloudGlyph: cloudGlyph, filterPickRow: filterPickRow, filterChip: filterChip,
+    nameInput: nameInput, renameActions: renameActions,
+    liveNote: liveNote, replaceInlineAlert: replaceInlineAlert,
+    compareDisplayName: compareDisplayName,
+    tagAppearance: tagAppearance, tagLabel: tagLabel, tagChip: tagChip,
     def: def, empty: empty, match: match, text: text,
     dpart: dpart, tpart: tpart, remKey: remKey, repKey: repKey, inlineDate: inlineDate, inlineDateContext: inlineDateContext, dateTimeText: dateTimeText, timeText: timeText, isDone: isDone, nextDay: nextDay, dateState: dateState, outlineDateState: outlineDateState, dateField: dateField, pickDate: pickDate,
     dateText: dateText, dayName: dayName, normText: normText, link: link, today: today, addDays: addDays, MONTHS: MONTHS, ltr: ltr

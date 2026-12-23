@@ -1,11 +1,4 @@
-/* Ultima app: the header, the menu, the Settings panel, the sync timer and the wave ring.
-   This is the visible shell. It uses:
-     U.session  the connected stores and their sign-in (remotes.js, auth.js)
-     U.sync     sync engine and status (sync.js)
-     U.store    device store (store.js)
-     U.modal    the one overlay window (modal.js)
-     U.refresh  draw the current view (registry.js)
-   Nothing here talks to a store directly. */
+/* App shell: header, Settings, sync timer and wave ring. Provider work goes through Session and Sync. */
 (function () {
   'use strict';
   var U = window.Ultima, el = U.el;
@@ -27,9 +20,7 @@
     return !isFinite(n) || n < 10 ? 10 : n;
   }
 
-  /* Dropbox's change channel: one hanging request waits for other devices' edits instead of polling.
-     One watcher at a time (lpGen replaces it); the periodic timer above stays the fallback for OneDrive,
-     for a missing cursor, and for any longpoll failure. */
+  /* One Dropbox long poll; the timer handles OneDrive, missing cursors and long-poll failures. */
   var lpGen = 0, longpoll = null;
   function stopWatcher() {
     ++lpGen;
@@ -74,10 +65,10 @@
     btn.setAttribute('aria-expanded', 'false');
   }
 
-  /* ============ Theme ============ */
+  /* Theme */
   var root = document.documentElement;
 
-  /* ============ Wave ring (shown while a sync runs, at least 1.4 s) ============ */
+  /* Wave ring (shown while a sync runs, at least 1.4 s) */
   var wv = document.getElementById('wv'), raf = 0, w0 = 0, waveSince = 0, waveTimer = 0;
   function wdraw(t) {
     var cyc = (t % 1333) / 1333, len = 130 + 140 * (0.5 - 0.5 * Math.cos(cyc * 2 * Math.PI));
@@ -108,7 +99,7 @@
     wstop();
   }
 
-  /* ============ OneDrive sign-in estimate (this browser only) ============ */
+  /* OneDrive sign-in estimate (this browser only) */
   var odArc = document.querySelector('#od-clock-ring .remaining');
   var odClock = 0, odNote, odNoteText, odSignIn, odBadge, odRenewMessage = '';
   var MINUTE = 60000, OD_WARNING = 5 * MINUTE;
@@ -131,8 +122,7 @@
       odArc.setAttribute('stroke-dasharray', (left * 100 / (guess.end - guess.start)).toFixed(3) + ' 100');
     }
     var label = denied ? 'OneDrive needs sign-in' : due ? 'Estimated OneDrive renewal time reached' : soon ? 'OneDrive renewal estimated within 5 minutes' : '';
-    /* Sync state rides along too, so offline/waiting is reachable without
-       opening Settings (screen reader and tooltip). */
+    /* Include the sync status in the account tooltip. */
     var syncText = U.sync && U.sync.text ? U.sync.text() : '';
     btn.setAttribute('aria-label', label ? 'Account: ' + label : btn.classList.contains('on') ? 'Account, connected' : 'Sign in, not connected');
     btn.title = label || syncText || (btn.classList.contains('on') ? 'Connected' : 'Not connected');
@@ -193,7 +183,7 @@
     return odNote;
   }
 
-  /* ============ Sign-in button state ============ */
+  /* Sign-in button state */
   function paint() {
     U.outline.syncRecovery();
     var on = U.session.signedIn();
@@ -202,7 +192,7 @@
     updateOneDrive();
   }
 
-  /* ============ Zoom (View tab) ============ */
+  /* Zoom (View tab) */
   function getZoom() { var z = parseInt(localStorage.getItem('ultima.zoom'), 10); return z >= 50 && z <= 150 ? z : 100; }
   function setZoom(z) {
     z = Math.max(50, Math.min(150, Math.round(z / 10) * 10));
@@ -252,7 +242,7 @@
     document.body.appendChild(zlayer);
   }
 
-  /* ============ Settings panel ============ */
+  /* Settings panel */
   /* Stable destinations. Ordinary web releases must not replace these downloads. */
   var HTML_DOWNLOAD = 'https://raw.githubusercontent.com/Hshabaka/Ultima/standalone-download/build/Ultima.html';
   var ANDROID_DOWNLOAD = 'https://github.com/Hshabaka/Ultima/releases/download/android-download/Ultima.apk';
@@ -313,8 +303,7 @@
   /* Add a new setting by adding one entry here. build(box) fills its section. */
   var stEl = null, reviewRow = null, guardRow = null;
 
-  /* Resolve a paused store from Settings: the decision dialog replaces Settings, then
-     Settings comes back (unless a decision started a sign-in redirect). */
+  /* Review replaces Settings, then restores it unless sign-in started. */
   async function reviewGuardsFromSettings(tab) {
     U.modal.close();
     try { await U.sync.reviewGuards(true); }
@@ -562,7 +551,7 @@
     show(SETTINGS.filter(function (st) { return st.id === (tab || lastTab); })[0] || SETTINGS[0]);
   }
 
-  /* ============ Menu ============ */
+  /* Menu */
   function ibtn(label, node) {
     var b = el('button', null, 'ib');
     b.type = 'button';
@@ -572,12 +561,11 @@
     return b;
   }
 
-  /* The bottom bar of the menu: the last sync time on the left; on the right Theme, then Settings (signed in only) at the far right. */
+  /* Menu footer: last sync on the left; Theme and Settings on the right. */
   function menuBar(withSettings) {
     var bar = el('div', null, 'mbar');
     if (withSettings) {
-      var ok = U.sync.status.lastOk;
-      bar.appendChild(el('span', ok ? 'last synced ' + new Date(ok).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true }) : 'not synced yet', 'mlast'));
+      bar.appendChild(el('span', U.sync.presentStatus().compact, 'mlast'));
     }
     var themes = window.UltimaTheme, tb = ibtn('Theme', U.fields.svg(themes.current().icon));
     function describeTheme() {
@@ -638,7 +626,7 @@
     updateOneDrive();
   }
 
-  /* ============ Log out (warns when edits have not reached a store) ============ */
+  /* Log out (warns when edits have not reached a store) */
   function withSyncLock(fn) {
     return navigator.locks && navigator.locks.request ? navigator.locks.request('ultima.sync', fn) : fn();
   }
@@ -731,6 +719,8 @@
           var result = await U.store.logoutState(state.key);
           if (result.cleared) {
             U.sync.stop(); U.record.stopPlay();
+            U.tasksHub.clearAccountSource();
+            U.searchCore.clearHistory();
             await U.session.logout();
             await U.outline.finishRecoveryLogout();
             await U.cloudUI.clear();
@@ -750,7 +740,7 @@
     }
   }
 
-  /* ============ Sync timer ============ */
+  /* Sync timer */
   var timer = null;
   function syncOn() { return !U.session.changing && syncPrefOn() && U.session.signedIn(); }
 
@@ -787,6 +777,9 @@
   addEventListener('storage', function (e) {
     if (e.storageArea !== localStorage) return;
     if (e.key === SY || e.key === SS) { schedule(); return; }
+    if (U.searchCore.isHistoryReset(e.key)) {
+      U.searchCore.clearQueryHere(); U.tasksHub.reloadFilter(); U.refresh(); return;
+    }
     if (e.key && e.key !== 'ultima.dbx.token' && e.key !== 'ultima.od.token') return;
     paint();
     if (!pop.hidden && (!e.key || !e.oldValue || !e.newValue)) openPop();
@@ -795,14 +788,15 @@
 
   /* Status changes drive the wave ring, the Settings note and the Review row. */
   U.sync.onChange(function (s) {
-    if (s.phase === 'syncing') waveStart(); else waveStop();
+    var summary = U.sync.presentStatus(s);
+    if (summary.syncing) waveStart(); else waveStop();
     updateOneDrive();
-    if (stEl) stEl.textContent = U.sync.text();
-    if (reviewRow) reviewRow.hidden = !s.conflicts;
-    if (guardRow) guardRow.hidden = !s.guards.length;
+    if (stEl) stEl.textContent = summary.details;
+    if (reviewRow) reviewRow.hidden = !summary.needsReview;
+    if (guardRow) guardRow.hidden = !summary.hasPausedStores;
   });
 
-  /* ============ Menu events ============ */
+  /* Menu events */
   btn.addEventListener('click', function (e) {
     e.stopPropagation();
     if (pop.hidden) openPop(); else closePop();
@@ -817,11 +811,7 @@
   });
   document.getElementById('searchbtn').addEventListener('click', function () { U.go('search'); });
 
-  /* ============ Pull to refresh (touch, at the top of the view) ============
-     The page itself never scrolls (main#view is the only scroller), so the browser's own
-     pull-to-refresh cannot work. This is ours: pull down while the view is at its top,
-     release past the line, and the app saves what is open, syncs, and redraws.
-     It never reloads the page and never throws: a failed sync still leaves local edits safe. */
+  /* Touch pull at the top of the main scroller saves, syncs and redraws. It never reloads the page. */
   (function () {
     var view = document.getElementById('view');
     if (!view || !('ontouchstart' in window)) return;
@@ -892,7 +882,7 @@
     bar.append(check, dismiss); document.body.appendChild(bar);
   }
 
-  /* ============ Start ============ */
+  /* Start */
   async function init() {
     var bar = document.getElementById('bbar'), fin = 'none';
     try {

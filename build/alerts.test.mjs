@@ -114,6 +114,7 @@ function world({ permission = 'granted', show, dayOffset = 0 } = {}) {
   runInNewContext(script('format'), ctx);
   runInNewContext(script('tree'), ctx);
   runInNewContext(script('fields'), ctx);
+  runInNewContext(script('page-label'), ctx);
   runInNewContext(script('alerts'), ctx);
   return { Ultima, bell, badge, body, shown, closed, storage, timers, FakeNotification, refreshCallbacks };
 }

@@ -20,7 +20,7 @@
       }
       if (f.type === 'checkbox' && v === false) return 'Unchecked';
       if (v && typeof v === 'object' && f.type !== 'od' && f.type !== 'dbx') return '';
-      var display = U.fields.text(f, v, target && (target.title || 'Untitled'));
+      var display = U.fields.text(f, v, target && U.pageLabel.title(target));
       return f.type === 'date' && typeof v === 'string' && v !== display ? display + ' ' + v : display;
     }
     function eachField(td, fn) {
@@ -32,7 +32,7 @@
         d.fields.forEach(function (f) { fn(f, vals[f.id]); });
       });
     }
-    var tasks = { id: 'tasks', name: 'Tasks', route: 'tasks' };
+    var locations = U.tree.locationIndex(homeTabs), tasks = U.tree.tasksSource;
     tabs.push(tasks);
     ids.forEach(function (id) {
       var n = tree.nodes[id], td = tdata.get(id), tags = [], extra = [];
@@ -51,43 +51,27 @@
       }
       (n.fl || []).forEach(function (f) { include(f, f.value); });
       eachField(td, include);
-      var path = tree.path(id), top = tree.nodes[path[0]];
-      var tab = top && top.tab === 'tasks' ? tasks : U.home.effectiveTab(parts[3], top && top.tab);
-      var parents = path.slice(0, -1).map(function (x) { return tree.nodes[x].title || 'Untitled'; });
-      var title = n.title || ref || filename || n.url || extra[0] || 'Untitled';
+      var loc = locations.forNode(tree, id), path = loc.path, tab = loc.source;
+      var parents = path.slice(0, -1).map(function (x) { return U.pageLabel.title(tree.nodes[x]); });
+      var label = U.pageLabel.describe(n, [['reference', ref], ['file', filename], ['url', n.url], ['field', extra[0]]]);
       var showLine = !U.outline.isRealPage(n, tags.length);
       var shelf = showLine && path.slice(0, -1).reverse().find(function (pid) {
         var data = tdata.get(pid);
         return U.outline.isRealPage(tree.nodes[pid], data && data.tags.some(function (tid) { return byTag.has(tid); }));
       });
-      var done = n.cb === 2;
-      /* Same task definition as the Tasks hub: checkbox, Tasks-tab root,
-         task tag, or a date with Reminder/Repeat on. */
-      var isTask = n.cb === 1 || n.cb === 2 || (!n.parent && n.tab === 'tasks') ||
-        tags.some(function (d) { return d.task; });
-      if (!isTask && td) td.tags.forEach(function (tid) {
-        var d = byTag.get(tid), vals = td.values[tid] || {};
-        if (d) d.fields.forEach(function (f) {
-          if (f.type === 'date' && vals[f.id] && (vals[f.id + '~r'] === 'at' || vals[f.id + '~p'])) isTask = true;
-        });
-      });
-      if (!done && td) td.tags.forEach(function (tid) {
-        var d = byTag.get(tid), vals = td.values[tid] || {};
-        if (d) d.fields.forEach(function (f) { if (f.type === 'checkbox' && vals[f.id]) done = true; });
-      });
+      var status = U.taskState.classify(n, tags, td && td.values, false);
       items.push({
-        id: id, title: title, tags: tags, extra: extra, mediaIds: mediaIds,
-        hay: norm(title), hayTags: norm(tags.map(function (d) { return d.name; }).join(' ')),
-        hayX: norm(extra.concat(tab.name, parents, tags.map(function (d) { return d.name; })).join(' ')),
-        tab: tab.name, tabId: tab.id, done: done, isTask: isTask, order: n.order || 0, path: parents, line: showLine,
-        route: !showLine ? 'p/' + id : shelf ? 'p/' + shelf : tab === tasks ? 'tasks' : 'h/' + tab.id
+        id: id, title: label.text, titleSource: label.source, tags: tags, extra: extra, mediaIds: mediaIds,
+        hay: norm(label.text), hayTags: norm(tags.map(function (d) { return d.name; }).join(' ')),
+        hayX: norm(extra.concat(tab ? tab.name : '', parents, tags.map(function (d) { return d.name; })).join(' ')),
+        tab: tab ? tab.name : '', tabId: tab ? tab.id : '', done: status.done, isTask: status.isTask, order: n.order || 0, path: parents, line: showLine,
+        route: !showLine ? 'p/' + id : shelf ? 'p/' + shelf : loc.openRoute
       });
     });
     return { items: items, defs: defs, tabs: tabs, homeTabs: homeTabs };
   }
 
-  /* Index attached filenames in the background after ordinary results are usable. The local
-     format keeps names with bytes, so read each record once and bound concurrent reads. */
+  /* Read attachment names and bytes once per record, with bounded background concurrency. */
   async function addMedia(idx, current) {
     var rows = new Map();
     idx.items.forEach(function (it) {
@@ -106,63 +90,110 @@
         rows.get(id).forEach(function (it) {
           it.extra.push(record.name);
           it.hayX += ' ' + norm(record.name);
-          if (it.title === 'Untitled') { it.title = record.name; it.hay = norm(record.name); }
+          if (it.titleSource === 'placeholder') { it.title = record.name; it.titleSource = 'file'; it.hay = norm(record.name); }
         });
       }
     }
     await Promise.all(Array.from({ length: Math.min(ids.length, 4) }, read));
   }
 
-  function words(q) { return norm(q).replace(/#\s+(?=\S)/g, '#').split(/\s+/).filter(function (x) { return x && x !== '#'; }); }
+  /* Query rules consume a prepared index, with no view, history or storage. */
+  var ranking = (function (norm) {
+    function words(q) { return norm(q).replace(/#\s+(?=\S)/g, '#').split(/\s+/).filter(function (x) { return x && x !== '#'; }); }
 
-  /* One-typo tolerance: a word of 4+ letters matches a token one edit away
-     (missing, extra, substituted or swapped letter). Short words stay exact
-     so results do not flood. */
-  function oneEdit(a, b) {
-    var la = a.length, lb = b.length;
-    if (Math.abs(la - lb) > 1) return false;
-    var i = 0, j = 0, edits = 0;
-    while (i < la && j < lb) {
-      if (a[i] === b[j]) { i++; j++; continue; }
-      if (++edits > 1) return false;
-      if (la === lb) {
-        if (a[i + 1] === b[j] && a[i] === b[j + 1]) { i += 2; j += 2; }  /* swapped pair */
-        else { i++; j++; }
-      } else if (la > lb) i++; else j++;
+    /* One-typo tolerance: a word of 4+ letters matches a token one edit away
+       (missing, extra, substituted or swapped letter). Short words stay exact
+       so results do not flood. */
+    function oneEdit(a, b) {
+      var la = a.length, lb = b.length;
+      if (Math.abs(la - lb) > 1) return false;
+      var i = 0, j = 0, edits = 0;
+      while (i < la && j < lb) {
+        if (a[i] === b[j]) { i++; j++; continue; }
+        if (++edits > 1) return false;
+        if (la === lb) {
+          if (a[i + 1] === b[j] && a[i] === b[j + 1]) { i += 2; j += 2; }  /* swapped pair */
+          else { i++; j++; }
+        } else if (la > lb) i++; else j++;
+      }
+      return edits + (la - i) + (lb - j) <= 1;
     }
-    return edits + (la - i) + (lb - j) <= 1;
-  }
-  function typoIn(hay, x) {
-    if (x.length < 4) return false;
-    var toks = hay.split(/[^\p{L}\p{N}#]+/u);
-    for (var i = 0; i < toks.length; i++) if (toks[i] && oneEdit(x, toks[i])) return true;
-    return false;
-  }
-  /* Per-word score: exact title > title prefix > title substring > tag > extra;
-     a typo match scores below every exact match. */
-  function wordScore(it, x) {
-    if (x[0] === '#') {
-      var tag = x.slice(1);
-      if ((it.hayTags || '').split(' ').includes(tag)) return 45;
-      if ((it.hayTags || '').includes(tag)) return 40;
-      return typoIn(it.hayTags || '', tag) ? 8 : 0;
+    function typoIn(hay, x) {
+      if (x.length < 4) return false;
+      var toks = hay.split(/[^\p{L}\p{N}#]+/u);
+      for (var i = 0; i < toks.length; i++) if (toks[i] && oneEdit(x, toks[i])) return true;
+      return false;
     }
-    if (it.hay === x) return 100;
-    if (it.hay.startsWith(x)) return 80;
-    if (it.hay.split(/[^\p{L}\p{N}]+/u).some(function (t) { return t.startsWith(x); })) return 65;
-    if (it.hay.includes(x)) return 55;
-    if ((it.hayTags || '').includes(x)) return 40;
-    if (it.hayX.includes(x)) return 20;
-    if (typoIn(it.hay, x)) return 12;
-    if (typoIn(it.hayTags || '', x) || typoIn(it.hayX, x)) return 6;
-    return 0;
-  }
+    /* Per-word score: exact title > title prefix > title substring > tag > extra;
+       a typo match scores below every exact match. */
+    function wordScore(it, x) {
+      if (x[0] === '#') {
+        var tag = x.slice(1);
+        if ((it.hayTags || '').split(' ').includes(tag)) return 45;
+        if ((it.hayTags || '').includes(tag)) return 40;
+        return typoIn(it.hayTags || '', tag) ? 8 : 0;
+      }
+      if (it.hay === x) return 100;
+      if (it.hay.startsWith(x)) return 80;
+      if (it.hay.split(/[^\p{L}\p{N}]+/u).some(function (t) { return t.startsWith(x); })) return 65;
+      if (it.hay.includes(x)) return 55;
+      if ((it.hayTags || '').includes(x)) return 40;
+      if (it.hayX.includes(x)) return 20;
+      if (typoIn(it.hay, x)) return 12;
+      if (typoIn(it.hayTags || '', x) || typoIn(it.hayX, x)) return 6;
+      return 0;
+    }
 
+    function run(idx, q, opts) {
+      opts = opts || {};
+      var scope = opts.scope || (opts.tabId ? opts.tabId : 'all');
+      var hideCompleted = !!(opts.hideCompleted || opts.openOnly);
+      var w = words(q), out = [];
+      if (!w.length) return out;
+      var plain = w.map(function (x) { return x.replace(/^#/, ''); }).join(' ');
+      if (scope === 'all' && !opts.group) {
+        idx.defs.forEach(function (d) {
+          var title = norm(d.name);
+          var fields = (d.fields || []).flatMap(function (f) { return [f.name].concat((f.options || []).map(function (o) { return o.label; })); });
+          var all = norm([d.name].concat(fields).join(' '));
+          if (w.every(function (x) { return (x[0] === '#' ? title : all).includes(x.replace(/^#/, '')); })) {
+            out.push({ kind: 'tag', def: d, score: title === plain ? 95 : w.every(function (x) { return title.includes(x.replace(/^#/, '')); }) ? 70 : 25, done: false, ord: 0, key: 'tag:' + d.id });
+          }
+        });
+        idx.tabs.forEach(function (t) {
+          var h = norm(t.name);
+          if (w.every(function (x) { return h.includes(x); })) out.push({ kind: 'tab', tab: t, score: h === plain ? 95 : 70, done: false, ord: 0, key: 'tab:' + t.id });
+        });
+      }
+      idx.items.forEach(function (it) {
+        if (hideCompleted && it.done) return;
+        if (scope === 'tasks' && !it.isTask) return;
+        if (scope !== 'all' && scope !== 'tasks' && it.tabId !== scope) return;
+        var score = 0, ok = true;
+        for (var i = 0; i < w.length; i++) {
+          var s = wordScore(it, w[i]);
+          if (!s) { ok = false; break; }
+          score += s;
+        }
+        if (!ok) return;
+        if (it.hay === plain) score += 50;
+        else if (w.length > 1 && it.hay.startsWith(plain)) score += 30;
+        /* Mild recency: capture order values are epoch seconds; sibling orders are
+           small. Only the epoch-like ones count, capped so it never outranks a
+           better textual match. */
+        if (it.order > 1e9) score += Math.min(5, Math.max(0, (it.order - 1.7e9) / 1e8));
+        out.push({ kind: 'item', it: it, score: score, done: !!it.done, ord: it.order || 0, key: 'item:' + it.id });
+      });
+      /* Done items sink below open ones; then score; then deterministic ties. */
+      return out.sort(function (a, b) {
+        return (a.done - b.done) || (b.score - a.score) || (b.ord - a.ord) ||
+          (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+      });
+    }
+    return { words: words, run: run };
+  })(norm);
 
-  /* Scope drop list, built from the Home tabs as they exist right now:
-     All, the fixed Tasks page, then every Home tab under its current name.
-     Renaming a tab on Home renames it here on the next visit - nothing is
-     stored or hardcoded. */
+  /* Build scope from the fixed Tasks page and live Home tab names. */
   function scopeOptions(homeTabs) {
     var opts = [
       { key: 'all', label: 'All', hint: 'Everywhere' },
@@ -174,10 +205,7 @@
     return opts;
   }
 
-  /* Group ranked results by each item's first tag; untagged last.
-     Rank order is preserved inside a group, groups are ordered by their
-     best result. Tag/tab pseudo-results never reach here (run() suppresses
-     them while grouping). */
+  /* Group by first tag (untagged last), preserving rank inside each group. */
   function groupResults(res) {
     var groups = [], byKey = new Map();
     res.forEach(function (r) {
@@ -193,53 +221,6 @@
     return groups.sort(function (a, b) {
       if ((a.key === 'untagged') !== (b.key === 'untagged')) return a.key === 'untagged' ? 1 : -1;
       return 0; /* stable: first-appearance order = best-result order */
-    });
-  }
-
-  function run(idx, q, opts) {
-    opts = opts || {};
-    var scope = opts.scope || (opts.tabId ? opts.tabId : 'all');
-    var hideCompleted = !!(opts.hideCompleted || opts.openOnly);
-    var w = words(q), out = [];
-    if (!w.length) return out;
-    var plain = w.map(function (x) { return x.replace(/^#/, ''); }).join(' ');
-    if (scope === 'all' && !opts.group) {
-      idx.defs.forEach(function (d) {
-        var title = norm(d.name);
-        var fields = (d.fields || []).flatMap(function (f) { return [f.name].concat((f.options || []).map(function (o) { return o.label; })); });
-        var all = norm([d.name].concat(fields).join(' '));
-        if (w.every(function (x) { return (x[0] === '#' ? title : all).includes(x.replace(/^#/, '')); })) {
-          out.push({ kind: 'tag', def: d, score: title === plain ? 95 : w.every(function (x) { return title.includes(x.replace(/^#/, '')); }) ? 70 : 25, done: false, ord: 0, key: 'tag:' + d.id });
-        }
-      });
-      idx.tabs.forEach(function (t) {
-        var h = norm(t.name);
-        if (w.every(function (x) { return h.includes(x); })) out.push({ kind: 'tab', tab: t, score: h === plain ? 95 : 70, done: false, ord: 0, key: 'tab:' + t.id });
-      });
-    }
-    idx.items.forEach(function (it) {
-      if (hideCompleted && it.done) return;
-      if (scope === 'tasks' && !it.isTask) return;
-      if (scope !== 'all' && scope !== 'tasks' && it.tabId !== scope) return;
-      var score = 0, ok = true;
-      for (var i = 0; i < w.length; i++) {
-        var s = wordScore(it, w[i]);
-        if (!s) { ok = false; break; }
-        score += s;
-      }
-      if (!ok) return;
-      if (it.hay === plain) score += 50;
-      else if (w.length > 1 && it.hay.startsWith(plain)) score += 30;
-      /* Mild recency: capture order values are epoch seconds; sibling orders are
-         small. Only the epoch-like ones count, capped so it never outranks a
-         better textual match. */
-      if (it.order > 1e9) score += Math.min(5, Math.max(0, (it.order - 1.7e9) / 1e8));
-      out.push({ kind: 'item', it: it, score: score, done: !!it.done, ord: it.order || 0, key: 'item:' + it.id });
-    });
-    /* Done items sink below open ones; then score; then deterministic ties. */
-    return out.sort(function (a, b) {
-      return (a.done - b.done) || (b.score - a.score) || (b.ord - a.ord) ||
-        (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
     });
   }
 
@@ -284,14 +265,27 @@
     return box;
   }
 
-  function tagChip(d) {
-    var c = el('span', '# ', 'chip'); c.appendChild(el('bdi', d.name));
-    c.style.setProperty('--c', d.color);
-    c.style.setProperty('--cb', d.color + '22');
-    return c;
-  }
-
   var RKEY = 'ultima.searchRecent';
+  var SEARCH_EPOCH = 'ultima.searchHistoryEpoch';
+  function historyEpoch() {
+    try { return localStorage.getItem(SEARCH_EPOCH); } catch (e) { return null; }
+  }
+  function clearQueryHere() {
+    leave();
+    if (U.searchInput) U.searchInput.value = '';
+    if (history.state && 'searchQuery' in history.state) {
+      var next = Object.assign({}, history.state);
+      delete next.searchQuery;
+      delete next.searchEpoch;
+      history.replaceState(next, '');
+    }
+  }
+  function clearHistory() {
+    localStorage.removeItem(RKEY);
+    // Invalidate Search restoration from Back/Forward entries in every tab.
+    localStorage.setItem(SEARCH_EPOCH, String(Date.now()) + ':' + String(Math.random()));
+    clearQueryHere();
+  }
   function recents() {
     try { var r = JSON.parse(localStorage.getItem(RKEY) || '[]'); return Array.isArray(r) ? r.filter(function (x) { return typeof x === 'string' && x; }).slice(0, 8) : []; }
     catch (e) { return []; }
@@ -310,12 +304,7 @@
     catch (e) { return false; }
   }
 
-  /* The global listeners of one render (document click/Escape, the shared
-     search input, and the address watch below) are registered under an
-     AbortController, as in Tasks, and dropped together when the view is
-     left or re-rendered, instead of stacking up a pair per visit. The
-     router only calls leave() for Tasks, so search watches the address
-     itself: leaving #/search retires the render's listeners. */
+  /* Retire all Search listeners together on navigation, refresh or logout. */
   var renderAbort = null;
   function leave() {
     if (renderAbort) renderAbort.abort();
@@ -337,7 +326,11 @@
     var seq = U._renderSeq;
     var wrap = el('div', null, 'srch');
     var inp = U.searchInput || el('input');
-    inp.value = (history.state && history.state.searchQuery) || '';
+    var epoch = historyEpoch();
+    function currentHistory() { return epoch === historyEpoch(); }
+    function rememberCurrent(q) { if (currentHistory()) remember(q); }
+    var nav = history.state;
+    inp.value = nav && (nav.searchEpoch || null) === epoch ? nav.searchQuery || '' : '';
     var list = el('div', null, 'srchres');
     var note = el('p', null, 'srchnote');
     note.hidden = true;
@@ -356,16 +349,13 @@
       wrap.insertBefore(filters, menuSlot);
     }
     var idx = await build(), t = 0;
-    /* The router swaps the detached host in only after render resolves. Use its generation,
-       not DOM attachment, to tell whether a later navigation replaced this render. */
+    /* The router swaps the detached view after render; use its generation to check for staleness. */
     if (seq !== U._renderSeq) return;
     var more = el('button', 'Show more results', 'ubtn');
     more.type = 'button'; more.hidden = true;
     wrap.appendChild(more);
     var limit = PAGE, loadingFiles = idx.items.some(function (it) { return it.mediaIds.length; });
-    /* Professional filter bar: three drop lists in the Tasks-page style.
-       Scope options are read from the live Home tabs, so a renamed tab
-       renames itself here. */
+    /* Scope reads the current Home tab names. */
     var scope = 'all', group = 'none', completed = 'show', openMenu = null;
     var releaseMenuLayer = null;   /* B22: Escape stack entry while the filter list is open */
     /* Chip names stay short (All, Group, Done); the drop list keeps the full wording. */
@@ -399,8 +389,7 @@
         var b = U.fields.filterChip({ active: g.value !== g.opts[0].key, label: g.label + ': ' + cur.label,
           text: g.short || cur.label, icon: g.icon, popup: g.toggle ? null : 'listbox', expanded: openMenu === g.key });
         if (g.toggle) {
-          /* Two-option filters tap on and off in place, like the Graph relation chips:
-             no drop list. The first option is the default (plain, not lit). */
+          /* Two-option filters toggle in place; the first choice is the default. */
           b.addEventListener('click', function (e) {
             e.stopPropagation();
             openMenu = null;
@@ -450,10 +439,10 @@
     }, sig);
     drawFilters();
     function draw() {
-      if (seq !== U._renderSeq) return;
+      if (seq !== U._renderSeq || !currentHistory()) return;
       more.hidden = true;
       list.textContent = '';
-      var q = inp.value, w = words(q);
+      var q = inp.value, w = ranking.words(q);
       if (!w.length) {
         note.hidden = true;
         recents().forEach(function (r, index) {
@@ -478,7 +467,7 @@
         });
         return;
       }
-      var res = run(idx, q, { scope: scope, hideCompleted: completed === 'hide', group: group === 'tag' });
+      var res = ranking.run(idx, q, { scope: scope, hideCompleted: completed === 'hide', group: group === 'tag' });
       note.hidden = res.length > 0;
       if (!res.length) { note.textContent = loadingFiles ? 'Checking attachment names…' : 'No results.'; return; }
       var shown = res.slice(0, limit);
@@ -505,15 +494,15 @@
           dot.style.setProperty('--c', r.def.color);
           title.appendChild(mark('#' + r.def.name, w.map(function (x) { return x.replace(/^#/, ''); })));
           main.appendChild(title); main.appendChild(el('span', 'Tag', 'spath'));
-          row.addEventListener('click', function () { remember(q); U.go('t/' + r.def.id); });
+          row.addEventListener('click', function () { rememberCurrent(q); U.go('t/' + r.def.id); });
         } else if (r.kind === 'tab') {
           title.appendChild(mark(r.tab.name, w));
           main.appendChild(title); main.appendChild(el('span', 'Home tab', 'spath'));
-          row.addEventListener('click', function () { remember(q); U.go(r.tab.route || 'h/' + r.tab.id); });
+          row.addEventListener('click', function () { rememberCurrent(q); U.go(r.tab.route || 'h/' + r.tab.id); });
         } else {
           var it = r.it;
           dot.style.setProperty('--c', it.tags.length ? it.tags[0].color : '#9aa0a6');
-          title.appendChild(it.title ? mark(it.title, w) : document.createTextNode('Untitled'));
+          title.appendChild(it.title ? mark(it.title, w) : document.createTextNode(U.pageLabel.untitled));
           main.appendChild(title);
           var sub = el('span', null, 'spath');
           ['Home'].concat(it.tab ? [it.tab] : [], it.path).forEach(function (part, i) {
@@ -523,8 +512,8 @@
           main.appendChild(sub);
           var extraHit = it.extra.filter(function (x) { return w.some(function (y) { return norm(x).indexOf(y) >= 0; }) && !(it.hay.indexOf(w[0]) >= 0 && w.length === 1); })[0];
           if (extraHit) { var ex = el('span', null, 'sextra'); ex.dir = 'auto'; ex.appendChild(mark(extraHit.length > 90 ? extraHit.slice(0, 90) + '\u2026' : extraHit, w)); main.appendChild(ex); }
-          if (it.tags.length) { var tr = el('span', null, 'stags'); it.tags.forEach(function (d) { tr.appendChild(tagChip(d)); }); main.appendChild(tr); }
-          row.addEventListener('click', function () { remember(q); openItem(it); });
+          if (it.tags.length) { var tr = el('span', null, 'stags'); it.tags.forEach(function (d) { tr.appendChild(U.fields.tagChip(d)); }); main.appendChild(tr); }
+          row.addEventListener('click', function () { rememberCurrent(q); openItem(it); });
         }
         title.dir = 'auto';
         row.appendChild(dot); row.appendChild(main);
@@ -534,12 +523,12 @@
       more.hidden = limit >= res.length;
     }
     more.addEventListener('click', function () { limit += PAGE; draw(); });
-    function saveQuery() { history.replaceState(Object.assign({}, history.state, { searchQuery: inp.value }), ''); }
-    /* The input outlives the view (the path bar keeps it), so its handlers
-       retire with the render too; without AbortController they stay
-       property assignments, overwritten by the next render as before. */
+    function saveQuery() {
+      if (currentHistory()) history.replaceState(Object.assign({}, history.state, { searchQuery: inp.value, searchEpoch: epoch }), '');
+    }
+    /* Retire path-bar input listeners with the view. Older browsers replace property handlers. */
     function onInput() { limit = PAGE; saveQuery(); clearTimeout(t); t = setTimeout(draw, 100); }
-    function onKeydown(e) { if (e.key === 'Enter') remember(inp.value); if (e.key === 'Escape' && !e.repeat) { inp.value = ''; limit = PAGE; saveQuery(); clearTimeout(t); draw(); } }
+    function onKeydown(e) { if (e.key === 'Enter') rememberCurrent(inp.value); if (e.key === 'Escape' && !e.repeat) { inp.value = ''; limit = PAGE; saveQuery(); clearTimeout(t); draw(); } }
     if (mine) {
       inp.addEventListener('input', onInput, sig);
       inp.addEventListener('keydown', onKeydown, sig);
@@ -555,6 +544,7 @@
     /* no auto focus: the keyboard opens only when the path bar is tapped */
   }
 
-  U.searchCore = { norm: norm, words: words, run: run, scopeOptions: scopeOptions, groupResults: groupResults, showLine: openItem };
+  U.searchCore = { norm: norm, words: ranking.words, run: ranking.run, scopeOptions: scopeOptions, groupResults: groupResults, showLine: openItem, clearHistory: clearHistory,
+    clearQueryHere: clearQueryHere, isHistoryReset: function (key) { return key === SEARCH_EPOCH; } };
   U.register({ id: 'search', title: 'Search', parent: 'home', render: render });
 })();

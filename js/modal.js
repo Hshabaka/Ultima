@@ -180,6 +180,19 @@
     });
   }
 
+  /* A notice only acknowledges. A delete review only accepts the explicit
+     Delete click; Esc, backdrop, and the close button always cancel it. */
+  function acknowledge(title, text) {
+    return ask(title, text, [{ label: 'OK', value: true, primary: true }], true);
+  }
+  function confirmDelete(title, details, opts) {
+    opts = opts || {};
+    return ask(title, details, [
+      { label: 'Cancel', value: false, primary: !opts.primaryDelete },
+      { label: 'Delete', value: true, primary: !!opts.primaryDelete }
+    ], false, opts.cls);
+  }
+
   /* A field value or type picker, using the same card and rows as Move. */
   function fieldPicker(cls, title, choices, value, onPick, opts) {
     var trigger = el('button', null, cls + ' fieldpickbtn');
@@ -228,7 +241,7 @@
     return trigger;
   }
 
-  U.modal = { open: open, close: close, ask: ask, fieldPicker: fieldPicker, isOpen: function () { return !box.hidden; } };
+  U.modal = { open: open, close: close, ask: ask, acknowledge: acknowledge, confirmDelete: confirmDelete, fieldPicker: fieldPicker, isOpen: function () { return !box.hidden; } };
   box.addEventListener('click', function (e) { if (e.target === box) close(); });
   document.addEventListener('keydown', trapTab);
 })();

@@ -159,7 +159,7 @@
     glow(go, def0.color);
     go.addEventListener('click', function () { U.go('p/' + item.node.id); });
     row.appendChild(go);
-    var it = el('span', item.node.title || 'Untitled', 'ititle' + (item.node.title ? '' : ' dim')); it.dir = 'auto'; row.appendChild(it);
+    var it = el('span', U.pageLabel.title(item.node), 'ititle' + (item.node.title ? '' : ' dim')); it.dir = 'auto'; row.appendChild(it);
     var dsp = dateSpan(def0, item.vals, 'rdate', item.node);
     if (dsp) row.appendChild(dsp);
 
@@ -353,7 +353,7 @@
     chip.type = 'button';
     glow(chip, def0.color);
     chip.appendChild(el('span', null, 'cdotg'));
-    var title = el('span', it.node.title || 'Untitled'); title.dir = 'auto'; chip.appendChild(title);
+    var title = el('span', U.pageLabel.title(it.node)); title.dir = 'auto'; chip.appendChild(title);
     chip.addEventListener('click', function () { U.go('p/' + it.node.id); });
     return chip;
   }
@@ -380,7 +380,7 @@
       });
       seg.appendChild(b);
     });
-    var label = '';
+    var label;
     function shift(dir) {
       var d = new Date(ad.getFullYear(), ad.getMonth(), ad.getDate());
       if (range === 'month') d.setMonth(d.getMonth() + dir, 1); else d.setDate(d.getDate() + 7 * dir);
@@ -461,7 +461,7 @@
       c.setAttribute('role', 'link');
       var top = el('div', null, 'ctop');
       top.appendChild(el('span', null, 'bul'));
-      var title = el('span', it.node.title || 'Untitled', 'ctitle' + (it.node.title ? '' : ' dim')); title.dir = 'auto'; top.appendChild(title);
+      var title = el('span', U.pageLabel.title(it.node), 'ctitle' + (it.node.title ? '' : ' dim')); title.dir = 'auto'; top.appendChild(title);
       c.appendChild(top);
       if (tiles) {
         var dsp = dateSpan(def0, it.vals, 'cline', it.node);

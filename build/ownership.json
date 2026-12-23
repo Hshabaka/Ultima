@@ -1,0 +1,54 @@
+{
+  "rules": [
+    {"id":"R01","meaning":"Theme palette and prepaint selection","owners":["css/app.css","js/theme.js"],"checks":["build/theme.test.mjs"],"exception":"Deliberate per-theme and component overrides remain."},
+    {"id":"R02","meaning":"True page source and navigation fallback","owners":["js/tree.js"],"checks":["build/source-location.test.mjs"],"exception":"Legacy cloud labels and backup grouping keep their own captions."},
+    {"id":"R03","meaning":"Page title, fallback and missing-reference presentation","owners":["js/page-label.js"],"checks":["build/page-label.test.mjs"],"exception":"Editable title values and per-reader whitespace rules stay intact."},
+    {"id":"R04","meaning":"Rename UI controls with entity-specific review and writes","owners":["js/fields.js","js/outline-editor.js","js/cloud-ui.js","js/cloudfiles.js"],"checks":["build/cloud-rename.test.mjs","build/e10-cloud-rename-two-tabs.playwright.mjs"],"exception":"A cloud rename and local relink are separate steps, with retry scoped to the unfinished step."},
+    {"id":"R05","meaning":"Color and label presentation of tabs and tags","owners":["js/home-tabs-view.js","js/fields.js","js/tags.js","js/tagpage.js"],"checks":["build/tab-tag-presentation.test.mjs"],"exception":"Tab glyph colors and option-color suggestions have separate palettes. Dock/composer dots and picker glyphs are intentional variants."},
+    {"id":"R06","meaning":"Device preferences, workspace state and runtime coordination","owners":["js/app.js","js/store.js","js/sync.js"],"checks":["build/lifecycle-ownership.playwright.mjs","build/ownership.test.mjs","build/logout-preferences.playwright.mjs"],"exception":"Full logout resets only Search history and account-specific Task sources. Provider disconnect and device preferences are separate."},
+    {"id":"R07","meaning":"Sync status and last successful sync time","owners":["js/sync.js","js/sync-presentation.js"],"checks":["build/sync-status.test.mjs"],"exception":"Account, Settings, and recovery timestamps have distinct presentations."},
+    {"id":"R08","meaning":"Preview, attachment, provider, import and recovery limits","owners":["js/file-size-policy.js"],"checks":["build/file-size-policy.test.mjs","build/backup.test.mjs","build/cloudfiles.test.mjs"],"exception":"Byte budgets, data URL characters and provider chunk protocol sizes are not interchangeable."},
+    {"id":"R09","meaning":"Stored rank, saved routes and reader name order","owners":["js/tree.js","js/home-tabs-view.js","js/fields.js"],"checks":["build/ordering.test.mjs"],"exception":"Search relevance, due dates, stored revision ties and sync paths are separate."},
+    {"id":"R10","meaning":"Acknowledgement, delete confirmation and live notice","owners":["js/modal.js","js/fields.js"],"checks":["build/pwa-update.test.mjs","build/modal-focus.playwright.mjs","build/notices-smoke.playwright.mjs"],"exception":"Banner, inline notice and review modal retain distinct placement and cancellation."},
+    {"id":"R11","meaning":"Pure rule boundaries, shell order and web release compatibility","owners":["js/registry.js","js/outline-list-rules.js","build/release_manifest.py"],"checks":["build/ownership.test.mjs","build/precache.test.mjs","build/outline-list-rules.test.mjs","build/outline-numbering.playwright.mjs","build/outline-markers-parity.playwright.mjs"],"exception":"No runtime-wide module rewrite; Android and standalone release separately."},
+    {"id":"TASK-01/04","meaning":"Shared task inclusion and completion","owners":["js/task-state.js","js/fields.js"],"checks":["build/task-state.test.mjs"],"exception":"Alerts and per-tag checkboxes retain their narrower rules; malformed non-string dates are ignored."}
+  ],
+  "lifecycle": {
+    "devicePreferences": [
+      {"name":"ultima.theme","owners":["js/theme.js"],"scope":"Browser origin, including after full logout"},
+      {"name":"ultima.zoom","owners":["js/app.js"],"scope":"Browser origin, including after full logout"},
+      {"name":"ultima.sync","owners":["js/app.js"],"scope":"Browser origin; interval is a separate setting"},
+      {"name":"ultima.graph.tasks","owners":["js/graph.js"],"scope":"Browser origin, no workspace IDs"}
+    ],
+    "accountRelatedLocalUI": [
+      {"name":"ultima.searchRecent","owners":["js/search.js"],"scope":"Browser history of typed queries; cleared on full logout"},
+      {"name":"ultima.searchHistoryEpoch","owners":["js/search.js"],"scope":"Non-account marker that invalidates saved history entries in every app tab after full logout"},
+      {"name":"ultima.tasks.filter.v2","owners":["js/tasks.js"],"scope":"Mixed device UI settings and workspace tab/tag IDs; full logout resets custom Home/tag sources but preserves status, due and the built-in Tasks source"},
+      {"name":"ultima.fold","owners":["js/outline-editor.js"],"scope":"Browser-origin fold state keyed by page IDs; not workspace records"}
+    ],
+    "workspaceRecords": [
+      {"name":"IndexedDB files, queue, meta","owners":["js/store.js","js/app.js"],"scope":"Full logout reviews and clears these together, including queued audio and recovery metadata"},
+      {"name":"outline.recovery.","owners":["js/store.js"],"scope":"IndexedDB meta namespace, not the BroadcastChannel"},
+      {"name":"ult-device-cloudfiles-v1","owners":["js/cloud-ui.js"],"scope":"Downloaded file cache; provider disconnect scopes deletion, full logout clears all"},
+      {"name":"/home-tabs.json","owners":["js/home-tabs-view.js"],"scope":"Workspace definition including legacy order; stored outside the preference keys"}
+    ],
+    "legacyAliases": [
+      {"name":"ultima.tasks.filter","owners":["js/tasks.js"],"scope":"Legacy read when the current preference key is absent; reset any account-specific source on full logout"},
+      {"name":"ultima.dbx.cursor","owners":["js/app.js"],"scope":"Old browser key removed during startup; current cursor is workspace metadata"}
+    ],
+    "coordinationLocks": [
+      {"name":"ultima.cloud-delete","owners":["js/cloud-ui.js"],"scope":"Cross-tab cloud delete/rename serialization"},
+      {"name":"ultima.device-copies","owners":["js/cloud-ui.js"],"scope":"Cross-tab local download/compare/cleanup coordination"},
+      {"name":"ultima.purge","owners":["js/bin.js"],"scope":"Cross-tab Bin coordination; not the pending purge records"},
+      {"name":"ultima.audio.","owners":["js/audio.js"],"scope":"Cross-tab audio upload lock per recording"},
+      {"name":"ultima.record.capture.","owners":["js/record.js"],"scope":"Cross-tab capture lock per recording; distinct from upload"},
+      {"name":"ultima.sync","owners":["js/app.js","js/sync.js","js/bin.js"],"scope":"Cross-tab sync lock; same spelling as preference, different namespace"}
+    ],
+    "coordinationChannels": [
+      {"name":"ultima.outline.recovery","owners":["js/outline-editor.js"],"scope":"Transient cross-tab recovery notification; never a saved data key"}
+    ],
+    "appReleaseCache": [
+      {"name":"ult-release-v2-","owners":["sw.js"],"scope":"Static release cache and offline compatibility; not workspace data"}
+    ]
+  }
+}

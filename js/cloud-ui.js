@@ -288,7 +288,7 @@
       if (cacheKey(item, who) !== keys[i].url) item.deviceKey = keys[i].url;
       rows.push(item);
     }
-    return rows.sort(function (a, b) { return a.name.localeCompare(b.name) || a.rev.localeCompare(b.rev); });
+    return rows.sort(function (a, b) { return U.fields.compareDisplayName(a.name, b.name) || a.rev.localeCompare(b.rev); });
   }
   /* Types a tab can show safely. Anything that could run script (HTML, SVG, ...) downloads instead. */
   var OPENABLE = /^(?:image\/(?!svg\+xml)[\w.+-]+|video\/[\w.+-]+|audio\/[\w.+-]+|application\/pdf|text\/plain)$/i;
@@ -557,17 +557,12 @@
       body.appendChild(el('p', 'The file is renamed in ' + names[item.provider] + ' too, and every link to it follows. The extension stays unless you change it.', 'cl-current'));
       var parts = U.cloudFiles.splitName(item.name);
       var row = el('div', null, 'cl-renrow');
-      var input = el('input', null, 'cl-rename');
-      input.type = 'text'; input.value = parts.base; input.maxLength = 160; input.spellcheck = false;
-      input.setAttribute('aria-label', 'File name'); input.dir = 'auto';
-      var ext = el('input', null, 'cl-rename cl-renext');
-      ext.type = 'text'; ext.value = parts.ext; ext.maxLength = 20; ext.spellcheck = false;
-      ext.setAttribute('aria-label', 'File extension');
+      var input = U.fields.nameInput({ cls: 'cl-rename', label: 'File name', value: parts.base, maxLength: 160, spellcheck: false, dir: 'auto' });
+      var ext = U.fields.nameInput({ cls: 'cl-rename cl-renext', label: 'File extension', value: parts.ext, maxLength: 20, spellcheck: false });
       row.appendChild(input); row.appendChild(ext); body.appendChild(row);
       var msg = el('p', null, 'cl-error'); msg.hidden = true; body.appendChild(msg);
-      var bar = el('div', null, 'bar');
-      var cancel = button('Cancel', 'ubtn'); cancel.onclick = function () { U.modal.close(); };
-      var save = button('Rename', 'ubtn pri');
+      var actions = U.fields.renameActions(false), cancel = actions.cancel, save = actions.rename;
+      cancel.onclick = function () { U.modal.close(); };
       save.onclick = function () {
         if (warned) { U.modal.close(); return; }   /* warning shown: this button is Close */
         if (latest) {
@@ -636,7 +631,7 @@
           msg.hidden = false;
         });
       };
-      bar.appendChild(cancel); bar.appendChild(save); body.appendChild(bar);
+      body.appendChild(actions.bar);
       /* Closing after a partial failure still reports the renamed reference,
          so the row follows the cloud instead of showing the old name. */
       U.modal.open('Rename file', body, { cls: 'cloud-panel', onClose: function () { finish(pending); } });

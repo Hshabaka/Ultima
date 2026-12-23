@@ -7,7 +7,7 @@
   var src = q.get('src') || '', name = (q.get('name') || 'File').slice(0, 200), type = (q.get('type') || '').toLowerCase();
   /* The same list the app uses before it opens anything: nothing that could run script. */
   var SAFE = /^(?:image\/(?!svg\+xml)[\w.+-]+|video\/[\w.+-]+|audio\/[\w.+-]+|application\/pdf|text\/plain)$/;
-  var ok = false;
+  var ok;
   try {
     var u = new URL(src);
     ok = u.protocol === 'blob:' && u.origin === location.origin && SAFE.test(type);
@@ -27,7 +27,7 @@
 
   async function renderText() {
     // Bound the read before decoding. Large or unsupported text remains available as a download.
-    var maxPreviewBytes = 1024 * 1024;
+    var maxPreviewBytes = window.Ultima.fileSizePolicy.textPreviewBytes;
     try {
       var response = await fetch(src);
       if (!response.ok) throw new Error('Text preview unavailable');
