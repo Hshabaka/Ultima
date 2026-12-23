@@ -21,9 +21,8 @@
   function syncPrefOn() { return localStorage.getItem(SY) !== '0'; }
   function secs() {
     var raw = localStorage.getItem(SS);
-    /* Default 60 seconds: Dropbox changes arrive over its longpoll channel (watchDbx below), and
-       OneDrive's delta check is cheap. A saved value keeps the old floor: 10 seconds. */
-    if (raw === null) return 60;
+    /* Default to five minutes, without changing the saved interval on this device. */
+    if (raw === null) return 300;
     var n = Math.round(+raw);
     return !isFinite(n) || n < 10 ? 10 : n;
   }
@@ -409,7 +408,7 @@
       r2.appendChild(both);
       box.appendChild(r2);
 
-      stEl = el('div', U.sync.text(), 'note');
+      stEl = el('div', U.sync.text(), 'note sync-status');
       stEl.setAttribute('aria-live', 'polite');
       box.appendChild(stEl);
       var syncNote = stEl;
@@ -424,7 +423,9 @@
         } catch (e) { if (manual.isConnected) syncNote.textContent = 'Could not sync. Try again.'; }
         finally { manual.disabled = false; }
       };
-      box.appendChild(manual);
+      var manualRow = el('div', null, 'row sync-manual');
+      manualRow.appendChild(manual);
+      box.appendChild(manualRow);
 
       /* Files waiting for the user's choice. Only visible when there are any. */
       reviewRow = el('div', null, 'row');
