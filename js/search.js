@@ -55,7 +55,11 @@
       var tab = top && top.tab === 'tasks' ? tasks : U.home.effectiveTab(parts[3], top && top.tab);
       var parents = path.slice(0, -1).map(function (x) { return tree.nodes[x].title || 'Untitled'; });
       var title = n.title || ref || filename || n.url || extra[0] || 'Untitled';
-      var showLine = !U.outline.isRealPage(n, tags.length) && (!!n.parent || tab !== tasks);
+      var showLine = !U.outline.isRealPage(n, tags.length);
+      var shelf = showLine && path.slice(0, -1).reverse().find(function (pid) {
+        var data = tdata.get(pid);
+        return U.outline.isRealPage(tree.nodes[pid], data && data.tags.some(function (tid) { return byTag.has(tid); }));
+      });
       var done = n.cb === 2;
       /* Same task definition as the Tasks hub: checkbox, Tasks-tab root,
          task tag, or a date with Reminder/Repeat on. */
@@ -76,7 +80,7 @@
         hay: norm(title), hayTags: norm(tags.map(function (d) { return d.name; }).join(' ')),
         hayX: norm(extra.concat(tab.name, parents, tags.map(function (d) { return d.name; })).join(' ')),
         tab: tab.name, tabId: tab.id, done: done, isTask: isTask, order: n.order || 0, path: parents, line: showLine,
-        route: !showLine ? 'p/' + id : n.parent ? 'p/' + n.parent : 'h/' + tab.id
+        route: !showLine ? 'p/' + id : shelf ? 'p/' + shelf : tab === tasks ? 'tasks' : 'h/' + tab.id
       });
     });
     return { items: items, defs: defs, tabs: tabs, homeTabs: homeTabs };
@@ -241,7 +245,7 @@
 
   /* A slash-made line has no page of its own. Open its containing outline and show that line,
      rather than opening an empty page for a link, file, reference or field-only line. */
-  function openItem(it) {
+  function openItem(it, replace) {
     if (!it.line) { U.go(it.route); return; }
     var view = document.getElementById('view');
     var expected = '#/' + it.route, watch, timer;
@@ -259,7 +263,8 @@
     watch.observe(view, { childList: true, subtree: true });
     addEventListener('hashchange', leave);
     timer = setTimeout(done, 4000);
-    U.go(it.route);
+    if (replace) { history.replaceState(history.state, '', expected); U.refresh(); }
+    else { U.go(it.route); find(); }
   }
 
   function mark(text, w) {
@@ -550,6 +555,6 @@
     /* no auto focus: the keyboard opens only when the path bar is tapped */
   }
 
-  U.searchCore = { norm: norm, words: words, run: run, scopeOptions: scopeOptions, groupResults: groupResults };
+  U.searchCore = { norm: norm, words: words, run: run, scopeOptions: scopeOptions, groupResults: groupResults, showLine: openItem };
   U.register({ id: 'search', title: 'Search', parent: 'home', render: render });
 })();
