@@ -366,6 +366,14 @@
   function tpart(v) { return typeof v === 'string' && /T\d{2}:\d{2}$/.test(v) ? v.slice(11, 16) : ''; }
   function remKey(f) { return f.id + '~r'; }
   function repKey(f) { return f.id + '~p'; }
+  /* A line's own Date field uses the same picker but stores the options beside its value. */
+  function inlineDate(f) { return { value: f.value || '', reminder: f.reminder || '', repeat: f.repeat || '' }; }
+  function inlineDateContext(f, setDate, done) {
+    var vals = {};
+    vals[remKey(f)] = f.reminder;
+    vals[repKey(f)] = f.repeat;
+    return { vals: vals, setDate: setDate, done: done };
+  }
   /* '22:05' -> '10:05 PM'. Anything else comes back as-is. */
   function timeText(t) {
     var m = /^(\d{2}):(\d{2})$/.exec(t || '');
@@ -436,7 +444,7 @@
     TYPES: TYPES, OPS: OPS,
     svg: svg, dot: dot, tagMark: tagMark, cloudGlyph: cloudGlyph, filterPickRow: filterPickRow, filterChip: filterChip,
     def: def, empty: empty, match: match, text: text,
-    dpart: dpart, tpart: tpart, remKey: remKey, repKey: repKey, dateTimeText: dateTimeText, timeText: timeText, isDone: isDone, nextDay: nextDay, dateState: dateState, outlineDateState: outlineDateState, dateField: dateField, pickDate: pickDate,
+    dpart: dpart, tpart: tpart, remKey: remKey, repKey: repKey, inlineDate: inlineDate, inlineDateContext: inlineDateContext, dateTimeText: dateTimeText, timeText: timeText, isDone: isDone, nextDay: nextDay, dateState: dateState, outlineDateState: outlineDateState, dateField: dateField, pickDate: pickDate,
     dateText: dateText, dayName: dayName, normText: normText, link: link, today: today, addDays: addDays, MONTHS: MONTHS, ltr: ltr
   };
 })();
