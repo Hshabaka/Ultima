@@ -78,7 +78,7 @@
           try {
             var rows = showSaved ? await saved(provider) : (await U.cloudFiles.list(provider)).map(function (item) { return { item: item }; });
             if (done || id !== serialId) return;
-            rows.sort(function (a, b) { return a.item.name.localeCompare(b.item.name); });
+            rows.sort(function (a, b) { return U.fields.compareDisplayName(a.item.name, b.item.name); });
             list.replaceChildren();
             if (!rows.length) list.appendChild(el('p', showSaved ? 'No saved links.' : 'No files in the Ultima Cloud files folder.', 'cl-current'));
             rows.forEach(function (r) {

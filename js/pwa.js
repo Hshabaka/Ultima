@@ -66,8 +66,7 @@
   function notice() {
     if (shown) return;
     shown = true;
-    var bar = el('div', null, 'upd');
-    bar.setAttribute('role', 'status');
+    var bar = U.fields.liveNote('div', null, 'upd', 'status');
     var copy = el('div', null, 'upd-copy');
     var title = el('strong', 'Update ready');
     copy.append(title, el('small', 'Refresh when you finish editing.'));

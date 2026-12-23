@@ -61,15 +61,15 @@
       out.push({ t: tname, go: 'h/' + htab });
     } else if (page) {
       var tree = await U.tree.load(), ids = tree.path(page);
-      if (!ids.length) { out.push({ t: 'Missing page', go: null }); return out; }
+      if (!ids.length) { out.push({ t: U.pageLabel.reference(null), go: null }); return out; }
       if (U.home && U.home.load) {
         try {
           var homeTabs = await U.home.load();
-          var homeTab = U.home.effectiveTab(homeTabs, tree.nodes[ids[0]]?.tab);
-          if (homeTab) out.push({ t: homeTab.name, go: 'h/' + homeTab.id });
+          var source = U.tree.locationIndex(homeTabs).forNode(tree, page).source;
+          if (source) out.push({ t: source.name, go: source.route });
         } catch (e) { /* The loaded page chain is still available locally. */ }
       }
-      ids.forEach(function (id) { var n = tree.nodes[id]; out.push({ t: (n && n.title) || 'Untitled', go: 'p/' + id }); });
+      ids.forEach(function (id) { var n = tree.nodes[id]; out.push({ t: U.pageLabel.title(n), go: 'p/' + id }); });
     } else if (tag) {
       var def = null;
       try { def = await U.tags.get(tag); } catch (e) { /* unknown tag */ }

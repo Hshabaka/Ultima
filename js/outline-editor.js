@@ -60,10 +60,7 @@
   }
 
   function setColor(node, color) {
-    var c = /^#[0-9a-f]{6}$/i.test(color || '') ? color : '#9aa0a6';
-    node.style.setProperty('--c', c);
-    node.style.setProperty('--cs', c + '2e');
-    node.style.setProperty('--cb', c + '22');
+    U.fields.tagAppearance(node, color, true);
   }
 
   /* ---------- menus (slash, hash) and the page picker ---------- */
@@ -139,7 +136,7 @@
         tree.children(parent).forEach(function (n) {
           if (opts.block && opts.block.indexOf(n.id) >= 0) return;   /* a blocked page hides with everything under it */
           if (opts.pagesOnly && (!isRealPage(n, tagged.has(n.id)) || n._new)) return;               /* slash-made lines are not pages */
-          var t = n.title || 'Untitled';
+          var t = U.pageLabel.title(n);
           var group = parent === null && tabbed ? tabKey(n) : tabId;
           if (n.id !== excludeId) all.push({ id: n.id, title: t, trail: trail, label: trail + ' ' + t, tab: group });
           walk(n.id, trail ? trail + ' \u203a ' + t : t, group);
@@ -194,7 +191,7 @@
         kidsOf(parent, tabId).forEach(function (n) {
           var kids = kidsOf(n.id);
           if (n.id === excludeId && !kids.length) return;
-          var row = treeRow(n.id, n.title || 'Untitled', depth, false, kids.length > 0);
+          var row = treeRow(n.id, U.pageLabel.title(n), depth, false, kids.length > 0);
           if (!treeRows.has(parent)) treeRows.set(parent, []);
           treeRows.get(parent).push(row);
           row.pageId = n.id;
@@ -252,7 +249,7 @@
           b.id = 'pick-tab-' + i;
           b.setAttribute('role', 'tab');
           b.setAttribute('aria-controls', list.id);
-          b.appendChild(U.home.ticon(t));
+          b.appendChild(U.home.tabMarker(t, 'pagePicker'));
           b.appendChild(el('span', t.name));
           b.addEventListener('click', function () { selectTab(i); });
           tabsBar.appendChild(b);
@@ -262,7 +259,7 @@
           var tab = opts.tabs[i];
           activeTab = tab.id;
           if (moveRoot) {
-            moveRoot.replaceChildren(U.home.ticon(tab), moveLabel);
+            moveRoot.replaceChildren(U.home.tabMarker(tab, 'pagePicker'), moveLabel);
             moveLabel.textContent = 'Move to ' + tab.name;
           }
           buttons.forEach(function (b, k) {
@@ -296,7 +293,7 @@
   /* Attachments are kept as data URLs of at most this many characters. The
      size is checked before FileReader starts (B26): reading a huge file
      whole just to refuse it afterwards spikes memory for nothing. */
-  var MEDIA_LIMIT = 2800000;
+  var MEDIA_LIMIT = U.fileSizePolicy.attachmentDataUrlChars;
   var SHRINK_MAX = 1280;   /* longest side kept when an image is shrunk */
   /* The legacy fallback below is the one path that must hold the whole
      file in memory as a data URL (the page CSP allows img-src data:
@@ -384,7 +381,7 @@
     }
     /* WebP: dimensions sit in the first chunk (VP8X / VP8L / VP8 ). */
     if (head.length >= 30 && ascii(0, 4) === 'RIFF' && ascii(8, 4) === 'WEBP') {
-      var kind = ascii(12, 4), ww = 0, wh = 0;
+      var kind = ascii(12, 4), ww, wh;
       if (kind === 'VP8X') {
         ww = 1 + (head[24] | (head[25] << 8) | (head[26] << 16));
         wh = 1 + (head[27] | (head[28] << 8) | (head[29] << 16));
@@ -449,7 +446,7 @@
     if (dataUrlLength(file) <= MEDIA_LIMIT) {
       return { name: file.name, mime: file.type, data: await readAsDataUrl(file) };
     }
-    var info = null;
+    var info;
     try { info = await imageHeader(file); } catch (e) { info = null; }
     if (!info) throw mediaTooBig();
     if (info.w > MAX_DECODE_DIM || info.h > MAX_DECODE_DIM || info.w * info.h > MAX_DECODE_PIXELS) throw mediaTooBig();
@@ -489,7 +486,7 @@
        The original bytes are read only when they are the smaller result and
        are already known to fit, which bounds that read by the same limit. */
     if (typeof createImageBitmap === 'function') {
-      var bm = null;
+      var bm;
       try {
         try { bm = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
         catch (e) {
@@ -1351,7 +1348,6 @@
   };
 
   /* ---------- tree reads on the in-memory nodes ---------- */
-  function byOrder(a, b) { return a.order - b.order || (a.id < b.id ? -1 : 1); }
   P.kids = function (parent) {
     var p = parent || null, idx = this._kidx;
     var out;
@@ -1363,14 +1359,14 @@
         var n = nodes[id];
         if (n.parent === p && !n.deleted && !n._recovered) out.push(n);
       }
-      out.sort(byOrder);
+      out.sort(U.tree.byOrder);
     }
     /* a Home tab page shows only the root lines that belong to its tab ('' belongs to Not defined) */
     if (p === null && this.opts && this.opts.tab != null) {
-      var tid = this.opts.tab, tabs = this.opts.homeTabs;
+      var tid = this.opts.tab, tabs = this.opts.homeTabs, locations = tabs && U.tree.locationIndex(tabs);
       out = out.filter(function (n) {
         if (n.tab === 'tasks') return tid === 'tasks';   /* captures live in the Tasks hub, not in a stored tab */
-        var tab = tabs && U.home.effectiveTab(tabs, n.tab);
+        var tab = locations && locations.homePlacement(n.tab);
         return (tab ? tab.id === 'nd' ? '' : tab.id : n.tab || '') === tid;
       });
     }
@@ -1383,7 +1379,7 @@
       if (n.deleted || n._recovered) continue;
       (idx[n.parent || null] || (idx[n.parent || null] = [])).push(n);
     }
-    for (var k in idx) idx[k].sort(byOrder);
+    for (var k in idx) idx[k].sort(U.tree.byOrder);
     return idx;
   };
   P.inSubtree = function (id, ancestor) {
@@ -1437,12 +1433,11 @@
 
   /* ---------- drawing ---------- */
 
-  /* Number each visible sibling group in its actual render order, restarting
-     after any non-numbered line. A full draw visits every sibling only once. */
+  /* Count the actual sibling run before applying any compact-view filter. */
   P.appendItems = function (host, siblings, visible) {
     var me = this, ordinal = 0;
     siblings.forEach(function (n) {
-      ordinal = n.t === 'ol' ? ordinal + 1 : 0;
+      ordinal = U.outlineListRules.next(ordinal, n.t);
       if (!visible || visible(n)) host.appendChild(me.item(n, ordinal));
     });
   };
@@ -1465,7 +1460,6 @@
     host.appendChild(wrap);
     this.connect();
     if (this.ro) this.ro.disconnect();
-    /* the observer reports once when it starts: connect again only when the size really differs from the last connect */
     if (window.ResizeObserver) { this.ro = new ResizeObserver(function () { if (wrap.offsetWidth + 'x' + wrap.offsetHeight !== me._cs) me.connect(); }); this.ro.observe(wrap); }
     if (spec) this.focusLine(spec.id, spec.pos);
     if (this.sel) { var r = this.rowOf(this.sel); if (r) r.classList.add('sel'); }
@@ -1485,14 +1479,7 @@
     this.closeMenu();
     this._kidx = this.indexKids();
     try {
-      var ordinal = 0;
-      if (n.t === 'ol') {
-        var siblings = this.kids(n.parent);
-        for (var i = 0; i < siblings.length && siblings[i].id !== n.id; i++) {
-          ordinal = siblings[i].t === 'ol' ? ordinal + 1 : 0;
-        }
-        ordinal++;
-      }
+      var ordinal = n.t === 'ol' ? U.outlineListRules.forRow(this.kids(n.parent), n) : 0;
       old.replaceWith(this.item(n, ordinal));
     } finally { this._kidx = null; }
     var wrap = this.wrap;
@@ -1539,24 +1526,30 @@
       path.setAttribute('stroke', 'url(#' + key + ')');
       svg.appendChild(path);
     }
-    var roots = group.rootSpine ? Array.from(group.roots, point).filter(Boolean) : [];
-    if (roots.length > 1) {
-      var a = roots[0], z = roots[roots.length - 1];
+    function ends(rows) {
+      var a = 0, z = rows.length - 1, first, last;
+      while (a <= z && !(first = point(rows[a]))) a++;
+      while (z > a && !(last = point(rows[z]))) z--;
+      return first ? [first, last || first] : [];
+    }
+    var roots = group.rootSpine ? ends(group.roots) : [];
+    if (roots[0] !== roots[1]) {
+      var a = roots[0], z = roots[1];
       draw('thread-spine', 'M' + a.x + ' ' + a.y + 'V' + z.y, a, z, 'var(--outline-spine)', .41, .21, .34);
     }
     group.rows.forEach(function (item) {
+      var kids = ends(group.children(item));
+      if (!kids.length) return;
       var a = point(item);
       if (!a) return;
-      var kids = Array.from(group.children(item), point).filter(Boolean);
-      if (!kids.length) return;
-      var b = kids[0], z = kids[kids.length - 1];
+      var b = kids[0], z = kids[1];
       var color = group.dot(item).style.getPropertyValue('--c').trim() || 'var(--muted)';
       var start = { x: a.x, y: a.y + 3.4 }, dir = Math.sign(b.x - a.x);
       var r = Math.max(0, Math.min(13, Math.abs(b.x - a.x) * .59, (b.y - start.y) * .63));
       var d = 'M' + a.x + ' ' + start.y + 'V' + (b.y - r) + 'C' + a.x + ' ' + (b.y - r * .39) + ' ' +
         (a.x + dir * r * .46) + ' ' + b.y + ' ' + (a.x + dir * r) + ' ' + b.y + 'H' + b.x;
       draw('thread-elbow', d, start, b, color, .23, .11, .23);
-      if (kids.length > 1) draw('thread-siblings', 'M' + b.x + ' ' + b.y + 'V' + z.y, b, z, color, .18, .14, .038);
+      if (b !== z) draw('thread-siblings', 'M' + b.x + ' ' + b.y + 'V' + z.y, b, z, color, .18, .14, .038);
     });
     return i > 0;
   }
@@ -1664,14 +1657,14 @@
        Input lines (bare field lines, voice, image/file, reference, link) never get the toggle. */
     var inputRow = plain && (bare || n.t === 'ref' || n.t === 'link' || n.t === 'img' || n.t === 'cloud' || !!n.a);
     if (inputRow) line.classList.add('wide');   /* boxes on these lines run to the row's right edge, under the toggle and the select dot */
-    var ar = el('button', null, 'arrowbtn' + (hasBody && !inputRow ? '' : ' none'));
+    var canFold = hasBody && !inputRow, ar = el('button', null, 'arrowbtn' + (canFold ? '' : ' none'));
     ar.type = 'button';
     /* three states (down, right, up) only when the line has a sub page; otherwise just down and right */
     var cyc = kids.length ? 3 : 2, fs = fold(n.id);
     if (fs >= cyc) fs = cyc - 1;
     ar.setAttribute('aria-label', fs === 0 ? 'Fields and sub pages shown' : fs === 1 ? 'Only sub pages shown' : 'Everything hidden');
     ar.dataset.fold = String(fs);
-    ar.appendChild(icon(fs === 0 ? 'chevd' : fs === 1 ? 'chevr' : 'chevu'));
+    if (canFold) ar.appendChild(icon(fs === 0 ? 'chevd' : fs === 1 ? 'chevr' : 'chevu'));
     ar.addEventListener('click', function () {
       setFold(n.id, (Math.min(fold(n.id), cyc - 1) + 1) % cyc);
       me.redrawRow(n.id);
@@ -1709,9 +1702,9 @@
       line.appendChild(cb);
     }
 
-    var main = el('div', null, 'lmain');
+    var main = el('div', null, tags.length ? 'lmain tagged' : 'lmain');
     if (n.t === 'cloud') {
-      var place = ['Home'].concat(this.tree.path(n.parent || '').map(function (id) { return me.nodes[id] && me.nodes[id].title || 'Untitled'; })).join(' › ');
+      var place = ['Home'].concat(this.tree.path(n.parent || '').map(function (id) { return U.pageLabel.title(me.nodes[id]); })).join(' › ');
       if (!n.parent && n.tab && me.opts && me.opts.tabName) place += ' › ' + me.opts.tabName;
       main.appendChild(U.cloudUI.line(n.cloud, place, async function (fresh) {
         /* Relink kept any independent title edit. Read that state instead of
@@ -1725,13 +1718,15 @@
     } else if (n.t === 'ref' || n.t === 'link' || n.t === 'img') main.appendChild(this.special(n));
     else if (bare) { /* no title row: the fields below ARE the line */ }
     else {
-      var grow = el('div', null, 'agrow');
+      var style = n.t === 'h' ? ' head' : n.t === 'c' ? ' call' : '';
+      if (style === ' head') line.classList.add('head-line');
+      var grow = el('div', null, 'agrow' + style);
       grow.setAttribute('data-v', n.title + ' ');
-      var ta = el('textarea', null, 'ltxt' + (n.t === 'h' ? ' head' : '') + (n.t === 'c' ? ' call' : '') + (n.cb === 2 ? ' done' : ''));
+      var ta = el('textarea', null, 'ltxt' + style + (n.cb === 2 ? ' done' : ''));
       ta.rows = 1;
       ta.value = n.title;
       ta.dataset.id = n.id;
-      ta.placeholder = n.a ? 'Untitled' : HINT;
+      ta.placeholder = n.a ? U.pageLabel.untitled : HINT;
       ta.setAttribute('aria-label', 'Line');
       ta.dir = 'auto';
       ta.spellcheck = false;
@@ -1806,7 +1801,7 @@
             var txt = r.type === 'date' ? U.fields.dateTimeText(String(r.value)) : String(opt ? opt.label : r.value);
             if (r.type === 'node') {
               var target = me.nodes[r.value];
-              txt = target && !target.deleted ? target.title || 'Untitled' : 'Missing page';
+              txt = U.pageLabel.reference(target);
             }
             /* a cloud tag shows the linked file name, never the stored reference object */
             if ((r.type === 'od' || r.type === 'dbx') && r.value && typeof r.value === 'object') txt = String(r.value.name || '');
@@ -1860,8 +1855,7 @@
   };
 
   P.chip = function (n, def) {
-    var me = this, c = el('span', null, 'chip');
-    setColor(c, def.color);
+    var me = this, c = U.fields.tagChip(def, { interactive: true, strong: true });
     c.appendChild(el('span', 'Remove tag from item', 'tip'));
     var x = el('button', '\u00d7', 'cx');
     x.type = 'button';
@@ -1892,7 +1886,7 @@
       me.redrawRow(n.id);
     });
     c.appendChild(x);
-    var nm = el('button', null, 'cname'); nm.append(document.createTextNode('# '), el('bdi', def.name));
+    var nm = U.fields.tagLabel(el('button', null, 'cname'), def.name);
     nm.type = 'button';
     nm.addEventListener('click', function (e) { e.stopPropagation(); U.go('t/' + def.id); });
     c.appendChild(nm);
@@ -1913,7 +1907,7 @@
     if (r.type === 'url') v.appendChild(U.fields.link(r.value));
     else if (r.type === 'node') {
       var t = this.nodes[r.value];
-      v.textContent = t && !t.deleted ? t.title || 'Untitled' : 'Missing page';
+      v.textContent = U.pageLabel.reference(t);
     } else {
       v.textContent = U.fields.text(r.def || { type: r.type }, r.value);
       if (r.type === 'text') v.classList.add('wrap');   /* long text shows in full, wrapping over as many lines as it needs */
@@ -2049,16 +2043,12 @@
     return settings.size === 'small' ? 20 : settings.size === 'medium' ? 40 : 100;
   }
   async function renameAttachment(name) {
-    var input = el('input', null, 'inp');
-    input.type = 'text'; input.dir = 'auto'; input.maxLength = 200; input.value = name;
-    input.setAttribute('aria-label', 'File name');
+    var input = U.fields.nameInput({ cls: 'inp', label: 'File name', value: name, dir: 'auto', maxLength: 200 });
     return new Promise(function (resolve) {
-      var form = el('form'), bar = el('div', null, 'bar');
-      var cancel = el('button', 'Cancel', 'ubtn'), submit = el('button', 'Rename', 'ubtn pri');
-      cancel.type = 'button'; submit.type = 'submit';
-      cancel.onclick = function () { U.modal.close(); };
+      var form = el('form'), actions = U.fields.renameActions(true);
+      actions.cancel.onclick = function () { U.modal.close(); };
       form.onsubmit = function (e) { e.preventDefault(); resolve(input.value.trim()); U.modal.close(); };
-      bar.append(cancel, submit); form.append(input, bar);
+      form.append(input, actions.bar);
       U.modal.open('Rename file', form, { onClose: function () { resolve(null); } });
     });
   }
@@ -2151,7 +2141,7 @@
       var a = el('button', null, 'refline');
       a.type = 'button';
       a.appendChild(icon('node', 'ic'));
-      var refLabel = el('span', t && !t.deleted ? t.title || 'Untitled' : 'Missing page');
+      var refLabel = el('span', U.pageLabel.reference(t));
       refLabel.dir = 'auto'; a.appendChild(refLabel);
       a.addEventListener('click', function () { if (t && !t.deleted) U.go('p/' + t.id); });
       w.appendChild(a);
@@ -2756,13 +2746,7 @@
     function credentialSnapshot() { return JSON.stringify([localStorage.getItem('ultima.dbx.token'), localStorage.getItem('ultima.od.token')]); }
     function say(message) {
       if (!showing()) return;
-      var old = me.host.querySelector('.split-status');
-      if (old) old.remove();
-      if (message) {
-        var status = U.el('p', message, 'split-status');
-        status.setAttribute('role', 'alert');
-        me.host.insertBefore(status, me.host.firstChild);
-      }
+      U.fields.replaceInlineAlert(me.host, '.split-status', message, 'split-status');
     }
     function unresolvedTitle() { return n._directTitle && (n._directTitle.tail || failures.has(n._directTitle)); }
     if (unresolvedTitle()) { say('The line was not split. Finish saving or reviewing the title first.'); return; }
@@ -2874,8 +2858,7 @@
   P.nextLine = function (id) { var l = this.lineIds(), i = l.indexOf(id); return i >= 0 && i + 1 < l.length ? l[i + 1] : null; };
 
   P.keyboardDeleteNotice = function (message) {
-    var old = this.host.querySelector('.keyboard-delete-status'); if (old) old.remove();
-    var note = el('p', message, 'split-status keyboard-delete-status'); note.setAttribute('role', 'alert'); this.host.prepend(note);
+    U.fields.replaceInlineAlert(this.host, '.keyboard-delete-status', message, 'split-status keyboard-delete-status');
   };
 
   P.removeKeyboardLine = function (n, expected, focusId, input) {
@@ -2924,9 +2907,7 @@
   P.savePosition = function (n, previous, moveParent, anchors) {
     var me = this, parent = n.parent, order = n.order, binding = { owner: me.recoveryOwner, session: me.recoverySession };
     function notice(text) {
-      var old = me.host.querySelector('.position-status'); if (old) old.remove();
-      var note = el('p', text, 'split-status position-status');
-      note.setAttribute('role', 'alert'); me.host.prepend(note);
+      U.fields.replaceInlineAlert(me.host, '.position-status', text, 'split-status position-status');
     }
     if (!Number.isFinite(order)) {
       n.parent = previous.parent; n.order = previous.order;
@@ -3018,9 +2999,7 @@
         if (!current || current.deleted) { n.deleted = true; me.draw(); }
         else { n.cb = current.cb; n.plain = current.plain; me.redrawRow(n.id); }
       }
-      var old = me.host.querySelector('.checkbox-status'); if (old) old.remove();
-      var note = el('p', 'The checkbox changed in another tab. Your change was not applied.', 'split-status checkbox-status');
-      note.setAttribute('role', 'alert'); me.host.prepend(note);
+      U.fields.replaceInlineAlert(me.host, '.checkbox-status', 'The checkbox changed in another tab. Your change was not applied.', 'split-status checkbox-status');
     }, n.id);
   };
 
@@ -3751,7 +3730,7 @@
       function option(name, on, chosen) {
         var row = el('button', null, 'abp-row' + (on ? ' on' : ''));
         row.type = 'button'; row.setAttribute('aria-pressed', String(on));
-        row.append(el('span', null, 'abp-dot'), el('bdi', name, 'abp-lab'));
+        row.append(U.home.tabMarker(null, 'composer'), el('bdi', name, 'abp-lab'));
         row.onclick = function () {
           if (!itemRecoveryCurrent(binding)) { addbar.reset(); return; }
           addbar.closePicker(true); addbar.say(''); chosen();
@@ -3760,7 +3739,7 @@
         pick.appendChild(row);
       }
       var itemRoute = route.startsWith('p/'), tabId = route.startsWith('h/') && route.slice(2);
-      if (itemRoute) option(here.nodes[here.root].title || 'Untitled', !addbar.pageTarget && !addbar.target, function () {
+      if (itemRoute) option(U.pageLabel.title(here.nodes[here.root]), !addbar.pageTarget && !addbar.target, function () {
         addbar.target = addbar.pageTarget = null;
       });
       tabs.forEach(function (t) {
@@ -3795,7 +3774,7 @@
         var chosen = await pickPage(tree, null, { home: true, tabs: loaded[1], initialTab: activeTab, pagesOnly: true, groupsOnly: true, stillHere: valid });
         if (!chosen || !valid() || !loaded[0].visible(chosen)) return;
         addbar.target = null;
-        addbar.pageTarget = chosen === here.root ? null : { id: chosen, name: loaded[0].get(chosen).title || 'Untitled' };
+        addbar.pageTarget = chosen === here.root ? null : { id: chosen, name: U.pageLabel.title(loaded[0].get(chosen)) };
         addbar.syncEntry(); addbar.say('');
       } catch (e) { if (valid()) addbar.say('Could not open the page picker. Try again.'); }
     },
@@ -3815,7 +3794,7 @@
       } catch (e) { if (seq === U._renderSeq) addbar.say('Could not check the destination. Your text is still here.'); return null; }
       if (target !== addbar.pageTarget || seq !== U._renderSeq) return null;
       var node = chosen.tree.get(target.id);
-      if (!node || !chosen.tree.visible(node.id) || !isRealPage(node, chosen.tagsOf(node.id).length) || (node.title || 'Untitled') !== target.name) {
+      if (!node || !chosen.tree.visible(node.id) || !isRealPage(node, chosen.tagsOf(node.id).length) || U.pageLabel.title(node) !== target.name) {
         addbar.pageTarget = null; addbar.syncEntry();
         addbar.say('The chosen page changed or was removed. Your text is still here. Choose a page again.'); return null;
       }

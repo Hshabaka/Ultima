@@ -556,7 +556,7 @@
 
   /* bytes -> { manifest, files: [{path, content}], queue: [{nid, data}], warnings: [] }
      Throws a plain-language Error for a foreign, corrupt, or newer export. */
-  var IMPORT_BYTES = 512 * 1024 * 1024;
+  var IMPORT_BYTES = U.fileSizePolicy.importPayloadBytes;
   function parseImport(bytes) {
     var archive = U.zip.inspect(bytes), entries = archive.entries, byName = {};
     entries.forEach(function (e) { byName[e.name] = e; });
@@ -724,7 +724,7 @@
       var recovery = build('raw', plan.reviewed, new Date());
       var raw = recovery.manifest.raw;
       var bytes = raw.files.concat(raw.queue).reduce(function (n, f) { return n + f.size; }, 0);
-      if (raw.counts.queueUnreadable || raw.files.length > 100000 || bytes > 512 * 1024 * 1024 ||
+      if (raw.counts.queueUnreadable || raw.files.length > 100000 || bytes > U.fileSizePolicy.recoveryRawPayloadBytes ||
           raw.files.some(function (f) { return !restorablePath(f.path); }) ||
           raw.queue.some(function (q) { return !/^[\w-]+$/.test(q.nid); })) {
         throw new Error('A restorable recovery point could not be prepared.');

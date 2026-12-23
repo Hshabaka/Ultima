@@ -8,12 +8,6 @@
   var U = window.Ultima, el = U.el;
 
   function icon(n, cls) { return U.fields.svg(n, cls); }
-  function setColor(node, color) {
-    var c = /^#[0-9a-f]{6}$/i.test(color || '') ? color : '#9aa0a6';
-    node.style.setProperty('--c', c);
-    node.style.setProperty('--cb', c + '22');
-  }
-
   function fileEditor(f, value, onSet, redraw, attachFile) {
     var w = el('span', null, 'pfile');
     var action = el('button', value ? 'Replace' : 'Choose file', 'pfilebtn');
@@ -242,7 +236,7 @@
       if (v) {
         U.tree.load().then(function (t) {
           var n = t.get(v);
-          var title = n && !n.deleted ? n.title || 'Untitled' : 'Missing page';
+          var title = U.pageLabel.reference(n);
           ctl.querySelector('.nlt').textContent = title;
           ctl.title = title;
           ctl.disabled = !n || n.deleted;
@@ -329,11 +323,9 @@
         var d = U.tags.parseData(record);
         if (d.tags.some(function (id) { return liveTags.has(id); })) tagged.add(d.id);
       });
-      var path = tree.path(node.id), top = tree.get(path[0]);
-      var container = path.slice(0, -1).reverse().find(function (id) { return U.outline.isRealPage(tree.get(id), tagged.has(id)); });
-      var tab = U.home.effectiveTab(parts[0], top && top.tab);
-      U.searchCore.showLine({ id: node.id, line: true, route: container ? 'p/' + container :
-        top && top.tab === 'tasks' ? 'tasks' : 'h/' + tab.id }, true);
+      var loc = U.tree.locationIndex(parts[0]).forNode(tree, node.id);
+      var container = loc.path.slice(0, -1).reverse().find(function (id) { return U.outline.isRealPage(tree.get(id), tagged.has(id)); });
+      U.searchCore.showLine({ id: node.id, line: true, route: container ? 'p/' + container : loc.openRoute }, true);
       return;
     }
     var redraw = function () { U.refresh(); }, recoveryContext = U.outline.recoveryContext();
@@ -383,13 +375,9 @@
     /* The path owns the single editable title. Item actions are mounted with this route. */
     var header = el('div', null, 'item-tools');
     var actions = el('div', null, 'item-actions');
-    var title = el('input', null, 'ptitle pseg pcur');
-    title.type = 'text';
-    title.value = node.title;
-    title.placeholder = 'Untitled';
-    title.setAttribute('aria-label', 'Page title');
+    var title = U.fields.nameInput({ cls: 'ptitle pseg pcur', label: 'Page title', value: node.title, dir: 'auto' });
+    title.placeholder = U.pageLabel.untitled;
     title.setAttribute('aria-current', 'page');
-    title.dir = 'auto';
     var taskTags = defs.filter(function (d) { return d.task; }).map(function (d) { return d.id; });
     if (taskTags.length) {
       /* Only task pages have a completion control. */
@@ -467,7 +455,7 @@
       var sameSession = U.data.replaceSession();
       function stillHere() { return del.isConnected && sameSession(); }
       async function notice(message) {
-        if (stillHere()) await U.modal.ask('Delete page', message, [{ label: 'OK', value: 'ok', primary: true }], 'ok');
+        if (stillHere()) await U.modal.acknowledge('Delete page', message);
       }
       try {
         if (!await U.outline.flushAndCheck()) { await notice('Save pending edits and open Delete again. Nothing moved to the Bin.'); return; }
@@ -475,11 +463,10 @@
         if (!stillHere()) return;
         if (!review) { await notice('This page is no longer available. Nothing moved to the Bin.'); return; }
         var details = document.createDocumentFragment(), kids = review.entries.length - 1;
-        details.append(document.createTextNode('Delete '), el('bdi', review.root.title || 'Untitled'),
+        details.append(document.createTextNode('Delete '), el('bdi', U.pageLabel.title(review.root)),
           document.createTextNode(kids ? ' and ' + kids + ' under it?' : '?'));
-        var answer = await U.modal.ask('Delete page', details,
-          [{ label: 'Cancel', value: 'cancel', primary: true }, { label: 'Delete', value: 'del' }], 'cancel');
-        if (answer !== 'del' || !stillHere()) return;
+        var answer = await U.modal.confirmDelete('Delete page', details);
+        if (!answer || !stillHere()) return;
         await U.data.softDeleteSelected([review.entries], stillHere);
         if (!stillHere()) return;
         U.go(review.root.parent ? 'p/' + review.root.parent : 'home');
@@ -497,8 +484,7 @@
     var tagTools = el('div', null, 'item-tags');
     var chips = el('div', null, 'pchiprow');
     defs.forEach(function (d) {
-      var c = el('span', null, 'chip');
-      setColor(c, d.color);
+      var c = U.fields.tagChip(d, { interactive: true });
       var x = el('button', '\u00d7', 'cx');
       x.type = 'button';
       x.setAttribute('aria-label', 'Remove tag from item');
@@ -516,8 +502,7 @@
         if (x.isConnected) redraw();
       });
       c.appendChild(el('span', 'Remove tag from item', 'tip')); c.appendChild(x);
-      var nm = el('button', null, 'cname');
-      nm.append(document.createTextNode('# '), el('bdi', d.name));
+      var nm = U.fields.tagLabel(el('button', null, 'cname'), d.name);
       nm.type = 'button';
       nm.addEventListener('click', function (e) { e.stopPropagation(); U.go('t/' + d.id); });
       c.appendChild(nm);
@@ -742,7 +727,7 @@
     if (node.t === 'cloud' && node.cloud) wrap.appendChild(U.cloudUI.line(node.cloud, node.title, redraw));
     if (node.t === 'link') wrap.appendChild(U.fields.link(node.url));
     if (node.t === 'ref' && tree.visible(node.ref)) {
-      var target = el('button', tree.get(node.ref).title || 'Untitled', 'refline');
+      var target = el('button', U.pageLabel.title(tree.get(node.ref)), 'refline');
       target.type = 'button'; target.dir = 'auto';
       target.addEventListener('click', function () { U.go('p/' + node.ref); });
       wrap.appendChild(target);

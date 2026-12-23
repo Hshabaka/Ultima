@@ -138,6 +138,29 @@
     return out.reverse();
   };
 
+  /* Source provenance is separate from the Home reader's legacy placement fallback.
+     Only a known tab or the built-in Tasks view can own a real source route. */
+  var TASKS_SOURCE = Object.freeze({ kind: 'tasks', id: 'tasks', name: 'Tasks', route: 'tasks' });
+  function locationIndex(tabs) {
+    var byId = new Map();
+    tabs.forEach(function (t) { if (!byId.has(t.id)) byId.set(t.id, t); });
+    function forTab(raw) {
+      if (raw === 'tasks') return TASKS_SOURCE;
+      var key = raw || 'nd', tab = byId.get(key);
+      if (tab) return { kind: 'home-tab', id: tab.id, name: tab.name, route: 'h/' + tab.id };
+      return key === 'nd' ? { kind: 'default', id: '', name: 'Not defined', route: null } :
+        { kind: 'missing-tab', id: '', name: 'Unknown tab', route: null };
+    }
+    function forNode(tree, id) {
+      var path = tree.path(id), root = tree.nodes[path[0]], source = null;
+      if (root && !root.parent) source = forTab(root.tab);
+      var placement = source && !source.route ? homePlacement(root.tab) : null;
+      return { path: path, source: source, openRoute: source && source.route || (placement ? 'h/' + placement.id : 'home') };
+    }
+    function homePlacement(raw) { return raw === 'tasks' ? undefined : byId.get(raw || 'nd') || tabs[0]; }
+    return { forNode: forNode, forTab: forTab, homePlacement: homePlacement };
+  }
+
   /* Nodes that could not be placed (missing parent, loop, or unreadable file), plus
      newer-format nodes: those stay readable in place but are read-only, and are listed
      here so Recovered can show them. Each entry: { id, reason, v? } with reason
@@ -325,11 +348,14 @@
 
   U.tree = {
     FMT: FMT,
+    byOrder: byOrder,
     DIR: DIR,
     rid: rid,
     path: nodePath,
     trashPatch: trashPatch,
     load: load,
+    locationIndex: locationIndex,
+    tasksSource: TASKS_SOURCE,
     fromRecords: fromRecords,
     parse: parse,          // one stored record -> { node } or { problem }; encode is its inverse
     encode: encodeNode,

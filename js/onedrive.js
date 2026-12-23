@@ -16,8 +16,8 @@
   'use strict';
   var U = window.Ultima;
   var API = 'https://graph.microsoft.com/v1.0/me/drive/special/approot';
-  var SIMPLE = 4 * 1024 * 1024;                              /* up to this size a file goes in one request */
-  var CHUNK = 12 * 327680;                                  /* 3.75 MiB: must be a multiple of 320 KiB */
+  var SIMPLE = U.fileSizePolicy.oneDriveSimpleUpdateBytes;                              /* up to this size a file goes in one request */
+  var CHUNK = U.fileSizePolicy.oneDriveChunkBytes;                                  /* 3.75 MiB: must be a multiple of 320 KiB */
 
   function fail(kind, msg) { var e = new Error(msg || kind); e.kind = kind; return e; }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
