@@ -16,9 +16,12 @@ function pdfFixture() {
 }
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN || '/usr/bin/google-chrome'});
 try {
- const ctx=await browser.newContext({viewport:{width:1080,height:900}});
+ const touch=process.env.TOUCH==='1';
+ const ctx=await browser.newContext({viewport:touch?{width:390,height:844}:{width:1080,height:900},
+  isMobile:touch,hasTouch:touch,reducedMotion:'reduce'});
  await ctx.route('**/*',r=>r.request().method()==='GET'&&new URL(r.request().url()).origin===base.origin?r.continue():r.abort());
  await ctx.addInitScript(()=>{
+  localStorage.setItem('ultima.theme','oled');
   localStorage.setItem('ultima.sync','0'); localStorage.setItem('ultima.autobackup','off');
   localStorage.setItem('ultima.od.token',JSON.stringify({access:'fixture',account:{id:'fixture',email:'fixture@fixture.invalid'},exp:Date.now()+3600000}));
  });
@@ -30,10 +33,14 @@ try {
   const put=(path,value)=>U.data.save(path,U.format.encode(value));
   const page=(id,opts)=>U.tree.createFromDraft(id,opts);
   const child=(id,opts)=>page(id,{parent:'alpha',...opts});
-  await page('alpha',{title:'Alpha'});await page('beta',{title:'Beta',order:1});
+  await U.home.editTabs(tabs=>tabs.push({id:'dump',name:'Dump',order:1},{id:'archive',name:'Archive',order:2}));
+  await page('alpha',{title:'Alpha',tab:'dump'});await page('beta',{title:'Beta',order:1,tab:'dump'});
   await child('call',{title:'Callout text',order:0,t:'c',plain:true});
   await child('dated',{title:'Dated entry',order:1,plain:true,fl:[{id:'when',name:'When',type:'date',value:'2026-12-23'}]});
   await child('tagfirst',{title:'Tag first',order:2});
+  await child('legacycheckbox',{title:'Only a checkbox',cb:1,order:5});
+  await child('bullets',{title:'First bullet',order:6});
+  await child('split',{title:'Left right',t:'ol',plain:true,order:7});
   await child('pdf',{title:'Report.pdf',order:3,t:'img',img:'report',plain:true});
   await child('photo',{title:'Photo.png',order:4,t:'img',img:'photo',plain:true});
   await page('other',{title:'Tile fixture',order:2});
@@ -43,6 +50,7 @@ try {
   await put('/tags/work.json',{id:'work',name:'Task',task:true,fields:[{id:'state',name:'Status',type:'options',options:[{id:'yes',label:'Yes'},{id:'no',label:'No'}]}],views:[
     {id:'list',name:'List',type:'list',groupBy:'state',filters:[{field:'state',op:'eq',value:'yes'}]},
     {id:'tiles',name:'Tiles',type:'tiles',groupBy:null,filters:[]}]});
+  await put('/tags/other.json',{id:'other',name:'Other',views:[{id:'a',name:'List',type:'list'},{id:'b',name:'Tiles',type:'tiles'}]});
   await U.tags.tag('tagfirst','work');await U.tags.tag('other','work');await U.go('p/alpha');
  },pdfFixture());
  const item=id=>p.locator('.oitem[data-id="'+id+'"]');
@@ -69,6 +77,16 @@ try {
  await p.evaluate(()=>Ultima.go('p/alpha'));await text('tagfirst').waitFor();
  await text('tagfirst').press('End');await text('tagfirst').press('Space');await text('tagfirst').press('/');
  await listbox.getByRole('option',{name:'Date',exact:true}).waitFor();
+ const kinds={Heading:{t:'h'},'Bullet list':{t:'ul'},Numbering:{t:'ol'},Callout:{t:'c'},Checkbox:{cb:1},
+  Text:{fl:[{type:'text'}]},Date:{fl:[{type:'date'}]},Number:{fl:[{type:'number'}]},Url:{fl:[{type:'url'}]},
+  Reference:{t:'ref'},'Add record':{a:{dur:2}},'Image / file':{t:'img'},OneDrive:{t:'cloud'},Dropbox:{t:'cloud'}};
+ for(const [kind,data] of Object.entries(kinds)){
+  await listbox.getByRole('option',{name:kind,exact:true}).waitFor();
+  assert.deepEqual(await p.evaluate(data=>{
+   const node={...data,title:'Slash fixture',plain:true};
+   return [Ultima.outline.isRealPage(node,false),Ultima.outline.isRealPage(node,true)];
+  },data),[false,true],kind);
+ }
  assert.equal(await listbox.locator(':scope > button[role=option]').count(),14);
  assert.equal(await listbox.getByRole('group').count(),0);
  assert.equal(await listbox.evaluate(e=>getComputedStyle(e).gridTemplateColumns.split(' ').length),2);
@@ -89,21 +107,29 @@ try {
   await viewer.close();
  }
  await viewPdf();await ctx.setOffline(true);await viewPdf();await ctx.setOffline(false);
- await select('photo');
- await p.getByRole('button',{name:'Rename file'}).click();
+ const photo=row('photo'), pdf=row('pdf');
+ await photo.getByRole('button',{name:'Rename image'}).click();
  const rename=p.getByRole('dialog',{name:'Rename file'});
  await rename.getByRole('textbox',{name:'File name'}).fill('Renamed.png');await rename.getByRole('button',{name:'Rename',exact:true}).click();
  await expectNode('photo',{title:'Renamed.png'});
- await p.getByRole('button',{name:'Image display'}).click();
- await p.getByRole('button',{name:'Small (25%)',exact:true}).click();
- await row('photo').locator('img.media-small').waitFor();
- await p.getByRole('button',{name:'Image display'}).click();
- await p.getByRole('button',{name:'Name only',exact:true}).click();
- await row('photo').getByRole('link',{name:'Renamed.png'}).waitFor();
+ for(const [from,to] of [[100,20],[20,40],[40,60],[60,80],[80,100]]){
+  await photo.getByRole('button',{name:new RegExp('Image size: '+from+'%')}).click();
+  await photo.getByRole('button',{name:new RegExp('Image size: '+to+'%')}).waitFor();
+  assert.equal(await photo.locator('img').evaluate(img=>img.style.maxWidth),to+'%');
+  assert.equal(await p.getByRole('dialog').count(),0);
+  if(to===60 && process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/ultima-attachment-actions.png'});
+ }
+ await pdf.getByRole('button',{name:'Rename file'}).click();
+ await rename.getByRole('textbox',{name:'File name'}).fill('Renamed.pdf');await rename.getByRole('button',{name:'Rename',exact:true}).click();
+ await pdf.getByRole('button',{name:'Renamed.pdf',exact:true}).waitFor();
+ await select('photo');
+ assert.equal(await p.locator('#selbar').getByRole('button',{name:/Rename|Image size/}).count(),0);
  assert.equal(await p.evaluate(async()=>JSON.parse(await Ultima.data.read('/media/photo.json')).name),'Photo.png');
  await p.keyboard.press('Escape');
  await p.locator('#dock-add').click();const composer=p.locator('#dock-composer');
+ const picker=composer.getByRole('group',{name:'Choose where the line goes'});
  await composer.getByRole('button',{name:/current page: Alpha/}).click();
+ await picker.getByRole('button',{name:'Choose a page…'}).click();
  await p.getByRole('dialog',{name:'Choose a page'}).getByRole('button',{name:'Beta',exact:true}).click();
  await composer.getByRole('button',{name:/current page: Beta/}).waitFor();
  if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/ultima-composer-target.png'});
@@ -113,16 +139,85 @@ try {
  await p.evaluate(()=>Ultima.go('p/beta'));
  await p.locator('#dock-add').click();
  await composer.getByRole('button',{name:/current page: Beta/}).waitFor();
+ await p.evaluate(()=>Ultima.go('home'));await p.locator('#dock-add').click();
+ await composer.getByRole('button',{name:/current tab: Dump/}).waitFor();
+ if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/ultima-home-dump.png'});
+ const savedTo=(title,tab)=>p.waitForFunction(async ({title,tab})=>Object.values((await Ultima.tree.load()).nodes).some(n=>n.title===title&&n.tab===tab),{title,tab});
+ const add=async title=>{await input.fill(title);await input.press('Enter');};
+ await add('Home to Dump');await savedTo('Home to Dump','dump');
+ await composer.getByRole('button',{name:/current tab: Dump/}).click();
+ await picker.getByRole('button',{name:'Archive',exact:true}).click();
+ await add('Home to Archive');await savedTo('Home to Archive','archive');
+ await p.keyboard.press('Escape');
+ await p.evaluate(()=>Ultima.home.editTabs(tabs=>{tabs.find(t=>t.id==='dump').name='Inbox';}));
+ await p.locator('#dock-add').click();await composer.getByRole('button',{name:/current tab: Inbox/}).waitFor();
+ await add('Home to renamed Dump');await savedTo('Home to renamed Dump','dump');
+ await p.evaluate(()=>Ultima.go('h/dump'));await p.locator('#dock-add').click();
+ await composer.getByRole('button',{name:/current tab: Inbox/}).waitFor();
+ await add('In renamed tab');await savedTo('In renamed tab','dump');
+ await composer.getByRole('button',{name:/current tab: Inbox/}).click();
+ await picker.getByRole('button',{name:'Archive',exact:true}).click();
+ await add('From Inbox to Archive');await savedTo('From Inbox to Archive','archive');
+ assert.equal(new URL(p.url()).hash,'#/h/dump');
+ await p.evaluate(()=>Ultima.go('p/alpha'));await text('bullets').waitFor();
+ await text('bullets').press('End');await text('bullets').press('Space');await text('bullets').press('/');
+ await listbox.getByRole('option',{name:'Bullet list',exact:true}).click();
+ await row('bullets').getByRole('button',{name:'Line marker'}).waitFor();
+ for(const title of ['Second bullet','Third bullet']){
+  await p.keyboard.press('End');await p.keyboard.press('Enter');await p.keyboard.type(title);
+  await p.waitForFunction(async title=>Object.values((await Ultima.tree.load()).nodes).some(n=>n.title===title&&n.t==='ul'&&n.plain),title);
+ }
+ await text('split').evaluate(el=>{el.focus();el.setSelectionRange(4,4);});await text('split').press('Enter');
+ await p.waitForFunction(async()=>Object.values((await Ultima.tree.load()).nodes).some(n=>n.title===' right'&&n.t==='ol'&&n.plain));
+ await p.evaluate(()=>Ultima.go('p/legacycheckbox'));await p.waitForURL('**/#/p/alpha');
+ await p.evaluate(()=>Ultima.go('tasks'));await p.getByText('Only a checkbox',{exact:true}).waitFor();
+ assert.equal(await row('legacycheckbox').getByRole('button',{name:/Only a checkbox|Open page/}).count(),0);
+ await p.getByText('Only a checkbox',{exact:true}).click();assert.equal(new URL(p.url()).hash,'#/tasks');
+ await p.evaluate(async()=>{await Ultima.tags.tag('legacycheckbox','work');Ultima.refresh();});
+ await row('legacycheckbox').getByRole('button',{name:'Only a checkbox',exact:true}).click();
+ await p.waitForURL('**/#/p/legacycheckbox');await p.getByRole('textbox',{name:'Page title'}).waitFor();
+ await p.evaluate(async()=>{
+  await Ultima.home.editTabs(tabs=>{tabs.find(t=>t.id==='dump').name='';});
+  Ultima.go('home');
+ });
+ await p.locator('#dock-add').click();await composer.getByRole('button',{name:/current tab: Default/}).waitFor();
+ const defaultId=await p.evaluate(async()=> (await Ultima.home.load()).find(t=>t.name==='Default').id);
+ await add('To Default');await savedTo('To Default',defaultId);
  await p.evaluate(()=>Ultima.go('t/work'));
  const filter=p.getByRole('button',{name:'Filter and group',exact:true});
  await filter.locator('xpath=self::*[contains(@class,"filter-active")]').waitFor();
  await filter.click();await p.locator('.tright').waitFor();
+ if(touch){await p.getByRole('button',{name:'Close panel',exact:true}).click();await p.locator('.tright').waitFor({state:'detached'});}
  await p.getByRole('button',{name:'Tiles',exact:true}).click();await p.locator('.tright').waitFor({state:'detached'});
+ await p.getByRole('button',{name:'Tiles',pressed:true,exact:true}).waitFor();
  assert.equal(await filter.evaluate(b=>b.classList.contains('filter-active')),false);
  await p.getByText('Tile fixture',{exact:true}).waitFor();
  await p.getByRole('button',{name:'List',exact:true}).click();
  await filter.locator('xpath=self::*[contains(@class,"filter-active")]').waitFor();
  assert.deepEqual(await p.evaluate(async()=> (await Ultima.tags.get('work')).views.map(w=>[w.groupBy,w.filters.length])),[['state',1],[null,0]]);
+ const viewTabs=p.locator('.vtabs');
+ const li=await viewTabs.getByRole('button',{name:'List',exact:true}).boundingBox();
+ const ti=await viewTabs.getByRole('button',{name:'Tiles',exact:true}).boundingBox();
+ const x1=ti.x+ti.width/2, y1=ti.y+ti.height/2, x2=li.x+li.width/2;
+ if(touch){
+  const cdp=await ctx.newCDPSession(p);
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:x1,y:y1}]});
+  for(let step=1;step<=12;step++)await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x1+(x2-x1)*step/12,y:y1}]});
+  if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/ultima-touch-view-drag.png'});
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ }else{
+  await p.mouse.move(x1,y1);await p.mouse.down();
+  await p.mouse.move(x2,li.y+li.height/2,{steps:12});
+  if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/ultima-view-drag.png'});
+  await p.mouse.up();
+ }
+ await p.waitForFunction(async()=> (await Ultima.tags.get('work')).views[0].id==='tiles');
+ await p.waitForFunction(()=> document.querySelector('.vtabs [data-view-id]').dataset.viewId==='tiles');
+ assert.deepEqual(await p.evaluate(async()=> (await Ultima.tags.get('work')).views.map(w=>[w.id,w.groupBy,w.filters.length])),[['tiles',null,0],['list','state',1]]);
+ assert.deepEqual(await p.evaluate(async()=> (await Ultima.tags.get('other')).views.map(w=>w.id)),['a','b']);
+ assert.equal(await viewTabs.getByRole('button',{name:'List',exact:true}).getAttribute('aria-pressed'),'true');
+ await viewTabs.getByRole('button',{name:'List',exact:true}).press('Alt+ArrowLeft');
+ await p.waitForFunction(async()=> (await Ultima.tags.get('work')).views[0].id==='list');
  await p.evaluate(()=>Ultima.go('tasks'));await p.getByText('Dated entry',{exact:true}).waitFor();
  await p.evaluate(async()=>{
   const U=Ultima;
