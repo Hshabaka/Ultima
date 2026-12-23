@@ -569,13 +569,29 @@ self.addEventListener('notificationclick', function (e) {
     if (dk) e.waitUntil(caches.open('dismiss-v1').then(function (c) { return c.put(new Request(self.registration.scope + '__dismiss/' + encodeURIComponent(dk)), new Response('1')); }));
     return;
   }
-  var url = new URL('./' + ((e.notification.data && e.notification.data.url) || ''), self.registration.scope).href;
-  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (cs) {
-    for (var i = 0; i < cs.length; i++) {
-      if (cs[i].url.indexOf(self.registration.scope) === 0 && cs[i].focus) { cs[i].navigate(url); return cs[i].focus(); }
+  var target = e.notification.data && e.notification.data.url;
+  var hash = typeof target === 'string' && /^#\/p\/[\w-]+$/.test(target) ? target : '';
+  var home = new URL(self.registration.scope);
+  e.waitUntil((async function () {
+    var cs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    function shell(c) {
+      var u = new URL(c.url);
+      return u.origin === home.origin && (u.pathname === home.pathname || u.pathname === home.pathname + 'index.html');
     }
-    return self.clients.openWindow(url);
-  }));
+    var win = cs.find(function (c) { return shell(c) && new URL(c.url).hash === hash; });
+    if (win) return win.focus();
+    win = cs.find(shell);
+    if (win) {
+      try {
+        var dest = new URL(win.url);
+        dest.hash = hash;
+        var next = await win.navigate(dest.href);
+        if (next) return next.focus();
+      } catch (err) { /* If the app closed meanwhile, open the link instead. */ }
+    }
+    home.hash = hash;
+    return self.clients.openWindow(home.href);
+  })());
 });
 
 self.addEventListener('fetch', function (e) {
