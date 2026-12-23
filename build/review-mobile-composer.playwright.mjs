@@ -51,7 +51,7 @@ try {
   for(const [route,title] of [['root-page','Launch project'],['child-page','Launch checklist']]){
    await p.evaluate(id=>Ultima.go('p/'+id),route);
    await p.waitForFunction(title=>document.querySelector('#hbar .ptitle')?.value===title,title);
-   await open();assert.equal(await bar.locator('.abcontext').innerText(),title);
+   await open();assert.equal(await bar.locator('.abtarget').innerText(),title);
    await bar.getByRole('button',{name:'Blocks',exact:true}).tap();
    await p.getByRole('option',{name:'Text',exact:true}).waitFor();await p.keyboard.press('Escape');
    await input.tap();await p.evaluate(kb=>{
@@ -67,7 +67,7 @@ try {
    await close.tap();await collapsed();
   }
   await p.locator('#tabsbtn').tap(); await branch.waitFor();
-  assert.deepEqual(await branch.locator('button').allTextContents(),['Not defined','Work']);
+  assert.deepEqual(await branch.locator('button').allTextContents(),['Not defined','Work','Default']);
   if(process.env.SHOTS&&theme==='night')await p.screenshot({path:process.env.SHOTS+'/composer-actual-tabs.png',animations:'disabled'});
   await p.keyboard.press('Escape'); await branch.waitFor({state:'hidden'});
   await p.locator('#graphbtn').tap(); await p.waitForURL('**/#/graph'); await p.locator('.gtask:enabled').waitFor();

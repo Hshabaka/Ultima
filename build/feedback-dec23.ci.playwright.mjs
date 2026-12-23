@@ -38,7 +38,7 @@ try {
   await child('call',{title:'Callout text',order:0,t:'c',plain:true});
   await child('dated',{title:'Dated entry',order:1,plain:true,fl:[{id:'when',name:'When',type:'date',value:'2026-12-23'}]});
   await child('tagfirst',{title:'Tag first',order:2});
-  await child('legacycheckbox',{title:'Only a checkbox',cb:1,order:5});
+  await child('slashcheckbox',{title:'Only a checkbox',cb:1,plain:true,order:5});
   await child('bullets',{title:'First bullet',order:6});
   await child('split',{title:'Left right',t:'ol',plain:true,order:7});
   await child('pdf',{title:'Report.pdf',order:3,t:'img',img:'report',plain:true});
@@ -169,13 +169,13 @@ try {
  }
  await text('split').evaluate(el=>{el.focus();el.setSelectionRange(4,4);});await text('split').press('Enter');
  await p.waitForFunction(async()=>Object.values((await Ultima.tree.load()).nodes).some(n=>n.title===' right'&&n.t==='ol'&&n.plain));
- await p.evaluate(()=>Ultima.go('p/legacycheckbox'));await p.waitForURL('**/#/p/alpha');
+ await p.evaluate(()=>Ultima.go('p/slashcheckbox'));await p.waitForURL('**/#/p/alpha');
  await p.evaluate(()=>Ultima.go('tasks'));await p.getByText('Only a checkbox',{exact:true}).waitFor();
- assert.equal(await row('legacycheckbox').getByRole('button',{name:/Only a checkbox|Open page/}).count(),0);
+ assert.equal(await row('slashcheckbox').getByRole('button',{name:/Only a checkbox|Open page/}).count(),0);
  await p.getByText('Only a checkbox',{exact:true}).click();assert.equal(new URL(p.url()).hash,'#/tasks');
- await p.evaluate(async()=>{await Ultima.tags.tag('legacycheckbox','work');Ultima.refresh();});
- await row('legacycheckbox').getByRole('button',{name:'Only a checkbox',exact:true}).click();
- await p.waitForURL('**/#/p/legacycheckbox');await p.getByRole('textbox',{name:'Page title'}).waitFor();
+ await p.evaluate(async()=>{await Ultima.tags.tag('slashcheckbox','work');Ultima.refresh();});
+ await row('slashcheckbox').getByRole('button',{name:'Only a checkbox',exact:true}).click();
+ await p.waitForURL('**/#/p/slashcheckbox');await p.getByRole('textbox',{name:'Page title'}).waitFor();
  await p.evaluate(async()=>{
   await Ultima.home.editTabs(tabs=>{tabs.find(t=>t.id==='dump').name='';});
   Ultima.go('home');
