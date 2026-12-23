@@ -162,15 +162,15 @@
     }
     ids.slice().reverse().forEach(function (id) { wanted.add(norm(id)); });
     var files = [], holders = new Set();
-    for (var path of wanted) {
+    await Promise.all(Array.from(wanted, async function (path) {
       var r = await U.store.get(path);
       if (r) {
         if (r.detached && r.detached.length) throw unverifiedError();
         Object.keys(r.revs || {}).forEach(function (provider) { if (r.revs[provider]) holders.add(provider); });
         if (r.uploading) holders.add(r.uploading);
       }
-      files.push({ path: path, version: r && (r.v || 0), content: r && !r.deleted ? r.content : null, view: recordSnapshot(r) });
-    }
+      return { path: path, version: r && (r.v || 0), content: r && !r.deleted ? r.content : null, view: recordSnapshot(r) };
+    })).then(function (read) { files = read; });
     var audioNeedsVerification = audio.some(function (id) { return !restoreProof || !restoreProof.has(id); });
     var bound = holders.size || audioNeedsVerification ? accounts() : [];
     if ((audioNeedsVerification && !bound.length) || Array.from(holders).some(function (provider) { return !bound.some(function (a) { return a.provider === provider; }); })) throw unverifiedError();
@@ -182,12 +182,12 @@
   async function stillSameGroup(id, before, parts) {
     var t = await U.tree.load();
     if (sortedIds(t.group(id)) !== sortedIds(before)) throw new Error('Deleted pages changed. Review them again before continuing.');
-    for (var f of parts.files) {
+    await Promise.all(parts.files.map(async function (f) {
       var now = await U.store.get(f.path);
       if ((now && (now.v || 0)) !== f.version || (now && !now.deleted ? now.content : null) !== f.content || now && now.conflict && Object.keys(now.conflict).length) {
         throw new Error('Deleted page data changed. Review it again before continuing.');
       }
-    }
+    }));
   }
   function restore(id) {
     return purgeLock(function () {
@@ -288,7 +288,7 @@
     });
   }
 
-  function purge(id, reviewedOwner, cloudMarker, cloudGuard, singleReview) {
+  function purge(id, reviewedOwner, cloudMarker, cloudGuard, singleReview, progress) {
     if (!navigator.locks || !navigator.locks.request) return Promise.reject(new Error('Permanent deletion is unavailable in this browser.'));
     return purgeLock(async function () {
       var job;
@@ -313,6 +313,7 @@
           job = await preparePurge(id);
         }
         if (!job) return;
+        if (progress) progress('verifying');
         if (cloudMarker && job.cloudMarker !== cloudMarker) throw reviewedChanged();
         if (cloudGuard) cloudGuard();
         await U.record.assertNoCapture(job.ids);
@@ -341,7 +342,10 @@
       });
       if (!job) return;
       if (cloudGuard) cloudGuard();
-      if (job.accounts.length) await U.sync.run();
+      if (job.accounts.length) {
+        if (progress) progress('local');
+        await U.sync.run();
+      }
       await assertAccounts(job.accounts);
       for (var f of job.files) {
         if (await U.store.get(f.path)) throw new Error('Some components are still waiting for cloud confirmation.');
@@ -430,23 +434,25 @@
       pane.appendChild(list);
       pane.appendChild(el('div', 'Delete all permanently clears deleted pages.', 'note'));
       pane.appendChild(result);
+      var restoring = new Set(), deleting = new Map(), drawGeneration = 0;
       async function draw() {
-        var t = await U.tree.load(), pending = await pendingPurges();
+        var drawId = ++drawGeneration, data = await Promise.all([U.tree.load(), pendingPurges()]);
+        if (drawId !== drawGeneration) return;
+        var t = data[0], pending = data[1];
         var protectedIds = new Set(pending.flatMap(function (job) { return job.ids; }));
         var items = t.bin().filter(function (item) { return !protectedIds.has(item.id) && !t.get(item.id)._x.cloudDeletePending; });
         list.textContent = '';
         pending.forEach(function (job) {
           var row = el('div', null, 'brow'), txt = el('div', null, 'btxt');
           var title = el('span', job.title, 'bt'); title.dir = 'auto'; txt.appendChild(title);
-          txt.appendChild(el('span', 'Permanent deletion pending. Restore is unavailable.', 'bs'));
+          var phase = deleting.get(job.id);
+          var status = phase === 'local' ? 'Deleted on this device. Confirming cloud deletion…' : phase ?
+            'Checking cloud status. Restore is unavailable.' : 'Permanent deletion pending. Restore is unavailable.';
+          txt.appendChild(el('span', status, 'bs'));
           row.appendChild(txt);
           var retry = el('button', 'Retry deletion', 'ubtn'); retry.type = 'button';
-          retry.addEventListener('click', async function () {
-            retry.disabled = true;
-            try { await purge(job.id); result.textContent = 'Permanent deletion confirmed.'; }
-            catch (e) { result.textContent = e.message; }
-            await draw(); U.refresh();
-          });
+          retry.disabled = !!phase;
+          retry.addEventListener('click', function () { deleteGroup(job.id); });
           row.appendChild(retry); list.appendChild(row);
         });
         top.textContent = '';
@@ -499,11 +505,16 @@
           rb.setAttribute('aria-label', 'Restore');
           rb.setAttribute('aria-describedby', title.id);
           rb.appendChild(U.fields.svg('undo'));
+          rb.disabled = restoring.has(it.id) || deleting.has(it.id);
           rb.addEventListener('click', async function () {
-            rb.disabled = true;
-            try { await restore(it.id); } catch (e) { result.textContent = e.message; }
-            await draw();
-            U.refresh();
+            if (restoring.has(it.id) || deleting.has(it.id)) return;
+            restoring.add(it.id); rb.disabled = db.disabled = true;
+            var status = el('span', 'Restoring…', 'bs'); txt.appendChild(status);
+            result.textContent = 'Restoring page. If it is on another device, its status is checked first.';
+            try { await restore(it.id); result.textContent = 'Page restored on this device.'; }
+            catch (e) { result.textContent = e.message; }
+            finally { restoring.delete(it.id); }
+            await draw(); U.refresh();
           });
           row.appendChild(rb);
           var db = el('button', null, 'bbtn bdel');
@@ -513,7 +524,9 @@
           db.setAttribute('aria-describedby', title.id);
           db.appendChild(U.fields.svg('trash'));
           var reviewed;
+          db.disabled = rb.disabled;
           db.addEventListener('click', async function () {
+            if (restoring.has(it.id) || deleting.has(it.id)) return;
             db.disabled = true;
             if (!reviewed) {
               try {
@@ -526,13 +539,26 @@
               } catch (e) { result.textContent = e.message; await draw(); }
               return;
             }
-            try { await purge(it.id, null, null, null, reviewed); result.textContent = 'Permanent deletion confirmed.'; }
-            catch (e) { result.textContent = e.message; }
-            await draw();
+            rb.disabled = true;
+            deleteGroup(it.id, reviewed);
           });
           row.appendChild(db);
           list.appendChild(row);
         });
+      }
+      async function deleteGroup(id, reviewed) {
+        if (deleting.has(id) || restoring.has(id)) return;
+        deleting.set(id, 'starting'); result.textContent = 'Starting permanent deletion…';
+        try {
+          await purge(id, null, null, null, reviewed, function (phase) {
+            deleting.set(id, phase);
+            result.textContent = phase === 'local' ? 'Deleted on this device. Cloud sync is still running.' : 'Checking deletion with the original accounts…';
+            draw();
+            if (phase === 'local') U.refresh();
+          });
+          result.textContent = 'Permanent deletion confirmed.';
+        } catch (e) { result.textContent = e.message; }
+        finally { deleting.delete(id); await draw(); U.refresh(); }
       }
       draw();
     }

@@ -38,8 +38,8 @@
       var n = tree.nodes[id], td = tdata.get(id), tags = [], extra = [];
       if (td) td.tags.forEach(function (tid) { if (byTag.has(tid)) tags.push(byTag.get(tid)); });
       var ref = n.ref && tree.nodes[n.ref] && tree.visible(n.ref) ? tree.nodes[n.ref].title : '';
-      var filename = n.cloud && typeof n.cloud.name === 'string' ? n.cloud.name : '';
-      var mediaIds = n.img ? [n.img] : [];
+      var filename = n.img ? U.outline.attachmentName(n, '') : n.cloud && typeof n.cloud.name === 'string' ? n.cloud.name : '';
+      var mediaIds = n.img && !filename ? [n.img] : [];
       if (n.url) extra.push(n.url);
       if (filename) extra.push(filename);
       if (ref) extra.push(ref);
@@ -55,7 +55,7 @@
       var tab = top && top.tab === 'tasks' ? tasks : U.home.effectiveTab(parts[3], top && top.tab);
       var parents = path.slice(0, -1).map(function (x) { return tree.nodes[x].title || 'Untitled'; });
       var title = n.title || ref || filename || n.url || extra[0] || 'Untitled';
-      var showLine = !U.outline.isRealPage(n) && (!!n.parent || tab !== tasks);
+      var showLine = !U.outline.isRealPage(n, tags.length) && (!!n.parent || tab !== tasks);
       var done = n.cb === 2;
       /* Same task definition as the Tasks hub: checkbox, Tasks-tab root,
          task tag, or a date with Reminder/Repeat on. */

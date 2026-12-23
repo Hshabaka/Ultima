@@ -141,6 +141,7 @@ button{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
 .gbtn svg{width:14px;height:14px}
 .gbtn.on{background:var(--hov);color:var(--fg)}
 .tgico{width:30px;height:30px;margin-bottom:4px}
+.tgico.filter-active{color:var(--teal);background:none}
 
 /* Groups and items. */
 .grp{margin:0 0 10px;border:1px solid var(--line);border-radius:11px;padding:6px 8px;background:var(--bg)}
@@ -371,6 +372,11 @@ main#view{display:block;padding:0 0 var(--view-bottom);height:100%;overflow-y:au
 .refline{border:0;background:transparent;color:var(--focus);font:inherit;font-size:15px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;padding:2px 0;min-width:0}
 .refline svg.ic{width:15px;height:15px;flex:none}
 .imgline img{max-width:100%;max-height:280px;border-radius:8px;display:block}
+.imgline img.media-small{max-width:25%;max-height:70px}
+.imgline img.media-medium{max-width:50%;max-height:140px}
+button.ulink,button.pfilename{appearance:none;border:none;background:none;padding:0;color:inherit;cursor:pointer;text-align:start;text-decoration:underline}
+.selbar .mediaaction{width:auto;min-width:44px;padding-inline:8px;font-weight:600}
+.selbar .mediaaction[hidden]{display:none}
 .linkline,.ulink{color:var(--focus);text-decoration:underline;word-break:break-all}
 .dropmark{position:fixed;height:3px;border-radius:2px;background:var(--focus);pointer-events:none;z-index:45}
 .filein{position:fixed;left:-9999px;top:0;opacity:0}

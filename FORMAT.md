@@ -248,7 +248,7 @@ One attached image/file per file: original `name`, `mime`, and `data` as a
 base64 data URL. Images (except GIF/SVG) are shrunk to at most 1280px and
 re-encoded as JPEG on attach; the stored file is capped at about 2 MB of
 data URL. Media is referenced by node `img` and by `file` field values.
-Media files are created and deleted, never edited in place.
+Media files are created and deleted, never edited in place. An inline image/file line can store an optional `inlineAttachment` object on its node: `{id,name,size}`. The id must match the node's current `img` to apply. `name` overrides the original attachment name for display and download; `size` is `name`, `small`, `medium` or `large` (the default). Older readers preserve this optional node data without changing the underlying attachment bytes.
 
 ## Cloud item references and saved links
 

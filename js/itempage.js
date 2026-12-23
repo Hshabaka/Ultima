@@ -37,13 +37,7 @@
       w.appendChild(remove);
       U.outline.loadMedia(value).then(function (media) {
         if (!media) { filename.textContent = 'File not found'; return; }
-        var download = el('a', media.name || 'Download file', 'pfilename');
-        download.dir = 'auto';
-        if (U.cloudUI && U.cloudUI.fileName) U.cloudUI.fileName(download, media.name || 'Download file');
-        download.href = media.download;
-        download.download = media.name || 'file';
-        download.title = 'Download ' + (media.name || 'file');
-        filename.replaceWith(download);
+        filename.replaceWith(U.outline.mediaLink(media, 'pfilename'));
       }).catch(function () { filename.textContent = 'File not found'; });
     }
     w.appendChild(action);
@@ -726,6 +720,15 @@
       wrap.appendChild(shade);
     }
 
+    if (node.t === 'img' && node.img) wrap.appendChild(U.outline.attachmentContent(node));
+    if (node.t === 'cloud' && node.cloud) wrap.appendChild(U.cloudUI.line(node.cloud, node.title, redraw));
+    if (node.t === 'link') wrap.appendChild(U.fields.link(node.url));
+    if (node.t === 'ref' && tree.visible(node.ref)) {
+      var target = el('button', tree.get(node.ref).title || 'Untitled', 'refline');
+      target.type = 'button'; target.dir = 'auto';
+      target.addEventListener('click', function () { U.go('p/' + node.ref); });
+      wrap.appendChild(target);
+    }
     if (recording) wrap.appendChild(recording);
     wrap.appendChild(el('div', 'Sub Pages', 'plabel'));
     var olbox = el('div', null, 'pitems');

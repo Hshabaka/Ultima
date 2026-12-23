@@ -46,8 +46,8 @@
   }
 
   /* A real page: a line whose dot opens a page. Slash-made lines (fields, voice, url, reference, image) are not. */
-  function isRealPage(n) {
-    return !isPlain(n) && n.t !== 'ref' && n.t !== 'link' && n.t !== 'img' && n.t !== 'cloud' && !n.a;
+  function isRealPage(n, tagged) {
+    return !!tagged || !isPlain(n) && n.t !== 'ref' && n.t !== 'link' && n.t !== 'img' && n.t !== 'cloud' && !n.a;
   }
 
   /* One hidden span, shared by every field row, that measures a label's exact text width. */
@@ -68,25 +68,36 @@
   /* ---------- menus (slash, hash) and the page picker ---------- */
   /* Stable item IDs and actions, visually grouped by what they add. */
   var SLASH = [
-    { id: 'h', label: 'Heading', icon: 'head', group: 'Writing' },
-    { id: 'bl', label: 'Bullet list', icon: 'bull', group: 'Writing' },
-    { id: 'ol', label: 'Numbering', icon: 'olist', group: 'Writing' },
-    { id: 'c', label: 'Callout', icon: 'call', group: 'Writing' },
-    { id: 'cb', label: 'Checkbox', icon: 'checkbox', group: 'Writing' },
-    { id: 'text', label: 'Text', icon: 'text', field: true, group: 'Fields' },
-    { id: 'date', label: 'Date', icon: 'date', field: true, group: 'Fields' },
-    { id: 'number', label: 'Number', icon: 'number', field: true, group: 'Fields' },
-    { id: 'url', label: 'Url', icon: 'url', field: true, group: 'Links and references' },
-    { id: 'ref', label: 'Reference', icon: 'node', group: 'Links and references' },
-    { id: 'rec', label: 'Add record', icon: 'mic', group: 'Files and recordings' },
-    { id: 'img', label: 'Image / file', icon: 'img', group: 'Files and recordings' },
-    { id: 'od', label: 'OneDrive', provider: 'od', group: 'Files and recordings' },
-    { id: 'dbx', label: 'Dropbox', provider: 'dbx', group: 'Files and recordings' }
+    { id: 'h', label: 'Heading', icon: 'head' },
+    { id: 'bl', label: 'Bullet list', icon: 'bull' },
+    { id: 'ol', label: 'Numbering', icon: 'olist' },
+    { id: 'c', label: 'Callout', icon: 'call' },
+    { id: 'cb', label: 'Checkbox', icon: 'checkbox' },
+    { id: 'text', label: 'Text', icon: 'text', field: true },
+    { id: 'date', label: 'Date', icon: 'date', field: true },
+    { id: 'number', label: 'Number', icon: 'number', field: true },
+    { id: 'url', label: 'Url', icon: 'url', field: true },
+    { id: 'ref', label: 'Reference', icon: 'node' },
+    { id: 'rec', label: 'Add record', icon: 'mic' },
+    { id: 'img', label: 'Image / file', icon: 'img' },
+    { id: 'od', label: 'OneDrive', provider: 'od' },
+    { id: 'dbx', label: 'Dropbox', provider: 'dbx' }
   ];
 
   /* Choose one page from a list (search box on top). Resolves with the node id, or null. */
-  function pickPage(tree, excludeId, opts) {
+  async function pickPage(tree, excludeId, opts) {
     opts = opts || {};
+    var tagged = new Set();
+    if (opts.pagesOnly) {
+      var binding = U.data.replaceSession();
+      var parts = await Promise.all([U.tags.list(), U.data.list(U.tags.TDIR)]);
+      if (!binding() || opts.stillHere && !opts.stillHere()) return null;
+      var tags = new Set(parts[0].map(function (d) { return d.id; }));
+      parts[1].forEach(function (rec) {
+        var data = U.tags.parseData(rec);
+        if (data.tags.some(function (id) { return tags.has(id); })) tagged.add(data.id);
+      });
+    }
     return new Promise(function (resolve) {
       var body = el('div'), done = false;
       function finish(v) { if (!done) { done = true; resolve(v); } }
@@ -126,7 +137,7 @@
       (function walk(parent, trail, tabId) {
         tree.children(parent).forEach(function (n) {
           if (opts.block && opts.block.indexOf(n.id) >= 0) return;   /* a blocked page hides with everything under it */
-          if (opts.pagesOnly && (!isRealPage(n) || n._new)) return;               /* slash-made lines are not pages */
+          if (opts.pagesOnly && (!isRealPage(n, tagged.has(n.id)) || n._new)) return;               /* slash-made lines are not pages */
           var t = n.title || 'Untitled';
           var group = parent === null && tabbed ? tabKey(n) : tabId;
           if (n.id !== excludeId) all.push({ id: n.id, title: t, trail: trail, label: trail + ' ' + t, tab: group });
@@ -139,7 +150,7 @@
       function kidsOf(parent, tabId) {
         return tree.children(parent).filter(function (n) {
           return !(opts.block && opts.block.indexOf(n.id) >= 0) && (opts.groupsOnly || n.id !== excludeId) &&
-            !(opts.pagesOnly && (!isRealPage(n) || n._new));
+            !(opts.pagesOnly && (!isRealPage(n, tagged.has(n.id)) || n._new));
         }).filter(function (n) { return tabId == null || tabKey(n) === tabId; });
       }
       /* which Home tab a top-level page belongs to: its tab field ('' = Not defined), or the first tab if that tab is gone */
@@ -547,7 +558,10 @@
         (type === 'image/x-icon' || type === 'image/vnd.microsoft.icon') && head.slice(0, 4) === '\x00\x00\x01\x00';
       if (matches) preview = 'data:' + type + ';base64,' + data;
     }
-    return { name: typeof record.name === 'string' ? record.name : '', download: 'data:application/octet-stream;base64,' + data, preview: preview };
+    var pdf = record.data.length <= MEDIA_LIMIT && (type === 'application/pdf' || type === 'application/octet-stream' || !type) &&
+      /^%PDF-[0-9]\.[0-9]/.test(atob(data.slice(0, 16)));
+    return { name: typeof record.name === 'string' ? record.name : '', download: 'data:application/octet-stream;base64,' + data,
+      preview: preview, pdf: pdf ? data : null };
   }
 
   /* ============ The outline ============ */
@@ -1642,12 +1656,12 @@
     var hasBody = kids.length > 0 || rows.length > 0;
     /* plain: made from the slash menu, the dot opens nothing. bare: a plain line with no title text,
        so the field rows sit on the line itself next to the dot (no empty title row above them). */
-    var plain = isPlain(n), bare = plain && !String(n.title || '').trim() && (n.fl || []).length > 0;
+    var plain = !isRealPage(n, tags.length), bare = plain && !String(n.title || '').trim() && (n.fl || []).length > 0;
     if (bare) line.classList.add('plain');
 
     /* expand / collapse toggle: left on desktop, right on phone (CSS). Always there so lines stay aligned.
        Input lines (bare field lines, voice, image/file, reference, link) never get the toggle. */
-    var inputRow = bare || n.t === 'ref' || n.t === 'link' || n.t === 'img' || n.t === 'cloud' || !!n.a;
+    var inputRow = plain && (bare || n.t === 'ref' || n.t === 'link' || n.t === 'img' || n.t === 'cloud' || !!n.a);
     if (inputRow) line.classList.add('wide');   /* boxes on these lines run to the row's right edge, under the toggle and the select dot */
     var ar = el('button', null, 'arrowbtn' + (hasBody && !inputRow ? '' : ' none'));
     ar.type = 'button';
@@ -1904,7 +1918,7 @@
       if (r.type === 'text') v.classList.add('wrap');   /* long text shows in full, wrapping over as many lines as it needs */
     }
     row.appendChild(v);
-    row.addEventListener('click', function (e) { if (!e.target.closest('a') && !isPlain(n)) U.go('p/' + n.id); });
+    row.addEventListener('click', function (e) { if (!e.target.closest('a') && isRealPage(n, me.tagsOf(n.id).length)) U.go('p/' + n.id); });
     return row;
   };
 
@@ -1997,6 +2011,103 @@
   }
   P.recrow = function (n) { return recRow(this, n); };
 
+  function mediaLink(media, cls) {
+    var name = media.name || 'File';
+    var link = el(media.pdf ? 'button' : 'a', name, cls || 'ulink');
+    link.dir = 'auto';
+    if (U.cloudUI && U.cloudUI.fileName) U.cloudUI.fileName(link, name);
+    if (media.pdf) {
+      link.type = 'button';
+      link.title = 'Open ' + name;
+      link.addEventListener('click', function () {
+        var win = window.open('', '_blank');
+        if (!win || win.closed) {
+          U.modal.ask('Could not open PDF', 'Allow pop-ups for Ultima to open the file viewer.', [{ label: 'OK', value: 'ok', primary: true }], 'ok');
+          return;
+        }
+        var data = atob(media.pdf), bytes = new Uint8Array(data.length);
+        for (var i = 0; i < data.length; i++) bytes[i] = data.charCodeAt(i);
+        U.cloudUI.showViewer(win, new Blob([bytes], { type: 'application/pdf' }), name, 'application/pdf');
+      });
+    } else {
+      link.href = media.download;
+      link.download = media.name || 'file';
+    }
+    return link;
+  }
+
+  function attachmentName(n, fallback) {
+    var settings = n._x && n._x.inlineAttachment;
+    return settings && settings.id === n.img && typeof settings.name === 'string' && settings.name.trim() ? settings.name : fallback;
+  }
+  function attachmentSize(n) {
+    var settings = n._x && n._x.inlineAttachment;
+    return settings && settings.id === n.img && ['name', 'small', 'medium', 'large'].includes(settings.size) ? settings.size : 'large';
+  }
+  async function editAttachment(n, action, stillHere) {
+    var binding = itemRecoveryContext(), id = n.id, mediaId = n.img;
+    var media = await loadMedia(mediaId);
+    if (!stillHere() || !itemRecoveryCurrent(binding)) return false;
+    if (!media) throw new Error('This attachment is no longer available.');
+    var name = attachmentName(n, media.name), size = attachmentSize(n), choice;
+    if (action === 'rename') {
+      var input = el('input', null, 'inp');
+      input.type = 'text'; input.dir = 'auto'; input.maxLength = 200; input.value = name;
+      input.setAttribute('aria-label', 'File name');
+      choice = await new Promise(function (resolve) {
+        var form = el('form'), bar = el('div', null, 'bar');
+        var cancel = el('button', 'Cancel', 'ubtn'), submit = el('button', 'Rename', 'ubtn pri');
+        cancel.type = 'button'; submit.type = 'submit';
+        cancel.onclick = function () { U.modal.close(); };
+        form.onsubmit = function (e) { e.preventDefault(); resolve(input.value.trim()); U.modal.close(); };
+        bar.append(cancel, submit); form.append(input, bar);
+        U.modal.open('Rename file', form, { onClose: function () { resolve(null); } });
+      });
+      if (choice === null) return false;
+      if (!choice || /[\x00-\x1f\x7f/\\]/.test(choice) || choice === '.' || choice === '..') throw new Error('Enter a file name without slashes or control characters.');
+      if (choice === name) return false;
+    } else {
+      if (!media.preview) return false;
+      choice = await U.modal.ask('Image display', 'Current: ' + ({ name: 'Name only', small: 'Small', medium: 'Medium', large: 'Large' })[size],
+        [{ label: 'Name only', value: 'name' }, { label: 'Small (25%)', value: 'small' }, { label: 'Medium (50%)', value: 'medium' },
+          { label: 'Large (100%)', value: 'large' }, { label: 'Cancel', value: null }], null);
+      if (!choice || choice === size) return false;
+    }
+    if (!stillHere() || !itemRecoveryCurrent(binding)) return false;
+    var saved = await U.tree.change(id, function (current) {
+      checkItemRecoveryAccount(binding);
+      if (!stillHere() || current.deleted || current.t !== 'img' || current.img !== mediaId ||
+          (action === 'rename' ? attachmentName(current, media.name) !== name : attachmentSize(current) !== size)) {
+        throw new Error('This attachment changed. Select it again before making changes.');
+      }
+      var settings = { id: mediaId, name: attachmentName(current, media.name), size: attachmentSize(current) };
+      settings[action === 'rename' ? 'name' : 'size'] = choice;
+      current._x.inlineAttachment = settings;
+      /* Keep the filename-derived title in sync without replacing an independent title. */
+      return action === 'rename' && current.title === name ? { title: choice } : {};
+    });
+    if (!saved) throw new Error('This attachment is no longer available.');
+    return saved;
+  }
+
+  function attachmentContent(n) {
+    var box = el('div', null, 'imgline');
+    loadMedia(n.img).then(function (media) {
+      if (!media) { box.appendChild(el('span', n._storedTitle === undefined ? 'File not saved yet' : 'File not found', 'dim')); return; }
+      media.name = attachmentName(n, media.name);
+      var size = attachmentSize(n);
+      if (media.preview && size !== 'name') {
+        var im = document.createElement('img');
+        im.alt = media.name || 'Image';
+        im.className = 'media-' + size;
+        im.addEventListener('error', function () { im.replaceWith(mediaLink(media)); }, { once: true });
+        im.src = media.preview;
+        box.appendChild(im);
+      } else box.appendChild(mediaLink(media));
+    });
+    return box;
+  }
+
   /* reference, link and image lines: the whole line goes to the Bin from the far-right circle (select mode); there is no per-input X */
   P.special = function (n) {
     var me = this, w = el('div', null, 'special');
@@ -2016,26 +2127,7 @@
       l.classList.add('linkline');
       w.appendChild(l);
     } else {
-      var box = el('div', null, 'imgline');
-      w.appendChild(box);
-      loadMedia(n.img).then(function (media) {
-        if (!media) { box.appendChild(el('span', n._storedTitle === undefined ? 'File not saved yet' : 'File not found', 'dim')); return; }
-        function download() {
-          var link = el('a', media.name || 'File', 'ulink');
-          link.href = media.download;
-          link.download = media.name || 'file';
-          link.dir = 'auto';
-          if (U.cloudUI && U.cloudUI.fileName) U.cloudUI.fileName(link, media.name || 'File');
-          return link;
-        }
-        if (media.preview) {
-          var im = document.createElement('img');
-          im.alt = media.name || 'Image';
-          im.addEventListener('error', function () { im.replaceWith(download()); }, { once: true });
-          im.src = media.preview;
-          box.appendChild(im);
-        } else box.appendChild(download());
-      });
+      w.appendChild(attachmentContent(n));
     }
     w.addEventListener('keydown', function (e) {
       if (e.key !== 'Backspace' && e.key !== 'Delete') return;
@@ -2156,19 +2248,7 @@
     box.textContent = '';
     box.setAttribute('role', 'listbox');
     box.setAttribute('aria-label', m.kind === 'slash' ? 'Blocks' : 'Super tags');
-    var grouped = !(m.anchor && m.anchor.matches('.abin'));
-    var section = box, previous = '';
     items.forEach(function (it, i) {
-      if (grouped && it.group && previous !== it.group) {
-        previous = it.group;
-        section = el('div', null, 'omenu-group');
-        section.setAttribute('role', 'group');
-        section.setAttribute('aria-label', it.group);
-        var heading = el('div', it.group, 'omenu-label');
-        heading.setAttribute('aria-hidden', 'true');
-        section.appendChild(heading);
-        box.appendChild(section);
-      }
       var b = el('button', null, 'mi' + (i === m.index ? ' hot' : ''));
       b.type = 'button';
       b.setAttribute('role', 'option');
@@ -2179,7 +2259,7 @@
       else b.appendChild(icon(it.icon || 'text', 'ic'));
       b.appendChild(el('span', it.label, 'ml'));
       b.addEventListener('click', function () { m.index = i; me.pickMenu(it); });
-      section.appendChild(b);
+      box.appendChild(b);
     });
     if (!box.parentNode) {
       box.addEventListener('mousedown', function (e) { e.preventDefault(); });
@@ -2666,7 +2746,7 @@
         if (index < 0 || order <= n.order || (next && order >= next.order)) throw new Error('Line order changed');
         var child = { id: U.tree.rid(), parent: n.parent, order: order, title: after,
           _storedTitle: after, cb: n.cb > 0 && !me.isTask(id) ? 1 : 0,
-          t: n.t === 'ul' || n.t === 'ol' ? n.t : '', tab: !n.parent ? n.tab : undefined };
+          t: n.t === 'ul' || n.t === 'ol' || n.t === 'c' ? n.t : '', plain: n.t === 'c', tab: !n.parent ? n.tab : undefined };
         if (n._homeBlock) child._homeBlock = true;
         await U.tree.splitLine(source, n._storedTitle, before, child,
           function () { return credentialSnapshot() === tokens; });
@@ -2691,7 +2771,7 @@
     var pos = ta.selectionStart, end = ta.selectionEnd;
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      if (n._homeBlock && !n._fromBar && matchMedia('(hover:hover) and (pointer:fine)').matches && this === addbar.outline) {
+      if (n.t !== 'c' && n._homeBlock && !n._fromBar && matchMedia('(hover:hover) and (pointer:fine)').matches && this === addbar.outline) {
         n.title = ta.value;
         this.flush(id);
         this.savePlainTitle(id);
@@ -2706,11 +2786,12 @@
       this.savePlainTitle(id);
       var kids = this.kids(id);
       var nn;
-      if (kids.length && fold(id) < 2 && after === '' && pos === ta.value.length) nn = this.newNode(id, null, '');
+      if (n.t !== 'c' && kids.length && fold(id) < 2 && after === '' && pos === ta.value.length) nn = this.newNode(id, null, '');
       else nn = this.newNode(n.parent, id, after);
       if (n._homeBlock) nn._homeBlock = true;
       if (n.cb > 0 && !this.isTask(id)) nn.cb = 1;
-      if (n.t === 'ul' || n.t === 'ol') nn.t = n.t; /* a list line continues on Enter */
+      if (n.t === 'ul' || n.t === 'ol' || n.t === 'c') nn.t = n.t;
+      if (n.t === 'c') nn.plain = true;
       if (nn.title !== '') this.save(nn.id, ['title']);
       this.draw({ id: nn.id, pos: 0 });
       return;
@@ -3522,8 +3603,9 @@
       arrow.appendChild(U.fields.svg('chevd'));
       go.append(lead, label, arrow);
       go.onclick = addbar.togglePicker;
-      var destination = el('bdi', null, 'abcontext');
-      destination.hidden = true;
+      var destination = el('button', null, 'abcontext');
+      destination.type = 'button'; destination.dir = 'auto'; destination.hidden = true;
+      destination.onclick = addbar.togglePicker;
       var note = el('div', null, 'home-composer-status');
       note.hidden = true; note.setAttribute('role', 'status');
       var drafts = el('div', null, 'dock-composer-drafts');
@@ -3555,6 +3637,7 @@
     close: function (restore) {
       if (!addbar.open) return;
       addbar.open = false;
+      ++addbar.pageRequest;
       addbar.closePicker(false);
       var o = activeMenu();
       if (o && o.menu.anchor === addbar.inp) o.dismissMenu();
@@ -3581,6 +3664,8 @@
         if (addbar.entryRoute !== null && addbar.inp.value) addbar.entryDrafts.set(addbar.entryRoute, addbar.inp.value);
         else addbar.entryDrafts.delete(addbar.entryRoute);
         addbar.entryRoute = route;
+        addbar.pageTarget = null;
+        ++addbar.pageRequest;
         addbar.inp.value = addbar.entryDrafts.get(route) || '';
         addbar.say(''); addbar.closePicker(false);
       }
@@ -3588,9 +3673,14 @@
       var name = page ? (root ? root.title : page.opts && page.opts.tabName) : '';
       addbar.inp.disabled = addbar.blockButton.disabled = !addbar.binding || (contextual && !page);
       addbar.inp.setAttribute('aria-label', contextual ? (route[0] === 'h' ? 'Add a line to this tab' : 'Add a child line to this item') : 'Add a line to the selected tab');
+      var pagePicker = route.startsWith('p/'), target = pagePicker && addbar.pageTarget;
       addbar.go.hidden = contextual;
-      addbar.destination.hidden = !name;
-      addbar.destination.textContent = name || '';
+      addbar.destination.hidden = !page;
+      addbar.destination.disabled = !pagePicker;
+      addbar.destination.textContent = (target ? target.name : name) || 'Untitled';
+      if (pagePicker) addbar.destination.setAttribute('aria-label', 'Choose where the line goes (current page: ' + addbar.destination.textContent + ')');
+      else addbar.destination.removeAttribute('aria-label');
+      addbar.showTarget();
       return route;
     },
     closePicker: function (focus) {
@@ -3601,10 +3691,13 @@
       addbar.go.setAttribute('aria-expanded','false');
       if (focus) addbar.go.focus({preventScroll:true});
     },
-    request: 0,
+    request: 0, pageRequest: 0,
     togglePicker: async function () {
       if (addbar.pick) { addbar.closePicker(true); return; }
-      if (!addbar.binding || addbar.committing || addbar.syncEntry()) return;
+      if (!addbar.binding || addbar.committing) return;
+      var route = addbar.syncEntry();
+      if (route.startsWith('p/')) { if (!addbar.preparing) await addbar.choosePage(route); return; }
+      if (route) return;
       var request = ++addbar.request, seq = U._renderSeq, binding = addbar.binding, tabs;
       try { tabs = await U.home.load(); checkItemRecoveryAccount(binding); }
       catch (e) { if (request === addbar.request) addbar.say('Could not load the saved tabs. Try again.'); return; }
@@ -3633,6 +3726,46 @@
       addbar.go.setAttribute('aria-expanded','true');
       (pick.querySelector('.on') || pick.firstElementChild).focus({preventScroll:true});
     },
+    choosePage: async function (route) {
+      var here = addbar.context(route), binding = addbar.binding, seq = U._renderSeq, request = ++addbar.pageRequest;
+      if (!here || addbar.el.hidden || U.modal.isOpen()) return;
+      if (addbar.drafts.querySelector('.home-block-line') || here.menu && here.menu.anchor === addbar.inp) {
+        addbar.say('Finish or cancel the open block before changing pages.'); return;
+      }
+      function valid() { return request === addbar.pageRequest && seq === U._renderSeq && route === addbar.entryRoute && itemRecoveryCurrent(binding) && !addbar.el.hidden; }
+      try {
+        var loaded = await Promise.all([U.tree.load(), U.home.load()]);
+        if (!valid()) return;
+        var chosen = await pickPage(loaded[0], null, { home: true, tabs: loaded[1], pagesOnly: true, groupsOnly: true, stillHere: valid });
+        if (!chosen || !valid() || !loaded[0].visible(chosen)) return;
+        addbar.pageTarget = chosen === here.root ? null : { id: chosen, name: loaded[0].get(chosen).title || 'Untitled' };
+        addbar.syncEntry(); addbar.say('');
+      } catch (e) { if (valid()) addbar.say('Could not open the page picker. Try again.'); }
+    },
+    prepareDestination: async function (route) {
+      if (!route) return addbar.prepareSelectedTab();
+      if (!addbar.pageTarget) return addbar.context(route);
+      var target = addbar.pageTarget, binding = addbar.binding, seq = U._renderSeq;
+      var existing = addbar.outline, hasDraft = addbar.drafts.querySelector('.home-block-line');
+      if (existing && hasDraft) {
+        if (existing.root === target.id) return existing;
+        addbar.say('Finish or cancel the open block before changing pages.'); return null;
+      }
+      var chosen = new Outline(addbar.drafts, target.id);
+      var homeTabs;
+      try {
+        homeTabs = await U.home.load(); await chosen.load(); checkItemRecoveryAccount(binding);
+      } catch (e) { if (seq === U._renderSeq) addbar.say('Could not check the destination. Your text is still here.'); return null; }
+      if (target !== addbar.pageTarget || seq !== U._renderSeq) return null;
+      var node = chosen.tree.get(target.id);
+      if (!node || !chosen.tree.visible(node.id) || !isRealPage(node, chosen.tagsOf(node.id).length) || (node.title || 'Untitled') !== target.name) {
+        addbar.pageTarget = null; addbar.syncEntry();
+        addbar.say('The chosen page changed or was removed. Your text is still here. Choose a page again.'); return null;
+      }
+      chosen.opts = { compactHome: true, homeTabs: homeTabs };
+      addbar.outline = chosen;
+      return chosen;
+    },
     reset: function () {
       addbar.closePicker(false);
       if (addbar.outline) {
@@ -3645,7 +3778,8 @@
       }
       addbar.open = false;
       if (addbar.releaseComposer) { addbar.releaseComposer(); addbar.releaseComposer = null; }
-      addbar.binding = null; addbar.target = null; addbar.entryDrafts.clear(); addbar.entryRoute = null;
+      ++addbar.pageRequest;
+      addbar.binding = null; addbar.target = null; addbar.pageTarget = null; addbar.entryDrafts.clear(); addbar.entryRoute = null;
       if (addbar.inp) { addbar.inp.value = ''; addbar.say(''); addbar.showTarget(); }
     },
     prepareSelectedTab: async function () {
@@ -3682,25 +3816,27 @@
       if (!v.trim() || addbar.inp.disabled) return;
       addbar.preparing = true;
       var o;
-      try { o = route ? addbar.context(route) : await addbar.prepareSelectedTab(); }
+      try { o = await addbar.prepareDestination(route); }
       finally { addbar.preparing = false; }
       if (!o || seq !== U._renderSeq || !itemRecoveryCurrent(binding) || addbar.inp.value !== v || addbar.el.hidden) return;
       var n = o.newNode(o.root, lastChild(o), v), moved, ok;
       addbar.committing = true; addbar.inp.readOnly = true;
-      var staleSelected = route ? null : function (message) { moved = message; };
+      var override = route && addbar.pageTarget;
+      var staleSelected = route && !override ? null : function (message) { moved = message; };
       try { ok = await o.save(n.id, ['title'], staleSelected); }
       finally { addbar.committing = false; addbar.inp.readOnly = false; }
       if (binding !== addbar.binding || !itemRecoveryCurrent(binding)) return;
       var stillHere = route === addbar.entryRoute;
       if (moved) {
-        addbar.target = null; addbar.showTarget();
-        if (stillHere) addbar.say(moved + ' Your text is still here. Choose a saved tab again.');
+        if (stillHere && override) { addbar.pageTarget = null; addbar.syncEntry(); }
+        else if (!route) { addbar.target = null; addbar.showTarget(); }
+        if (stillHere) addbar.say(moved + ' Your text is still here. Choose a destination again.');
         return;
       }
       if (stillHere && addbar.inp.value === v) addbar.inp.value = '';
       if (addbar.entryDrafts.get(route) === v) addbar.entryDrafts.delete(route);
       if (stillHere) addbar.say(ok ? '' : 'The line did not save. Check the save warning.');
-      if (!route || !outlineVisible(o)) return;
+      if (!route || override || !outlineVisible(o)) return;
       o.draw();
       var row = o.rowOf(n.id);
       if (row) row.scrollIntoView({block:'nearest'});
@@ -3711,10 +3847,10 @@
       if (addbar.inp.disabled) return;
       addbar.preparing = true;
       var o;
-      try { o = route ? addbar.context(route) : await addbar.prepareSelectedTab(); }
+      try { o = await addbar.prepareDestination(route); }
       finally { addbar.preparing = false; }
       if (o && seq === U._renderSeq && itemRecoveryCurrent(binding) && !addbar.el.hidden && v === addbar.inp.value) {
-        addbar.say(''); openBlocks(o, addbar.inp, control, !route);
+        addbar.say(''); openBlocks(o, addbar.inp, control, !route || !!addbar.pageTarget);
       }
     },
     place: function () {
@@ -3804,6 +3940,10 @@
     pickPage: pickPage,
     readMedia: readMedia,
     loadMedia: loadMedia,
+    attachmentContent: attachmentContent,
+    editAttachment: editAttachment,
+    attachmentName: attachmentName,
+    mediaLink: mediaLink,
     recRow: recRow
   };
 })();
