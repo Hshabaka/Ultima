@@ -57,6 +57,11 @@ try {
  const row=id=>item(id).locator(':scope > .oline');
  const text=id=>row(id).getByRole('textbox',{name:'Line',exact:true});
  const select=id=>row(id).locator('.seldot').click();
+ // The URL changes before the previous outline is swapped out. Wait for the new page title.
+ const pageReady=async (id,title)=>{
+  await p.waitForURL('**/#/p/'+id);
+  await p.waitForFunction(({id,title})=>Ultima.current==='p/'+id&&document.querySelector('[aria-label="Page title"]')?.value===title,{id,title});
+ };
  const listbox=p.getByRole('listbox',{name:'Blocks'});
  const expectNode=(id,check)=>p.waitForFunction(async ({id,check})=>{
   const t=await Ultima.tree.load(),n=t.get(id);return n&&Object.entries(check).every(([k,v])=>n[k]===v);
@@ -72,9 +77,8 @@ try {
  await select('dated');
  assert.equal(await p.locator('#selbar').evaluate(e=>e.previousElementSibling.classList.contains('ofields')),true);
  if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/ultima-field-selection.png'});
- await row('dated').getByRole('button',{name:'Open page'}).click();await p.waitForURL('**/#/p/dated');
- await p.getByRole('textbox',{name:'Page title'}).waitFor();
- await p.evaluate(()=>Ultima.go('p/alpha'));await text('tagfirst').waitFor();
+ await row('dated').getByRole('button',{name:'Open page'}).click();await pageReady('dated','Dated entry');
+ await p.evaluate(()=>Ultima.go('p/alpha'));await pageReady('alpha','Alpha');
  await text('tagfirst').press('End');await text('tagfirst').press('Space');await text('tagfirst').press('/');
  await listbox.getByRole('option',{name:'Date',exact:true}).waitFor();
  const kinds={Heading:{t:'h'},'Bullet list':{t:'ul'},Numbering:{t:'ol'},Callout:{t:'c'},Checkbox:{cb:1},
@@ -159,7 +163,7 @@ try {
  await picker.getByRole('button',{name:'Archive',exact:true}).click();
  await add('From Inbox to Archive');await savedTo('From Inbox to Archive','archive');
  assert.equal(new URL(p.url()).hash,'#/h/dump');
- await p.evaluate(()=>Ultima.go('p/alpha'));await text('bullets').waitFor();
+ await p.evaluate(()=>Ultima.go('p/alpha'));await pageReady('alpha','Alpha');
  await text('bullets').press('End');await text('bullets').press('Space');await text('bullets').press('/');
  await listbox.getByRole('option',{name:'Bullet list',exact:true}).click();
  await row('bullets').getByRole('button',{name:'Line marker'}).waitFor();
