@@ -3694,9 +3694,9 @@
     request: 0, pageRequest: 0,
     togglePicker: async function () {
       if (addbar.pick) { addbar.closePicker(true); return; }
-      if (!addbar.binding || addbar.committing || addbar.preparing) return;
+      if (!addbar.binding || addbar.committing) return;
       var route = addbar.syncEntry();
-      if (route.startsWith('p/')) { await addbar.choosePage(route); return; }
+      if (route.startsWith('p/')) { if (!addbar.preparing) await addbar.choosePage(route); return; }
       if (route) return;
       var request = ++addbar.request, seq = U._renderSeq, binding = addbar.binding, tabs;
       try { tabs = await U.home.load(); checkItemRecoveryAccount(binding); }
