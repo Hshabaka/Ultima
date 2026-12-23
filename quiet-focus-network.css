@@ -266,11 +266,8 @@ body:not(.kbopen):has(#signin.on) #view {--nav-home-height:50px;--view-bottom:ca
 .dock-composer-drafts:not(:has(.home-block-line)) {display:none;}
 .dock-composer-drafts .outline {margin:0;padding:3px 8px;}
 .dock-composer-drafts .oitem+.oitem {border-top:1px solid var(--line);}
-.addbar .abgo[hidden],.addbar .abcontext[hidden] {display:none;}
-.addbar .abcontext {min-width:0;max-width:42%;flex:0 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
-  color:var(--muted);font:inherit;font-size:12px;padding-inline:2px 6px;border:0;background:none;}
-.addbar .abcontext:not(:disabled){cursor:pointer;text-decoration:underline;text-underline-offset:3px;min-height:40px;}
 .addbar .abto {font-size:12px;}
+.addbar .abto[hidden] {display:none;}
 .addbar .abarrow {height:20px;width:20px;background:none;box-shadow:none;}
 @media (max-width:365px) {.addbar .abto {display:none;}}
 
