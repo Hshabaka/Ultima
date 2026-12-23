@@ -936,7 +936,7 @@
       clear();
     });
     tabs.addEventListener('pointercancel', clear);
-    tabs.addEventListener('lostpointercapture', clear);
+    tabs.addEventListener('lostpointercapture', function (e) { if (e.target === tabs) clear(); });
     tabs.addEventListener('click', function (e) {
       if (ignoreClick && e.detail) { e.preventDefault(); e.stopPropagation(); ignoreClick = false; }
     }, true);
