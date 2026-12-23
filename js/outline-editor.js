@@ -37,10 +37,11 @@
     try { localStorage.setItem(CK, JSON.stringify(folds)); } catch (e) { /* storage blocked */ }
   }
 
-  /* The slash marker is persistent. Old Enter continuations could miss it, so recognize
-     their saved list/checkbox style too. Plain text that never used / is still a page. */
+  /* The slash marker is persistent. Old list continuations could miss it, so recognize
+     their stored block styles. A checkbox alone is not provenance: older task pages
+     may also carry a checkbox. */
   function isPlain(n) {
-    return !!(n.plain || n.a || n.cb || ['h', 'c', 'ol', 'ul', 'ref', 'link', 'img', 'cloud'].includes(n.t) ||
+    return !!(n.plain || n.a || ['h', 'c', 'ol', 'ul', 'ref', 'link', 'img', 'cloud'].includes(n.t) ||
       (!String(n.title || '').trim() && n.fl && n.fl.length));
   }
   function isRealPage(n, tagged) { return !!tagged || !isPlain(n); }
@@ -3651,9 +3652,13 @@
       addbar.sync();
       if (!addbar.binding || addbar.launcher.parentNode.hidden || addbar.open) return;
       var binding = addbar.binding, seq = U._renderSeq, route = addbar.entryRoute, request = ++addbar.pageRequest;
-      var useDefault = !route && !addbar.drafts.querySelector('.home-block-line');
+      var hasDraft = !!addbar.drafts.querySelector('.home-block-line');
+      var useDefault = U.current === 'home' && !hasDraft;
       addbar.open = true;
-      if (!addbar.drafts.querySelector('.home-block-line')) addbar.target = addbar.pageTarget = null;
+      if (!hasDraft) {
+        addbar.pageTarget = null;
+        addbar.target = route || useDefault ? null : addbar.sharedTarget;
+      }
       if (useDefault) addbar.loadingDefault = true;
       addbar.sync();
       addbar.releaseComposer = U.layers.push(function () { addbar.close(true); }, {isOpen:function () { return addbar.open; }});
@@ -3764,6 +3769,7 @@
         option(t.name, on, function () {
           addbar.pageTarget = null;
           addbar.target = t.id === tabId ? null : { id:t.id, name:t.name };
+          if (!route) addbar.sharedTarget = addbar.target;
         });
       });
       if (here) option('Choose a page…', !!addbar.pageTarget, function () { addbar.choosePage(route); });
@@ -3831,7 +3837,7 @@
       addbar.loadingDefault = false;
       if (addbar.releaseComposer) { addbar.releaseComposer(); addbar.releaseComposer = null; }
       ++addbar.pageRequest;
-      addbar.binding = null; addbar.target = null; addbar.pageTarget = null; addbar.entryDrafts.clear(); addbar.entryRoute = null;
+      addbar.binding = null; addbar.target = addbar.sharedTarget = null; addbar.pageTarget = null; addbar.entryDrafts.clear(); addbar.entryRoute = null;
       if (addbar.inp) { addbar.inp.value = ''; addbar.say(''); addbar.showTarget(); }
     },
     prepareSelectedTab: async function () {
@@ -3850,6 +3856,7 @@
         if (target !== addbar.target || binding !== addbar.binding || seq !== U._renderSeq) return null;
         var matches = tabs.filter(function (t) { return t.id === target.id && t.name === target.name; });
         if (matches.length !== 1 || tabs.filter(function (t) { return t.id === target.id; }).length !== 1) {
+          if (addbar.sharedTarget && addbar.sharedTarget.id === target.id) addbar.sharedTarget = null;
           addbar.target = null; addbar.showTarget();
           addbar.say('The chosen tab changed or was removed. Your text is still here. Choose a saved tab again.');
           return null;
