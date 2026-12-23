@@ -236,7 +236,7 @@
     row.appendChild(bar);
     counts.appendChild(presetSlot); counts.appendChild(miniSlot);
     var hbarEl = document.getElementById('hbar'), hr = document.getElementById('hright');
-    var inlineFilters = matchMedia('(min-width: 600px) and (min-height: 500px), (min-width: 900px) and (pointer: fine)');
+    var inlineFilters = matchMedia('(min-width: 600px) and (min-height: 500px) and (pointer: fine), (min-width: 900px) and (pointer: fine)');
     if (hbarEl) {
       var previous = hbarEl.querySelector('.tkcounts');
       if (previous) previous.remove();
