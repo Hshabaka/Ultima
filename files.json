@@ -1,5 +1,5 @@
 {
- "v": "9a4a659acd",
+ "v": "288a948c5b",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -72,7 +72,7 @@
   "icons/ultima-maskable-512.png": "dd3842eb5f984eec6e8f731f40f0ad86c722894460aaeed308b20a6bcc7e23dc",
   "quiet-focus-network.css": "9f1f7b97be0bdeaeebffa9cfe0cd7bd527e43663e10e1c0465e48721a09fb974",
   "viewer.html": "cf5802fea5a1950d7edbcb2df7b54f0024f6e890f9742424a623fa0715cc5887",
-  "css/app.css": "82387817aa134ec0f06e47d2cceaadd2fb08f52865b7ff6afa9bdc3142200a50",
+  "css/app.css": "b4d6334df71ed81f883dc50d134fc3c3876def10cdffb81ac51c38af06ffa331",
   "css/viewer.css": "20a25f2b32cd598dc9acf2f69c802306878b46657ce9e3e2c7162385b982c08b",
   "js/alerts.js": "7085349029accb090803ff1d1c45f40c1e4d9937649bd573f7f8cea533b03164",
   "js/app.js": "6a185653b5c746e9c3295a04a28964ea33508f5b04540b3c031c7d09e7aa99fa",
@@ -111,7 +111,7 @@
   "js/tagpage.js": "e26f8270b33bebb024ecef14a96ef3303a5badbb89a3d243dc4f6951a2ae0bd0",
   "js/tags.js": "bbd8d5832037e36f6253ee1c9a3835ca8c8bb1a41c97083bfe3e82047468a95e",
   "js/tagslist.js": "a5f13d69b4592b4f2e63aa7f73fe29dda20fdbea77c56661c652032e1fb1fc3f",
-  "js/tasks.js": "fbec1871006ea8784e3b11b358cc1d8c3e757acb8d023a297b636339cc457e60",
+  "js/tasks.js": "2c03620e55bfced9775de2800003d164192e1fba28272119d838f68bf888cb29",
   "js/theme.js": "a60f5bc2c525b4c0392655547154a620a411b232a8b2ddf35ca57b5e668bbf97",
   "js/tree.js": "f01e64539ad5b07ea4e05a6d4aa8dffd26e263c173ffe4a495d8c4ef980e0879",
   "js/viewer.js": "61c9897fa20de30f8c3111872ef4adc3c4f5fb7fff131bd405329395ead75457",
