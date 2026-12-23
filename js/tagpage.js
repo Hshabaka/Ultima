@@ -871,6 +871,77 @@
     editTag(def0.id, function (d) { d.views.push(w); });
   }
 
+  function bindViewOrder(tabs, def0) {
+    if (def0.views.length < 2) return;
+    var order = def0.views.map(function (v) { return v.id; }), drag, saving = false, ignoreClick = false;
+    var seq = U._renderSeq;
+    function reorder(from, to) {
+      if (from === to || from < 0 || to < 0 || to >= order.length || saving) return;
+      var id = order[from];
+      saving = true;
+      editTag(def0.id, function (d) {
+        /* Reorder the latest objects instead of replacing filters/grouping from this screen. */
+        if (d.views.length !== order.length || d.views.some(function (v, i) { return v.id !== order[i]; })) tagSettingsChanged();
+        d.views.splice(to, 0, d.views.splice(from, 1)[0]);
+      }).then(function () {
+        if (seq !== U._renderSeq && U.current === 't/' + def0.id) {
+          var watch = new MutationObserver(function () {
+            var t = document.querySelector('.vtabs [data-view-id="' + CSS.escape(id) + '"] > .vtab');
+            if (t && U.current === 't/' + def0.id) { watch.disconnect(); t.focus({ preventScroll: true }); }
+          });
+          watch.observe(document.getElementById('view'), { childList: true, subtree: true });
+          setTimeout(function () { watch.disconnect(); }, 1700);
+        }
+      }).finally(function () { saving = false; });
+    }
+    function rowOf(target) { return target && target.closest && target.closest('[data-view-id]'); }
+    function clear() {
+      if (!drag) return;
+      drag.row.classList.remove('view-dragging');
+      if (drag.over) drag.over.classList.remove('view-drop-left', 'view-drop-right');
+      drag = null;
+    }
+    tabs.addEventListener('keydown', function (e) {
+      if (!e.altKey || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || !e.target.matches('.vtab')) return;
+      var row = rowOf(e.target);
+      if (!row) return;
+      var at = order.indexOf(row.dataset.viewId);
+      e.preventDefault(); reorder(at, at + (e.key === 'ArrowLeft' ? -1 : 1));
+    });
+    tabs.addEventListener('pointerdown', function (e) {
+      ignoreClick = false;
+      var row = rowOf(e.target);
+      if (e.button !== 0 || !e.isPrimary || !row || !e.target.closest('.vtab') || saving) return;
+      drag = { pointer: e.pointerId, row: row, x:e.clientX, y:e.clientY, over:null, active:false };
+    });
+    tabs.addEventListener('pointermove', function (e) {
+      if (!drag || drag.pointer !== e.pointerId) return;
+      if (!drag.active) {
+        if (!e.buttons && e.pointerType === 'mouse') { clear(); return; }
+        if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 7) return;
+        tabs.setPointerCapture(e.pointerId); drag.active = true; drag.row.classList.add('view-dragging');
+      }
+      var over = rowOf(document.elementFromPoint(e.clientX, e.clientY));
+      if (!over || over === drag.row || !tabs.contains(over)) over = null;
+      if (drag.over && drag.over !== over) drag.over.classList.remove('view-drop-left', 'view-drop-right');
+      drag.over = over;
+      if (over) over.classList.add(order.indexOf(over.dataset.viewId) < order.indexOf(drag.row.dataset.viewId) ? 'view-drop-left' : 'view-drop-right');
+    });
+    tabs.addEventListener('pointerup', function (e) {
+      if (!drag || drag.pointer !== e.pointerId) return;
+      if (drag.active) {
+        ignoreClick = true;
+        if (drag.over) reorder(order.indexOf(drag.row.dataset.viewId), order.indexOf(drag.over.dataset.viewId));
+      }
+      clear();
+    });
+    tabs.addEventListener('pointercancel', clear);
+    tabs.addEventListener('lostpointercapture', function (e) { if (e.target === tabs) clear(); });
+    tabs.addEventListener('click', function (e) {
+      if (ignoreClick && e.detail) { e.preventDefault(); e.stopPropagation(); ignoreClick = false; }
+    }, true);
+  }
+
   /* ============ The screen ============ */
   async function render(box, ctx) {
     var def0 = await U.tags.get(ctx.id);
@@ -916,6 +987,11 @@
       var t = el('button', null, 'vtab' + (w.id === view.id ? ' sel' : ''));
       t.type = 'button';
       t.setAttribute('aria-label', w.name);
+      var tw = el('div', null, 'vtabwrap' + (w.id === view.id ? ' sel' : ''));
+      tw.dataset.viewId = w.id;
+      t.setAttribute('aria-pressed', String(w.id === view.id));
+      if (def0.views.length > 1) t.setAttribute('aria-keyshortcuts', 'Alt+ArrowLeft Alt+ArrowRight');
+      tw.appendChild(t);
       t.appendChild(icon({ calendar: 'date', cards: 'cards', tiles: 'tiles' }[w.type] || 'list'));
       var vl = el('span', w.name, 'lbl'); vl.dir = 'auto'; t.appendChild(vl);
       t.addEventListener('click', function () {
@@ -924,7 +1000,6 @@
       });
       if (w.id === view.id && def0.views.length > 1) {
         t.classList.add('hasx');
-        var tw = el('div', null, 'vtabwrap sel');
         var xv = el('button', '\u00d7', 'vx');
         xv.type = 'button';
         xv.title = 'Delete view';
@@ -940,13 +1015,11 @@
             d.views = d.views.filter(function (x) { return x.id !== w.id; });
           });
         });
-        tw.appendChild(t);
         tw.appendChild(xv);
-        tabs.appendChild(tw);
-      } else {
-        tabs.appendChild(t);
       }
+      tabs.appendChild(tw);
     });
+    bindViewOrder(tabs, def0);
     var av = el('button', null, 'vtab add');
     av.type = 'button';
     av.setAttribute('aria-label', 'Add view');

@@ -320,6 +320,22 @@
       var d0 = await U.tags.get(data.tags[i]);
       if (d0) defs.push(d0);
     }
+    if (!U.outline.isRealPage(node, defs.length)) {
+      var parts = await Promise.all([U.home.load(), U.tags.list(), U.data.list(U.tags.TDIR)]);
+      if (ctx.seq !== U._renderSeq) return;
+      var liveTags = new Set(parts[1].map(function (d) { return d.id; })), tagged = new Set();
+      parts[2].forEach(function (record) {
+        if (record.deleted) return;
+        var d = U.tags.parseData(record);
+        if (d.tags.some(function (id) { return liveTags.has(id); })) tagged.add(d.id);
+      });
+      var path = tree.path(node.id), top = tree.get(path[0]);
+      var container = path.slice(0, -1).reverse().find(function (id) { return U.outline.isRealPage(tree.get(id), tagged.has(id)); });
+      var tab = U.home.effectiveTab(parts[0], top && top.tab);
+      U.searchCore.showLine({ id: node.id, line: true, route: container ? 'p/' + container :
+        top && top.tab === 'tasks' ? 'tasks' : 'h/' + tab.id }, true);
+      return;
+    }
     var redraw = function () { U.refresh(); }, recoveryContext = U.outline.recoveryContext();
     var lane = function (fn, retryPending) { return U.outline.saveTask(node.id, fn, retryPending); };
     function scalarText(value, type) {
@@ -720,7 +736,9 @@
       wrap.appendChild(shade);
     }
 
-    if (node.t === 'img' && node.img) wrap.appendChild(U.outline.attachmentContent(node));
+    if (node.t === 'img' && node.img) wrap.appendChild(U.outline.attachmentContent(node, function (before, name) {
+      if (title.value === before) title.value = name;
+    }));
     if (node.t === 'cloud' && node.cloud) wrap.appendChild(U.cloudUI.line(node.cloud, node.title, redraw));
     if (node.t === 'link') wrap.appendChild(U.fields.link(node.url));
     if (node.t === 'ref' && tree.visible(node.ref)) {

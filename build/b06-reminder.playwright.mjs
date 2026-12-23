@@ -142,18 +142,22 @@ try {
  assert.equal(message.title,'Send estimate');
  assert.equal(message.body,'Home › Work › Projects · Deadline · 9:00 AM');
  assert.equal(message.tag,'standalone|@inline|estimate|2026-12-18T09:00');
+ const expectInline=async()=>{
+  await l.waitForURL('**/#/p/meeting',{timeout:7000});
+  await l.waitForFunction(()=>document.activeElement===document.querySelector('.oitem[data-id=standalone] > .oline'));
+  await inlineDate.waitFor();
+ };
+ // Start outside the source page so both paths must find and focus the actual inline block.
+ await l.evaluate(()=>Ultima.go('home')); await l.waitForURL(u=>!u.hash);
  await l.evaluate(()=>window.lastFixtureNotification.onclick());
- await l.waitForURL('**/#/p/standalone');
- await l.waitForFunction(()=>document.querySelector('[aria-label="Page title"]')?.value==='Send estimate');
- await l.goto(new URL('#/p/meeting',base).href);
+ await expectInline();
+ await l.goto(base.href);
  await l.getByRole('button',{name:/^Alerts/}).click();
  const alert=l.getByRole('dialog',{name:'Alerts',exact:true});
  await alert.getByText('Home › Work › Projects',{exact:true}).waitFor();
  if(process.env.SHOTS)await l.screenshot({path:process.env.SHOTS+'/reminder-alerts.png',animations:'disabled'});
  await alert.getByRole('button',{name:'Open Send estimate',exact:true}).click();
- await l.waitForURL('**/#/p/standalone',{timeout:7000});
- await l.waitForFunction(()=>document.querySelector('[aria-label="Page title"]')?.value==='Send estimate');
- await l.getByRole('button',{name:'Deadline',exact:true}).waitFor();
+ await expectInline();
  if(process.env.SHOTS)await l.screenshot({path:process.env.SHOTS+'/reminder-open-item.png',animations:'disabled'});
  await inline.close();
  assert.deepEqual(guard,[]);

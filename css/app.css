@@ -371,12 +371,17 @@ main#view{display:block;padding:0 0 var(--view-bottom);height:100%;overflow-y:au
 .special:focus{box-shadow:0 0 0 2px var(--focus)}
 .refline{border:0;background:transparent;color:var(--focus);font:inherit;font-size:15px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;padding:2px 0;min-width:0}
 .refline svg.ic{width:15px;height:15px;flex:none}
-.imgline img{max-width:100%;max-height:280px;border-radius:8px;display:block}
-.imgline img.media-small{max-width:25%;max-height:70px}
-.imgline img.media-medium{max-width:50%;max-height:140px}
+.imgline{width:100%;min-width:0;display:flex;align-items:center;gap:5px}
+.imgline.image-attachment{align-items:flex-start}
+.attachment-content{flex:1;min-width:0}
+.imgline img{border-radius:8px;display:block;width:auto;height:auto}
+.attachment-controls{display:flex;flex:none;gap:3px}
+.attachment-control{display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:7px;padding:0;cursor:pointer;
+  background:linear-gradient(150deg,var(--hov),transparent);color:var(--focus)}
+.attachment-control:hover,.attachment-control:focus-visible{background:var(--act)}
+.attachment-control:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
+.attachment-control svg{width:17px;height:17px;pointer-events:none}
 button.ulink,button.pfilename{appearance:none;border:none;background:none;padding:0;color:inherit;cursor:pointer;text-align:start;text-decoration:underline}
-.selbar .mediaaction{width:auto;min-width:44px;padding-inline:8px;font-weight:600}
-.selbar .mediaaction[hidden]{display:none}
 .linkline,.ulink{color:var(--focus);text-decoration:underline;word-break:break-all}
 .dropmark{position:fixed;height:3px;border-radius:2px;background:var(--focus);pointer-events:none;z-index:45}
 .filein{position:fixed;left:-9999px;top:0;opacity:0}
@@ -436,6 +441,11 @@ a.ulink,.pfval a,.cline a,.ofval a{color:var(--focus)}
 .irow{background:linear-gradient(90deg,color-mix(in srgb,var(--c,#9aa0a6) 10%,transparent),transparent 70%)}
 .irow .bul{margin-left:-2px}
 .vtabwrap{position:relative;display:inline-flex;flex:none}
+.vtabs:has(.vtabwrap + .vtabwrap) .vtabwrap>.vtab{touch-action:pan-y;cursor:grab;user-select:none}
+.vtabwrap.view-dragging{opacity:.5}
+.vtabwrap.view-drop-left::before,.vtabwrap.view-drop-right::after{content:"";position:absolute;top:2px;bottom:2px;width:2px;border-radius:2px;background:var(--focus);pointer-events:none}
+.vtabwrap.view-drop-left::before{left:-4px}
+.vtabwrap.view-drop-right::after{right:-4px}
 .vtabwrap.sel{top:1px}
 .vtabwrap .vtab.sel{top:0}   /* the wrap carries the selected offset so the delete button moves with its tab */
 .vtabwrap .vtab.hasx{padding-right:40px}   /* 11 (flex gap + old margin) + 16 for the delete button + 13 padding: same width and gaps as before */
@@ -912,7 +922,8 @@ main#view{padding-top:calc(var(--hh) + env(safe-area-inset-top))}
 .tkitem>.oline>.bul{align-self:flex-start}
 .tkmain{flex:1;min-width:0;padding:4px 2px 6px}
 .tkheading{display:flex;align-items:center;flex-wrap:wrap;gap:3px 8px}
-.tktitle{min-width:0;max-width:100%;padding:0;background:none;border:0;color:inherit;text-align:start;font:inherit;font-size:15.5px;overflow-wrap:anywhere;cursor:pointer}
+.tktitle{min-width:0;max-width:100%;padding:0;background:none;border:0;color:inherit;text-align:start;font:inherit;font-size:15.5px;overflow-wrap:anywhere}
+button.tktitle{cursor:pointer}
 .tkdone{text-decoration:line-through;color:var(--muted)}
 @media (hover:hover){.tkitem>.oline:hover .tkmeta{opacity:1;color:var(--f2)}}
 .tkmeta{display:flex;align-items:baseline;gap:7px;margin-top:1px}

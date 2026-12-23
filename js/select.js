@@ -24,28 +24,7 @@
     { id: 'sel_down', icon: 'selectionDown', cls: 'sm', label: 'Move down', run: function () { return act('down'); } }
   ];
 
-  var hierarchy = [], attachmentActions = [];
-  ['rename', 'size'].forEach(function (action) {
-    var label = action === 'rename' ? 'Rename file' : 'Image display';
-    var b = el('button', action === 'rename' ? 'Rename' : 'Image size', 'rbtn selb mediaaction');
-    b.type = 'button'; b.hidden = true; b.setAttribute('aria-label', label);
-    b.addEventListener('click', async function () {
-      var o = cur(), id = ids()[0], n = o && o.nodes[id];
-      if (!n || n.t !== 'img' || count() !== 1 || busy) return;
-      var session = U.data.replaceSession();
-      function stillHere() { return cur() === o && count() === 1 && sel[id] && session(); }
-      busy = true;
-      try {
-        var saved = await U.outline.editAttachment(n, action, stillHere);
-        if (saved && stillHere()) {
-          n._x = saved._x; n.title = n._storedTitle = saved.title;
-          if (o.redrawRow) o.redrawRow(id); else U.refresh();
-        }
-      } catch (e) { if (stillHere()) await note('Could not change attachment', e.message); }
-      finally { busy = false; }
-    });
-    attachmentActions.push(b);
-  });
+  var hierarchy = [];
   ACTIONS.forEach(function (a) {
     var b = el('button', null, 'rbtn selb' + (a.cls ? ' ' + a.cls : ''));
     b.type = 'button'; b.id = a.id; b.setAttribute('aria-label', a.label); b.title = a.label;
@@ -62,8 +41,6 @@
     bar.appendChild(b);
   });
 
-
-  attachmentActions.forEach(function (button) { bar.appendChild(button); });
 
   /* ---- helpers on the page's outline ---- */
   function cur() {
@@ -349,12 +326,6 @@
       if (it) { item = it; break; }
     }
     if (!item) { if (bar.parentNode) bar.remove(); return; }
-    var node = o.nodes[item.dataset.id], file = node && node.t === 'img' && node.img && count() === 1;
-    attachmentActions[0].hidden = !file;
-    attachmentActions[1].hidden = true;
-    if (file) U.outline.loadMedia(node.img).then(function (media) {
-      if (count() === 1 && sel[node.id] && cur() === o && item.isConnected) attachmentActions[1].hidden = !(media && media.preview);
-    });
     var line = item.querySelector(':scope > .oline');
     if (!line) { if (bar.parentNode) bar.remove(); return; }
     var fields = item.querySelector(':scope > .ochildren > .ofields');

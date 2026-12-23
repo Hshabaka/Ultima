@@ -1,6 +1,6 @@
 /* Ultima outline: the list of lines used by Home and by the Items of every page.
 
-   One line = one node of the tree (see tree.js), so every bullet opens its own page.
+   One line = one node of the tree (see tree.js). Slash blocks open as pages only when tagged.
    What a line can do:
    - the bullet opens the page; it always glows (tag color, or gray with no tag); a long press on it
      starts drag and drop (the glow stays, the line lifts);
@@ -37,17 +37,18 @@
     try { localStorage.setItem(CK, JSON.stringify(folds)); } catch (e) { /* storage blocked */ }
   }
 
-  /* A slash-made line: its dot opens nothing. True from the stored flag (set when any slash item is
-     picked), or derived for older data: an empty-title line holding slash fields renders plain too.
-     A line with an active style or recording stays plain even before it has text. */
+  /* The slash marker is persistent. Old list continuations could miss it, so recognize
+     their stored block styles. A checkbox alone is not provenance: older task pages
+     may also carry a checkbox. */
   function isPlain(n) {
-    var titled = !!String(n.title || '').trim(), hasFl = (n.fl || []).length > 0;
-    return (!titled && hasFl) || !!n.a || (!!n.plain && (titled || hasFl || n.t || n.cb));
+    return !!(n.plain || n.a || ['h', 'c', 'ol', 'ul', 'ref', 'link', 'img', 'cloud'].includes(n.t) ||
+      (!String(n.title || '').trim() && n.fl && n.fl.length));
   }
+  function isRealPage(n, tagged) { return !!tagged || !isPlain(n); }
 
-  /* A real page: a line whose dot opens a page. Slash-made lines (fields, voice, url, reference, image) are not. */
-  function isRealPage(n, tagged) {
-    return !!tagged || !isPlain(n) && n.t !== 'ref' && n.t !== 'link' && n.t !== 'img' && n.t !== 'cloud' && !n.a;
+  function continuation(n, isTask) {
+    return { cb: n.cb > 0 && !isTask ? 1 : 0,
+      t: ['ul', 'ol', 'c'].includes(n.t) ? n.t : '', plain: isPlain(n) };
   }
 
   /* One hidden span, shared by every field row, that measures a label's exact text width. */
@@ -110,7 +111,7 @@
       /* Move and Reference share the same Home tabs on desktop and mobile. */
       var tabbed = opts.home && opts.tabs && opts.tabs.length;
       var tabIds = tabbed ? new Set(opts.tabs.map(function (t) { return t.id; })) : null;
-      var activeTab = tabbed ? opts.tabs[0].id : null;
+      var activeTab = tabbed ? (tabIds.has(opts.initialTab) ? opts.initialTab : opts.tabs[0].id) : null;
       var tabsBar, moveRoot, moveLabel;
       function choose(id) { finish(id); U.modal.close(); }
       body.appendChild(q);
@@ -284,7 +285,7 @@
           selectTab(i);
           buttons[i].focus();
         });
-        selectTab(0);
+        selectTab(opts.tabs.findIndex(function (t) { return t.id === activeTab; }));
       } else draw();
       q.addEventListener('input', function () { list.scrollTop = 0; draw(); });
       U.modal.open(moveRoot ? 'Move to' : 'Choose a page', body, { cls: opts.selectPick ? 'pick selectpick movepick' : 'pick', onClose: function () { if (pickerObserver) pickerObserver.disconnect(); finish(null); } });
@@ -1681,7 +1682,7 @@
     /* bullet: opens the page; long press = drag. List lines show a plain dot or a number instead. */
     var bul = el('button', null, 'bul' + (tags.length ? '' : ' ggray'));
     bul.type = 'button';
-    bul.setAttribute('aria-label', 'Open page');
+    bul.setAttribute('aria-label', plain ? 'Line marker' : 'Open page');
     if (n.t === 'ol') {
       bul.classList.add('num');
       bul.textContent = ordinal + '.';
@@ -2040,70 +2041,103 @@
     var settings = n._x && n._x.inlineAttachment;
     return settings && settings.id === n.img && typeof settings.name === 'string' && settings.name.trim() ? settings.name : fallback;
   }
+  var attachmentSizes = [20, 40, 60, 80, 100];
   function attachmentSize(n) {
     var settings = n._x && n._x.inlineAttachment;
-    return settings && settings.id === n.img && ['name', 'small', 'medium', 'large'].includes(settings.size) ? settings.size : 'large';
+    if (!settings || settings.id !== n.img) return 100;
+    if (attachmentSizes.includes(settings.size) || settings.size === 'name') return settings.size;
+    return settings.size === 'small' ? 20 : settings.size === 'medium' ? 40 : 100;
   }
-  async function editAttachment(n, action, stillHere) {
+  async function renameAttachment(name) {
+    var input = el('input', null, 'inp');
+    input.type = 'text'; input.dir = 'auto'; input.maxLength = 200; input.value = name;
+    input.setAttribute('aria-label', 'File name');
+    return new Promise(function (resolve) {
+      var form = el('form'), bar = el('div', null, 'bar');
+      var cancel = el('button', 'Cancel', 'ubtn'), submit = el('button', 'Rename', 'ubtn pri');
+      cancel.type = 'button'; submit.type = 'submit';
+      cancel.onclick = function () { U.modal.close(); };
+      form.onsubmit = function (e) { e.preventDefault(); resolve(input.value.trim()); U.modal.close(); };
+      bar.append(cancel, submit); form.append(input, bar);
+      U.modal.open('Rename file', form, { onClose: function () { resolve(null); } });
+    });
+  }
+  async function editAttachment(n, media, action, stillHere) {
     var binding = itemRecoveryContext(), id = n.id, mediaId = n.img;
-    var media = await loadMedia(mediaId);
-    if (!stillHere() || !itemRecoveryCurrent(binding)) return false;
-    if (!media) throw new Error('This attachment is no longer available.');
-    var name = attachmentName(n, media.name), size = attachmentSize(n), choice;
-    if (action === 'rename') {
-      var input = el('input', null, 'inp');
-      input.type = 'text'; input.dir = 'auto'; input.maxLength = 200; input.value = name;
-      input.setAttribute('aria-label', 'File name');
-      choice = await new Promise(function (resolve) {
-        var form = el('form'), bar = el('div', null, 'bar');
-        var cancel = el('button', 'Cancel', 'ubtn'), submit = el('button', 'Rename', 'ubtn pri');
-        cancel.type = 'button'; submit.type = 'submit';
-        cancel.onclick = function () { U.modal.close(); };
-        form.onsubmit = function (e) { e.preventDefault(); resolve(input.value.trim()); U.modal.close(); };
-        bar.append(cancel, submit); form.append(input, bar);
-        U.modal.open('Rename file', form, { onClose: function () { resolve(null); } });
-      });
-      if (choice === null) return false;
-      if (!choice || /[\x00-\x1f\x7f/\\]/.test(choice) || choice === '.' || choice === '..') throw new Error('Enter a file name without slashes or control characters.');
-      if (choice === name) return false;
-    } else {
-      if (!media.preview) return false;
-      choice = await U.modal.ask('Image display', 'Current: ' + ({ name: 'Name only', small: 'Small', medium: 'Medium', large: 'Large' })[size],
-        [{ label: 'Name only', value: 'name' }, { label: 'Small (25%)', value: 'small' }, { label: 'Medium (50%)', value: 'medium' },
-          { label: 'Large (100%)', value: 'large' }, { label: 'Cancel', value: null }], null);
-      if (!choice || choice === size) return false;
+    var name = attachmentName(n, media.name), size = attachmentSize(n), rename = action === 'rename';
+    var choice = rename ? await renameAttachment(name) : attachmentSizes[(attachmentSizes.indexOf(size) + 1) % attachmentSizes.length];
+    if (choice === null || !stillHere() || !itemRecoveryCurrent(binding)) return null;
+    if (rename && (!choice || /[\x00-\x1f\x7f/\\]/.test(choice) || choice === '.' || choice === '..')) {
+      throw new Error('Enter a file name without slashes or control characters.');
     }
-    if (!stillHere() || !itemRecoveryCurrent(binding)) return false;
+    if (rename && choice === name) return null;
     var saved = await U.tree.change(id, function (current) {
       checkItemRecoveryAccount(binding);
       if (!stillHere() || current.deleted || current.t !== 'img' || current.img !== mediaId ||
-          (action === 'rename' ? attachmentName(current, media.name) !== name : attachmentSize(current) !== size)) {
-        throw new Error('This attachment changed. Select it again before making changes.');
+          (rename ? attachmentName(current, media.name) !== name : attachmentSize(current) !== size)) {
+        throw new Error('This attachment changed. Reopen the line before making changes.');
       }
       var settings = { id: mediaId, name: attachmentName(current, media.name), size: attachmentSize(current) };
-      settings[action === 'rename' ? 'name' : 'size'] = choice;
+      settings[rename ? 'name' : 'size'] = choice;
       current._x.inlineAttachment = settings;
       /* Keep the filename-derived title in sync without replacing an independent title. */
-      return action === 'rename' && current.title === name ? { title: choice } : {};
+      return rename && current.title === name ? { title: choice } : {};
     });
     if (!saved) throw new Error('This attachment is no longer available.');
     return saved;
   }
 
-  function attachmentContent(n) {
+  function attachmentContent(n, updateTitle) {
     var box = el('div', null, 'imgline');
+    var route = location.hash, binding = itemRecoveryContext();
+    function stillHere() { return route === location.hash && itemRecoveryCurrent(binding) && box.isConnected; }
     loadMedia(n.img).then(function (media) {
       if (!media) { box.appendChild(el('span', n._storedTitle === undefined ? 'File not saved yet' : 'File not found', 'dim')); return; }
-      media.name = attachmentName(n, media.name);
-      var size = attachmentSize(n);
-      if (media.preview && size !== 'name') {
+      var content = el('div', null, 'attachment-content'), controls = el('div', null, 'attachment-controls');
+      var zoom;
+      if (media.preview) box.classList.add('image-attachment');
+      function renderMedia() {
+        var name = attachmentName(n, media.name), size = attachmentSize(n), shown = Object.assign({}, media, { name: name });
+        if (zoom) {
+          var label = 'Image size: ' + (size === 'name' ? 'name only' : size + '%') + '. Change size';
+          zoom.setAttribute('aria-label', label); zoom.title = label;
+        }
+        if (!media.preview || size === 'name') { content.replaceChildren(mediaLink(shown)); return; }
         var im = document.createElement('img');
-        im.alt = media.name || 'Image';
-        im.className = 'media-' + size;
-        im.addEventListener('error', function () { im.replaceWith(mediaLink(media)); }, { once: true });
+        im.alt = name || 'Image';
+        im.style.maxWidth = size + '%'; im.style.maxHeight = (280 * size / 100) + 'px';
+        im.addEventListener('error', function () { im.replaceWith(mediaLink(shown)); }, { once: true });
         im.src = media.preview;
-        box.appendChild(im);
-      } else box.appendChild(mediaLink(media));
+        content.replaceChildren(im);
+      }
+      function control(action, glyph, label) {
+        var button = el('button', null, 'attachment-control');
+        button.type = 'button'; button.title = label;
+        button.setAttribute('aria-label', label); button.appendChild(icon(glyph));
+        button.onclick = async function () {
+          if (!stillHere() || controls.inert) return;
+          controls.inert = true;
+          try {
+            var saved = await editAttachment(n, media, action, stillHere);
+            if (saved && stillHere()) {
+              var before = n.title;
+              n._x = saved._x; n.title = n._storedTitle = saved.title;
+              if (updateTitle) updateTitle(before, saved.title);
+              renderMedia();
+            }
+          } catch (e) {
+            if (stillHere()) await U.modal.ask('Could not change attachment', e.message, [{ label: 'OK', value: true, primary: true }], true);
+          } finally {
+            controls.inert = false;
+            if (stillHere() && document.activeElement === document.body) button.focus({ preventScroll: true });
+          }
+        };
+        controls.appendChild(button);
+        return button;
+      }
+      control('rename', 'pencil', media.preview ? 'Rename image' : 'Rename file');
+      if (media.preview) zoom = control('size', 'imagezoom', 'Change image size');
+      renderMedia(); box.append(content, controls);
     });
     return box;
   }
@@ -2130,7 +2164,7 @@
       w.appendChild(attachmentContent(n));
     }
     w.addEventListener('keydown', function (e) {
-      if (e.key !== 'Backspace' && e.key !== 'Delete') return;
+      if (e.target.closest('.attachment-control') || e.key !== 'Backspace' && e.key !== 'Delete') return;
       e.preventDefault();
       if (n._new) { me.removeLine(n.id); return; }
       if (me.kids(n.id).length) {
@@ -2429,8 +2463,7 @@
           /* The menu edits one kind of styling, not a snapshot of both. */
           var type = isCheckbox ? current.t : selected, checkbox = isCheckbox ? selected : current.cb;
           var patch = isCheckbox ? { cb: checkbox } : { t: type };
-          if (type || checkbox) patch.plain = true;
-          else if (!(current.fl || []).length) patch.plain = false;
+          patch.plain = !!(type || checkbox || isPlain(current));
           return patch;
         }
       });
@@ -2444,9 +2477,8 @@
       case 'ol': n.t = n.t === 'ol' ? '' : 'ol'; break;
     }
     /* Block items (heading, checkbox, lists, callout) change this line itself: the dot opens no page.
-       Taking the style off again frees the dot, unless the line still carries fields. */
-    if (n.t || n.cb) this.markPlain(n);
-    else if (!(n.fl || []).length) n.plain = false;
+       Taking off formatting does not promote a block to a page. */
+    this.markPlain(n);
     this.save(id, ['title', 't', 'cb', 'plain']);
     this.draw({ id: id, pos: n.title.length });
   };
@@ -2719,7 +2751,7 @@
   /* ---------- keyboard ---------- */
   P.splitStoredLine = function (n, ta, before, after) {
     var me = this, id = n.id, tokens;
-    var source = { id: id, parent: n.parent, order: n.order, t: n.t, cb: n.cb, tab: n.tab };
+    var source = { id: id, parent: n.parent, order: n.order, t: n.t, cb: n.cb, tab: n.tab, plain: !!n.plain };
     function showing() { return outlineVisible(me); }
     function credentialSnapshot() { return JSON.stringify([localStorage.getItem('ultima.dbx.token'), localStorage.getItem('ultima.od.token')]); }
     function say(message) {
@@ -2740,13 +2772,12 @@
     append(async function () {
       try {
         if (unresolvedTitle() || failures.has(id) || n._storedTitle === undefined || credentialSnapshot() !== tokens) throw new Error('Previous edit not saved');
-        if (Object.keys(source).some(function (key) { return n[key] !== source[key]; })) throw new Error('Line moved');
+        if (Object.keys(source).some(function (key) { return (key === 'plain' ? !!n.plain : n[key]) !== source[key]; })) throw new Error('Line moved');
         var siblings = me.kids(n.parent), index = siblings.findIndex(function (s) { return s.id === id; });
         var next = siblings[index + 1], order = next ? (n.order + next.order) / 2 : n.order + 1;
         if (index < 0 || order <= n.order || (next && order >= next.order)) throw new Error('Line order changed');
-        var child = { id: U.tree.rid(), parent: n.parent, order: order, title: after,
-          _storedTitle: after, cb: n.cb > 0 && !me.isTask(id) ? 1 : 0,
-          t: n.t === 'ul' || n.t === 'ol' || n.t === 'c' ? n.t : '', plain: n.t === 'c', tab: !n.parent ? n.tab : undefined };
+        var child = Object.assign({ id: U.tree.rid(), parent: n.parent, order: order, title: after,
+          _storedTitle: after, tab: !n.parent ? n.tab : undefined }, continuation(n, me.isTask(id)));
         if (n._homeBlock) child._homeBlock = true;
         await U.tree.splitLine(source, n._storedTitle, before, child,
           function () { return credentialSnapshot() === tokens; });
@@ -2789,9 +2820,7 @@
       if (n.t !== 'c' && kids.length && fold(id) < 2 && after === '' && pos === ta.value.length) nn = this.newNode(id, null, '');
       else nn = this.newNode(n.parent, id, after);
       if (n._homeBlock) nn._homeBlock = true;
-      if (n.cb > 0 && !this.isTask(id)) nn.cb = 1;
-      if (n.t === 'ul' || n.t === 'ol' || n.t === 'c') nn.t = n.t;
-      if (n.t === 'c') nn.plain = true;
+      Object.assign(nn, continuation(n, this.isTask(id)));
       if (nn.title !== '') this.save(nn.id, ['title']);
       this.draw({ id: nn.id, pos: 0 });
       return;
@@ -2807,13 +2836,12 @@
             styleGuard: function (current) {
               return (current.t === seenStyle && current.cb === seenCheckbox) || (!current.t && !current.cb);
             },
-            change: function (current) { return { t: '', cb: 0, plain: current.fl.length ? current.plain : false }; }
+            change: function (current) { return { t: '', cb: 0, plain: isPlain(current) }; }
           });
           return;
         }
         n.t = ''; n.cb = 0;
-        /* same rule as the slash menu: with the style gone the line is normal text again, so the dot opens its page (unless it still carries fields) */
-        if (!(n.fl || []).length) n.plain = false;
+        this.markPlain(n);
         this.save(id, ['t', 'cb', 'plain']);
         this.draw({ id: id, pos: 0 });
         return;
@@ -2982,8 +3010,7 @@
         if (!itemRecoveryCurrent(binding) || latest.deleted || (latest.cb !== before && latest.cb !== desired)) { refused = true; return; }
         if (latest.cb === desired) return;
         var patch = { cb: desired };
-        if (style && desired) patch.plain = true;
-        else if (style && !latest.fl.length && !latest.t) patch.plain = false;
+        if (style) patch.plain = !!(desired || isPlain(latest));
         return patch;
       });
       if ((!refused && current) || !me.host.isConnected || !itemRecoveryCurrent(binding)) return;
@@ -3007,9 +3034,8 @@
       if (task) n.cb = n.cb === 2 ? 1 : 2;
       else {
         n.cb = n.cb ? 0 : 1;
-        /* same rule as the slash menu and Backspace: a checkbox line's dot opens no page; taking the checkbox off frees the dot, unless the line still carries fields */
-        if (n.cb) this.markPlain(n);
-        else if (!(n.fl || []).length) n.plain = false;
+        /* As with the slash menu, removing the mark does not turn the line into a page. */
+        this.markPlain(n);
       }
       Promise.resolve(this.saveCheckbox(n, before, !task)).then(function () { if (U.alerts) U.alerts.refresh(); });
       this.draw({ id: id });
@@ -3603,9 +3629,6 @@
       arrow.appendChild(U.fields.svg('chevd'));
       go.append(lead, label, arrow);
       go.onclick = addbar.togglePicker;
-      var destination = el('button', null, 'abcontext');
-      destination.type = 'button'; destination.dir = 'auto'; destination.hidden = true;
-      destination.onclick = addbar.togglePicker;
       var note = el('div', null, 'home-composer-status');
       note.hidden = true; note.setAttribute('role', 'status');
       var drafts = el('div', null, 'dock-composer-drafts');
@@ -3614,9 +3637,9 @@
       close.type = 'button'; close.setAttribute('aria-label', 'Close composer');
       close.onclick = function () { addbar.close(true); };
       addbar.launcher.onclick = addbar.show;
-      bar.append(blocks, inp, go, destination, close, note);
+      bar.append(blocks, inp, go, close, note);
       document.body.append(bar, drafts);
-      addbar.el = bar; addbar.inp = inp; addbar.go = go; addbar.label = label; addbar.note = note; addbar.drafts = drafts; addbar.destination = destination; addbar.blockButton = blocks;
+      addbar.el = bar; addbar.inp = inp; addbar.go = go; addbar.label = label; addbar.lead = lead; addbar.note = note; addbar.drafts = drafts; addbar.blockButton = blocks;
       addbar.showTarget();
       bar.addEventListener('focusout', function (e) { if (!bar.contains(e.relatedTarget)) addbar.closePicker(false); });
       if (window.visualViewport) {
@@ -3625,18 +3648,38 @@
       }
       addEventListener('resize', addbar.place);
     },
-    show: function () {
+    show: async function () {
       addbar.sync();
-      if (!addbar.binding || addbar.launcher.parentNode.hidden) return;
+      if (!addbar.binding || addbar.launcher.parentNode.hidden || addbar.open) return;
+      var binding = addbar.binding, seq = U._renderSeq, route = addbar.entryRoute, request = ++addbar.pageRequest;
+      var hasDraft = !!addbar.drafts.querySelector('.home-block-line');
+      var useDefault = U.current === 'home' && !hasDraft;
       addbar.open = true;
+      if (!hasDraft) {
+        addbar.pageTarget = null;
+        addbar.target = route || useDefault ? null : addbar.sharedTarget;
+      }
+      if (useDefault) addbar.loadingDefault = true;
       addbar.sync();
       addbar.releaseComposer = U.layers.push(function () { addbar.close(true); }, {isOpen:function () { return addbar.open; }});
+      if (useDefault) {
+        try {
+          var tab = await U.home.composerDefault(function () { checkItemRecoveryAccount(binding); });
+          if (request === addbar.pageRequest && seq === U._renderSeq && addbar.open) addbar.target = tab;
+        } catch (e) {
+          if (request === addbar.pageRequest && addbar.open) addbar.say('Could not check the default tab. Choose a saved tab or try again.');
+        }
+        if (request !== addbar.pageRequest || seq !== U._renderSeq || !addbar.open) return;
+        addbar.loadingDefault = false;
+        addbar.sync();
+      }
       if (!addbar.inp.disabled) addbar.inp.focus({preventScroll:true});
       else addbar.el.querySelector('.abclose').focus({preventScroll:true});
     },
     close: function (restore) {
       if (!addbar.open) return;
       addbar.open = false;
+      addbar.loadingDefault = false;
       ++addbar.pageRequest;
       addbar.closePicker(false);
       var o = activeMenu();
@@ -3648,9 +3691,11 @@
     },
     say: function (text) { addbar.note.textContent = text; addbar.note.hidden = !text; },
     showTarget: function () {
-      var tab = addbar.target;
-      addbar.label.textContent = tab ? tab.name : 'Choose tab';
-      addbar.go.setAttribute('aria-label', tab ? 'Choose where the line goes (current tab: ' + tab.name + ')' : 'Choose where the line goes');
+      var page = addbar.pageTarget || addbar.localTarget, tab = addbar.target;
+      var target = tab || page, type = !tab && addbar.entryRoute && addbar.entryRoute.startsWith('p/') ? 'page' : 'tab';
+      addbar.label.textContent = target ? target.name || 'Untitled' : addbar.loadingDefault ? 'Loading…' : 'Choose tab';
+      addbar.lead.hidden = !!addbar.entryRoute;
+      addbar.go.setAttribute('aria-label', target ? 'Choose where the line goes (current ' + type + ': ' + addbar.label.textContent + ')' : 'Choose where the line goes');
     },
     context: function (route) {
       var page = U.outline.current;
@@ -3664,22 +3709,18 @@
         if (addbar.entryRoute !== null && addbar.inp.value) addbar.entryDrafts.set(addbar.entryRoute, addbar.inp.value);
         else addbar.entryDrafts.delete(addbar.entryRoute);
         addbar.entryRoute = route;
-        addbar.pageTarget = null;
+        addbar.pageTarget = addbar.target = null;
+        addbar.loadingDefault = false;
         ++addbar.pageRequest;
         addbar.inp.value = addbar.entryDrafts.get(route) || '';
         addbar.say(''); addbar.closePicker(false);
       }
       var page = contextual && addbar.context(route), root = page && page.root && page.nodes[page.root];
       var name = page ? (root ? root.title : page.opts && page.opts.tabName) : '';
-      addbar.inp.disabled = addbar.blockButton.disabled = !addbar.binding || (contextual && !page);
+      addbar.localTarget = page ? { name: name } : null;
+      addbar.inp.disabled = addbar.blockButton.disabled = !addbar.binding || addbar.loadingDefault || (contextual && !page);
+      addbar.go.disabled = addbar.loadingDefault || (contextual && !page);
       addbar.inp.setAttribute('aria-label', contextual ? (route[0] === 'h' ? 'Add a line to this tab' : 'Add a child line to this item') : 'Add a line to the selected tab');
-      var pagePicker = route.startsWith('p/'), target = pagePicker && addbar.pageTarget;
-      addbar.go.hidden = contextual;
-      addbar.destination.hidden = !page;
-      addbar.destination.disabled = !pagePicker;
-      addbar.destination.textContent = (target ? target.name : name) || 'Untitled';
-      if (pagePicker) addbar.destination.setAttribute('aria-label', 'Choose where the line goes (current page: ' + addbar.destination.textContent + ')');
-      else addbar.destination.removeAttribute('aria-label');
       addbar.showTarget();
       return route;
     },
@@ -3696,29 +3737,42 @@
       if (addbar.pick) { addbar.closePicker(true); return; }
       if (!addbar.binding || addbar.committing) return;
       var route = addbar.syncEntry();
-      if (route.startsWith('p/')) { if (!addbar.preparing) await addbar.choosePage(route); return; }
-      if (route) return;
+      var here = route && addbar.context(route);
+      if (route && !here || addbar.loadingDefault || addbar.preparing) return;
+      if (addbar.drafts.querySelector('.home-block-line') || here && here.menu && here.menu.anchor === addbar.inp) {
+        addbar.say('Finish or cancel the open block before changing destinations.'); return;
+      }
       var request = ++addbar.request, seq = U._renderSeq, binding = addbar.binding, tabs;
       try { tabs = await U.home.load(); checkItemRecoveryAccount(binding); }
       catch (e) { if (request === addbar.request) addbar.say('Could not load the saved tabs. Try again.'); return; }
       if (request !== addbar.request || seq !== U._renderSeq || addbar.el.hidden) return;
       var pick = el('div', null, 'abpick');
       pick.setAttribute('role','group'); pick.setAttribute('aria-label','Choose where the line goes');
-      tabs.forEach(function (t) {
-        if (tabs.filter(function (tab) { return tab.id === t.id; }).length !== 1) return;
-        var on = addbar.target && addbar.target.id === t.id, row = el('button', null, 'abp-row' + (on ? ' on' : ''));
-        row.type = 'button'; row.setAttribute('aria-pressed', on ? 'true' : 'false');
-        row.append(el('span', null, 'abp-dot'), el('bdi', t.name, 'abp-lab'));
+      function option(name, on, chosen) {
+        var row = el('button', null, 'abp-row' + (on ? ' on' : ''));
+        row.type = 'button'; row.setAttribute('aria-pressed', String(on));
+        row.append(el('span', null, 'abp-dot'), el('bdi', name, 'abp-lab'));
         row.onclick = function () {
           if (!itemRecoveryCurrent(binding)) { addbar.reset(); return; }
-          if (addbar.outline && addbar.drafts.querySelector('.home-block-line') && (!addbar.target || t.id !== addbar.target.id)) {
-            addbar.say('Finish or cancel the open block before changing tabs.'); addbar.closePicker(true); return;
-          }
-          addbar.target = {id:t.id, name:t.name};
-          addbar.showTarget(); addbar.say(''); addbar.closePicker(true);
+          addbar.closePicker(true); addbar.say(''); chosen();
+          addbar.showTarget();
         };
         pick.appendChild(row);
+      }
+      var itemRoute = route.startsWith('p/'), tabId = route.startsWith('h/') && route.slice(2);
+      if (itemRoute) option(here.nodes[here.root].title || 'Untitled', !addbar.pageTarget && !addbar.target, function () {
+        addbar.target = addbar.pageTarget = null;
       });
+      tabs.forEach(function (t) {
+        if (!t.name.trim() || tabs.filter(function (tab) { return tab.id === t.id; }).length !== 1) return;
+        var on = addbar.target ? addbar.target.id === t.id : t.id === tabId;
+        option(t.name, on, function () {
+          addbar.pageTarget = null;
+          addbar.target = t.id === tabId ? null : { id:t.id, name:t.name };
+          if (!route) addbar.sharedTarget = addbar.target;
+        });
+      });
+      if (here) option('Choose a page…', !!addbar.pageTarget, function () { addbar.choosePage(route); });
       if (!pick.firstElementChild) { addbar.say('No saved tabs are available.'); return; }
       addbar.pick = pick;
       addbar.el.appendChild(pick);
@@ -3736,14 +3790,17 @@
       try {
         var loaded = await Promise.all([U.tree.load(), U.home.load()]);
         if (!valid()) return;
-        var chosen = await pickPage(loaded[0], null, { home: true, tabs: loaded[1], pagesOnly: true, groupsOnly: true, stillHere: valid });
+        var tree = loaded[0], top = here.root && tree.get(tree.path(here.root)[0]);
+        var activeTab = route.startsWith('h/') ? route.slice(2) : top && top.tab || 'nd';
+        var chosen = await pickPage(tree, null, { home: true, tabs: loaded[1], initialTab: activeTab, pagesOnly: true, groupsOnly: true, stillHere: valid });
         if (!chosen || !valid() || !loaded[0].visible(chosen)) return;
+        addbar.target = null;
         addbar.pageTarget = chosen === here.root ? null : { id: chosen, name: loaded[0].get(chosen).title || 'Untitled' };
         addbar.syncEntry(); addbar.say('');
       } catch (e) { if (valid()) addbar.say('Could not open the page picker. Try again.'); }
     },
     prepareDestination: async function (route) {
-      if (!route) return addbar.prepareSelectedTab();
+      if (!route || addbar.target) return addbar.prepareSelectedTab();
       if (!addbar.pageTarget) return addbar.context(route);
       var target = addbar.pageTarget, binding = addbar.binding, seq = U._renderSeq;
       var existing = addbar.outline, hasDraft = addbar.drafts.querySelector('.home-block-line');
@@ -3777,9 +3834,10 @@
         addbar.outline = null; addbar.drafts.replaceChildren();
       }
       addbar.open = false;
+      addbar.loadingDefault = false;
       if (addbar.releaseComposer) { addbar.releaseComposer(); addbar.releaseComposer = null; }
       ++addbar.pageRequest;
-      addbar.binding = null; addbar.target = null; addbar.pageTarget = null; addbar.entryDrafts.clear(); addbar.entryRoute = null;
+      addbar.binding = null; addbar.target = addbar.sharedTarget = null; addbar.pageTarget = null; addbar.entryDrafts.clear(); addbar.entryRoute = null;
       if (addbar.inp) { addbar.inp.value = ''; addbar.say(''); addbar.showTarget(); }
     },
     prepareSelectedTab: async function () {
@@ -3798,6 +3856,7 @@
         if (target !== addbar.target || binding !== addbar.binding || seq !== U._renderSeq) return null;
         var matches = tabs.filter(function (t) { return t.id === target.id && t.name === target.name; });
         if (matches.length !== 1 || tabs.filter(function (t) { return t.id === target.id; }).length !== 1) {
+          if (addbar.sharedTarget && addbar.sharedTarget.id === target.id) addbar.sharedTarget = null;
           addbar.target = null; addbar.showTarget();
           addbar.say('The chosen tab changed or was removed. Your text is still here. Choose a saved tab again.');
           return null;
@@ -3821,15 +3880,14 @@
       if (!o || seq !== U._renderSeq || !itemRecoveryCurrent(binding) || addbar.inp.value !== v || addbar.el.hidden) return;
       var n = o.newNode(o.root, lastChild(o), v), moved, ok;
       addbar.committing = true; addbar.inp.readOnly = true;
-      var override = route && addbar.pageTarget;
+      var override = route && (addbar.pageTarget || addbar.target);
       var staleSelected = route && !override ? null : function (message) { moved = message; };
       try { ok = await o.save(n.id, ['title'], staleSelected); }
       finally { addbar.committing = false; addbar.inp.readOnly = false; }
       if (binding !== addbar.binding || !itemRecoveryCurrent(binding)) return;
       var stillHere = route === addbar.entryRoute;
       if (moved) {
-        if (stillHere && override) { addbar.pageTarget = null; addbar.syncEntry(); }
-        else if (!route) { addbar.target = null; addbar.showTarget(); }
+        if (stillHere) { addbar.pageTarget = addbar.target = null; addbar.syncEntry(); }
         if (stillHere) addbar.say(moved + ' Your text is still here. Choose a destination again.');
         return;
       }
@@ -3850,7 +3908,7 @@
       try { o = await addbar.prepareDestination(route); }
       finally { addbar.preparing = false; }
       if (o && seq === U._renderSeq && itemRecoveryCurrent(binding) && !addbar.el.hidden && v === addbar.inp.value) {
-        addbar.say(''); openBlocks(o, addbar.inp, control, !route || !!addbar.pageTarget);
+        addbar.say(''); openBlocks(o, addbar.inp, control, !route || !!(addbar.pageTarget || addbar.target));
       }
     },
     place: function () {
@@ -3941,7 +3999,6 @@
     readMedia: readMedia,
     loadMedia: loadMedia,
     attachmentContent: attachmentContent,
-    editAttachment: editAttachment,
     attachmentName: attachmentName,
     mediaLink: mediaLink,
     recRow: recRow

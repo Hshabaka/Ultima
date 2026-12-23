@@ -455,15 +455,19 @@
         draw();
       });
       row.appendChild(arrow);
-      var bul = el('button', null, 'bul'); bul.type = 'button'; bul.setAttribute('aria-label', 'Open page');
+      var opens = U.outline.isRealPage(tree.nodes[it.id], it.tags.length);
+      var bul = el(opens ? 'button' : 'span', null, 'bul' + (opens ? '' : ' noopen'));
       var col = it.tags[0] && it.tags[0].color || '#9aa0a6';
       bul.style.setProperty('--c', col); bul.style.setProperty('--cs', col + '2e');
       function open() { U.go('p/' + it.id); }
-      bul.addEventListener('click', open); row.appendChild(bul);
+      if (opens) { bul.type = 'button'; bul.setAttribute('aria-label', 'Open page'); bul.addEventListener('click', open); }
+      else bul.setAttribute('aria-hidden', 'true');
+      row.tabIndex = -1; row.appendChild(bul);
       var main = el('div', null, 'tkmain');
       var heading = el('div', null, 'tkheading');
-      var title = el('button', it.title || 'Untitled', 'tktitle' + (it.done ? ' tkdone' : ''));
-      title.type = 'button'; title.setAttribute('dir', 'auto'); title.addEventListener('click', open);
+      var title = el(opens ? 'button' : 'span', it.title || 'Untitled', 'tktitle' + (it.done ? ' tkdone' : ''));
+      title.setAttribute('dir', 'auto');
+      if (opens) { title.type = 'button'; title.addEventListener('click', open); }
       heading.appendChild(title);
       it.tags.forEach(function (t) { heading.appendChild(tagChip(t)); });
       main.appendChild(heading);

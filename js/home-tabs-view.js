@@ -68,6 +68,34 @@
       return encodeTabs(data);
     });
   }
+  /* Keep the default by ID so changing its visible name does not change where new lines go. */
+  async function composerDefault(check) {
+    var data = await readTabs();
+    check();
+    function byId(tabs, id) {
+      var matches = tabs.filter(function (t) { return t.id === id; });
+      return matches.length === 1 && matches[0].name.trim() ? matches[0] : null;
+    }
+    var current = byId(data.tabs, data.composerDefaultTab);
+    if (current) return current;
+    return editTabs(function (tabs, latest) {
+      check();
+      current = byId(tabs, latest.composerDefaultTab);
+      if (current) return false;
+      function named(name) {
+        var choices = tabs.filter(function (t) { return t.name.trim().toLowerCase() === name; });
+        return choices.length === 1 ? byId(tabs, choices[0].id) : null;
+      }
+      current = (!latest.composerDefaultTab && named('dump')) || named('default');
+      if (!current) {
+        current = { id: U.tree.rid(), name: 'Default', icon: 'hash', tint: 'gray',
+          order: tabs.length ? tabs[tabs.length - 1].order + 1 : 0 };
+        tabs.push(current);
+      }
+      latest.composerDefaultTab = current.id;
+    }, true).then(async function () { await load(); check(); return current; });
+  }
+
   function effectiveTab(tabs, id) {
     return tabs.find(function (t) { return t.id === (id || 'nd'); }) || tabs[0];
   }
@@ -302,5 +330,5 @@
     else box.appendChild(sec);
   }
 
-  U.home = { checkComposerTab: checkComposerTab, shortcutEntries: shortcutEntries, dockEntries: dockEntries, shortcutSettings: shortcutSettings, effectiveTab: effectiveTab, ticon: ticon, render: render, renderTab: renderTab, settingsBuild: settingsBuild, load: load, decode: decode, encodeTabs: encodeTabs, editTabs: editTabs, TPATH: TPATH };
+  U.home = { composerDefault: composerDefault, checkComposerTab: checkComposerTab, shortcutEntries: shortcutEntries, dockEntries: dockEntries, shortcutSettings: shortcutSettings, effectiveTab: effectiveTab, ticon: ticon, render: render, renderTab: renderTab, settingsBuild: settingsBuild, load: load, decode: decode, encodeTabs: encodeTabs, editTabs: editTabs, TPATH: TPATH };
 })();

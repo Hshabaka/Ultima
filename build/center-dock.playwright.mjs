@@ -63,17 +63,20 @@ try {
   if(process.env.SHOTS) await p.screenshot({path:process.env.SHOTS+`/dock-composer-${width}.png`,animations:'disabled'});
   await input.fill('Keep this draft');await closeComposer();await openComposer();
   assert.equal(await input.inputValue(),'Keep this draft');
-  await input.fill('No implicit destination');await input.press('Enter');
-  const destination=p.getByRole('group',{name:'Choose where the line goes'});
-  await destination.waitFor();await destination.getByRole('button',{name:'Work',exact:true}).click();
   const got=async text=>await p.evaluate(async t=>(await Ultima.data.list('/nodes/')).map(f=>JSON.parse(f.content)).filter(n=>n.title===t).map(n=>[n.tab,n.parent]),text);
   const expectStore=async test=>{for(let j=0;j<70;j++){if(await test())return;await new Promise(resolve=>setTimeout(resolve,60));}assert.fail('Expected fixture bytes did not reach IndexedDB');};
-  assert.deepEqual(await got('No implicit destination'),[]);
+  const destination=p.getByRole('group',{name:'Choose where the line goes'}), pick=bars.locator('.abgo');
+  await pick.getByText('Default',{exact:true}).waitFor();
+  const defaultId=await p.evaluate(async()=>(await Ultima.home.load()).find(t=>t.name==='Default').id);
+  await input.fill('Automatic fallback destination');await input.press('Enter');
+  await expectStore(async()=>JSON.stringify(await got('Automatic fallback destination'))===JSON.stringify([[defaultId,null]]));
+  assert.equal(new URL(p.url()).hash,'','filing to the fallback leaves Home open');
+  await pick.click();await destination.getByRole('button',{name:'Work',exact:true}).click();
   await input.fill('');await closeComposer();
   if(touch) await tabs.tap();else {await tabs.focus();await tabs.press('Enter');}
   await branch.waitFor();
-  assert.deepEqual(await branch.locator('button').allTextContents(),['Not defined','Work','شخصي']);
-  assert.equal(await branch.locator('.dock-tab-dot').count(),3);
+  assert.deepEqual(await branch.locator('button').allTextContents(),['Not defined','Work','شخصي','Default']);
+  assert.equal(await branch.locator('.dock-tab-dot').count(),4);
   if(!touch){assert.equal(await p.locator(':focus').innerText(),'Not defined');await p.keyboard.press('ArrowDown');assert.equal(await p.locator(':focus').innerText(),'Work');}
   if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+`/center-dock-${width}.png`,animations:'disabled'});
   await p.keyboard.press('Escape');await branch.waitFor({state:'hidden'});
@@ -81,18 +84,18 @@ try {
   await tabs.click();await branch.getByRole('button',{name:'Work',exact:true}).click();await p.waitForURL('**/#/h/work');
   await p.locator('#view .ltxt').first().waitFor();await center();await openComposer();
   assert.equal(await p.locator('#view input[placeholder="Add a line"]').count(),0);
-  await p.locator('.abcontext').getByText('Work',{exact:true}).waitFor();
-  assert.equal(await p.locator('.abgo').isVisible(),false);
+  await p.locator('.abgo').getByText('Work',{exact:true}).waitFor();
+  assert.equal(await p.locator('.abgo .abarrow').isVisible(),true);
   await input.fill('Saved in the current tab');await input.press('Enter');
   await expectStore(async()=>JSON.stringify(await got('Saved in the current tab'))==='[["work",null]]');
   await input.fill('Work-only draft');
   await closeComposer();await tabs.click();await branch.getByRole('button',{name:'شخصي',exact:true}).click();
-  await openComposer();await p.locator('.abcontext').getByText('شخصي',{exact:true}).waitFor();
+  await openComposer();await p.locator('.abgo').getByText('شخصي',{exact:true}).waitFor();
   assert.equal(await input.inputValue(),'');
   await input.fill('Saved to the Arabic tab');await input.press('Enter');
   await expectStore(async()=>JSON.stringify(await got('Saved to the Arabic tab'))==='[["personal",null]]');
   await closeComposer();await tabs.click();await branch.getByRole('button',{name:'Work',exact:true}).click();
-  await openComposer();await p.locator('.abcontext').getByText('Work',{exact:true}).waitFor();
+  await openComposer();await p.locator('.abgo').getByText('Work',{exact:true}).waitFor();
   assert.equal(await input.inputValue(),'Work-only draft');
   await input.fill('');await closeComposer();
   await p.getByRole('button',{name:'Graph',exact:true}).click();await p.waitForURL('**/#/graph');await center();
@@ -130,12 +133,13 @@ try {
   assert.equal((await settings()).dockOrder,undefined);
   await p.getByRole('button',{name:'Move Tasks up',exact:true}).click();
   await p.waitForFunction(async()=>JSON.parse(await Ultima.data.read('/home-tabs.json')).dockOrder?.[0]==='tasks');
-  assert.deepEqual((await settings()).tabs.map(t=>t.id),['work','nd','personal']);
+  assert.deepEqual((await settings()).tabs.map(t=>t.id),['work','nd','personal',defaultId]);
   assert.equal((await settings()).unknown,'keep');
   assert.equal(await legacyRoot(),rootBefore);
   await p.keyboard.press('Escape');
   const other=await c.newPage();await other.goto(base.href);
-  await openComposer();await input.fill('Draft retained after destination removal');
+  await openComposer();await pick.click();await destination.getByRole('button',{name:'Work',exact:true}).click();
+  await input.fill('Draft retained after destination removal');
   await other.evaluate(async()=>{await Ultima.home.editTabs(ts=>ts.splice(ts.findIndex(t=>t.id==='work'),1));});
   await input.press('Enter');
   await p.getByText('The chosen tab changed or was removed.',{exact:false}).waitFor();
@@ -145,7 +149,7 @@ try {
   await other.close();
   await p.bringToFront();await closeComposer();
   await tabs.click();await branch.waitFor();
-  assert.deepEqual(await branch.locator('button').allTextContents(),['Work','Not defined','شخصي']);
+  assert.deepEqual(await branch.locator('button').allTextContents(),['Work','Not defined','شخصي','Default']);
   await p.keyboard.press('Escape');
   await p.evaluate(()=>{document.documentElement.dir='rtl';document.documentElement.style.zoom='1.5';});await center();
   await p.evaluate(async()=>{
@@ -157,7 +161,7 @@ try {
    await Ultima.home.load();
   });
   await center();await tabs.click();await branch.waitFor();
-  assert.equal(await branch.locator('.dock-tab-dot').count(),15);
+  assert.equal(await branch.locator('.dock-tab-dot').count(),16);
   await branch.getByRole('button',{name:'Extra tab 12',exact:true}).click();
   await p.waitForURL('**/#/h/extra11');
   assert.deepEqual(errors,[]);
