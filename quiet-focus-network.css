@@ -208,8 +208,22 @@ body:has(#signin.on) #bbar #homebtn,body #bbar #homebtn {grid-column:3;width:var
   border-radius:1px;background:var(--qf-ring);pointer-events:none;}
 #dock-add,#tabsbtn {display:grid;place-items:center;width:100%;min-height:44px;padding:0;border:0;border-radius:8px;
   background:none;color:var(--muted);font:inherit;line-height:1;cursor:pointer;}
-#dock-add span {display:grid;place-items:center;width:20px;height:20px;border-radius:50%;font-size:14px;font-weight:650;
+#dock-add .dock-add-mark {display:grid;place-items:center;width:20px;height:20px;border-radius:50%;font-size:14px;font-weight:650;
   box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--qf-ring) 48%,var(--bg));}
+#dock-add .dock-add-label {display:none;}
+/* Only the signed-in Home root puts the two controls above the primary row. */
+body.root-home-dock #bbar {--dock-tabs-width:52px;--dock-row-gap:6px;grid-template-columns:minmax(0,1fr) var(--nav-home-height) minmax(0,1fr);}
+body.root-home-dock #bbar .dock-start-control {grid-area:1/1/2/4;margin-right:calc(var(--dock-tabs-width) + var(--dock-row-gap));}
+body.root-home-dock .dock-start-control::after {display:none;}
+body.root-home-dock #bbar .dock-end-control {grid-area:1/3/2/4;justify-self:end;width:var(--dock-tabs-width);}
+body.root-home-dock #bbar .dock-start {grid-area:2/1/3/2;}
+body.root-home-dock:has(#signin.on) #bbar #homebtn {grid-area:2/2/3/3;}
+body.root-home-dock #bbar .dock-end {grid-area:2/3/3/4;}
+body.root-home-dock #dock-add {display:flex;align-items:center;gap:8px;padding:0 10px;
+  border:1px solid var(--qf-ring);background:var(--paper);font-size:14px;}
+body.root-home-dock #dock-add .dock-add-label {display:block;}
+body.root-home-dock #bbar[inert] {visibility:visible;}
+body.root-home-dock #bbar[inert] .dock-start-control {visibility:hidden;}
 #tabsbtn {font-size:clamp(11px,3.15vw,14px);font-weight:400;}
 #tabsbtn:is(:hover,[aria-expanded=true]) {color:var(--fg);}
 .dock-end-control {position:relative;grid-column:5;}
@@ -218,6 +232,8 @@ body:has(#signin.on) #bbar #homebtn,body #bbar #homebtn {grid-column:3;width:var
 }
 #dock-composer {left:auto;right:max(var(--dock-side),calc((100% - 510px)/2));margin:0;width:var(--dock-width);max-width:none;
   bottom:calc(var(--compact-dock-bottom) + 4px);height:42px;padding:0 4px 0 7px;gap:5px;border-radius:11px;direction:ltr;}
+body.root-home-dock:not(.kbopen) #dock-composer {right:calc(max(var(--dock-side), (100% - 510px)/2) + 58px);
+  width:calc(var(--dock-width) - 58px);bottom:calc(var(--compact-dock-bottom) + 52px);height:44px;}
 body.kbopen #dock-composer {height:46px;}
 #dock-composer .abin {font-size:16px;}
 #dock-composer :is(.abdot,.abgo) {min-height:40px;}
@@ -231,6 +247,8 @@ body.kbopen #dock-composer {height:46px;}
   #dock-composer:not([hidden]) {animation:dock-composer-reveal 180ms ease-out;}
 }
 body:not(.kbopen):has(#signin.on) #view {--nav-home-height:50px;--view-bottom:calc(22px + env(safe-area-inset-bottom) + 50px);padding-bottom:var(--view-bottom);}
+body.root-home-dock:not(.kbopen) #view {padding-bottom:calc(var(--view-bottom) + 46px);}
+body.root-home-dock:not(.kbopen) .dock-composer-drafts {bottom:calc(var(--compact-dock-bottom) + 101px);}
 .dock-composer-drafts {position:fixed;bottom:var(--draft-bottom,calc(var(--compact-dock-bottom) + 50px + 5px));
   left:50%;width:min(100% - 20px,420px);transform:translateX(-50%);max-height:32dvh;overflow:auto;overscroll-behavior:contain;
   z-index:34;background:var(--paper);border-radius:10px;box-shadow:0 4px 15px var(--shadow);}
@@ -251,6 +269,7 @@ body:not(.kbopen):has(#signin.on) #view {--nav-home-height:50px;--view-bottom:ca
 .dock-tabs[hidden] {display:none;}
 .dock-tabs {position:absolute;right:0;bottom:100%;width:min(236px,100cqw);max-height:min(48dvh,320px);
   overflow:auto;overscroll-behavior:contain;background:var(--bg);border-radius:8px;padding:0 4px;box-sizing:border-box;}
+:root[data-theme=night] .dock-tabs {background:transparent;}
 .dock-tab {display:flex;direction:ltr;align-items:center;gap:10px;position:relative;width:100%;min-height:44px;flex-direction:row-reverse;text-align:right;
   padding:6px 8px;border:0;background:none;color:var(--muted);font:inherit;cursor:pointer;}
 .dock-tab::before {content:"";position:absolute;top:0;bottom:0;right:12px;width:1px;background:var(--qf-ring);}
