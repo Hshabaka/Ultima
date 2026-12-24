@@ -1075,18 +1075,11 @@ body.selmode .otool{display:none !important}
 @media (max-width:520px){.selbar{gap:6px;padding:6px 4px 10px}.selbar .rbtn{width:40px;height:40px}.selbar .rbtn svg{width:20px;height:20px}.selbar .rbtn.sm{width:36px;height:36px}.selbar .rbtn.sm svg{width:18px;height:18px}}
 
 /* Add bar (fixed input above the bottom icon bar) */
-.addbar{position:fixed;left:12px;right:12px;margin:0 auto;max-width:736px;height:46px;border-radius:23px;background:var(--bg);border:0;box-shadow:0 6px 18px var(--shadow),inset 0 0 0 1px var(--line);display:flex;align-items:center;gap:10px;padding:0 6px;z-index:35;box-sizing:border-box}
+.addbar{position:fixed;display:flex;align-items:center;z-index:35;box-sizing:border-box}
 .addbar[hidden]{display:none}
-.addbar .abdot{flex:none;width:36px;height:36px;border-radius:50%;background:var(--chipbg);border:0;display:grid;place-items:center;box-shadow:var(--chsh),inset 0 0 0 1px var(--line);padding:0;cursor:pointer}
-.addbar .abdot i{width:12px;height:12px;border-radius:50%;background:#9aa0a6;display:block}
-.addbar .abin{flex:1;min-width:0;height:100%;border:0;outline:0;background:transparent;color:var(--fg);font:inherit;font-size:16px}
-.addbar .abin::placeholder{color:var(--muted)}
-.addbar .home-composer-status{position:absolute;inset:auto 0 calc(100% + 8px);padding:12px;border:1px solid var(--line);border-radius:13px;background:var(--paper);color:var(--fg);box-shadow:0 6px 18px var(--shadow);box-sizing:border-box;font-size:14px}
-.home-composer-status p{margin:0 0 8px}
-.home-composer-status .ubtn{min-height:44px;padding:4px 12px;border:1px solid var(--line);border-radius:9px;background:var(--chipbg);color:var(--fg);font:inherit;cursor:pointer}
-.home-composer-status .ubtn:hover{background:var(--hov)}
-
-
+.addbar .abin{flex:1;min-width:0;height:100%;padding:0;border:0;outline:0;background:transparent;color:var(--fg);font:16px system-ui}
+.addbar .abin::placeholder{color:var(--muted);opacity:1}
+.addbar .home-composer-status{position:absolute;inset:auto 0 calc(100% + 8px);padding:12px;border:1px solid var(--line);border-radius:13px;background:var(--paper);color:var(--fg);box-shadow:0 6px 18px var(--shadow);box-sizing:border-box;font-size:14px;pointer-events:none}
 /* Fields section under the page title: part of the page, opens by pushing the content down */
 .fshade{display:grid;grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows .22s ease,visibility 0s linear .22s}
 .fshade.open{grid-template-rows:1fr;visibility:visible;transition:grid-template-rows .22s ease,visibility 0s}
@@ -1122,10 +1115,8 @@ body.selmode .otool{display:none !important}
 #sets .spane{overflow-x:hidden}
 
 /* Home composer destination and tabs. Tabs remain full pages and are managed in Settings > View. */
-.addbar .abgo{flex:0 1 auto;min-width:36px;max-width:42%;display:flex;align-items:center;gap:7px;background:transparent;border:0;border-radius:18px;padding:0;cursor:pointer;color:var(--muted);font:inherit}
-.addbar .abtarget{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px;font-weight:550;color:var(--f2)}
-.addbar .abarrow{flex:none;width:36px;height:36px;border-radius:50%;background:var(--chipbg);display:grid;place-items:center;box-shadow:var(--chsh),inset 0 0 0 1px var(--line)}
-.addbar .abgo svg{width:16px;height:16px}
+.addbar .abgo{flex:0 1 auto;min-width:44px;display:flex;align-items:center;justify-content:flex-end;background:transparent;border:0;border-radius:10px;padding-block:0;cursor:pointer;color:var(--muted);font:inherit}
+.addbar .abtarget{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;font-weight:550;color:var(--f2)}
 .htabs{display:flex;flex-wrap:wrap;gap:8px;padding:12px 2px 0;justify-content:center}
 @media (min-width:760px){.htabs{max-width:736px;margin:0 auto}}
 .htab{box-sizing:border-box;max-width:100%;flex:none;min-height:34px;padding:0 16px;border-radius:17px;border:1px solid var(--line);background:var(--chipbg);box-shadow:var(--chsh);color:var(--f2);font:inherit;font-size:14.5px;cursor:pointer;display:inline-flex;align-items:center;gap:7px}
@@ -1244,10 +1235,10 @@ button.tkmini:hover{background:var(--act)}
 
 /* Home is a normal navigation button, with a larger visible animated glyph. */
 #homebtn{touch-action:manipulation;user-select:none;-webkit-tap-highlight-color:transparent}
-:root{--nav-home-height:50px}
+:root{--nav-home-height:62px}
 /* Reserve only enough scroll room to clear visible controls. The Home composer uses the same fixed position. */
 body{--view-bottom:calc(22px + env(safe-area-inset-bottom) + var(--nav-home-height))}
-body:has(.addbar:not([hidden])){--view-bottom:calc(78px + var(--nav-home-height) + env(safe-area-inset-bottom))}
+body:has(.addbar:not([hidden])){--view-bottom:calc(68px + var(--nav-home-height) + env(safe-area-inset-bottom))}
 /* The shared scroll inset already clears the fixed composer; do not stack the old view spacers on it. */
 body:has(.addbar:not([hidden])) #view :is(.home:has(.outline),.outline){padding-bottom:0}
 body:has(>.otool:not([hidden])){--view-bottom:calc(86px + var(--nav-home-height) + env(safe-area-inset-bottom))}
