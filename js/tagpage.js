@@ -9,6 +9,188 @@
   'use strict';
   var U = window.Ultima, el = U.el;
 
+  var model = makeReadModel(), fieldById = model.fieldById;
+
+  /* Tag Details read model. Use the same pinned lazy asset so the split adds no
+     network step. This unit has no DOM, screen state, or write access. */
+  function makeReadModel() {
+    function fieldById(def0, fid) {
+      for (var i = 0; i < def0.fields.length; i++) if (def0.fields[i].id === fid) return def0.fields[i];
+      return null;
+    }
+
+    /* tagdata for every item, read once per render. */
+    async function allData() {
+      var recs = await U.data.list(U.tags.TDIR), map = Object.create(null);
+      recs.forEach(function (r) {
+        var data = U.tags.parseData(r);
+        map[data.id] = data;
+      });
+      return map;
+    }
+
+    async function readItems(def0, view) {
+      var dmap = await allData();
+      var tree = await U.tree.load();
+      var items = [];
+      Object.keys(dmap).filter(function (nid) {
+        return dmap[nid].tags.indexOf(def0.id) >= 0;
+      }).forEach(function (nid) {
+        var node = tree.get(nid);
+        if (!node || node.deleted) return;
+        items.push({ node: node, vals: (dmap[nid] && dmap[nid].values[def0.id]) || {} });
+      });
+      items.sort(function (a, b) {
+        var x = (a.node.title || '').toLowerCase(), y = (b.node.title || '').toLowerCase();
+        return x < y ? -1 : x > y ? 1 : a.node.id < b.node.id ? -1 : 1;
+      });
+      return items.filter(function (it) {
+        return view.filters.every(function (flt) {
+          var f = fieldById(def0, flt.field);
+          return f ? U.fields.match(f, flt, it.vals[flt.field]) : true;
+        });
+      });
+    }
+
+    function groupName(f, val) {
+      if (val == null || val === '') return 'No ' + (f ? f.name.toLowerCase() : 'value');
+      if (f.type === 'options') {
+        var os = f.options || [];
+        for (var i = 0; i < os.length; i++) if (os[i].id === val) return os[i].label;
+        return 'No ' + f.name.toLowerCase();
+      }
+      if (f.type === 'checkbox') return val ? 'Checked' : 'Not checked';
+      if (f.type === 'date') return U.fields.dateText(U.fields.dpart(val));
+      return String(val);
+    }
+
+
+    function list(def0, view, items) {
+      var gf = view.groupBy ? fieldById(def0, view.groupBy) : null;
+      var groups = [];
+      if (gf && gf.type === 'options') {
+        (gf.options || []).forEach(function (o) { groups.push({ key: o.id, name: o.label, color: o.color, items: [] }); });
+        groups.push({ key: '', name: 'No ' + gf.name.toLowerCase(), color: '#9aa0a6', items: [] });
+      } else if (gf) {
+        var seen = {};
+        items.forEach(function (it) {
+          var v = it.vals[gf.id], k = v == null || v === '' ? '' : gf.type === 'date' ? U.fields.dpart(v) : String(v);
+          if (!(k in seen)) { seen[k] = groups.length; groups.push({ key: k, name: groupName(gf, v), color: '#9aa0a6', items: [] }); }
+          groups[seen[k]].items.push(it);
+        });
+        groups.sort(function (a, b) { return a.key === '' ? -1 : b.key === '' ? 1 : a.name < b.name ? -1 : 1; });
+      } else {
+        groups.push({ key: '', name: null, color: null, items: items });
+      }
+      if (gf && gf.type === 'options') {
+        var byKey = {};
+        groups.forEach(function (g) { byKey[g.key] = g; });
+        items.forEach(function (it) {
+          var v = it.vals[gf.id], k = v == null ? '' : String(v);
+          if (byKey[k]) byKey[k].items.push(it); else byKey[''].items.push(it);
+        });
+      }
+      return groups;
+    }
+
+    function pad2(n) { return ('0' + n).slice(-2); }
+    function isoOf(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
+    function parseIso(s) { return new Date(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)); }
+    function monday(d) { var x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
+
+    function shiftCalendar(anchor, range, dir) {
+      var d = parseIso(anchor);
+      if (range === 'month') d.setMonth(d.getMonth() + dir, 1); else d.setDate(d.getDate() + 7 * dir);
+      return isoOf(d);
+    }
+
+    function calendar(df, range, anchor, today, items) {
+      var ad = parseIso(anchor), byDate = {};
+      items.forEach(function (it) {
+        var d = U.fields.dpart(it.vals[df.id]);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
+        var k = U.fields.nextDay(d, it.vals[U.fields.repKey(df)]);
+        (byDate[k] = byDate[k] || []).push(it);
+      });
+      if (range === 'agenda') {
+        var keys = Object.keys(byDate).sort();
+        var up = keys.filter(function (k) { return k >= today; });
+        var old = keys.filter(function (k) { return k < today; });
+        return { label: 'Upcoming', days: up.concat(old).map(function (k, idx) {
+          return { today: k === today, earlier: idx === up.length && old.length > 0,
+            label: U.fields.dayName(k) + ', ' + U.fields.dateText(k), items: byDate[k] };
+        }) };
+      }
+      var start, count, label;
+      if (range === 'week') {
+        start = monday(ad); count = 7;
+        var end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 6);
+        label = U.fields.dateText(isoOf(start)) + ' - ' + U.fields.dateText(isoOf(end));
+      } else {
+        var first = new Date(ad.getFullYear(), ad.getMonth(), 1), lead = (first.getDay() + 6) % 7;
+        start = new Date(first.getFullYear(), first.getMonth(), 1 - lead);
+        count = Math.ceil((lead + new Date(ad.getFullYear(), ad.getMonth() + 1, 0).getDate()) / 7) * 7;
+        if (range === 'month') label = U.fields.ltr(U.fields.MONTHS[ad.getMonth()] + ' ' + String(ad.getFullYear()).slice(2));
+        else label = 'Upcoming';
+      }
+      var days = [];
+      for (var c = 0; c < count; c++) {
+        var d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + c), iso = isoOf(d);
+        days.push({ today: iso === today, outside: range === 'month' && d.getMonth() !== ad.getMonth(),
+          label: String(d.getDate()), items: byDate[iso] || [] });
+      }
+      return { label: label, days: days };
+    }
+
+    function dateMeta(def0, it) {
+      var p = U.fields.pickDate(def0, it.vals, it.node);
+      if (!p) return null;
+      return { fieldId: p.f.id, state: p.state,
+        text: U.fields.dateTimeText(p.rep ? p.eff + (p.time ? 'T' + p.time : '') : p.v) };
+    }
+
+    function filledLines(def0, it) {
+      var out = [];
+      def0.fields.forEach(function (f) {
+        var t = U.fields.text(f, it.vals[f.id]);
+        if (t) out.push({ f: f, t: t, value: it.vals[f.id] });
+      });
+      return out;
+    }
+
+    function filterValueText(f, flt) {
+      if (f.type === 'options') {
+        var os = f.options || [];
+        for (var i = 0; i < os.length; i++) if (os[i].id === flt.value) return os[i].label;
+        return '?';
+      }
+      if (f.type === 'date' && flt.op === 'within') return 'next ' + flt.value + ' days';
+      if (f.type === 'checkbox') return flt.value === 'checked' ? 'checked' : 'not checked';
+      return String(flt.value);
+    }
+
+    function hasViewSettings(def0, view) {
+      return view.filters.some(function (f) { return !!fieldById(def0, f.field); }) || !!fieldById(def0, view.groupBy);
+    }
+
+    // Preserve original filter positions so deleting duplicates still targets the right entry.
+    function viewSettings(def0, view) {
+      var filters = [];
+      view.filters.forEach(function (flt, idx) {
+        var f = fieldById(def0, flt.field);
+        if (!f) return;
+        var op = (U.fields.OPS[f.type] || []).find(function (o) { return o.id === flt.op; });
+        filters.push({ filter: flt, index: idx, field: f, label: op ? op.label : flt.op, value: filterValueText(f, flt) });
+      });
+      return { filters: filters,
+        groupables: def0.fields.filter(function (f) { return f.type !== 'file' && f.type !== 'node'; }) };
+    }
+
+    return { fieldById: fieldById, readItems: readItems, list: list, calendar: calendar,
+      shiftCalendar: shiftCalendar, dateMeta: dateMeta, filledLines: filledLines,
+      hasViewSettings: hasViewSettings, viewSettings: viewSettings };
+  }
+
   /* Screen state kept on this device only. */
   var st = { tagId: null, viewId: null, panel: null, collapsed: {}, cal: {} };
 
@@ -89,50 +271,16 @@
     return b;
   }
 
-  /* ============ Value helpers ============ */
-  function fieldById(def0, fid) {
-    for (var i = 0; i < def0.fields.length; i++) if (def0.fields[i].id === fid) return def0.fields[i];
-    return null;
-  }
 
-  /* tagdata for every item, read once per render. */
-  async function allData() {
-    var recs = await U.data.list(U.tags.TDIR), map = Object.create(null);
-    recs.forEach(function (r) {
-      var data = U.tags.parseData(r);
-      map[data.id] = data;
-    });
-    return map;
-  }
 
   /* The date text for a row or tile, with the overdue / today class. */
-  function dateSpan(def0, vals, cls, node) {
-    var p = U.fields.pickDate(def0, vals, node);
-    if (!p) return null;
-    var txt = p.rep ? U.fields.dateTimeText(p.eff + (p.time ? 'T' + p.time : '')) : U.fields.dateTimeText(p.v);
-    return el('span', txt, cls + ' tag-date-meta' + (p.state ? ' d-' + p.state : ''));
+  function dateSpan(def0, item, cls) {
+    var date = model.dateMeta(def0, item);
+    if (!date) return null;
+    return el('span', date.text, cls + ' tag-date-meta' + (date.state ? ' d-' + date.state : ''));
   }
 
   /* ============ The list ============ */
-  function groupName(def0, f, val) {
-    if (val == null || val === '') return 'No ' + (f ? f.name.toLowerCase() : 'value');
-    if (f.type === 'options') {
-      var os = f.options || [];
-      for (var i = 0; i < os.length; i++) if (os[i].id === val) return os[i].label;
-      return 'No ' + f.name.toLowerCase();
-    }
-    if (f.type === 'checkbox') return val ? 'Checked' : 'Not checked';
-    if (f.type === 'date') return U.fields.dateText(U.fields.dpart(val));
-    return String(val);
-  }
-  function groupColor(f, val) {
-    if (f && f.type === 'options') {
-      var os = f.options || [];
-      for (var i = 0; i < os.length; i++) if (os[i].id === val) return os[i].color;
-    }
-    return '#9aa0a6';
-  }
-
   /* item = { node, vals } */
   function glow(node, color) {
     var c = /^#[0-9a-f]{6}$/i.test(color || '') ? color : '#9aa0a6';
@@ -160,7 +308,7 @@
     go.addEventListener('click', function () { U.go('p/' + item.node.id); });
     row.appendChild(go);
     var it = el('span', U.pageLabel.title(item.node), 'ititle' + (item.node.title ? '' : ' dim')); it.dir = 'auto'; row.appendChild(it);
-    var dsp = dateSpan(def0, item.vals, 'rdate', item.node);
+    var dsp = dateSpan(def0, item, 'rdate');
     if (dsp) row.appendChild(dsp);
 
     var wrap = el('div', null, 'iwrap');
@@ -169,11 +317,9 @@
     function drawRow() {
       sub.textContent = '';
       if (!expandedIds[item.node.id]) { sub.remove(); return; }
-      def0.fields.forEach(function (f) {
-        var t = U.fields.text(f, item.vals[f.id]);
-        if (!t) return;
+      model.filledLines(def0, item).forEach(function (line) {
         var detail = el('div', null, 'iline');
-        detail.append(el('bdi', f.name), ' \u00b7 ', el('bdi', t)); sub.appendChild(detail);
+        detail.append(el('bdi', line.f.name), ' \u00b7 ', el('bdi', line.t)); sub.appendChild(detail);
       });
       if (!sub.firstChild) sub.appendChild(el('div', 'No details yet', 'iline dim'));
       if (!sub.parentNode) wrap.appendChild(sub);
@@ -217,31 +363,7 @@
     return b;
   }
 
-  function renderList(host, def0, view, items) {
-    var gf = view.groupBy ? fieldById(def0, view.groupBy) : null;
-    var groups = [];
-    if (gf && gf.type === 'options') {
-      (gf.options || []).forEach(function (o) { groups.push({ key: o.id, name: o.label, color: o.color, items: [] }); });
-      groups.push({ key: '', name: 'No ' + gf.name.toLowerCase(), color: '#9aa0a6', items: [] });
-    } else if (gf) {
-      var seen = {};
-      items.forEach(function (it) {
-        var v = it.vals[gf.id], k = v == null || v === '' ? '' : gf.type === 'date' ? U.fields.dpart(v) : String(v);
-        if (!(k in seen)) { seen[k] = groups.length; groups.push({ key: k, name: groupName(def0, gf, v), color: groupColor(gf, v), items: [] }); }
-        groups[seen[k]].items.push(it);
-      });
-      groups.sort(function (a, b) { return a.key === '' ? -1 : b.key === '' ? 1 : a.name < b.name ? -1 : 1; });
-    } else {
-      groups.push({ key: '', name: null, color: null, items: items });
-    }
-    if (gf && gf.type === 'options') {
-      var byKey = {};
-      groups.forEach(function (g) { byKey[g.key] = g; });
-      items.forEach(function (it) {
-        var v = it.vals[gf.id], k = v == null ? '' : String(v);
-        if (byKey[k]) byKey[k].items.push(it); else byKey[''].items.push(it);
-      });
-    }
+  function renderList(host, def0, view, groups) {
     var expandedIds = st.expanded[view.id] || (st.expanded[view.id] = {});
     groups.forEach(function (g) {
       var box = el('div', null, 'grp');
@@ -260,7 +382,7 @@
         box.appendChild(gh);
         if (!collapsed) {
           g.items.forEach(function (it) { box.appendChild(itemRow(def0, view, it, expandedIds)); });
-          box.appendChild(newItemRow(function (title, binding, input) { return createItem(def0, view, gf ? g.key : undefined, title, binding, input); }));
+          box.appendChild(newItemRow(function (title, binding, input) { return createItem(def0, view, g.key, title, binding, input); }));
         }
       } else {
         g.items.forEach(function (it) { box.appendChild(itemRow(def0, view, it, expandedIds)); });
@@ -342,14 +464,9 @@
   }
 
   /* ============ Calendar (Agenda default, Week, Month) ============ */
-  function pad2(n) { return ('0' + n).slice(-2); }
-  function isoOf(d) { return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); }
-  function parseIso(s) { return new Date(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)); }
-  function monday(d) { var x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
-
-  function calItem(def0, it, df) {
-    var pk = df ? U.fields.pickDate(def0, it.vals, it.node) : null, st = pk ? pk.state : '';
-    var chip = el('button', null, 'calchip' + (st ? ' d-' + st : ''));
+  function calItem(def0, it) {
+    var date = model.dateMeta(def0, it), state = date ? date.state : '';
+    var chip = el('button', null, 'calchip' + (state ? ' d-' + state : ''));
     chip.type = 'button';
     glow(chip, def0.color);
     chip.appendChild(el('span', null, 'cdotg'));
@@ -366,7 +483,7 @@
     }
     var range = view.range || 'agenda';
     var anchor = st.cal[view.id] || (st.cal[view.id] = U.fields.today());
-    var ad = parseIso(anchor), today = U.fields.today();
+    var cal = model.calendar(df, range, anchor, U.fields.today(), items);
     var head = el('div', null, 'calhead');
     var seg = el('div', null, 'seg');
     [['agenda', 'Agenda'], ['week', 'Week'], ['month', 'Month']].forEach(function (r) {
@@ -380,78 +497,42 @@
       });
       seg.appendChild(b);
     });
-    var label;
-    function shift(dir) {
-      var d = new Date(ad.getFullYear(), ad.getMonth(), ad.getDate());
-      if (range === 'month') d.setMonth(d.getMonth() + dir, 1); else d.setDate(d.getDate() + 7 * dir);
-      st.cal[view.id] = isoOf(d);
-      U.refresh();
-    }
-    if (range === 'month') label = U.fields.ltr(U.fields.MONTHS[ad.getMonth()] + ' ' + String(ad.getFullYear()).slice(2));
-    else if (range === 'week') {
-      var w0 = monday(ad), w1 = new Date(w0.getFullYear(), w0.getMonth(), w0.getDate() + 6);
-      label = U.fields.dateText(isoOf(w0)) + ' - ' + U.fields.dateText(isoOf(w1));
-    } else label = 'Upcoming';
+    function shift(dir) { st.cal[view.id] = model.shiftCalendar(anchor, range, dir); U.refresh(); }
     if (range !== 'agenda') {
       var prev = btn('chevl', 'gbtn', 'Previous');
       prev.addEventListener('click', function () { shift(-1); });
       head.appendChild(prev);
-      head.appendChild(el('span', label, 'calmonth'));
+      head.appendChild(el('span', cal.label, 'calmonth'));
       var next = btn('chevr', 'gbtn', 'Next');
       next.addEventListener('click', function () { shift(1); });
       head.appendChild(next);
-    } else head.appendChild(el('span', label, 'calmonth left'));
+    } else head.appendChild(el('span', cal.label, 'calmonth left'));
     head.appendChild(seg);
     host.appendChild(head);
 
-    function dayOf(it) { var d = U.fields.dpart(it.vals[df.id]); return /^\d{4}-\d{2}-\d{2}$/.test(d) ? U.fields.nextDay(d, it.vals[U.fields.repKey(df)]) : ''; }
-    var dated = items.filter(function (it) { return dayOf(it); });
-    var byDate = {};
-    dated.forEach(function (it) { var k = dayOf(it); (byDate[k] = byDate[k] || []).push(it); });
-
     if (range === 'agenda') {
-      var keys = Object.keys(byDate).sort();
-      if (!keys.length) host.appendChild(el('p', 'No dated items.', 'calnone'));
-      var up = keys.filter(function (k) { return k >= today; }), old = keys.filter(function (k) { return k < today; });
-      up.concat(old).forEach(function (k, idx) {
-        if (idx === up.length && old.length) host.appendChild(el('div', 'Earlier', 'agsep'));
-        var g = el('div', null, 'agday' + (k === today ? ' today' : ''));
-        g.appendChild(el('div', U.fields.dayName(k) + ', ' + U.fields.dateText(k), 'aghead'));
-        byDate[k].forEach(function (it) { g.appendChild(calItem(def0, it, df)); });
+      if (!cal.days.length) host.appendChild(el('p', 'No dated items.', 'calnone'));
+      cal.days.forEach(function (day) {
+        if (day.earlier) host.appendChild(el('div', 'Earlier', 'agsep'));
+        var g = el('div', null, 'agday' + (day.today ? ' today' : ''));
+        g.appendChild(el('div', day.label, 'aghead'));
+        day.items.forEach(function (it) { g.appendChild(calItem(def0, it)); });
         host.appendChild(g);
       });
       return;
     }
     var grid = el('div', null, 'calgrid' + (range === 'week' ? ' weekgrid' : ''));
     ['M', 'T', 'W', 'T', 'F', 'S', 'S'].forEach(function (d) { grid.appendChild(el('span', d, 'caldow')); });
-    var start, count;
-    if (range === 'week') { start = monday(ad); count = 7; }
-    else {
-      var first = new Date(ad.getFullYear(), ad.getMonth(), 1);
-      var lead = (first.getDay() + 6) % 7;
-      start = new Date(first.getFullYear(), first.getMonth(), 1 - lead);
-      count = Math.ceil((lead + new Date(ad.getFullYear(), ad.getMonth() + 1, 0).getDate()) / 7) * 7;
-    }
-    for (var c = 0; c < count; c++) {
-      var d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + c), iso = isoOf(d);
-      var cell = el('div', null, 'calcell' + (iso === today ? ' today' : '') + (range === 'month' && d.getMonth() !== ad.getMonth() ? ' off' : ''));
-      cell.appendChild(el('span', String(d.getDate()), 'calnum'));
-      (byDate[iso] || []).forEach(function (it) { cell.appendChild(calItem(def0, it, df)); });
+    cal.days.forEach(function (day) {
+      var cell = el('div', null, 'calcell' + (day.today ? ' today' : '') + (day.outside ? ' off' : ''));
+      cell.appendChild(el('span', day.label, 'calnum'));
+      day.items.forEach(function (it) { cell.appendChild(calItem(def0, it)); });
       grid.appendChild(cell);
-    }
+    });
     host.appendChild(grid);
   }
 
   /* ============ Cards and Tiles ============ */
-  function filledLines(def0, it) {
-    var out = [];
-    def0.fields.forEach(function (f) {
-      var t = U.fields.text(f, it.vals[f.id]);
-      if (t) out.push({ f: f, t: t });
-    });
-    return out;
-  }
-
   function renderCards(host, def0, view, items, tiles) {
     var grid = el('div', null, tiles ? 'tilegrid' : 'cardgrid');
     items.forEach(function (it) {
@@ -464,15 +545,17 @@
       var title = el('span', U.pageLabel.title(it.node), 'ctitle' + (it.node.title ? '' : ' dim')); title.dir = 'auto'; top.appendChild(title);
       c.appendChild(top);
       if (tiles) {
-        var dsp = dateSpan(def0, it.vals, 'cline', it.node);
+        var dsp = dateSpan(def0, it, 'cline');
         if (dsp) { var dd = el('div', dsp.textContent, dsp.className); c.appendChild(dd); }
       } else {
-        filledLines(def0, it).forEach(function (l) {
+        var date;
+        model.filledLines(def0, it).forEach(function (l) {
           var r = el('div', null, 'cline');
           var label = el('span', l.f.name, 'cl1'); label.dir = 'auto'; r.appendChild(label);
-          if (l.f.type === 'url') r.appendChild(U.fields.link(it.vals[l.f.id]));
+          if (l.f.type === 'url') r.appendChild(U.fields.link(l.value));
           else {
-            var pk2 = l.f.type === 'date' ? U.fields.pickDate(def0, it.vals, it.node) : null, st2 = pk2 && pk2.f.id === l.f.id ? pk2.state : '';
+            if (l.f.type === 'date' && date === undefined) date = model.dateMeta(def0, it);
+            var st2 = date && date.fieldId === l.f.id ? date.state : '';
             var val = el('span', l.t, 'cl2' + (l.f.type === 'date' ? ' tag-date-meta' : '') + (st2 ? ' d-' + st2 : '')); val.dir = 'auto'; r.appendChild(val);
           }
           c.appendChild(r);
@@ -709,31 +792,18 @@
   }
 
   /* ============ Filter panel ============ */
-  function filterValueText(def0, f, flt) {
-    if (f.type === 'options') {
-      var os = f.options || [];
-      for (var i = 0; i < os.length; i++) if (os[i].id === flt.value) return os[i].label;
-      return '?';
-    }
-    if (f.type === 'date' && flt.op === 'within') return 'next ' + flt.value + ' days';
-    if (f.type === 'checkbox') return flt.value === 'checked' ? 'checked' : 'not checked';
-    return String(flt.value);
-  }
-
   function renderFilter(host, def0, view) {
+    var settings = model.viewSettings(def0, view);
     host.appendChild(panelHead('Filter and group', 'filter'));
     host.appendChild(el('h3', 'Filter', 'ph2'));
     if (view.filters.length) {
       var listBox = el('div', null, 'tpl2');
-      view.filters.forEach(function (flt, idx) {
-        var f = fieldById(def0, flt.field);
-        if (!f) return;
+      settings.filters.forEach(function (entry) {
+        var flt = entry.filter, idx = entry.index, f = entry.field;
         var row = el('div', null, 'frow2');
         row.appendChild(icon(f.type, 'ic'));
         var label = el('span', f.name, 'flname'); label.dir = 'auto'; row.appendChild(label);
-        var ops = U.fields.OPS[f.type] || [], opLabel = flt.op;
-        ops.forEach(function (o) { if (o.id === flt.op) opLabel = o.label; });
-        var value = el('span', opLabel + ' \u00b7 ', 'flval'); value.appendChild(el('bdi', filterValueText(def0, f, flt))); row.appendChild(value);
+        var value = el('span', entry.label + ' \u00b7 ', 'flval'); value.appendChild(el('bdi', entry.value)); row.appendChild(value);
         var x = btn('x', 'gbtn delb', 'Remove filter');
         x.addEventListener('click', function () {
           var key = JSON.stringify(flt);
@@ -758,8 +828,7 @@
 
     host.appendChild(el('h3', 'Group by', 'ph2'));
     var gb = el('div', null, 'tpl2');
-    var groupables = def0.fields.filter(function (f) { return f.type !== 'file' && f.type !== 'node'; });
-    groupables.forEach(function (f) {
+    settings.groupables.forEach(function (f) {
       gb.appendChild(groupRow(def0, view, f.id, f.name, f.type));
     });
     gb.appendChild(groupRow(def0, view, null, 'None', null));
@@ -1029,7 +1098,7 @@
     tabs.appendChild(av);
     var sp = el('span', null, 'tabspace');
     tabs.appendChild(sp);
-    var filtering = view.filters.some(function (f) { return !!fieldById(def0, f.field); }) || !!fieldById(def0, view.groupBy);
+    var filtering = model.hasViewSettings(def0, view);
     var fb = btn('filter', 'gbtn tgico' + (filtering ? ' filter-active' : ''), 'Filter and group');
     fb.title = filtering ? 'Filter and group (active)' : 'Filter and group';
     fb.setAttribute('aria-expanded', String(st.panel === 'filter'));
@@ -1041,31 +1110,12 @@
     left.appendChild(tabs);
 
     /* Items */
-    var dmap = await allData();
-    var tree = await U.tree.load();
-    var items = [];
-    Object.keys(dmap).filter(function (nid) {
-      return dmap[nid].tags.indexOf(def0.id) >= 0;
-    }).forEach(function (nid) {
-      var node = tree.get(nid);
-      if (!node || node.deleted) return;
-      items.push({ node: node, vals: (dmap[nid] && dmap[nid].values[def0.id]) || {} });
-    });
-    items.sort(function (a, b) {
-      var x = (a.node.title || '').toLowerCase(), y = (b.node.title || '').toLowerCase();
-      return x < y ? -1 : x > y ? 1 : a.node.id < b.node.id ? -1 : 1;
-    });
-    var filtered = items.filter(function (it) {
-      return view.filters.every(function (flt) {
-        var f = fieldById(def0, flt.field);
-        return f ? U.fields.match(f, flt, it.vals[flt.field]) : true;
-      });
-    });
+    var filtered = await model.readItems(def0, view);
 
     var body = el('div', null, 'tbody');
     if (view.type === 'calendar') renderCalendar(body, def0, view, filtered);
     else if (view.type === 'cards' || view.type === 'tiles') renderCards(body, def0, view, filtered, view.type === 'tiles');
-    else renderList(body, def0, view, filtered);
+    else renderList(body, def0, view, model.list(def0, view, filtered));
     left.appendChild(body);
     split.appendChild(left);
 
