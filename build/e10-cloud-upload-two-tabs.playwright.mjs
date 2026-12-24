@@ -59,7 +59,7 @@ try{
  await a.evaluate(async ({earlier,newer})=>{await Ultima.home.editTabs(t=>t.splice(0,t.length,{id:'upload-old',name:earlier,order:0},{id:'upload-new',name:newer,order:1}));Ultima.cloudFiles.list=async()=>[];},{earlier,newer});
  const href=new URL('#/h/upload-old',base).href;await Promise.all([a.goto(href),b.goto(href)]);
  const title=provider==='od'?'OneDrive':'Dropbox';
- await a.locator('#dock-add').click();
+ await a.locator('#dock-composer').waitFor();
  await a.locator('.addbar').getByRole('button',{name:'Blocks',exact:true}).click();await a.getByRole('option',{name:title,exact:true}).click();
  const [pick]=await Promise.all([a.waitForEvent('filechooser'),a.getByRole('button',{name:'Upload file',exact:true}).click()]);
  await pick.setFiles({name:file,mimeType:'text/plain',buffer:bytes});

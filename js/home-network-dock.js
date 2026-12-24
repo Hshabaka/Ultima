@@ -1,10 +1,11 @@
-/* Main navigation: unchanged animated Home glyph, text shortcuts and a Tabs branch. */
+/* Main navigation: unchanged animated Home glyph, four shortcuts and a Tabs branch. */
 (function () {
   'use strict';
   var U = window.Ultima, el = U.el;
   var dock = document.getElementById('bbar'), trigger = document.getElementById('homebtn');
   var fallback = trigger.querySelector('.home-fallback');
   var tabButton = document.getElementById('tabsbtn');
+  var tabsControl = document.getElementById('tabs-control'), edge = document.getElementById('tabs-edge');
   var left = dock.querySelector('.dock-start'), right = dock.querySelector('.dock-end');
   var branch = document.getElementById('dock-tabs');
   var dockItems = new Map(Array.from(dock.querySelectorAll('[data-dock-route]')).map(function (b) {
@@ -157,7 +158,7 @@
     if (restMotion) restMotion.reset();
   });
   if (window.ResizeObserver) new ResizeObserver(function () {
-    if ((dock.inert || !tabButton.getClientRects().length)) { ++branchRequest; closeBranch(false); }
+    if (!tabButton.getClientRects().length) { ++branchRequest; closeBranch(false); }
   }).observe(tabButton);
   document.addEventListener('visibilitychange',syncRestMotion);
   window.addEventListener('pageshow',syncRestMotion);
@@ -186,7 +187,7 @@
       dockKey = key;
       if (restMotion) restMotion.pause();
       var nextGraph = makeNetwork(visible);
-      trigger.replaceChildren(nextGraph);
+      trigger.firstElementChild.replaceWith(nextGraph);
       dockGraph = nextGraph;
     }
     /* C15: sync even when the graph key is unchanged — sign-out can land
@@ -225,12 +226,22 @@
     }
   }
   var branchRequest = 0;
+  /* Move the same control and its one ordered menu between the two actual surfaces. */
+  U.home.placeTabsControl = function (composerSlot, onEdge) {
+    var next = composerSlot || edge;
+    if (tabsControl.parentElement !== next || edge.hidden === onEdge || tabsControl.hidden !== (!composerSlot && !onEdge)) {
+      ++branchRequest; closeBranch(false);
+      if (tabsControl.parentElement !== next) next.appendChild(tabsControl);
+      edge.hidden = !onEdge;
+      tabsControl.hidden = !composerSlot && !onEdge;
+    }
+  };
   tabButton.addEventListener('click', async function (e) {
     if (!branch.hidden) { ++branchRequest; closeBranch(true); return; }
     var request = ++branchRequest, seq = U._renderSeq, keyboard = !e.detail;
-    if ((dock.inert || !tabButton.getClientRects().length) || !U.session.signedIn()) return;
+    if (!tabButton.getClientRects().length || !U.session.signedIn()) return;
     try { await U.home.load(); } catch (e) { return; }
-    if (request !== branchRequest || seq !== U._renderSeq || (dock.inert || !tabButton.getClientRects().length) || !U.session.signedIn() || !currentTabs.length) return;
+    if (request !== branchRequest || seq !== U._renderSeq || !tabButton.getClientRects().length || !U.session.signedIn() || !currentTabs.length) return;
     branch.hidden = false;
     renderBranch();
     tabButton.setAttribute('aria-expanded', 'true');
@@ -248,7 +259,7 @@
     if (!branch.contains(e.target) && !tabButton.contains(e.target)) { ++branchRequest; closeBranch(false); }
   });
   document.addEventListener('focusin', function (e) {
-    if (!branch.contains(e.target) && !tabButton.contains(e.target)) closeBranch(false);
+    if (!branch.contains(e.target) && !tabButton.contains(e.target)) { ++branchRequest; closeBranch(false); }
   });
   window.addEventListener('hashchange', function () { ++branchRequest; closeBranch(false); requestAnimationFrame(showCurrent); });
   function placeShortcuts(order) {
@@ -279,11 +290,12 @@
       /* Do not paint signed-out tabs for a real account while its data loads. */
       dockKey = null; dockGraph = null;
       if (restMotion) restMotion.pause();
-      if (fallback) trigger.replaceChildren(fallback); else trigger.replaceChildren();
+      trigger.firstElementChild.replaceWith(fallback);
       loadRealTabs();
     } else {
       placeShortcuts(U.home.dockEntries(U.home.decode(null)));
       setRestingGraph(defaultEntries());
     }
   }).observe(document.getElementById('signin'), {attributes:true, attributeFilter:['class']});
+  if (U.outline.addbar.el) U.outline.addbar.sync();
 })();

@@ -66,7 +66,7 @@ try {
     });
     const search = p.getByRole('textbox', { name: title, exact: true }), results = p.locator('.srow');
     const choose = async name => {
-      const button = p.locator('#bbar').getByRole('button', {name, exact:true});
+      const button = (name === 'Tabs' ? p : p.locator('#bbar')).getByRole('button', {name, exact:true});
       if (mobile) await button.tap(); else await button.click();
     };
     const go = async () => { await choose('Search'); await p.locator('.srch').waitFor(); };
@@ -167,7 +167,6 @@ try {
     await p.waitForFunction(() => typeof window.finishDelayedHome === 'function');
     await p.evaluate(() => Ultima.go('p/folder'));
     await p.locator('.ptitle').waitFor();
-    await choose('Open composer');
     await p.locator('.addbar').waitFor();
     await p.evaluate(() => window.finishDelayedHome());
     await p.waitForTimeout(1000); // covers the composer’s scheduled synchronization

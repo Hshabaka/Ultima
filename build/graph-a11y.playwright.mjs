@@ -46,7 +46,7 @@ async function boot(reducedMotion) {
   page.on('pageerror', e => errors.push(e.message));
   await page.goto(base);
   await page.locator('#signin.on').waitFor();
-  await page.locator('#dock-add').waitFor();
+  await page.locator('#dock-composer').waitFor();
   await page.evaluate(async () => {
     const seed = [
       ['project-demo', 'Project notes', null], ['agenda-demo', 'Agenda', 'project-demo'],

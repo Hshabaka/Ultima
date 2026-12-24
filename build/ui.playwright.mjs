@@ -98,7 +98,7 @@ async function boot(ctx) {
   page.on('pageerror', e => console.log('PAGEERROR', String(e).slice(0, 300)));
   page.on('console', m => { if (m.type() === 'error') console.log('PAGE[error]', m.text().slice(0, 200)); });
   await page.goto(BASE + '/');
-  await page.waitForSelector('#dock-add', { timeout: 20000 });
+  await page.waitForSelector('#dock-composer', { timeout: 20000 });
   return page;
 }
 
