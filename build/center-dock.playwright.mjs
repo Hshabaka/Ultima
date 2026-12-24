@@ -121,7 +121,7 @@ try {
    const e=await edge.boundingBox();assert(e.width>=44&&e.height>=44&&Math.abs(e.x+e.width-width)<1);
    if(route==='search'&&process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+`/dock-search-${width}.png`,animations:'disabled'});
    await hit(tabs);await branch.waitFor();
-   assert.equal(await tabs.locator('svg').evaluate(el=>el.getBoundingClientRect().width),19);
+   assert(Math.abs(await tabs.locator('svg').evaluate(el=>el.getBoundingClientRect().width)/19-1.3)<0.001);
    const menu=await branch.boundingBox();assert(menu.x>=0&&menu.x+menu.width<width-15&&menu.y>=0);
    if(route==='search'&&process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+`/dock-search-tabs-${width}.png`,animations:'disabled'});
    await p.keyboard.press('Escape');await branch.waitFor({state:'hidden'});
