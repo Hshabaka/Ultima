@@ -6,12 +6,11 @@ const el=(tag,text,cls)=>({tag,text,cls,attributes:{},props:{},children:[],setAt
 const U={el,format:{FMT:1}};
 const ctx={window:{Ultima:U},document:{createTextNode:x=>x}};
 for(const name of ['fields','home-tabs-view']) runInNewContext(readFileSync(new URL(`../js/${name}.js`,import.meta.url),'utf8'),ctx);
-test('Home tab dots are neutral and old glyph data is kept only for compatibility',()=>{
+test('Composer destination dots are neutral and old glyph data is kept only for compatibility',()=>{
  const row={name:'عمل',id:'abc',icon:'briefcase',tint:'blue'};
  const [saved]= U.home.decode(JSON.stringify({tabs:[row]})).tabs;
  assert.equal(saved.icon,row.icon);assert.equal(saved.tint,row.tint);
- const dock=U.home.tabDot('dock');assert.equal(dock.cls,'dock-tab-dot');assert.equal(dock.attributes['aria-hidden'],'true');
- const composer=U.home.tabDot('composer');assert.equal(composer.cls,'abp-dot');assert.equal(composer.attributes['aria-hidden'],'true');
+ const composer=U.home.composerTabDot();assert.equal(composer.cls,'abp-dot');assert.equal(composer.attributes['aria-hidden'],'true');
 });
 test('passive chips share a readable isolated name, while editable chips keep caller-owned actions',()=>{
  const tag={name:'عمل Work ١٢',color:'#a35bdc'};
