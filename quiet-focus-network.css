@@ -39,9 +39,6 @@ body:not(.kbopen)::before {display:none;}
 #bbar #homebtn {background:transparent;border-color:transparent;box-shadow:none;color:var(--qf-active-ink);}
 #bbar #homebtn:focus-visible {outline:2px solid var(--focus);outline-offset:2px;}
 /* Keep outline interactions compact; spacing is on the surfaces, not empty gaps above titles. */
-.addbar {background:var(--paper);border-radius:13px;}
-.addbar .abdot,.addbar .abarrow {border-radius:9px;}
-.addbar .abdot i {width:13px;height:2px;border-radius:2px;background:var(--qf-active-ink);transform:rotate(-52deg);}
 .oline,.tkr {color:var(--fg);}
 .selbar {width:max-content;max-width:calc(100% - 12px);box-sizing:border-box;margin:3px auto 5px;justify-content:center;border:1px solid var(--line);border-radius:10px;background:var(--chipbg);gap:3px;padding:3px;}
 .selbar .rbtn {border-radius:8px;background:transparent;}
@@ -82,8 +79,7 @@ body:not(.kbopen)::before {display:none;}
 
 /* Home and page tabs share the same outline implementation and the fixed composer. */
 .gate h1 {font-size:24px;letter-spacing:-.035em;margin:0 0 8px;}
-.addbar {max-width:calc(var(--qf-page) - 28px);}
-.addbar .abpick {position:absolute;inset:auto 0 calc(100% + 5px) auto;min-width:min(240px,100%);max-width:100%;max-height:min(42dvh,300px);overflow:auto;background:var(--paper);box-shadow:0 6px 24px var(--shadow);}
+.addbar .abpick {position:absolute;inset:auto 0 calc(100% + 5px) auto;min-width:min(240px,100%);max-width:100%;max-height:min(42dvh,300px);overflow:auto;z-index:2;background:var(--paper);box-shadow:0 6px 24px var(--shadow);}
 .addbar .abp-row {width:100%;border:0;border-radius:6px;background:none;text-align:start;font:inherit;}
 .addbar .abp-row:focus-visible {outline:2px solid var(--focus);outline-offset:-2px;}
 @media (max-width:620px) {
@@ -176,100 +172,82 @@ body:not(.kbopen)::before {display:none;}
   .vtab.hasx {padding-inline-end:34px;}
 }
 
-/* Shared mobile-first Home and dock. Input gestures stay pointer-specific. */
-/* Home has its own column, independent of shortcut order. The first and last
-   columns are equal so adding the composer and Tabs cannot move Home. */
+/* Five equal slots keep Home centered regardless of shortcut order or entry mode. */
 body {
-  --dock-text-size:clamp(10px,3.15vw,14px);
   --dock-side:max(8px,env(safe-area-inset-left),env(safe-area-inset-right));
   --dock-width:min(calc(100% - 2 * var(--dock-side)),510px);
   --compact-dock-bottom:calc(9px + env(safe-area-inset-bottom));
-  --compact-dock-lift:0px;
+  --composer-bottom:calc(var(--compact-dock-bottom) + var(--nav-home-height) + 2px);
+  --composer-height:44px;
 }
 @media (min-width:900px) {body {--compact-dock-bottom:calc(10px + env(safe-area-inset-bottom));}}
-body #bbar {--nav-home-height:50px;display:grid;left:50%;right:auto;direction:ltr;
+body #bbar {display:grid;left:50%;right:auto;direction:ltr;
   bottom:var(--compact-dock-bottom);transform:translateX(-50%);width:var(--dock-width);
-  container-type:inline-size;
-  grid-template-columns:clamp(18px,calc(14% - 8px),34px) minmax(0,1fr) var(--nav-home-height) minmax(0,1fr) clamp(18px,calc(14% - 8px),34px);
-  align-items:center;gap:2px;}
-body #bbar[hidden],body.kbopen #bbar {display:none;}
-#bbar[inert] {visibility:hidden;}
-#bbar .dock-start {grid-column:2;}
-#bbar .dock-end {grid-column:4;}
-body:has(#signin.on) #bbar #homebtn,body #bbar #homebtn {grid-column:3;width:var(--nav-home-height);height:var(--nav-home-height);order:unset;}
-.dock-start,.dock-end {display:flex;min-width:0;align-items:center;justify-content:space-around;}
-.dock-label {min-width:0;flex:1 1 auto;min-height:44px;padding:0;border:0;border-radius:7px;
-  background:none;color:var(--muted);font:inherit;font-size:var(--dock-text-size);cursor:pointer;}
-.dock-label:is(:hover,:focus-visible,.cur) {color:var(--fg);}
-.dock-label.cur {font-weight:700;}
-:is(.dock-label,.dock-tab,#dock-add,#tabsbtn,.abclose):focus-visible {outline:2px solid var(--focus);outline-offset:-2px;}
-.dock-start-control {position:relative;grid-column:1;}
-.dock-start-control::after {content:"";position:absolute;right:-2px;top:50%;translate:0 -50%;width:1px;height:16px;
-  border-radius:1px;background:var(--qf-ring);pointer-events:none;}
-#dock-add,#tabsbtn {display:grid;place-items:center;width:100%;min-height:44px;padding:0;border:0;border-radius:8px;
-  background:none;color:var(--muted);font:inherit;line-height:1;cursor:pointer;}
-#dock-add .dock-add-mark {display:grid;place-items:center;width:20px;height:20px;border-radius:50%;font-size:14px;font-weight:650;
-  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--qf-ring) 48%,var(--bg));}
-#dock-add .dock-add-label {display:none;}
-/* Only the signed-in Home root puts the two controls above the primary row. */
-body.root-home-dock #bbar {--dock-tabs-width:52px;--dock-row-gap:6px;grid-template-columns:minmax(0,1fr) var(--nav-home-height) minmax(0,1fr);}
-body.root-home-dock #bbar .dock-start-control {grid-area:1/1/2/4;margin-right:calc(var(--dock-tabs-width) + var(--dock-row-gap));}
-body.root-home-dock .dock-start-control::after {display:none;}
-body.root-home-dock #bbar .dock-end-control {grid-area:1/3/2/4;justify-self:end;width:var(--dock-tabs-width);}
-body.root-home-dock #bbar .dock-start {grid-area:2/1/3/2;}
-body.root-home-dock:has(#signin.on) #bbar #homebtn {grid-area:2/2/3/3;}
-body.root-home-dock #bbar .dock-end {grid-area:2/3/3/4;}
-body.root-home-dock #dock-add {display:flex;align-items:center;gap:8px;padding:0 10px;
-  border:1px solid var(--qf-ring);background:var(--paper);font-size:14px;}
-body.root-home-dock #dock-add .dock-add-label {display:block;}
-body.root-home-dock #bbar[inert] {visibility:visible;}
-body.root-home-dock #bbar[inert] .dock-start-control {visibility:hidden;}
-#tabsbtn {font-size:clamp(11px,3.15vw,14px);font-weight:400;}
+  grid-template-columns:repeat(5,minmax(0,1fr));align-items:center;gap:0;}
+body #bbar[hidden],body.kbopen #bbar,body.kbopen #tabs-edge {display:none;}
+.dock-start,.dock-end {display:contents;}
+#bbar .dock-label,#bbar #homebtn {display:grid;grid-template-rows:32px auto;align-content:center;justify-items:center;
+  align-items:center;gap:2px;min-width:0;width:100%;height:var(--nav-home-height);box-sizing:border-box;
+  padding:0;border:0;border-radius:9px;background:none;box-shadow:none;
+  color:var(--muted);font:11px/1.1 system-ui;cursor:pointer;}
+#bbar #homebtn {grid-column:3;grid-row:1;order:unset;}
+#bbar :is(.dock-label,#homebtn):is(:hover,:focus-visible,.cur) {color:var(--fg);}
+#bbar :is(.dock-label,#homebtn).cur {font-weight:700;}
+#bbar .dock-label svg,#bbar #homebtn .home-fallback {width:20px;height:20px;}
+#bbar #homebtn .geo-network {width:30px;height:30px;overflow:visible;}
+:is(.dock-label,.dock-tab,#tabsbtn,.abdot,.abgo):focus-visible {outline:2px solid var(--focus);outline-offset:-2px;}
+
+/* The composer opens directly for typing. Its divider separates navigation from filing. */
+.addbar {left:50%;right:auto;transform:translateX(-50%);margin:0;
+  width:calc(var(--dock-width) - 2 * clamp(9px,3.9vw,18px));
+  bottom:var(--composer-bottom);height:var(--composer-height);padding:0 0 0 2px;gap:1px;direction:ltr;isolation:isolate;}
+.addbar::before {content:"";position:absolute;z-index:-1;inset:5px 0;border-radius:14px;pointer-events:none;
+  background:var(--paper);border:1px solid var(--qf-ring);}
+.addbar:focus-within::before {border-color:var(--focus);}
+body.kbopen .addbar {width:var(--dock-width);}
+.addbar :is(.abdot,.abgo) {min-height:44px;}
+.addbar .abdot {width:44px;display:grid;place-items:center;flex:none;padding:0;border:0;background:none;cursor:pointer;border-radius:10px;}
+.abslash {border:1px solid color-mix(in srgb,var(--qf-ring) 63%,transparent);width:20px;height:20px;
+  display:grid;place-items:center;border-radius:50%;color:var(--qf-active-ink);font:600 14px/1 system-ui;}
+.abdot[aria-expanded=true] .abslash {color:var(--fg);background:var(--act);}
+.addbar .abgo {max-width:42%;gap:3px;padding-inline:7px 2px;}
+.addbar .abgo svg {flex:none;width:13px;height:13px;color:var(--muted);}
+.composer-tabs-slot {flex:none;position:relative;margin-inline-start:3px;width:65px;}
+.composer-tabs-slot::before {content:"";position:absolute;inset:50% auto auto 0;transform:translateY(-50%);
+  width:1px;height:18px;background:var(--line);pointer-events:none;}
+#tabs-control {position:relative;z-index:1;}
+#tabsbtn {display:flex;align-items:center;justify-content:center;gap:4px;width:100%;min-height:44px;padding:0;
+  border:0;border-radius:10px;background:none;color:var(--f2);font:13px/1 system-ui;cursor:pointer;}
 #tabsbtn:is(:hover,[aria-expanded=true]) {color:var(--fg);}
-.dock-end-control {position:relative;grid-column:5;}
-@container (max-width:244px) {
-  .dock-label,#tabsbtn {font-size:clamp(8px,4.1cqw,10px);}
+#tabsbtn svg {width:15px;height:15px;color:var(--qf-active-ink);}
+@media (max-width:345px) {
+  .composer-tabs-slot {width:59px;}
+  .addbar .abgo {padding-inline-start:3px;}
+  .composer-tabs-slot #tabsbtn {font-size:12px;gap:3px;}
 }
-#dock-composer {left:auto;right:max(var(--dock-side),calc((100% - 510px)/2));margin:0;width:var(--dock-width);max-width:none;
-  bottom:calc(var(--compact-dock-bottom) + 4px);height:42px;padding:0 4px 0 7px;gap:5px;border-radius:11px;direction:ltr;}
-body.root-home-dock:not(.kbopen) #dock-composer {right:calc(max(var(--dock-side), (100% - 510px)/2) + 58px);
-  width:calc(var(--dock-width) - 58px);bottom:calc(var(--compact-dock-bottom) + 52px);height:44px;}
-body.kbopen #dock-composer {height:46px;}
-#dock-composer .abin {font-size:16px;}
-#dock-composer :is(.abdot,.abgo) {min-height:40px;}
-#dock-composer .abdot {width:30px;background:transparent;box-shadow:none;}
-#dock-composer .abdot i {background:var(--muted);box-shadow:none;width:11px;}
-#dock-composer .abclose {display:grid;place-items:center;flex:none;align-self:stretch;width:38px;margin-inline-start:1px;
-  padding:0;border:0;background:transparent;color:var(--fg);font:inherit;font-size:21px;cursor:pointer;}
-#dock-composer .abclose::before {content:"";position:absolute;height:22px;border-inline-start:1px solid var(--line);align-self:center;justify-self:start;}
-@keyframes dock-composer-reveal {from {clip-path:inset(-18px -18px -18px 100%);} to {clip-path:inset(-18px);}}
-@media (prefers-reduced-motion:no-preference) {
-  #dock-composer:not([hidden]) {animation:dock-composer-reveal 180ms ease-out;}
-}
-body:not(.kbopen):has(#signin.on) #view {--nav-home-height:50px;--view-bottom:calc(22px + env(safe-area-inset-bottom) + 50px);padding-bottom:var(--view-bottom);}
-body.root-home-dock:not(.kbopen) #view {padding-bottom:calc(var(--view-bottom) + 46px);}
-body.root-home-dock:not(.kbopen) .dock-composer-drafts {bottom:calc(var(--compact-dock-bottom) + 101px);}
-.dock-composer-drafts {position:fixed;bottom:var(--draft-bottom,calc(var(--compact-dock-bottom) + 50px + 5px));
+
+/* Only the four non-creation views put Tabs on the right edge. The visible
+   handle is narrow, but the target is 44px and the choices open to its left. */
+#tabs-edge {position:fixed;right:0;bottom:calc(var(--composer-bottom) + 7px);width:44px;z-index:35;direction:ltr;}
+#tabs-edge #tabs-control::before {content:"";position:absolute;inset:9px 0 9px auto;width:23px;box-sizing:border-box;
+  background:var(--paper);border:1px solid var(--qf-ring);border-right:0;border-radius:8px 0 0 8px;pointer-events:none;}
+#tabs-edge #tabsbtn {position:relative;justify-content:flex-end;padding-right:4px;}
+#tabs-edge #tabsbtn span {display:none;}
+#tabs-edge .dock-tabs {right:27px;bottom:7px;width:min(185px,calc(100vw - 43px));}
+.dock-tabs:not([hidden]) {position:absolute;right:0;bottom:100%;width:min(185px,calc(100vw - 32px));max-height:min(48dvh,320px);
+  overflow:auto;overscroll-behavior:contain;background:var(--paper);border:1px solid var(--line);border-radius:8px;
+  padding:0 4px;box-sizing:border-box;box-shadow:0 6px 15px var(--shadow);}
+:root[data-theme=night] .dock-tabs:not([hidden]) {background:transparent;border-color:transparent;box-shadow:none;}
+.dock-composer-drafts {position:fixed;bottom:var(--draft-bottom,calc(var(--composer-bottom) + var(--composer-height) + 5px));
   left:50%;width:min(100% - 20px,420px);transform:translateX(-50%);max-height:32dvh;overflow:auto;overscroll-behavior:contain;
   z-index:34;background:var(--paper);border-radius:10px;box-shadow:0 4px 15px var(--shadow);}
 .dock-composer-drafts:not(:has(.home-block-line)) {display:none;}
 .dock-composer-drafts .outline {margin:0;padding:3px 8px;}
 .dock-composer-drafts .oitem+.oitem {border-top:1px solid var(--line);}
-.addbar .abto {font-size:12px;}
-.addbar .abto[hidden] {display:none;}
-.addbar .abarrow {height:20px;width:20px;background:none;box-shadow:none;}
-@media (max-width:365px) {.addbar .abto {display:none;}}
-
-/* Geometric Home: the dock button keeps its full target without a visible bar. */
-#bbar #homebtn .geo-home {width:75%;height:75%;overflow:visible;}
 .geo-home {display:block;overflow:visible;color:var(--qf-active-ink);}
 .geo-network-edge {stroke:currentColor;stroke-linecap:round;}
 .geo-network-node {fill:currentColor;stroke:var(--paper);stroke-width:.48;}
 .geo-home-hot .geo-network-node {stroke:var(--qf-ring);stroke-width:.95;}
-.dock-tabs[hidden] {display:none;}
-.dock-tabs {position:absolute;right:0;bottom:100%;width:min(236px,100cqw);max-height:min(48dvh,320px);
-  overflow:auto;overscroll-behavior:contain;background:var(--bg);border-radius:8px;padding:0 4px;box-sizing:border-box;}
-:root[data-theme=night] .dock-tabs {background:transparent;}
 .dock-tab {display:flex;direction:ltr;align-items:center;gap:10px;position:relative;width:100%;min-height:44px;flex-direction:row-reverse;text-align:right;
   padding:6px 8px;border:0;background:none;color:var(--muted);font:inherit;cursor:pointer;}
 .dock-tab::before {content:"";position:absolute;top:0;bottom:0;right:12px;width:1px;background:var(--qf-ring);}
@@ -313,18 +291,11 @@ body.root-home-dock:not(.kbopen) .dock-composer-drafts {bottom:calc(var(--compac
 :root[data-theme=night] #hbar .rbtn {color:var(--ico);}
 :root[data-theme=night] .tklist:has(.tkitem), :root[data-theme=night] .pitems .outline:has(.oitem) {background:#070910;border-color:#141b2d;}
 :root[data-theme=night] .tk-section {background:#0a0d17;border-color:#161d30;}
-:root[data-theme=night] .addbar {
-  background:linear-gradient(110deg,#090b16 2%,#080b13 49%,#0b101d);
-  box-shadow:0 0 9px #5978dc29,0 0 22px #7571ff1d,0 7px 17px #01020888,inset 0 0 16px #6788f10d;
-}
 :root[data-theme=night] .addbar::before {
-  content:"";position:absolute;inset:0;padding:1px;border-radius:inherit;pointer-events:none;
-  background:linear-gradient(112deg,#8272d997 4%,#49527ea8 39%,#548ac1b8 74%,#8473d9b0);
-  mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);mask-composite:exclude;
+  background:linear-gradient(110deg,#090b16,#080b13 49%,#0b101d) padding-box,linear-gradient(112deg,#8272d997,#49527ea8 45%,#548ac1b8 74%,#8473d9b0) border-box;
+  border-color:transparent;box-shadow:0 0 9px #5978dc29;
 }
-:root[data-theme=night] .addbar:focus-within {box-shadow:0 0 11px #7ec5ff52,0 0 26px #8777ff38,inset 0 0 16px #6788f113;}
-:root[data-theme=night] .addbar .abdot, :root[data-theme=night] .addbar .abarrow {background:#0b1120; color:#b4dcff;box-shadow:inset 0 0 0 1px #45638b,0 0 11px #559eff31;}
-:root[data-theme=night] .addbar .abdot i {background:#b9dfff;box-shadow:0 0 6px #67acffb5;}
+:root[data-theme=night] .addbar:focus-within::before {border-color:var(--focus);box-shadow:0 0 11px #7ec5ff52;}
 :root[data-theme=night] .addbar .abtarget {color:#c8d5ec;}
 
 
@@ -403,14 +374,6 @@ body.root-home-dock:not(.kbopen) .dock-composer-drafts {bottom:calc(var(--compac
 }
 :root[data-theme=night] :is(#hbar,#view) :is(.gtmenu,.tkmenu,.srchmenu) .abp-row.on {
  background:var(--night-fill-on);border-radius:7px;box-shadow:inset 0 0 0 1px var(--night-frame-on);color:#d3e7ff;
-}
-:root[data-theme=night] .addbar .abdot {
- background:transparent;box-shadow:none;
-}
-:root[data-theme=night] .addbar .abdot:is(:hover,[aria-expanded=true]) {background:#92aaff19;box-shadow:inset 0 0 0 1px #829be054;}
-:root[data-theme=night] .addbar .abdot i {
- width:17px;height:17px;transform:none;border-radius:0;box-shadow:none;background:linear-gradient(135deg,#c0eaff,#a58fff 80%);
- mask:no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 20 20%22%3E%3Cpath fill=%22none%22 stroke=%22white%22 stroke-width=%221.35%22 stroke-linejoin=%22round%22 d=%22M8 3.5l1.8 4.7 4.7 1.8-4.7 1.8L8 16.5l-1.8-4.7L1.5 10l4.7-1.8z%22/%3E%3Cpath stroke=%22white%22 stroke-width=%221.25%22 stroke-linecap=%22round%22 d=%22M15.8 2v4.4M13.6 4.2H18%22/%3E%3C/svg%3E");
 }
 :root[data-theme=night] .addbar .abin::placeholder {color:#83889b;opacity:1;}
 /* Home network geometry is shared; the inks come from the theme palette. */
@@ -548,7 +511,7 @@ body.item-open #pathbox > .pseg:not(.ptitle) {flex:none;max-width:none;}
 body:not(.kbopen):has(#signin.on) #view:not(:has(>.gwrap)) {
  --view-dock-clear:calc(var(--compact-dock-bottom) + var(--nav-home-height) + 4px);
  height:calc(100% - var(--view-dock-clear));
- padding-bottom:max(0px,calc(var(--view-bottom) + var(--compact-dock-lift) - env(safe-area-inset-bottom) - var(--view-dock-clear)));
+ padding-bottom:max(0px,calc(var(--view-bottom) - env(safe-area-inset-bottom) - var(--view-dock-clear)));
 }
 
 } /* workspace */
