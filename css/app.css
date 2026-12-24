@@ -424,14 +424,15 @@ main#view{display:block;padding:0 0 var(--view-bottom);height:100%;overflow-y:au
 .special:focus{box-shadow:0 0 0 2px var(--focus)}
 .refline{border:0;background:transparent;color:var(--focus);font:inherit;font-size:15px;display:inline-flex;align-items:center;gap:6px;cursor:pointer;padding:2px 0;min-width:0}
 .refline svg.ic{width:15px;height:15px;flex:none}
-.imgline{width:100%;min-width:0;display:flex;align-items:center;gap:5px}
+.imgline{width:100%;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:5px}
 .imgline.image-attachment{align-items:flex-start}
-.attachment-content{flex:1;min-width:0}
+/* Let controls move below narrow previews instead of squeezing media to zero. */
+.attachment-content{flex:1 1 min(100%,7rem);min-width:0}
 .imgline img{border-radius:8px;display:block;width:auto;height:auto}
-.attachment-controls{display:flex;flex:none;gap:3px}
+.attachment-controls{display:flex;flex:0 1 auto;flex-wrap:wrap;max-width:100%;justify-content:flex-end;margin-inline-start:auto;gap:3px}
 .imgline.in-outline .attachment-controls{display:none}
 .oline:has(>.seldot.on) .imgline.in-outline .attachment-controls{display:flex}
-.attachment-control.image-size{display:inline-flex;align-items:center;justify-content:center;gap:4px;width:auto;padding-inline:6px;font:600 12px/1 system-ui;white-space:nowrap}
+.attachment-control.image-size{display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:2px 4px;width:auto;max-width:100%;height:auto;min-height:32px;padding-inline:6px;font:600 12px/1 system-ui;overflow-wrap:anywhere}
 .attachment-control{display:grid;place-items:center;width:32px;height:32px;border:0;border-radius:7px;padding:0;cursor:pointer;
   background:linear-gradient(150deg,var(--hov),transparent);color:var(--focus)}
 .attachment-control:hover,.attachment-control:focus-visible{background:var(--act)}
