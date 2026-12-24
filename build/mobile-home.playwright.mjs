@@ -260,6 +260,7 @@ for (const touch of [true, false]) {
   const assertTabs = async () => {
     await tabs.waitFor();
     assert.deepEqual(await tabs.getByRole('tab').allTextContents(), ['Not defined','Work','Ideas']);
+    assert.equal(await tabs.locator('svg').count(),0);
     assert(await search.evaluate(el => el.nextElementSibling.matches('.picktabs')));
     assert.equal(await tabs.getByRole('tab',{name:'Not defined'}).getAttribute('aria-selected'),'true');
     assert.equal(await results.getByText('Project notes',{exact:true}).count(),0);
@@ -281,6 +282,7 @@ for (const touch of [true, false]) {
   assert.equal(await results.getByText('Selected line child',{exact:true}).count(),0);
   await assertTabs();
   await modal.getByRole('heading',{name:'Move to',exact:true}).waitFor();
+  assert.equal(await modal.locator('.pickroot svg').count(),0);
   await shots(p, `${name}-Move-picker`);
   await hit(modal.getByRole('button',{name:'Move to Work',exact:true}));
   await p.waitForFunction(async () => {

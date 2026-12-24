@@ -21,11 +21,12 @@ try {
   isMobile:touch,hasTouch:touch,reducedMotion:'reduce'});
  await ctx.route('**/*',r=>r.request().method()==='GET'&&new URL(r.request().url()).origin===base.origin?r.continue():r.abort());
  await ctx.addInitScript(()=>{
-  localStorage.setItem('ultima.theme','oled');
+  if(!localStorage.getItem('ultima.theme'))localStorage.setItem('ultima.theme','oled');
   localStorage.setItem('ultima.sync','0'); localStorage.setItem('ultima.autobackup','off');
   localStorage.setItem('ultima.od.token',JSON.stringify({access:'fixture',account:{id:'fixture',email:'fixture@fixture.invalid'},exp:Date.now()+3600000}));
  });
  const p=await ctx.newPage(),errors=[];p.setDefaultTimeout(6500);p.on('pageerror',e=>errors.push(e.message));
+ if(process.env.THEME)await ctx.addInitScript(theme=>localStorage.setItem('ultima.theme',theme),process.env.THEME);
  await p.goto(base.href);await p.locator('#signin.on').waitFor();
  await p.waitForFunction(()=>!!navigator.serviceWorker.controller,{},{timeout:20000});
  await p.evaluate(async pdf=>{
@@ -45,7 +46,9 @@ try {
   await child('photo',{title:'Photo.png',order:4,t:'img',img:'photo',plain:true});
   await page('other',{title:'Tile fixture',order:2});
   await put('/media/report.json',{id:'report',name:'Report.pdf',mime:'application/pdf',data:'data:application/pdf;base64,'+pdf});
-  const c=document.createElement('canvas');c.width=1024;c.height=500;c.getContext('2d').fillRect(0,0,1024,500);
+  const c=document.createElement('canvas');c.width=1024;c.height=500;const g=c.getContext('2d');const gradient=g.createLinearGradient(0,0,1024,500);
+  gradient.addColorStop(0,'#81cbbc');gradient.addColorStop(1,'#2c678a');g.fillStyle=gradient;g.fillRect(0,0,1024,500);
+  g.fillStyle='#ffffff';g.font='64px sans-serif';g.fillText('Sample image',64,280);
   await put('/media/photo.json',{id:'photo',name:'Photo.png',mime:'image/png',data:c.toDataURL('image/png')});
   await put('/tags/work.json',{id:'work',name:'Task',task:true,fields:[{id:'state',name:'Status',type:'options',options:[{id:'yes',label:'Yes'},{id:'no',label:'No'}]}],views:[
     {id:'list',name:'List',type:'list',groupBy:'state',filters:[{field:'state',op:'eq',value:'yes'}]},
@@ -112,24 +115,42 @@ try {
  }
  await viewPdf();await ctx.setOffline(true);await viewPdf();await ctx.setOffline(false);
  const photo=row('photo'), pdf=row('pdf');
- await photo.getByRole('button',{name:'Rename image'}).click();
- const rename=p.getByRole('dialog',{name:'Rename file'});
- await rename.getByRole('textbox',{name:'File name'}).fill('Renamed.png');await rename.getByRole('button',{name:'Rename',exact:true}).click();
+ const photoRename=photo.getByRole('button',{name:'Rename image'}), pdfRename=pdf.getByRole('button',{name:'Rename file'});
+ const photoSize=mode=>photo.getByRole('button',{name:'Image size: '+mode+'. Change size',exact:true});
+ await photo.locator('img').waitFor();
+ assert.equal(await photoRename.count(),0);assert.equal(await pdfRename.count(),0);assert.equal(await photoSize('100%').count(),0);
+ if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/ultima-attachment-default.png'});
+ await select('photo');await photoRename.waitFor();assert.equal(await pdfRename.count(),0);
+ await photoRename.click();
+ const rename=p.getByRole('dialog',{name:'Rename file'}), name=rename.getByRole('textbox',{name:'File name'});
+ assert.equal(await name.inputValue(),'Photo.png');
+ assert.equal(await name.evaluate(e=>e.closest('label').innerText),'File name');
+ if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/ultima-rename.png'});
+ await name.fill('Cancelled.png');await rename.getByRole('button',{name:'Cancel',exact:true}).click();await expectNode('photo',{title:'Photo.png'});
+ await photoRename.click();await name.fill('Renamed.png');await name.press('Enter');
  await expectNode('photo',{title:'Renamed.png'});
- for(const [from,to] of [[100,20],[20,40],[40,60],[60,80],[80,100]]){
-  await photo.getByRole('button',{name:new RegExp('Image size: '+from+'%')}).click();
-  await photo.getByRole('button',{name:new RegExp('Image size: '+to+'%')}).waitFor();
-  assert.equal(await photo.locator('img').evaluate(img=>img.style.maxWidth),to+'%');
+ for(const [from,to] of [['100%','Text'],['Text','20%'],['20%','40%'],['40%','60%'],['60%','80%'],['80%','100%']]){
+  await photoSize(from).click();
+  await photoSize(to).waitFor();
+  if(to==='Text'){
+   assert.equal(await photo.locator('img').count(),0);
+   await photo.getByRole('link',{name:'Renamed.png',exact:true}).waitFor();
+   if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/ultima-attachment-text.png'});
+  }else assert.equal(await photo.locator('img').evaluate(img=>img.style.maxWidth),to);
   assert.equal(await p.getByRole('dialog').count(),0);
-  if(to===60 && process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/ultima-attachment-actions.png'});
+  if(to==='60%' && process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+'/ultima-attachment-actions.png'});
  }
- await pdf.getByRole('button',{name:'Rename file'}).click();
- await rename.getByRole('textbox',{name:'File name'}).fill('Renamed.pdf');await rename.getByRole('button',{name:'Rename',exact:true}).click();
+ await photoSize('100%').click();await photoSize('Text').waitFor();
+ await p.reload();await pageReady('alpha','Alpha');
+ await photo.getByRole('link',{name:'Renamed.png',exact:true}).waitFor();
+ assert.equal(await photo.locator('img').count(),0);assert.equal(await photoSize('Text').count(),0);
+ await select('pdf');assert.equal(await photoRename.count(),0);
+ await pdfRename.click();
+ await name.fill('Renamed.pdf');await rename.getByRole('button',{name:'Rename',exact:true}).click();
  await pdf.getByRole('button',{name:'Renamed.pdf',exact:true}).waitFor();
- await select('photo');
  assert.equal(await p.locator('#selbar').getByRole('button',{name:/Rename|Image size/}).count(),0);
  assert.equal(await p.evaluate(async()=>JSON.parse(await Ultima.data.read('/media/photo.json')).name),'Photo.png');
- await p.keyboard.press('Escape');
+ await select('pdf');assert.equal(await pdfRename.count(),0);
  await p.locator('#dock-add').click();const composer=p.locator('#dock-composer');
  const picker=composer.getByRole('group',{name:'Choose where the line goes'});
  await composer.getByRole('button',{name:/current page: Alpha/}).click();
