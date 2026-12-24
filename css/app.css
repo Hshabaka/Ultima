@@ -999,7 +999,7 @@ button.tktitle{cursor:pointer}
 /* Graph page */
 /* The graph fills the viewport beneath the header; the nav floats over the canvas. */
 /* The Graph canvas ends before the nav row. Its live pixels must not feed the footer blur. */
-main#view:has(>.gwrap){padding-bottom:calc(8px + var(--nav-home-height) + env(safe-area-inset-bottom));overflow:hidden}
+main#view:has(>.gwrap){padding-bottom:calc(8px + var(--nav-home-height) + env(safe-area-inset-bottom) + var(--tabs-graph-reserve,0px));overflow:hidden}
 body:has(#view>.gwrap)::before{display:none}
 .gwrap{position:relative;height:100%;display:flex;flex-direction:column}
 .gbar{display:flex;flex-wrap:wrap;gap:4px 6px;padding:2px 12px 6px;flex:none;position:relative;align-items:center}
