@@ -5,22 +5,12 @@
   var TPATH = '/home-tabs.json';
   var ND = '';   /* the stored tab value of "Not defined": no field, like the lines before tabs */
 
-  /* Legacy saved glyphs still shown in the Move and Reference tab picker. */
-  var ICONS = ['home', 'user', 'list', 'cards', 'tiles', 'hash', 'pencil', 'clock', 'bell', 'repeat', 'attach', 'head', 'call', 'olist', 'bull', 'at',
-    'briefcase', 'star', 'heart', 'book', 'bookmark', 'cart', 'bag', 'wallet', 'flag', 'tag', 'folder', 'gift', 'camera', 'music', 'plane', 'car',
-    'bulb', 'key', 'lock', 'phone', 'mail', 'chat', 'pin', 'compass', 'coffee', 'leaf', 'cloud', 'bolt', 'target', 'trophy', 'wrench', 'chart',
-    'pie', 'cap', 'shield', 'smile', 'dumbbell', 'bed', 'laptop', 'eye', 'date', 'sun', 'moon', 'url', 'img', 'checkbox', 'mic', 'text'];
-  /* Legacy saved glyph colors shown in the same picker. */
-  var TINTS = { dark: '', gray: 'var(--muted)', blue: '#3b82f6', teal: '#14b8a6', green: '#22c55e', yellow: '#eab308', orange: '#f97316', red: '#ef4444', pink: '#ec4899', purple: '#8b5cf6' };
-
   var cache = null, newestRead = 0, publishedRead = 0;   /* parsed settings, re-read after every save */
 
   function norm(t, i) {
     return {
       id: t && t.id != null && String(t.id) !== '' ? String(t.id) : 'nd' + i,
       name: t && t.name != null ? String(t.name) : 'Tab',
-      icon: t && ICONS.indexOf(t.icon) >= 0 ? t.icon : 'hash',
-      tint: t && Object.prototype.hasOwnProperty.call(TINTS, t.tint) ? t.tint : 'gray',
       order: isFinite(+((t || {}).order)) ? +t.order : i
     };
   }
@@ -30,7 +20,7 @@
     if (!data || typeof data !== 'object' || Array.isArray(data)) data = { v: U.format.FMT };
     var raw = Array.isArray(data.tabs) ? data.tabs : [];
     data.tabs = raw.map(function (t, i) { return Object.assign({}, t, norm(t, i)); });
-    if (!data.tabs.length) data.tabs = [{ id: 'nd', name: 'Not defined', icon: 'hash', tint: 'gray', order: 0 }];
+    if (!data.tabs.length) data.tabs = [{ id: 'nd', name: 'Not defined', order: 0 }];
     data.tabs.sort(function (a, b) { return a.order - b.order; });
     return data;
   }
@@ -88,8 +78,7 @@
       }
       current = (!latest.composerDefaultTab && named('dump')) || named('default');
       if (!current) {
-        current = { id: U.tree.rid(), name: 'Default', icon: 'hash', tint: 'gray',
-          order: tabs.length ? tabs[tabs.length - 1].order + 1 : 0 };
+        current = { id: U.tree.rid(), name: 'Default', order: tabs.length ? tabs[tabs.length - 1].order + 1 : 0 };
         tabs.push(current);
       }
       latest.composerDefaultTab = current.id;
@@ -98,21 +87,12 @@
 
   function targetId(t) { return t.id === 'nd' ? ND : t.id; }
 
-  /* The tabs share one definition, but not every surface has the same job.
-     Settings uses the name alone; the dock and quick composer use dots;
-     the page picker still displays the saved legacy icon and tint. */
-  function tabMarker(t, surface) {
-    if (surface === 'pagePicker') {
-      var glyph = U.fields.svg(t.icon, '');
-      if (TINTS[t.tint]) glyph.style.color = TINTS[t.tint];
-      return glyph;
-    }
-    if (surface === 'dock' || surface === 'composer') {
-      var dot = el('span', null, surface === 'dock' ? 'dock-tab-dot' : 'abp-dot');
-      if (surface === 'dock') dot.setAttribute('aria-hidden', 'true');
-      return dot;
-    }
-    return null;
+  /* Only the dock and quick composer use dots. Other tab choices are plain text.
+     Old saved icon/tint fields round-trip untouched for older clients. */
+  function tabDot(surface) {
+    var dot = el('span', null, surface === 'dock' ? 'dock-tab-dot' : 'abp-dot');
+    dot.setAttribute('aria-hidden', 'true');
+    return dot;
   }
 
   /* Use only routes this surface knows. Preserve saved order for those routes,
@@ -270,7 +250,7 @@
     add.addEventListener('click', function () {
       var id = 'tab' + U.tree.rid();
       saved(function () { return editTabs(function (tabs) {
-        tabs.push({ id: id, name: 'New tab', icon: 'list', tint: 'gray', order: tabs.length });
+        tabs.push({ id: id, name: 'New tab', order: tabs.length });
       }); });
     });
     sec.appendChild(add);
@@ -331,5 +311,5 @@
     else box.appendChild(sec);
   }
 
-  U.home = { composerDefault: composerDefault, checkComposerTab: checkComposerTab, shortcutEntries: shortcutEntries, dockEntries: dockEntries, shortcutSettings: shortcutSettings, tabMarker: tabMarker, render: render, renderTab: renderTab, settingsBuild: settingsBuild, load: load, decode: decode, encodeTabs: encodeTabs, editTabs: editTabs, TPATH: TPATH };
+  U.home = { composerDefault: composerDefault, checkComposerTab: checkComposerTab, shortcutEntries: shortcutEntries, dockEntries: dockEntries, shortcutSettings: shortcutSettings, tabDot: tabDot, render: render, renderTab: renderTab, settingsBuild: settingsBuild, load: load, decode: decode, encodeTabs: encodeTabs, editTabs: editTabs, TPATH: TPATH };
 })();

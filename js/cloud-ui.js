@@ -557,9 +557,11 @@
       body.appendChild(el('p', 'The file is renamed in ' + names[item.provider] + ' too, and every link to it follows. The extension stays unless you change it.', 'cl-current'));
       var parts = U.cloudFiles.splitName(item.name);
       var row = el('div', null, 'cl-renrow');
-      var input = U.fields.nameInput({ cls: 'cl-rename', label: 'File name', value: parts.base, maxLength: 160, spellcheck: false, dir: 'auto' });
-      var ext = U.fields.nameInput({ cls: 'cl-rename cl-renext', label: 'File extension', value: parts.ext, maxLength: 20, spellcheck: false });
-      row.appendChild(input); row.appendChild(ext); body.appendChild(row);
+      var input = U.fields.nameInput({ cls: 'rename-input cl-rename', label: 'File name', value: parts.base, maxLength: 160, spellcheck: false, dir: 'auto' });
+      var ext = U.fields.nameInput({ cls: 'rename-input cl-rename cl-renext', label: 'File extension', value: parts.ext, maxLength: 20, spellcheck: false });
+      row.appendChild(U.fields.renameField(input, 'File name'));
+      row.appendChild(U.fields.renameField(ext, 'Extension'));
+      body.appendChild(row);
       var msg = el('p', null, 'cl-error'); msg.hidden = true; body.appendChild(msg);
       var actions = U.fields.renameActions(false), cancel = actions.cancel, save = actions.rename;
       cancel.onclick = function () { U.modal.close(); };
@@ -634,7 +636,7 @@
       body.appendChild(actions.bar);
       /* Closing after a partial failure still reports the renamed reference,
          so the row follows the cloud instead of showing the old name. */
-      U.modal.open('Rename file', body, { cls: 'cloud-panel', onClose: function () { finish(pending); } });
+      U.modal.open('Rename file', body, { cls: 'cloud-panel rename-dialog', onClose: function () { finish(pending); } });
       input.focus(); input.select();
     });
   }
