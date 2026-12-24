@@ -3690,7 +3690,7 @@
       function option(name, on, chosen) {
         var row = el('button', null, 'abp-row' + (on ? ' on' : ''));
         row.type = 'button'; row.setAttribute('aria-pressed', String(on));
-        row.append(U.home.tabDot('composer'), el('bdi', name, 'abp-lab'));
+        row.append(U.home.composerTabDot(), el('bdi', name, 'abp-lab'));
         row.onclick = function () {
           if (!itemRecoveryCurrent(binding)) { addbar.reset(); return; }
           addbar.closePicker(true); addbar.say(''); addbar.defaultReview = null; chosen();

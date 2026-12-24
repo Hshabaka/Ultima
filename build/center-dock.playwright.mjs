@@ -74,19 +74,24 @@ try {
   if(touch) await tabs.tap();else {await tabs.focus();await tabs.press('Enter');}
   await branch.waitFor();
   assert.deepEqual(await branch.locator('button').allTextContents(),['Not defined','Work','شخصي','Default']);
-  assert.equal(await branch.locator('.dock-tab-dot').count(),4);
+  assert.equal(await branch.locator('svg,.dock-tab-dot').count(),0);
+  assert.equal(await tabs.locator('svg').evaluate(e=>e.getBoundingClientRect().width),15);
   if(width===390) {
+   const palettes=[];
    for(const theme of ['light','dark','oled','night']) {
-    const background=await branch.evaluate((e,mode)=>{
+    palettes.push(await branch.evaluate((e,mode)=>{
      if(mode==='light')document.documentElement.removeAttribute('data-theme');
      else document.documentElement.dataset.theme=mode;
-     return getComputedStyle(e).backgroundColor;
-    },theme);
-    assert.equal(background==='rgba(0, 0, 0, 0)',theme==='night');
+     return [getComputedStyle(e).backgroundColor,getComputedStyle(e.firstElementChild).boxShadow,
+      getComputedStyle(e.querySelector('.dock-tab + .dock-tab'),'::after').backgroundColor];
+    },theme));
    }
+   assert(palettes.every(x=>x[0]==='rgba(0, 0, 0, 0)'&&x[1]!=='none'));
+   assert.equal(new Set(palettes.map(x=>x[1])).size,4,'row rule follows the active theme');
+   assert.equal(new Set(palettes.map(x=>x[2])).size,4,'short dividers follow the active theme');
    await branch.evaluate(()=>document.documentElement.removeAttribute('data-theme'));
   }
-  if(!touch){assert.equal(await p.locator(':focus').innerText(),'Not defined');await p.keyboard.press('ArrowDown');assert.equal(await p.locator(':focus').innerText(),'Work');}
+  if(!touch){assert.equal(await p.locator(':focus').innerText(),'Not defined');await p.keyboard.press('ArrowRight');assert.equal(await p.locator(':focus').innerText(),'Work');}
   if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+`/center-dock-${width}.png`,animations:'disabled'});
   await p.keyboard.press('Escape');await branch.waitFor({state:'hidden'});
   assert.equal(await tabs.getAttribute('aria-expanded'),'false');
@@ -116,6 +121,7 @@ try {
    const e=await edge.boundingBox();assert(e.width>=44&&e.height>=44&&Math.abs(e.x+e.width-width)<1);
    if(route==='search'&&process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+`/dock-search-${width}.png`,animations:'disabled'});
    await hit(tabs);await branch.waitFor();
+   assert.equal(await tabs.locator('svg').evaluate(el=>el.getBoundingClientRect().width),19);
    const menu=await branch.boundingBox();assert(menu.x>=0&&menu.x+menu.width<width-15&&menu.y>=0);
    if(route==='search'&&process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+`/dock-search-tabs-${width}.png`,animations:'disabled'});
    await p.keyboard.press('Escape');await branch.waitFor({state:'hidden'});
@@ -184,13 +190,21 @@ try {
   await p.evaluate(async()=>{
    document.documentElement.dir='ltr'; document.documentElement.style.zoom='';
    await Ultima.home.editTabs((rows,data)=>{
-    rows.push(...Array.from({length:12},(_,i)=>({id:'extra'+i,name:'Extra tab '+(i+1),icon:'list',tint:'gray'})));
+    rows.push(...Array.from({length:12},(_,i)=>({id:'extra'+i,name:i===0?'A much longer tab name for narrow screens':'Extra tab '+(i+1),icon:'list',tint:'gray'})));
     data.dockOrder=['tags','search','tasks','graph','tabs']; // retained legacy preference must not restore the old label
    });
    await Ultima.home.load();
   });
   await center();await tabs.click();await branch.waitFor();
-  assert.equal(await branch.locator('.dock-tab-dot').count(),17);
+  assert.equal(await branch.locator('button').count(),17);
+  const rows=await branch.locator('.dock-tab-row').evaluateAll(rs=>rs.map(r=>Array.from(r.children,b=>{
+   const box=b.getBoundingClientRect();return {x:box.x,right:box.right,w:box.width,h:box.height,name:b.textContent};
+  })));
+  assert(rows.length>=3&&rows.every(row=>row.length<=6&&row.every(b=>b.w>=44&&b.h>=44&&b.x>=0&&b.right<=width)));
+  assert.equal(rows.flat().find(b=>b.name.startsWith('A much longer')).name,'A much longer tab name for narrow screens');
+  await branch.locator('button').first().focus();
+  await p.keyboard.press('ArrowDown');
+  assert(await branch.locator('.dock-tab-row:nth-child(2) :focus').count());
   await branch.getByRole('button',{name:'Extra tab 12',exact:true}).click();
   await p.waitForURL('**/#/h/extra11');
   assert.deepEqual(errors,[]);

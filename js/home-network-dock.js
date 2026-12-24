@@ -202,29 +202,58 @@
     if (route === 'tasks') tasks.setAttribute('aria-current', 'page'); else tasks.removeAttribute('aria-current');
     if (route.indexOf('h/') === 0) tabButton.setAttribute('aria-current', 'page'); else tabButton.removeAttribute('aria-current');
   }
+  var page = document.getElementById('view');
   function closeBranch(restore) {
     if (branch.hidden) return;
     branch.hidden = true;
+    page.style.removeProperty('--tabs-graph-reserve');
     tabButton.setAttribute('aria-expanded', 'false');
     if (releaseBranch) { releaseBranch(); releaseBranch = null; }
     if (restore) tabButton.focus({preventScroll:true});
   }
   function renderBranch() {
     var focused = branch.contains(document.activeElement) && document.activeElement.dataset.route;
-    branch.replaceChildren();
-    currentTabs.forEach(function (t) {
+    var scrollTop = branch.scrollTop;
+    var row = el('div', null, 'dock-tab-row');
+    var buttons = currentTabs.map(function (t) {
       var route = 'h/' + t.id, b = el('button', null, 'dock-tab');
       b.type = 'button'; b.dataset.route = route;
       if (U.current === route) b.setAttribute('aria-current', 'page');
-      b.append(U.home.tabDot('dock'), el('bdi', t.name));
+      b.appendChild(el('bdi', t.name));
       b.onclick = function () { closeBranch(false); U.go(route); };
-      branch.appendChild(b);
+      return b;
     });
+    row.append.apply(row, buttons);
+    branch.replaceChildren(row);
+    // Measure real labels after fonts and page zoom, then wrap at the earlier of width or six.
+    var width = row.getBoundingClientRect().width;
+    var sizes = buttons.map(function (b) { return b.getBoundingClientRect().width; });
+    var total = 0, n = 0;
+    buttons.forEach(function (button, i) {
+      if (n && (n === 6 || total + sizes[i] > width + 0.1)) {
+        row = el('div', null, 'dock-tab-row');
+        branch.appendChild(row);
+        total = 0; n = 0;
+      }
+      row.appendChild(button);
+      total += sizes[i]; n++;
+    });
+    branch.scrollTop = scrollTop;
     if (focused) {
-      var next = Array.from(branch.children).find(function (b) { return b.dataset.route === focused; });
+      var next = buttons.find(function (b) { return b.dataset.route === focused; });
       if (next) next.focus({preventScroll:true});
     }
+    // A transparent multirow chooser must not cover Graph labels. The canvas
+    // uses its existing resize handler and reclaims the space on close.
+    page.style.removeProperty('--tabs-graph-reserve');
+    var canvas = page.querySelector('.gcv');
+    if (canvas && branch.children.length > 1) {
+      var inset = canvas.getBoundingClientRect().bottom - branch.getBoundingClientRect().top + 8;
+      var scale = canvas.offsetWidth ? canvas.getBoundingClientRect().width / canvas.offsetWidth : 1;
+      page.style.setProperty('--tabs-graph-reserve', Math.max(0, inset / scale) + 'px');
+    }
   }
+  window.addEventListener('resize', function () { if (!branch.hidden) renderBranch(); });
   var branchRequest = 0;
   /* Move the same control and its one ordered menu between the two actual surfaces. */
   U.home.placeTabsControl = function (composerSlot, onEdge) {
@@ -243,16 +272,30 @@
     try { await U.home.load(); } catch (e) { return; }
     if (request !== branchRequest || seq !== U._renderSeq || !tabButton.getClientRects().length || !U.session.signedIn() || !currentTabs.length) return;
     branch.hidden = false;
+    branch.scrollTop = 0;
     renderBranch();
     tabButton.setAttribute('aria-expanded', 'true');
     releaseBranch = U.layers.push(function () { closeBranch(true); }, {isOpen:function () { return !branch.hidden; }});
-    if (keyboard) (branch.querySelector('[aria-current]') || branch.firstElementChild).focus({preventScroll:true});
+    if (keyboard) (branch.querySelector('[aria-current]') || branch.querySelector('button')).focus();
   });
   branch.addEventListener('keydown', function (e) {
-    var dir = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
-    if (!dir) return;
-    var rows = Array.from(branch.querySelectorAll('button'));
-    var next = rows[(rows.indexOf(document.activeElement) + dir + rows.length) % rows.length];
+    var button = document.activeElement, next;
+    if (!branch.contains(button) || !button.matches('.dock-tab')) return;
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      var dir = e.key === 'ArrowLeft' ? -1 : 1;
+      var buttons = Array.from(branch.querySelectorAll('.dock-tab'));
+      next = buttons[(buttons.indexOf(button) + dir + buttons.length) % buttons.length];
+    } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      var row = button.parentElement;
+      var neighbor = e.key === 'ArrowUp' ? row.previousElementSibling : row.nextElementSibling;
+      if (neighbor) {
+        function center(b) { var r = b.getBoundingClientRect(); return r.x + r.width / 2; }
+        var x = center(button);
+        next = Array.from(neighbor.children).reduce(function (a, b) {
+          return Math.abs(center(b) - x) < Math.abs(center(a) - x) ? b : a;
+        });
+      }
+    }
     if (next) { e.preventDefault(); next.focus(); }
   });
   document.addEventListener('pointerdown', function (e) {

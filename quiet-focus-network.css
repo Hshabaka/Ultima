@@ -226,18 +226,30 @@ body.kbopen .addbar {width:var(--dock-width);}
   .composer-tabs-slot #tabsbtn {font-size:12px;gap:3px;}
 }
 
-/* Only the four non-creation views put Tabs on the right edge. The visible
-   handle is narrow, but the target is 44px and the choices open to its left. */
+/* The same chooser opens above a composer or inwards from the right edge. */
 #tabs-edge {position:fixed;right:0;bottom:calc(var(--composer-bottom) + 7px);width:44px;z-index:35;direction:ltr;}
-#tabs-edge #tabs-control::before {content:"";position:absolute;inset:9px 0 9px auto;width:23px;box-sizing:border-box;
+#tabs-edge #tabs-control::before {content:"";position:absolute;inset:9px 0 9px auto;width:27px;box-sizing:border-box;
   background:var(--paper);border:1px solid var(--qf-ring);border-right:0;border-radius:8px 0 0 8px;pointer-events:none;}
 #tabs-edge #tabsbtn {position:relative;justify-content:flex-end;padding-right:4px;}
+#tabs-edge #tabsbtn svg {width:19px;height:19px;flex:none;}
 #tabs-edge #tabsbtn span {display:none;}
-#tabs-edge .dock-tabs {right:27px;bottom:7px;width:min(185px,calc(100vw - 43px));}
-.dock-tabs:not([hidden]) {position:absolute;right:0;bottom:100%;width:min(185px,calc(100vw - 32px));max-height:min(48dvh,320px);
-  overflow:auto;overscroll-behavior:contain;background:var(--paper);border:1px solid var(--line);border-radius:8px;
-  padding:0 4px;box-sizing:border-box;box-shadow:0 6px 15px var(--shadow);}
-:root[data-theme=night] .dock-tabs:not([hidden]) {background:transparent;border-color:transparent;box-shadow:none;}
+#tabs-edge .dock-tabs {right:32px;bottom:0;}
+.dock-tabs:not([hidden]) {position:absolute;right:0;bottom:100%;width:max-content;
+  max-width:min(420px,calc(100vw - 40px));max-height:min(180px,42dvh);direction:ltr;
+  overflow:hidden auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-gutter:stable;}
+.dock-tab-row {display:flex;align-items:stretch;justify-content:flex-end;min-height:44px;}
+.dock-tab-row:not(:last-child),.dock-tab-row:only-child {
+  box-shadow:inset 0 -1px color-mix(in srgb,var(--qf-ring) 55%,var(--line));}
+.dock-tab {position:relative;display:grid;place-items:center;flex:0 0 auto;
+  min-width:44px;max-width:138px;padding:4px 7px;border:0;border-radius:4px;
+  background:none;color:var(--fg);font:500 13px/1.2 system-ui;text-align:center;cursor:pointer;}
+.dock-tab bdi {max-width:100%;overflow-wrap:anywhere;}
+.dock-tab + .dock-tab::after {content:"";position:absolute;inset:calc(50% - 5px) auto auto 0;
+  width:1px;height:10px;background:color-mix(in srgb,var(--qf-ring) 40%,var(--line));pointer-events:none;}
+.dock-tab:is(:hover,[aria-current=page]) {color:var(--qf-active-ink);}
+.dock-tab[aria-current=page] {font-weight:700;}
+.dock-tab:is(:hover,[aria-current=page])::before {content:"";position:absolute;inset:auto 7px 4px;
+  height:2px;background:var(--qf-active-ink);pointer-events:none;}
 .dock-composer-drafts {position:fixed;bottom:var(--draft-bottom,calc(var(--composer-bottom) + var(--composer-height) + 5px));
   left:50%;width:min(100% - 20px,420px);transform:translateX(-50%);max-height:32dvh;overflow:auto;overscroll-behavior:contain;
   z-index:34;background:var(--paper);border-radius:10px;box-shadow:0 4px 15px var(--shadow);}
@@ -248,15 +260,6 @@ body.kbopen .addbar {width:var(--dock-width);}
 .geo-network-edge {stroke:currentColor;stroke-linecap:round;}
 .geo-network-node {fill:currentColor;stroke:var(--paper);stroke-width:.48;}
 .geo-home-hot .geo-network-node {stroke:var(--qf-ring);stroke-width:.95;}
-.dock-tab {display:flex;direction:ltr;align-items:center;gap:10px;position:relative;width:100%;min-height:44px;flex-direction:row-reverse;text-align:right;
-  padding:6px 8px;border:0;background:none;color:var(--muted);font:inherit;cursor:pointer;}
-.dock-tab::before {content:"";position:absolute;top:0;bottom:0;right:12px;width:1px;background:var(--qf-ring);}
-.dock-tab:first-child::before {top:50%;}
-.dock-tab-dot {width:9px;height:9px;box-sizing:border-box;border-radius:50%;background:var(--bg);border:1px solid var(--focus);flex:none;position:relative;}
-.dock-tab[aria-current=page] {font-weight:700;color:var(--qf-active-ink);}
-.dock-tab[aria-current=page] .dock-tab-dot {background:var(--focus);}
-.dock-tab bdi {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-
 /* One desktop header surface, including the inline tools and Tasks counts. */
 @media (pointer:fine) {
   #hbar {--desktop-header-bg:var(--paper);}
