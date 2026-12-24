@@ -98,10 +98,10 @@
 
   function targetId(t) { return t.id === 'nd' ? ND : t.id; }
 
-  /* Only the dock and quick composer use dots. Other tab choices are plain text.
+  /* The filing destination (not the Tabs navigator) keeps its neutral marker.
      Old saved icon/tint fields round-trip untouched for older clients. */
-  function tabDot(surface) {
-    var dot = el('span', null, surface === 'dock' ? 'dock-tab-dot' : 'abp-dot');
+  function composerTabDot() {
+    var dot = el('span', null, 'abp-dot');
     dot.setAttribute('aria-hidden', 'true');
     return dot;
   }
@@ -323,5 +323,5 @@
     else box.appendChild(sec);
   }
 
-  U.home = { composerDefault: composerDefault, checkComposerTab: checkComposerTab, shortcutEntries: shortcutEntries, dockEntries: dockEntries, shortcutSettings: shortcutSettings, tabDot: tabDot, render: render, renderTab: renderTab, settingsBuild: settingsBuild, load: load, decode: decode, encodeTabs: encodeTabs, editTabs: editTabs, TPATH: TPATH };
+  U.home = { composerDefault: composerDefault, checkComposerTab: checkComposerTab, shortcutEntries: shortcutEntries, dockEntries: dockEntries, shortcutSettings: shortcutSettings, composerTabDot: composerTabDot, render: render, renderTab: renderTab, settingsBuild: settingsBuild, load: load, decode: decode, encodeTabs: encodeTabs, editTabs: editTabs, TPATH: TPATH };
 })();
