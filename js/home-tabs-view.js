@@ -58,25 +58,36 @@
       return encodeTabs(data);
     });
   }
-  /* Keep the default by ID so changing its visible name does not change where new lines go. */
-  async function composerDefault(check) {
-    var data = await readTabs();
-    check();
-    function byId(tabs, id) {
-      var matches = tabs.filter(function (t) { return t.id === id; });
+  /* Reading the destination never creates a tab. Persist a fallback only on an
+     explicit create action, and keep its resulting ID when the tab is renamed. */
+  function defaultCandidate(data) {
+    function byId(id) {
+      var matches = data.tabs.filter(function (t) { return t.id === id; });
       return matches.length === 1 && matches[0].name.trim() ? matches[0] : null;
     }
-    var current = byId(data.tabs, data.composerDefaultTab);
-    if (current) return current;
+    function named(name) {
+      var choices = data.tabs.filter(function (t) { return t.name.trim().toLowerCase() === name; });
+      return choices.length === 1 ? byId(choices[0].id) : null;
+    }
+    return byId(data.composerDefaultTab) || (!data.composerDefaultTab && named('dump')) || named('default') || null;
+  }
+  async function composerDefault(check, reviewed) {
+    function requireSame(candidate) {
+      if (!reviewed || (!candidate && !reviewed.id) ||
+          (candidate && candidate.id === reviewed.id && candidate.name === reviewed.name)) return;
+      var error = new Error('The default tab changed.');
+      error.kind = 'home-composer-stale'; throw error;
+    }
+    var data = await readTabs(), current;
+    check();
+    current = defaultCandidate(data);
+    requireSame(current);
+    if (current && current.id === data.composerDefaultTab) return current;
     return editTabs(function (tabs, latest) {
       check();
-      current = byId(tabs, latest.composerDefaultTab);
-      if (current) return false;
-      function named(name) {
-        var choices = tabs.filter(function (t) { return t.name.trim().toLowerCase() === name; });
-        return choices.length === 1 ? byId(tabs, choices[0].id) : null;
-      }
-      current = (!latest.composerDefaultTab && named('dump')) || named('default');
+      current = defaultCandidate(latest);
+      requireSame(current);
+      if (current && current.id === latest.composerDefaultTab) return false;
       if (!current) {
         current = { id: U.tree.rid(), name: 'Default', order: tabs.length ? tabs[tabs.length - 1].order + 1 : 0 };
         tabs.push(current);
@@ -126,6 +137,7 @@
     if (seq > publishedRead) {
       publishedRead = seq;
       cache = data;
+      if (U.outline && U.outline.addbar) U.outline.addbar.previewDefault(defaultCandidate(data));
       if (U.home.onTabsLoaded) U.home.onTabsLoaded(shortcutEntries(data), data.tabs, dockEntries(data));
     }
     return data;
@@ -262,7 +274,7 @@
   function shortcutSettings(box, done, previous, warning) {
     var sec = el('div', null, 'stsec shortcut-order'), binding = U.outline.recoveryContext();
     sec.appendChild(el('div', 'Home shortcut order', 'stsechead'));
-    var note = el('p', warning || 'Reorders the text shortcuts around Home. Home stays centered. Use Home tabs above to order the Tabs list.', 'note');
+    var note = el('p', warning || 'Reorders the four shortcuts around Home. Home stays centered. Use Home tabs above to order the Tabs list.', 'note');
     note.setAttribute('role', warning ? 'alert' : 'status');
     sec.appendChild(note);
     var entries = dockEntries(cache);

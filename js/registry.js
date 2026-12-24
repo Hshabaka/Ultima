@@ -118,13 +118,13 @@
     else if (!graphVisit) graphVisit = { origin: pendingGraphOrigin, isolation: null, initialized: false };
     pendingGraphOrigin = null;
     if (previous === 'tasks' && (id !== 'tasks' || !signedIn) && U.tasksHub) U.tasksHub.leave();
+    if (U.outline && U.outline.addbar) U.outline.addbar.sync();
     function retireConnectedOutline() { if (U.outline) U.outline.retireConnected(); }
     document.title = id === 'home' || !signedIn ? 'Ultima' : (v ? 'Ultima \u00b7 ' + v.title : 'Ultima');
     if (!signedIn) {
       if (U.itemHeader) U.itemHeader(null);
       retireConnectedOutline();
       box.textContent = '';
-      if (U.outline && U.outline.addbar) U.outline.addbar.sync();
       var gate = function () {
         if (seq !== U._renderSeq || U.session.signedIn()) return;
         box.textContent = '';

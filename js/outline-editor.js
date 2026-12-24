@@ -3494,7 +3494,7 @@
       document.body.classList.toggle('kbopen', kb > 0);
       if (!tool.el) return;
       var bottom = kb > 0 ? kb / Zf() : ((bb && bb.offsetHeight) || 54) + 16 + 10;
-      tool.el.style.bottom = kb > 0 ? bottom + 'px' : 'calc(' + bottom + 'px + var(--compact-dock-lift, 0px))';
+      tool.el.style.bottom = bottom + 'px';
     },
     show: function () {
       if (!tool.el) tool.build();
@@ -3578,7 +3578,7 @@
   function blockButton(className, click) {
     var b = el('button', null, className);
     b.type = 'button'; b.setAttribute('aria-label', 'Blocks'); b.setAttribute('aria-expanded', 'false');
-    b.appendChild(el('i'));
+    b.appendChild(el('span', '/', 'abslash')).setAttribute('aria-hidden', 'true');
     b.addEventListener('mousedown', function (e) { e.preventDefault(); });
     b.addEventListener('click', function () { click(b); });
     return b;
@@ -3586,31 +3586,32 @@
 
   var addbar = {
     el: null, inp: null, outline: null, binding: null,
-    entryRoute: null, entryDrafts: new Map(), open: false,
-    dock: document.getElementById('bbar'), launcher: document.getElementById('dock-add'),
+    entryRoute: null, entryDrafts: new Map(),
     build: function () {
       var bar = el('div', null, 'addbar');
       bar.id = 'dock-composer'; bar.hidden = true;
+      bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'Add a line');
       var blocks = blockButton('abdot', addbar.blocks);
       var inp = lineInput('abin', 'Add a line to the selected tab', addbar.add, function () { addbar.blocks(); });
       var go = el('button', null, 'abgo');
       go.type = 'button'; go.setAttribute('aria-expanded','false');
-      var lead = el('span', 'To', 'abto'), label = el('bdi', 'Choose tab', 'abtarget'), arrow = el('span', null, 'abarrow');
-      arrow.appendChild(U.fields.svg('chevd'));
-      go.append(lead, label, arrow);
+      var label = el('bdi', 'Default', 'abtarget');
+      go.append(label, U.fields.svg('chevd'));
       go.onclick = addbar.togglePicker;
+      var tabs = el('div', null, 'composer-tabs-slot');
       var note = el('div', null, 'home-composer-status');
       note.hidden = true; note.setAttribute('role', 'status');
       var drafts = el('div', null, 'dock-composer-drafts');
       drafts.setAttribute('aria-label', 'Block drafts for the selected tab');
-      var close = el('button', '×', 'abclose');
-      close.type = 'button'; close.setAttribute('aria-label', 'Close composer');
-      close.onclick = function () { addbar.close(true); };
-      addbar.launcher.onclick = addbar.show;
-      bar.append(blocks, inp, go, close, note);
-      document.body.append(bar, drafts);
-      addbar.el = bar; addbar.inp = inp; addbar.go = go; addbar.label = label; addbar.lead = lead; addbar.note = note; addbar.drafts = drafts; addbar.blockButton = blocks;
+      bar.append(blocks, inp, go, tabs, note);
+      document.getElementById('bbar').before(bar, drafts);
+      addbar.el = bar; addbar.inp = inp; addbar.go = go; addbar.label = label;
+      addbar.tabsSlot = tabs; addbar.note = note; addbar.drafts = drafts; addbar.blockButton = blocks;
       addbar.showTarget();
+      inp.addEventListener('input', function () {
+        if (!addbar.defaultReview && inp.value && !addbar.contextual && !addbar.target) addbar.defaultReview = addbar.defaultTarget;
+        if (!inp.value && !addbar.preparing) { addbar.defaultReview = null; addbar.showTarget(); }
+      });
       bar.addEventListener('focusout', function (e) { if (!bar.contains(e.relatedTarget)) addbar.closePicker(false); });
       if (window.visualViewport) {
         visualViewport.addEventListener('resize', addbar.place);
@@ -3618,53 +3619,16 @@
       }
       addEventListener('resize', addbar.place);
     },
-    show: async function () {
-      addbar.sync();
-      if (!addbar.binding || addbar.launcher.parentNode.hidden || addbar.open) return;
-      var binding = addbar.binding, seq = U._renderSeq, route = addbar.entryRoute, request = ++addbar.pageRequest;
-      var hasDraft = !!addbar.drafts.querySelector('.home-block-line');
-      var useDefault = U.current === 'home' && !hasDraft;
-      addbar.open = true;
-      if (!hasDraft) {
-        addbar.pageTarget = null;
-        addbar.target = route || useDefault ? null : addbar.sharedTarget;
-      }
-      if (useDefault) addbar.loadingDefault = true;
-      addbar.sync();
-      addbar.releaseComposer = U.layers.push(function () { addbar.close(true); }, {isOpen:function () { return addbar.open; }});
-      if (useDefault) {
-        try {
-          var tab = await U.home.composerDefault(function () { checkItemRecoveryAccount(binding); });
-          if (request === addbar.pageRequest && seq === U._renderSeq && addbar.open) addbar.target = tab;
-        } catch (e) {
-          if (request === addbar.pageRequest && addbar.open) addbar.say('Could not check the default tab. Choose a saved tab or try again.');
-        }
-        if (request !== addbar.pageRequest || seq !== U._renderSeq || !addbar.open) return;
-        addbar.loadingDefault = false;
-        addbar.sync();
-      }
-      if (!addbar.inp.disabled) addbar.inp.focus({preventScroll:true});
-      else addbar.el.querySelector('.abclose').focus({preventScroll:true});
-    },
-    close: function (restore) {
-      if (!addbar.open) return;
-      addbar.open = false;
-      addbar.loadingDefault = false;
-      ++addbar.pageRequest;
-      addbar.closePicker(false);
-      var o = activeMenu();
-      if (o && o.menu.anchor === addbar.inp) o.dismissMenu();
-      if (addbar.el.contains(document.activeElement)) document.activeElement.blur();
-      if (addbar.releaseComposer) { addbar.releaseComposer(); addbar.releaseComposer = null; }
-      addbar.sync();
-      if (restore) addbar.launcher.focus({preventScroll:true});
+    previewDefault: function (tab) {
+      if (!addbar.binding || !addbar.el) return;
+      addbar.defaultTarget = tab || { name:'Default' };
+      if (!addbar.defaultReview) addbar.showTarget();
     },
     say: function (text) { addbar.note.textContent = text; addbar.note.hidden = !text; },
     showTarget: function () {
       var page = addbar.pageTarget || addbar.localTarget, tab = addbar.target;
-      var target = tab || page, type = !tab && addbar.entryRoute && addbar.entryRoute.startsWith('p/') ? 'page' : 'tab';
-      addbar.label.textContent = target ? target.name || 'Untitled' : addbar.loadingDefault ? 'Loading…' : 'Choose tab';
-      addbar.lead.hidden = !!addbar.entryRoute;
+      var target = tab || page || (!addbar.contextual && (addbar.defaultReview || addbar.defaultTarget)), type = !tab && addbar.entryRoute && addbar.entryRoute.startsWith('p/') ? 'page' : 'tab';
+      addbar.label.textContent = target ? target.name || 'Untitled' : 'Choose destination';
       addbar.go.setAttribute('aria-label', target ? 'Choose where the line goes (current ' + type + ': ' + addbar.label.textContent + ')' : 'Choose where the line goes');
     },
     context: function (route) {
@@ -3672,28 +3636,33 @@
       return page && page.composerRoute === route && page.composerSeq === U._renderSeq && outlineVisible(page) ? page : null;
     },
     syncEntry: function () {
-      // Only tab pages and ordinary item pages own contextual destinations.
-      // Other views keep the existing shared selected-tab composer.
-      var contextual = /^[hp]\//.test(U.current), route = contextual ? U.current : '';
+      var route = U.current, contextual = /^[hp]\//.test(route);
+      addbar.contextual = contextual;
       if (route !== addbar.entryRoute) {
-        if (addbar.entryRoute !== null && addbar.inp.value) addbar.entryDrafts.set(addbar.entryRoute, addbar.inp.value);
-        else addbar.entryDrafts.delete(addbar.entryRoute);
+        var menu = activeMenu();
+        if (menu && menu.menu.anchor === addbar.inp) menu.dismissMenu();
+        if (addbar.entryRoute !== null) {
+          if (addbar.inp.value) addbar.entryDrafts.set(addbar.entryRoute, {text:addbar.inp.value, reviewed:addbar.defaultReview, target:addbar.target, page:addbar.pageTarget});
+          else addbar.entryDrafts.delete(addbar.entryRoute);
+        }
+        if (tool.on) tool.hide();
         addbar.entryRoute = route;
-        addbar.pageTarget = addbar.target = null;
-        addbar.loadingDefault = false;
+        var draft = addbar.entryDrafts.get(route);
+        addbar.pageTarget = draft && draft.page; addbar.target = draft && draft.target;
+        addbar.defaultReview = draft && draft.reviewed;
         ++addbar.pageRequest;
-        addbar.inp.value = addbar.entryDrafts.get(route) || '';
+        addbar.inp.value = draft ? draft.text : '';
         addbar.say(''); addbar.closePicker(false);
       }
       var page = contextual && addbar.context(route), root = page && page.root && page.nodes[page.root];
-      var name = page ? (root ? root.title : page.opts && page.opts.tabName) : '';
+      var name = page ? (root ? U.pageLabel.title(root) : page.opts && page.opts.tabName) : '';
       addbar.localTarget = page ? { name: name } : null;
-      addbar.inp.disabled = addbar.blockButton.disabled = !addbar.binding || addbar.loadingDefault || (contextual && !page);
-      addbar.go.disabled = addbar.loadingDefault || (contextual && !page);
+      addbar.inp.disabled = addbar.blockButton.disabled = addbar.go.disabled = !addbar.binding || (contextual && !page);
       addbar.inp.setAttribute('aria-label', contextual ? (route[0] === 'h' ? 'Add a line to this tab' : 'Add a child line to this item') : 'Add a line to the selected tab');
       addbar.showTarget();
-      return route;
+      return contextual ? route : '';
     },
+    hasBlockDraft: function () { return !!addbar.drafts.querySelector('.home-block-line'); },
     closePicker: function (focus) {
       ++addbar.request;
       if (!addbar.pick) return;
@@ -3708,7 +3677,7 @@
       if (!addbar.binding || addbar.committing) return;
       var route = addbar.syncEntry();
       var here = route && addbar.context(route);
-      if (route && !here || addbar.loadingDefault || addbar.preparing) return;
+      if (route && !here || addbar.preparing) return;
       if (addbar.drafts.querySelector('.home-block-line') || here && here.menu && here.menu.anchor === addbar.inp) {
         addbar.say('Finish or cancel the open block before changing destinations.'); return;
       }
@@ -3724,7 +3693,7 @@
         row.append(U.home.tabDot('composer'), el('bdi', name, 'abp-lab'));
         row.onclick = function () {
           if (!itemRecoveryCurrent(binding)) { addbar.reset(); return; }
-          addbar.closePicker(true); addbar.say(''); chosen();
+          addbar.closePicker(true); addbar.say(''); addbar.defaultReview = null; chosen();
           addbar.showTarget();
         };
         pick.appendChild(row);
@@ -3735,11 +3704,11 @@
       });
       tabs.forEach(function (t) {
         if (!t.name.trim() || tabs.filter(function (tab) { return tab.id === t.id; }).length !== 1) return;
-        var on = addbar.target ? addbar.target.id === t.id : t.id === tabId;
+        var selected = addbar.target || (!route && addbar.defaultTarget);
+        var on = selected ? selected.id === t.id : t.id === tabId;
         option(t.name, on, function () {
           addbar.pageTarget = null;
           addbar.target = t.id === tabId ? null : { id:t.id, name:t.name };
-          if (!route) addbar.sharedTarget = addbar.target;
         });
       });
       if (here) option('Choose a page…', !!addbar.pageTarget, function () { addbar.choosePage(route); });
@@ -3773,8 +3742,8 @@
       if (!route || addbar.target) return addbar.prepareSelectedTab();
       if (!addbar.pageTarget) return addbar.context(route);
       var target = addbar.pageTarget, binding = addbar.binding, seq = U._renderSeq;
-      var existing = addbar.outline, hasDraft = addbar.drafts.querySelector('.home-block-line');
-      if (existing && hasDraft) {
+      var existing = addbar.outline;
+      if (existing && addbar.hasBlockDraft()) {
         if (existing.root === target.id) return existing;
         addbar.say('Finish or cancel the open block before changing pages.'); return null;
       }
@@ -3803,30 +3772,29 @@
         if (old.ro) old.ro.disconnect();
         addbar.outline = null; addbar.drafts.replaceChildren();
       }
-      addbar.open = false;
-      addbar.loadingDefault = false;
-      if (addbar.releaseComposer) { addbar.releaseComposer(); addbar.releaseComposer = null; }
       ++addbar.pageRequest;
-      addbar.binding = null; addbar.target = addbar.sharedTarget = null; addbar.pageTarget = null; addbar.entryDrafts.clear(); addbar.entryRoute = null;
+      addbar.binding = null; addbar.target = addbar.defaultTarget = addbar.defaultReview = addbar.localTarget = null; addbar.draftRoute = null; addbar.pageTarget = null; addbar.entryDrafts.clear(); addbar.entryRoute = null;
       if (addbar.inp) { addbar.inp.value = ''; addbar.say(''); addbar.showTarget(); }
     },
     prepareSelectedTab: async function () {
       if (!addbar.binding || addbar.committing) return null;
-      if (!addbar.target) { addbar.say('Choose a saved tab first.'); addbar.togglePicker(); return null; }
       var binding = addbar.binding, target = addbar.target, seq = U._renderSeq;
-      var o = addbar.outline || new Outline(addbar.drafts, null);
+      if (addbar.hasBlockDraft()) {
+        addbar.say('Finish or cancel the open block before adding another line.'); return null;
+      }
+      var o = new Outline(addbar.drafts, null);
+      function check() {
+        checkItemRecoveryAccount(binding);
+        if (seq !== U._renderSeq) throw new Error('The composer route changed.');
+      }
       try {
-        checkItemRecoveryAccount(binding);
-        if (!addbar.outline || !addbar.drafts.querySelector('.home-block-line')) {
-          await o.load();
-          checkItemRecoveryAccount(binding);
-        }
+        check();
+        if (!target) target = await U.home.composerDefault(check, addbar.defaultReview || addbar.defaultTarget);
+        await o.load();
         var tabs = await U.home.load();
-        checkItemRecoveryAccount(binding);
-        if (target !== addbar.target || binding !== addbar.binding || seq !== U._renderSeq) return null;
+        check();
         var matches = tabs.filter(function (t) { return t.id === target.id && t.name === target.name; });
         if (matches.length !== 1 || tabs.filter(function (t) { return t.id === target.id; }).length !== 1) {
-          if (addbar.sharedTarget && addbar.sharedTarget.id === target.id) addbar.sharedTarget = null;
           addbar.target = null; addbar.showTarget();
           addbar.say('The chosen tab changed or was removed. Your text is still here. Choose a saved tab again.');
           return null;
@@ -3835,13 +3803,18 @@
         addbar.outline = o;
         return o;
       } catch (e) {
-        if (binding === addbar.binding && seq === U._renderSeq) addbar.say('Could not check the selected tab. Your text is still here. Try again.');
+        if (binding === addbar.binding && seq === U._renderSeq) {
+          if (e && e.kind === 'home-composer-stale') {
+            addbar.defaultReview = null; addbar.showTarget();
+            addbar.say('The default tab changed. Your text is still here. Check the destination before saving.');
+          } else addbar.say('Could not check the selected tab. Your text is still here. Try again.');
+        }
         return null;
       }
     },
     add: async function () {
       if (!addbar.binding || addbar.committing || addbar.preparing) return;
-      var route = addbar.syncEntry(), v = addbar.inp.value, seq = U._renderSeq, binding = addbar.binding;
+      var route = addbar.syncEntry(), entry = addbar.entryRoute, v = addbar.inp.value, seq = U._renderSeq, binding = addbar.binding;
       if (!v.trim() || addbar.inp.disabled) return;
       addbar.preparing = true;
       var o;
@@ -3855,14 +3828,15 @@
       try { ok = await o.save(n.id, ['title'], staleSelected); }
       finally { addbar.committing = false; addbar.inp.readOnly = false; }
       if (binding !== addbar.binding || !itemRecoveryCurrent(binding)) return;
-      var stillHere = route === addbar.entryRoute;
+      var stillHere = entry === addbar.entryRoute;
       if (moved) {
         if (stillHere) { addbar.pageTarget = addbar.target = null; addbar.syncEntry(); }
         if (stillHere) addbar.say(moved + ' Your text is still here. Choose a destination again.');
         return;
       }
-      if (stillHere && addbar.inp.value === v) addbar.inp.value = '';
-      if (addbar.entryDrafts.get(route) === v) addbar.entryDrafts.delete(route);
+      if (stillHere && addbar.inp.value === v) { addbar.inp.value = ''; addbar.defaultReview = null; addbar.showTarget(); }
+      var draft = addbar.entryDrafts.get(entry);
+      if (draft && draft.text === v) addbar.entryDrafts.delete(entry);
       if (stillHere) addbar.say(ok ? '' : 'The line did not save. Check the save warning.');
       if (!route || override || !outlineVisible(o)) return;
       o.draw();
@@ -3870,15 +3844,21 @@
       if (row) row.scrollIntoView({block:'nearest'});
     },
     blocks: async function (control) {
+      if (addbar.blockButton.getAttribute('aria-expanded') === 'true') {
+        var open = activeMenu();
+        if (open) { open.dismissMenu(); return; }
+      }
       if (!addbar.binding || addbar.preparing || addbar.committing) return;
-      var route = addbar.syncEntry(), v = addbar.inp.value, seq = U._renderSeq, binding = addbar.binding;
+      var route = addbar.syncEntry(), entry = addbar.entryRoute, v = addbar.inp.value, seq = U._renderSeq, binding = addbar.binding;
       if (addbar.inp.disabled) return;
       addbar.preparing = true;
       var o;
       try { o = await addbar.prepareDestination(route); }
       finally { addbar.preparing = false; }
       if (o && seq === U._renderSeq && itemRecoveryCurrent(binding) && !addbar.el.hidden && v === addbar.inp.value) {
-        addbar.say(''); openBlocks(o, addbar.inp, control, !route || !!(addbar.pageTarget || addbar.target));
+        addbar.say(''); addbar.defaultReview = null; addbar.showTarget();
+        if (o === addbar.outline) { addbar.draftRoute = entry; addbar.drafts.hidden = false; }
+        openBlocks(o, addbar.inp, control, !route || !!(addbar.pageTarget || addbar.target));
       }
     },
     place: function () {
@@ -3900,34 +3880,22 @@
       if (addbar.binding && !itemRecoveryCurrent(addbar.binding)) addbar.reset();
       var signedIn = U.session.signedIn() && !U.session.changing;
       if (signedIn && !addbar.binding) addbar.binding = itemRecoveryContext();
-      var homeDock = signedIn && U.current === 'home';
-      var addControl = addbar.launcher.parentNode, tabsControl = addbar.dock.querySelector('.dock-end-control');
-      /* Match keyboard order to the two visual rows; leave the other routes' order intact. */
-      if (homeDock !== document.body.classList.contains('root-home-dock')) {
-        document.body.classList.toggle('root-home-dock', homeDock);
-        if (homeDock) addControl.after(tabsControl); else addbar.dock.appendChild(tabsControl);
+      var edge = /^(tags|search|tasks|graph)$/.test(U.current);
+      if (signedIn) {
+        var entering = addbar.entryRoute !== U.current;
+        addbar.syncEntry();
+        if (!edge && !addbar.contextual && entering) U.home.load().catch(function () {});
       }
-      addControl.hidden = tabsControl.hidden = !signedIn;
-      if (addbar.open && !signedIn) { addbar.close(false); return; }
-      var show = signedIn && addbar.open && !(tool.on && tool.el && !tool.el.hidden);
-      addbar.dock.inert = show;
-      addbar.launcher.setAttribute('aria-expanded', String(show));
+      /* These four views do not create new lines. Keep the navigation usable
+         while direct entry is visible; the mobile line toolbar may still take its place. */
+      var show = signedIn && !edge && !(tool.on && tool.el && !tool.el.hidden);
       addbar.el.hidden = !show;
+      addbar.drafts.hidden = !show || addbar.draftRoute !== addbar.entryRoute;
       if (!show && addbar.pick) addbar.closePicker(false);
-      if (signedIn) addbar.syncEntry();
+      if (U.home.placeTabsControl) U.home.placeTabsControl(show ? addbar.tabsSlot : null, signedIn && edge);
       addbar.place();
     }
   };
-  var syncBar = function () { [30, 300, 900].forEach(function (ms) { setTimeout(addbar.sync, ms); }); };
-  addEventListener('hashchange', function () {
-    if (addbar.el) {
-      addbar.close(false);
-      addbar.sync();
-    }
-    syncBar();
-  });
-  addEventListener('resize', function () { setTimeout(addbar.sync, 100); });
-  syncBar();
   document.addEventListener('focusin', function () { setTimeout(addbar.sync, 90); });
   document.addEventListener('focusout', function () { setTimeout(addbar.sync, 120); });
 
