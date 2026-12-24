@@ -178,6 +178,25 @@
     return { bar: bar, cancel: cancel, rename: rename };
   }
 
+  function renameField(input, label) {
+    var field = U.el('label', null, 'rename-field');
+    field.appendChild(U.el('span', label, 'rename-label'));
+    field.appendChild(input);
+    return field;
+  }
+  function renameText(spec) {
+    var input = nameInput({ cls: 'rename-input', label: spec.label, value: spec.value,
+      dir: 'auto', maxLength: spec.maxLength, spellcheck: false });
+    return new Promise(function (resolve) {
+      var form = U.el('form', null, 'rename-form'), actions = renameActions(true);
+      actions.cancel.onclick = function () { U.modal.close(); };
+      form.onsubmit = function (e) { e.preventDefault(); resolve(input.value.trim()); U.modal.close(); };
+      form.append(renameField(input, spec.label), actions.bar);
+      U.modal.open(spec.title, form, { cls: 'rename-dialog', onClose: function () { resolve(null); } });
+      if (!matchMedia('(pointer: coarse)').matches) { input.focus(); input.select(); }
+    });
+  }
+
   /* Semantic notice wrapper; placement, timeout and actions belong to caller. */
   function liveNote(tag, text, cls, kind) {
     var note = U.el(tag, text, cls);
@@ -496,7 +515,7 @@
   U.fields = {
     TYPES: TYPES, OPS: OPS,
     svg: svg, dot: dot, tagMark: tagMark, cloudGlyph: cloudGlyph, filterPickRow: filterPickRow, filterChip: filterChip,
-    nameInput: nameInput, renameActions: renameActions,
+    nameInput: nameInput, renameActions: renameActions, renameField: renameField, renameText: renameText,
     liveNote: liveNote, replaceInlineAlert: replaceInlineAlert,
     compareDisplayName: compareDisplayName,
     tagAppearance: tagAppearance, tagLabel: tagLabel, tagChip: tagChip,

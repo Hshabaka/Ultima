@@ -249,8 +249,7 @@
           b.id = 'pick-tab-' + i;
           b.setAttribute('role', 'tab');
           b.setAttribute('aria-controls', list.id);
-          b.appendChild(U.home.tabMarker(t, 'pagePicker'));
-          b.appendChild(el('span', t.name));
+          b.appendChild(el('bdi', t.name));
           b.addEventListener('click', function () { selectTab(i); });
           tabsBar.appendChild(b);
           return b;
@@ -258,10 +257,7 @@
         function selectTab(i) {
           var tab = opts.tabs[i];
           activeTab = tab.id;
-          if (moveRoot) {
-            moveRoot.replaceChildren(U.home.tabMarker(tab, 'pagePicker'), moveLabel);
-            moveLabel.textContent = 'Move to ' + tab.name;
-          }
+          if (moveRoot) moveLabel.replaceChildren('Move to ', el('bdi', tab.name));
           buttons.forEach(function (b, k) {
             b.setAttribute('aria-selected', String(i === k));
             b.tabIndex = i === k ? 0 : -1;
@@ -2035,27 +2031,17 @@
     var settings = n._x && n._x.inlineAttachment;
     return settings && settings.id === n.img && typeof settings.name === 'string' && settings.name.trim() ? settings.name : fallback;
   }
-  var attachmentSizes = [20, 40, 60, 80, 100];
+  var attachmentSizes = [20, 40, 60, 80, 100, 'name'];  /* Keep the stored name-only value compatible. */
   function attachmentSize(n) {
     var settings = n._x && n._x.inlineAttachment;
     if (!settings || settings.id !== n.img) return 100;
-    if (attachmentSizes.includes(settings.size) || settings.size === 'name') return settings.size;
+    if (attachmentSizes.includes(settings.size)) return settings.size;
     return settings.size === 'small' ? 20 : settings.size === 'medium' ? 40 : 100;
-  }
-  async function renameAttachment(name) {
-    var input = U.fields.nameInput({ cls: 'inp', label: 'File name', value: name, dir: 'auto', maxLength: 200 });
-    return new Promise(function (resolve) {
-      var form = el('form'), actions = U.fields.renameActions(true);
-      actions.cancel.onclick = function () { U.modal.close(); };
-      form.onsubmit = function (e) { e.preventDefault(); resolve(input.value.trim()); U.modal.close(); };
-      form.append(input, actions.bar);
-      U.modal.open('Rename file', form, { onClose: function () { resolve(null); } });
-    });
   }
   async function editAttachment(n, media, action, stillHere) {
     var binding = itemRecoveryContext(), id = n.id, mediaId = n.img;
     var name = attachmentName(n, media.name), size = attachmentSize(n), rename = action === 'rename';
-    var choice = rename ? await renameAttachment(name) : attachmentSizes[(attachmentSizes.indexOf(size) + 1) % attachmentSizes.length];
+    var choice = rename ? await U.fields.renameText({ title: 'Rename file', label: 'File name', value: name, maxLength: 200 }) : attachmentSizes[(attachmentSizes.indexOf(size) + 1) % attachmentSizes.length];
     if (choice === null || !stillHere() || !itemRecoveryCurrent(binding)) return null;
     if (rename && (!choice || /[\x00-\x1f\x7f/\\]/.test(choice) || choice === '.' || choice === '..')) {
       throw new Error('Enter a file name without slashes or control characters.');
@@ -2077,19 +2063,21 @@
     return saved;
   }
 
-  function attachmentContent(n, updateTitle) {
-    var box = el('div', null, 'imgline');
+  function attachmentContent(n, updateTitle, inOutline) {
+    var box = el('div', null, 'imgline' + (inOutline ? ' in-outline' : ''));
     var route = location.hash, binding = itemRecoveryContext();
     function stillHere() { return route === location.hash && itemRecoveryCurrent(binding) && box.isConnected; }
     loadMedia(n.img).then(function (media) {
       if (!media) { box.appendChild(el('span', n._storedTitle === undefined ? 'File not saved yet' : 'File not found', 'dim')); return; }
       var content = el('div', null, 'attachment-content'), controls = el('div', null, 'attachment-controls');
-      var zoom;
+      var zoom, sizeLabel;
       if (media.preview) box.classList.add('image-attachment');
       function renderMedia() {
         var name = attachmentName(n, media.name), size = attachmentSize(n), shown = Object.assign({}, media, { name: name });
         if (zoom) {
-          var label = 'Image size: ' + (size === 'name' ? 'name only' : size + '%') + '. Change size';
+          var mode = size === 'name' ? 'Text' : size + '%';
+          sizeLabel.textContent = mode;
+          var label = 'Image size: ' + mode + '. Change size';
           zoom.setAttribute('aria-label', label); zoom.title = label;
         }
         if (!media.preview || size === 'name') { content.replaceChildren(mediaLink(shown)); return; }
@@ -2126,7 +2114,10 @@
         return button;
       }
       control('rename', 'pencil', media.preview ? 'Rename image' : 'Rename file');
-      if (media.preview) zoom = control('size', 'imagezoom', 'Change image size');
+      if (media.preview) {
+        zoom = control('size', 'imagezoom', 'Change image size');
+        sizeLabel = el('span'); zoom.appendChild(sizeLabel); zoom.classList.add('image-size');
+      }
       renderMedia(); box.append(content, controls);
     });
     return box;
@@ -2151,7 +2142,7 @@
       l.classList.add('linkline');
       w.appendChild(l);
     } else {
-      w.appendChild(attachmentContent(n));
+      w.appendChild(attachmentContent(n, null, true));
     }
     w.addEventListener('keydown', function (e) {
       if (e.target.closest('.attachment-control') || e.key !== 'Backspace' && e.key !== 'Delete') return;
@@ -3730,7 +3721,7 @@
       function option(name, on, chosen) {
         var row = el('button', null, 'abp-row' + (on ? ' on' : ''));
         row.type = 'button'; row.setAttribute('aria-pressed', String(on));
-        row.append(U.home.tabMarker(null, 'composer'), el('bdi', name, 'abp-lab'));
+        row.append(U.home.tabDot('composer'), el('bdi', name, 'abp-lab'));
         row.onclick = function () {
           if (!itemRecoveryCurrent(binding)) { addbar.reset(); return; }
           addbar.closePicker(true); addbar.say(''); chosen();
