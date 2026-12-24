@@ -91,7 +91,7 @@ Known keys with values outside the v1 vocabulary are normalized on rewrite
 (the file is v1, so this is repairing invalid data, not downgrading):
 `cb` outside {1,2} → absent; unknown `fl[].type` / tag field `type` → `text`;
 unknown view `type` → `list`, `range` → `agenda`; invalid tag/option `color`
-→ `#34a46c`; unknown tab `icon` → `hash`, `tint` → `gray`; `plain:1` → `true`;
+→ `#34a46c`; `plain:1` → `true`;
 node `t:"rec"` → absent (legacy recording line, see migrations).
 
 ### Bumping the version (checklist for the future)
@@ -226,14 +226,13 @@ Two sibling keys sit next to the field's key in the same values object:
 ## Home tabs — `/home-tabs.json`
 
 ```json
-{"v":1,"tabs":[{"id":"nd","name":"Not defined","icon":"hash","tint":"gray","order":0},
-               {"id":"work","name":"Work","icon":"briefcase","tint":"blue","order":1}]}
+{"v":1,"tabs":[{"id":"nd","name":"Not defined","order":0},
+               {"id":"work","name":"Work","order":1}]}
 ```
 
-`tabs` is the ordered tab list; each tab is `{id, name, icon, tint, order}`.
-`icon` is an icon name from the app's set, `tint` a color name (`dark`,
-`gray`, `blue`, `teal`, `green`, `yellow`, `orange`, `red`, `pink`,
-`purple`). The last tab cannot be deleted; deleting a tab moves its root
+`tabs` is the ordered tab list; each tab is `{id, name, order}`. Optional
+legacy `icon` and `tint` fields are preserved if already stored, but no longer
+used or added. The last tab cannot be deleted; deleting a tab moves its root
 lines to another tab. A missing file means just the `nd` tab. The Tasks hub
 is a view, never a stored tab.
 
@@ -248,7 +247,14 @@ One attached image/file per file: original `name`, `mime`, and `data` as a
 base64 data URL. Images (except GIF/SVG) are shrunk to at most 1280px and
 re-encoded as JPEG on attach; the stored file is capped at about 2 MB of
 data URL. Media is referenced by node `img` and by `file` field values.
-Media files are created and deleted, never edited in place. An inline image/file line can store an optional `inlineAttachment` object on its node: `{id,name,size}`. The id must match the node's current `img` to apply. `name` overrides the original attachment name for display and download; `size` is `name`, `small`, `medium` or `large` (the default). Older readers preserve this optional node data without changing the underlying attachment bytes.
+Media files are created and deleted, never edited in place. An inline image/file
+line can store an optional `inlineAttachment` object on its node: `{id,name,size}`.
+The id must match the node's current `img` to apply. `name` overrides the original
+attachment name for display and download. Image `size` is `20`, `40`, `60`, `80`,
+or `100` percent (default), or the string `"name"` for Text, which shows the
+file name link without the preview. Legacy `"small"`, `"medium"`, and `"large"`
+read as 20, 40, and 100 respectively. None of these values edits the attachment
+bytes.
 
 ## Cloud item references and saved links
 
