@@ -27,7 +27,7 @@ def pinned_shell(write=False):
         raise ValueError('Expected exactly one registry.js script')
     script = scripts[0]
     attrs = script[0]
-    for name, label in [('graph', 'Graph'), ('tagpage', 'Tag page'), ('backup', 'Backup'), ('zip', 'Backup ZIP'), ('cloud-picker', 'Cloud picker')]:
+    for name, label in [('graph', 'Graph'), ('graph-model', 'Graph model'), ('tasks-model', 'Tasks model'), ('tagpage', 'Tag page'), ('backup', 'Backup'), ('zip', 'Backup ZIP'), ('cloud-picker', 'Cloud picker')]:
         with open(os.path.join(ROOT, 'js', name + '.js'), 'rb') as f:
             integrity = b'sha384-' + base64.b64encode(hashlib.sha384(f.read()).digest())
         pattern = rb'(\bdata-' + name.encode() + rb'-integrity=")[^"]*(")'

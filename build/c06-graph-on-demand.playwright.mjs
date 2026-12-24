@@ -10,7 +10,7 @@ const fixture=async c=>c.addInitScript(()=>{localStorage.setItem('ultima.sync','
 const metrics=async(p)=>p.evaluate(()=>{
  const paths=performance.getEntriesByType('resource').filter(x=>['script','link'].includes(x.initiatorType)&&/\.(?:js|css)$/.test(new URL(x.name).pathname));
  const doc=performance.getEntriesByType('navigation')[0];
- return { requests:paths.length+1, encoded:paths.reduce((n,x)=>n+x.encodedBodySize,doc.encodedBodySize), decoded:paths.reduce((n,x)=>n+x.decodedBodySize,doc.decodedBodySize), graph:paths.some(x=>x.name.endsWith('/js/graph.js')) };
+ return { requests:paths.length+1, encoded:paths.reduce((n,x)=>n+x.encodedBodySize,doc.encodedBodySize), decoded:paths.reduce((n,x)=>n+x.decodedBodySize,doc.decodedBodySize), graph:paths.some(x=>x.name.endsWith('/js/graph.js')), graphModel:paths.some(x=>x.name.endsWith('/js/graph-model.js')), tasksModel:paths.some(x=>x.name.endsWith('/js/tasks-model.js')) };
 });
 const settle=async(fn,description)=>{for(let i=0;i<180;i++){if(await fn())return;await new Promise(r=>setTimeout(r,100));}throw new Error(description);};
 try{
@@ -22,6 +22,7 @@ try{
    stats.push(await metrics(p));await c.close();
   }
   assert.equal(stats[0].graph,true);assert.equal(stats[1].graph,false);
+  assert.equal(stats[1].graphModel,false);assert.equal(stats[1].tasksModel,false);
   assert.equal(stats[0].requests-stats[1].requests,1);assert.ok(stats[1].encoded<stats[0].encoded&&stats[1].decoded<stats[0].decoded);
   console.log(JSON.stringify({engine,signed,baseline:stats[0],candidate:stats[1]}));
  }

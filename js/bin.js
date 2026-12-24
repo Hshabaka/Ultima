@@ -35,6 +35,10 @@
     var e = new Error('Restore was requested on another device. Finish Restore there, then review any new deletion. No additional files were deleted.');
     e.kind = 'remote-restore'; return e;
   }
+  function foreignPurgeError() {
+    var e = new Error('This group was marked for permanent deletion. Check the deletion status on the device that started it.');
+    e.kind = 'remote-purge'; return e;
+  }
   function decodeMarker(raw) {
     try {
       var m = JSON.parse(raw);
@@ -54,7 +58,7 @@
      availability check would race with a delete starting on another device.
      Keep the claim after completion to protect stale replicas. Multiple
      restore attempts may share the restore claim, but purge retries must own it. */
-  async function verifyClaims(bound, keys, action, owner) {
+  async function verifyClaims(bound, keys, action, owner, missing) {
     var body = JSON.stringify({ v: 1, action: action, owner: owner });
     for (var entry of bound) {
       var R = U.session.get(entry.provider);
@@ -62,7 +66,7 @@
         await assertAccounts(bound);
         var current;
         try {
-          current = await readMarker(R, key);
+          current = missing && missing.has(entry.provider + key) ? null : await readMarker(R, key);
           if (!current) {
             try { await R.api.upload(key, body, null); }
             catch (e) { if (e.kind !== 'conflict' && e.kind !== 'network') throw e; }
@@ -72,11 +76,7 @@
         } catch (e) { throw unverifiedError(); }
         await assertAccounts(bound);
         if (current.action !== action || current.owner !== owner) {
-          if (current.action === 'purge') {
-            var remote = new Error('This group was marked for permanent deletion. This device did not restore anything. Check the deletion status on the device that started it.');
-            remote.kind = 'remote-purge';
-            throw remote;
-          }
+          if (current.action === 'purge') throw foreignPurgeError();
           throw restoreClaimError();
         }
       }
@@ -229,8 +229,9 @@
     for (var i = 0; i < live.length; i++) {
       var a = live[i], before = expected[i];
       var bound = await U.store.getMeta('account.' + a.provider);
+      var guard = await U.store.getMeta('guard.' + a.provider);
       if (a.provider !== before.provider || U.guard.compareIdentity(before.identity, a.identity) !== 'ok' ||
-          U.guard.compareIdentity(bound, a.identity) !== 'ok' || U.sync.isPaused(a.provider)) {
+          U.guard.compareIdentity(bound, a.identity) !== 'ok' || U.sync.isPaused(a.provider) || guard && guard.state !== 'approved') {
         throw new Error('Verify and resume sync with the original cloud accounts before retrying.');
       }
     }
@@ -243,6 +244,69 @@
         throw new Error('A file changed during permanent deletion. Nothing more was removed.');
       }
     }
+  }
+
+  /* Discover foreign claims before reserving anything on any provider. A
+     losing create-if-absent race does not enter the read-only retry path. */
+  async function existingClaims(job, check) {
+    var entries = [];
+    try {
+      for (var account of job.accounts) for (var key of job.keys) {
+        await check();
+        var R = U.session.get(account.provider);
+        entries.push({ provider: account.provider, api: R.api, key: key, mark: await readMarker(R, key) });
+      }
+      await check();
+    } catch (e) { throw unverifiedError(); }
+    return entries;
+  }
+  /* Only preexisting claims from another device can prove its purge. The
+     read-only retry requires each claim and reviewed component to be verified. */
+  async function reconcileReplica(job, claims, check, stillHere) {
+    var other = foreignPurgeError();
+    if (job.started || !claims.length || job.cloudMarker || claims.some(function (r) {
+      return !r.mark || r.mark.action !== 'purge' || r.mark.owner === job.owner;
+    })) throw other;
+    var snapshot = await Promise.all(job.files.map(function (f) { return U.store.get(f.path); }));
+    var ids = new Set(job.ids), providers = job.accounts.map(function (a) { return a.provider; });
+    try {
+      for (var provider of providers) {
+        await check();
+        var R = U.session.get(provider);
+        for (var i = 0; i < job.files.length; i += 4) {
+          await check();
+          var found = await Promise.all(job.files.slice(i, i + 4).map(function (f) { return R.api.meta(f.path); }));
+          if (found.some(function (m) { return m !== null; })) throw other;
+        }
+      }
+      for (var clip of job.audio) {
+        var proof = await U.audio.reviewPurge(clip.id, providers, check);
+        if (proof.queue.length || proof.stores.some(function (r) { return r.rev !== null; })) throw other;
+      }
+      for (var entry of claims) {
+        await check();
+        var current = await entry.api.meta(entry.key);
+        if (!current || current.rev !== entry.mark.rev) throw other;
+      }
+    } catch (e) { throw e === other ? other : unverifiedError(); }
+    await check();
+    await U.record.assertNoCapture(job.ids);
+    await U.store.finishReplicaTrash(PURGE + job.id, job, function (records) {
+      if (!stillHere() || U.session.changing) throw unverifiedError();
+      records.forEach(function (r, i) {
+        if (!r) return;
+        var f = job.files[i], path = f.path;
+        if (!snapshot[i] || recordSnapshot(r) !== recordSnapshot(snapshot[i]) || r.content !== snapshot[i].content ||
+            r.conflict || r.uploading || r.detached && r.detached.length || !r.deleted && r.v !== f.version) throw reviewedChanged();
+        if (!r.deleted) {
+          U.format.assertWritable(path, r.content, null);
+          if (path.indexOf(U.tree.DIR) === 0) {
+            var n = U.tree.parse(r).node;
+            if (!n || !n.deleted || n.dt !== job.dt || !ids.has(n.id)) throw reviewedChanged();
+          }
+        }
+      });
+    });
   }
 
   async function reviewPurgeGroup(t, id, other) {
@@ -291,7 +355,7 @@
   function purge(id, reviewedOwner, cloudMarker, cloudGuard, singleReview, progress) {
     if (!navigator.locks || !navigator.locks.request) return Promise.reject(new Error('Permanent deletion is unavailable in this browser.'));
     return purgeLock(async function () {
-      var job;
+      var job, replicaDone = false, stillHere = U.data.replaceSession();
       await navigator.locks.request('ultima.sync', async function () {
         if (cloudGuard) cloudGuard();
         job = await U.store.getMeta(PURGE + id);
@@ -320,9 +384,26 @@
         await assertAccounts(job.accounts);
         await checkFileStates(job);
         if (!job.keys || !job.owner) throw unverifiedError();
-        try { await verifyClaims(job.accounts, job.keys, 'purge', job.owner); }
-        catch (e) {
-          if (e.kind === 'remote-restore' && !job.started && await cancelOwnUnstartedClaims(job)) await U.store.removeMeta(PURGE + id);
+        async function sameAccounts() {
+          if (!stillHere() || U.session.changing || !U.session.signedIn()) throw unverifiedError();
+          await assertAccounts(job.accounts);
+          if (!stillHere()) throw unverifiedError();
+        }
+        var claims = await existingClaims(job, sameAccounts);
+        if (claims.some(function (r) { return r.mark && r.mark.action === 'purge' && r.mark.owner !== job.owner; })) {
+          await reconcileReplica(job, claims, sameAccounts, stillHere);
+          replicaDone = true;
+          return;
+        }
+        try {
+          if (claims.some(function (r) { return r.mark && r.mark.action === 'restore'; })) throw restoreClaimError();
+          var missing = new Set(claims.filter(function (r) { return !r.mark; }).map(function (r) { return r.provider + r.key; }));
+          await verifyClaims(job.accounts, job.keys, 'purge', job.owner, missing);
+        } catch (e) {
+          if (!job.started && (e.kind === 'remote-restore' || e.kind === 'remote-purge')) {
+            var canceled = await cancelOwnUnstartedClaims(job);
+            if (e.kind === 'remote-restore' && canceled) await U.store.removeMeta(PURGE + id);
+          }
           throw e;
         }
         await checkFileStates(job);
@@ -340,10 +421,11 @@
           await U.data.removeReviewed(f.path, f.version);
         }
       });
-      if (!job) return;
+      if (!job || replicaDone) return;
       if (cloudGuard) cloudGuard();
       if (job.accounts.length) {
         if (progress) progress('local');
+        await U.sync.running;
         await U.sync.run();
       }
       await assertAccounts(job.accounts);

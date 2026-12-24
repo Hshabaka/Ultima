@@ -242,8 +242,11 @@
   var registryData = document.currentScript && document.currentScript.dataset;
   var loadGraph = pinnedLoader('graph', registryData && registryData.graphIntegrity, function () { return U.graphRender; },
     'Graph', ['Graph version is missing', 'Graph version did not load']);
+  var loadGraphModel = pinnedLoader('graph-model', registryData && registryData.graphModelIntegrity, function () { return U.graphModel; },
+    'Graph model', ['Graph model version is missing', 'Graph model version did not load']);
+  U.loadTasksModel = pinnedLoader('tasks-model', registryData && registryData.tasksModelIntegrity, function () { return U.tasksModel; }, 'Tasks model');
   U.register({ id: 'graph', title: 'Graph', parent: 'home', render: function (box, ctx) {
-    if (U.graphRender) return U.graphRender(box, ctx.graphVisit);
+    if (U.graphRender && U.graphModel && U.tasksModel) return U.graphRender(box, ctx.graphVisit);
     /* Give the new view an immediate loading state while the optional module arrives. */
     var card = el('div', null, 'gate'), text = el('p', 'Loading Graph…');
     text.setAttribute('role', 'status');
@@ -257,10 +260,10 @@
       retry.onclick = function () { U.refresh(); };
       card.appendChild(retry);
     }
-    loadGraph().then(function (render) {
+    Promise.all([loadGraph(), loadGraphModel(), U.loadTasksModel()]).then(function (loaded) {
       if (!active()) return;
       var ready = document.createDocumentFragment();
-      render(ready, ctx.graphVisit);
+      loaded[0](ready, ctx.graphVisit);
       card.replaceWith(ready);
     }).catch(failed);
   } });

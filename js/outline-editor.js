@@ -3900,8 +3900,14 @@
       if (addbar.binding && !itemRecoveryCurrent(addbar.binding)) addbar.reset();
       var signedIn = U.session.signedIn() && !U.session.changing;
       if (signedIn && !addbar.binding) addbar.binding = itemRecoveryContext();
-      addbar.launcher.parentNode.hidden = !signedIn;
-      addbar.dock.querySelector('.dock-end-control').hidden = !signedIn;
+      var homeDock = signedIn && U.current === 'home';
+      var addControl = addbar.launcher.parentNode, tabsControl = addbar.dock.querySelector('.dock-end-control');
+      /* Match keyboard order to the two visual rows; leave the other routes' order intact. */
+      if (homeDock !== document.body.classList.contains('root-home-dock')) {
+        document.body.classList.toggle('root-home-dock', homeDock);
+        if (homeDock) addControl.after(tabsControl); else addbar.dock.appendChild(tabsControl);
+      }
+      addControl.hidden = tabsControl.hidden = !signedIn;
       if (addbar.open && !signedIn) { addbar.close(false); return; }
       var show = signedIn && addbar.open && !(tool.on && tool.el && !tool.el.hidden);
       addbar.dock.inert = show;

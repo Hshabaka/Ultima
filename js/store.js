@@ -344,6 +344,37 @@
     });
   }
 
+  /* A replica only removes its reviewed local copies after read-only cloud proof. */
+  async function finishReplicaTrash(key, job, verify) {
+    var db = await open(), ids = new Set(job.ids);
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction(['files', 'meta', 'queue'], 'readwrite');
+      var files = tx.objectStore('files'), meta = tx.objectStore('meta');
+      var journal = meta.get(key), queue = tx.objectStore('queue').openCursor();
+      var reads = job.files.map(function (f) { return files.get(keyOf(f.path)); });
+      var left = 2 + reads.length, failure;
+      function ready() {
+        if (--left) return;
+        try {
+          if (JSON.stringify(journal.result && journal.result.v) !== JSON.stringify(job)) throw new Error('The pending deletion changed. Review it again.');
+          verify(reads.map(function (r) { return norm(r.result); }));
+          job.files.forEach(function (f) { files.delete(keyOf(f.path)); });
+          meta.delete(key);
+        } catch (e) { failure = e; tx.abort(); }
+      }
+      journal.onsuccess = ready;
+      reads.forEach(function (req) { req.onsuccess = ready; });
+      queue.onsuccess = function () {
+        var row = queue.result;
+        if (!row) ready();
+        else if (!ids.has(row.value.nid)) row.continue();
+        else { failure = new Error('A waiting recording was kept on this device.'); tx.abort(); }
+      };
+      tx.oncomplete = resolve;
+      tx.onabort = function () { reject(failure || tx.error || new Error('The pending deletion was kept.')); };
+    });
+  }
+
   /* Create a note and its tag data together, based on this transaction's
      current tag and sibling order. add() refuses collisions, including tombstones. */
   async function createTaggedPair(tagPath, build) {
@@ -640,6 +671,7 @@
     rankTasks: rankTasks,
     moveOneOutlineNode: moveOneOutlineNode,
     stageTrash: stageTrash,
+    finishReplicaTrash: finishReplicaTrash,
     createTaggedPair: createTaggedPair,
     addLineTag: addLineTag,
     commitImport: commitImport,

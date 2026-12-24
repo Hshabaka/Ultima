@@ -35,7 +35,7 @@ function loadModules(records) {
   const ctx = { window: { Ultima }, crypto: globalThis.crypto, btoa: globalThis.btoa, console };
   runInNewContext(script('fields'), ctx);
   runInNewContext(script('tree'), ctx);
-  runInNewContext(script('tasks'), ctx);
+  for (const name of ['task-state', 'page-label', 'tasks-model']) runInNewContext(script(name), ctx);
   return Ultima;
 }
 
@@ -59,7 +59,7 @@ for (const count of counts) {
     return total;
   });
   const tasks = await time('tasks buildFrom', () =>
-    U.tasksHub.buildFrom(tree, [f.tag], f.tdata, [{ id: 'work', name: 'Work' }]).length);
+    U.tasksModel.buildFrom(tree, [f.tag], f.tdata, [{ id: 'work', name: 'Work' }]).length);
   const scan = await time('title scan (search core)', () => {
     let hits = 0;
     for (const id in tree.nodes) if (tree.nodes[id].title.toLowerCase().includes('synthetic note 199')) hits++;
