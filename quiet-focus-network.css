@@ -231,7 +231,7 @@ body.kbopen .addbar {width:var(--dock-width);}
 #tabs-edge #tabs-control::before {content:"";position:absolute;inset:9px 0 9px auto;width:27px;box-sizing:border-box;
   background:var(--paper);border:1px solid var(--qf-ring);border-right:0;border-radius:8px 0 0 8px;pointer-events:none;}
 #tabs-edge #tabsbtn {position:relative;justify-content:flex-end;padding-right:4px;}
-#tabs-edge #tabsbtn svg {width:19px;height:19px;flex:none;}
+#tabs-edge #tabsbtn svg {width:24.7px;height:24.7px;flex:none;}
 #tabs-edge #tabsbtn span {display:none;}
 #tabs-edge .dock-tabs {right:32px;bottom:0;}
 .dock-tabs:not([hidden]) {position:absolute;right:0;bottom:100%;width:max-content;
