@@ -14,6 +14,8 @@ try {
   });
   const p=await c.newPage();p.setDefaultTimeout(6500);const errors=[];p.on('pageerror',e=>errors.push(e.message));
   await p.goto(base.href);await p.locator('#signin.on').waitFor();
+  assert.deepEqual(await p.evaluate(()=>performance.getEntriesByType('resource').filter(r=>r.initiatorType==='script'
+    && /\/(?:graph|graph-model|tasks-model)\.js$/.test(r.name)).map(r=>r.name)),[], 'none of the on-demand models load on Home');
   await p.evaluate(async()=>{
    const U=Ultima;
    await U.data.save('/home-tabs.json',U.format.encode({unknown:'keep',tabs:[{id:'nd',name:'Not defined',order:0},{id:'work',name:'Work',order:1},{id:'personal',name:'شخصي',order:2}]}));
@@ -49,16 +51,20 @@ try {
   assert(await launch.evaluate(e=>{
    const ring=getComputedStyle(e.firstElementChild), divider=getComputedStyle(e.parentNode,'::after');
    const r=e.getBoundingClientRect();
-   return ring.borderRadius==='50%' && ring.boxShadow.includes('inset') && divider.width==='1px' && r.height>=44;
+   return ring.borderRadius==='50%' && ring.boxShadow.includes('inset') && divider.display==='none' && r.height>=44;
   }));
   await p.waitForFunction(()=>Number(document.querySelector('#homebtn .geo-network')?.dataset.networkBeat)>1);
   await p.emulateMedia({reducedMotion:'reduce'});
-  const grid=await dock.boundingBox();
+  const grid=await dock.boundingBox(), launchRect=await launch.boundingBox(), tabRect=await tabs.boundingBox();
+  assert.equal(launchRect.y, tabRect.y);
+  assert.ok(launchRect.width>grid.width*.7 && launchRect.x+launchRect.width<tabRect.x);
+  assert.ok(launchRect.y+launchRect.height<(await home.boundingBox()).y);
+  assert.deepEqual(await dock.locator('button:visible').evaluateAll(xs=>xs.map(e=>e.id)),['dock-add','tabsbtn','searchbtn','tasksbtn','homebtn','graphbtn','tagsbtn']);
   if(process.env.SHOTS) await p.screenshot({path:process.env.SHOTS+`/dock-home-${width}.png`,animations:'disabled'});
   await openComposer();
-  assert.equal(await dock.isVisible(),false);
+  assert.equal(await dock.isVisible(),true,'the lower row stays visible while Home composer is open');
   const rect=await bars.boundingBox(), x=await close.boundingBox();
-  assert.equal(rect.x,grid.x);assert.equal(rect.width,grid.width);assert.equal(rect.y,grid.y+4);
+  assert.equal(rect.x,launchRect.x);assert.equal(rect.width,launchRect.width);assert.equal(rect.y,launchRect.y);
   assert(x.x+x.width>rect.x+rect.width-8);
   if(process.env.SHOTS) await p.screenshot({path:process.env.SHOTS+`/dock-composer-${width}.png`,animations:'disabled'});
   await input.fill('Keep this draft');await closeComposer();await openComposer();
@@ -77,12 +83,27 @@ try {
   await branch.waitFor();
   assert.deepEqual(await branch.locator('button').allTextContents(),['Not defined','Work','شخصي','Default']);
   assert.equal(await branch.locator('.dock-tab-dot').count(),4);
+  if(width===390) {
+   for(const theme of ['light','dark','oled','night']) {
+    const background=await branch.evaluate((e,mode)=>{
+     if(mode==='light')document.documentElement.removeAttribute('data-theme');
+     else document.documentElement.dataset.theme=mode;
+     return getComputedStyle(e).backgroundColor;
+    },theme);
+    assert.equal(background==='rgba(0, 0, 0, 0)',theme==='night');
+   }
+   await branch.evaluate(()=>document.documentElement.dataset.theme='dark');
+  }
   if(!touch){assert.equal(await p.locator(':focus').innerText(),'Not defined');await p.keyboard.press('ArrowDown');assert.equal(await p.locator(':focus').innerText(),'Work');}
   if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+`/center-dock-${width}.png`,animations:'disabled'});
   await p.keyboard.press('Escape');await branch.waitFor({state:'hidden'});
   assert.equal(await tabs.getAttribute('aria-expanded'),'false');
   await tabs.click();await branch.getByRole('button',{name:'Work',exact:true}).click();await p.waitForURL('**/#/h/work');
-  await p.locator('#view .ltxt').first().waitFor();await center();await openComposer();
+  await p.locator('#view .ltxt').first().waitFor();await center();
+  assert.equal(await launch.locator('.dock-add-label').isVisible(),false);
+  assert.equal((await launch.boundingBox()).y,(await tabs.boundingBox()).y);
+  await openComposer();
+  assert.equal(await dock.isVisible(),false,'non-root composer still replaces the dock');
   assert.equal(await p.locator('#view input[placeholder="Add a line"]').count(),0);
   await p.locator('.abgo').getByText('Work',{exact:true}).waitFor();
   assert.equal(await p.locator('.abgo .abarrow').isVisible(),true);

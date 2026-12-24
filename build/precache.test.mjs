@@ -119,12 +119,14 @@ with tempfile.TemporaryDirectory() as path:
     (root / 'build').mkdir()
     (root / 'js').mkdir()
     (root / 'js' / 'graph.js').write_text('// synthetic graph')
+    (root / 'js' / 'graph-model.js').write_text('// synthetic graph model')
+    (root / 'js' / 'tasks-model.js').write_text('// synthetic tasks model')
     (root / 'js' / 'tagpage.js').write_text('// synthetic tag page')
     (root / 'js' / 'backup.js').write_text('// synthetic backup')
     (root / 'js' / 'zip.js').write_text('// synthetic ZIP')
     (root / 'js' / 'cloud-picker.js').write_text('// synthetic cloud picker')
     (root / 'build' / 'published-files.json').write_text('{"cache": ["js/graph.js", "js/tagpage.js"]}')
-    (root / 'index.html').write_text('<script src="js/registry.js" data-graph-integrity="" data-tagpage-integrity="" data-backup-integrity="" data-zip-integrity="" data-cloud-picker-integrity=""></script>')
+    (root / 'index.html').write_text('<script src="js/registry.js" data-graph-integrity="" data-graph-model-integrity="" data-tasks-model-integrity="" data-tagpage-integrity="" data-backup-integrity="" data-zip-integrity="" data-cloud-picker-integrity=""></script>')
     mod.pinned_shell(write=True)
     (root / 'sw.js').write_text('// synthetic worker 1')
     first = mod.build()
@@ -149,12 +151,14 @@ with tempfile.TemporaryDirectory() as path:
     (root / 'js').mkdir()
     graph = root / 'js' / 'graph.js'
     graph.write_text('// synthetic graph v1')
+    (root / 'js' / 'graph-model.js').write_text('// synthetic graph model')
+    (root / 'js' / 'tasks-model.js').write_text('// synthetic tasks model')
     (root / 'js' / 'tagpage.js').write_text('// synthetic tag page')
     (root / 'js' / 'backup.js').write_text('// synthetic backup')
     (root / 'js' / 'zip.js').write_text('// synthetic ZIP')
     (root / 'js' / 'cloud-picker.js').write_text('// synthetic cloud picker')
     (root / 'build' / 'published-files.json').write_text('{"cache": ["js/graph.js", "js/tagpage.js"]}')
-    (root / 'index.html').write_text('<script src="js/registry.js" data-graph-integrity="" data-tagpage-integrity="" data-backup-integrity="" data-zip-integrity="" data-cloud-picker-integrity=""></script>')
+    (root / 'index.html').write_text('<script src="js/registry.js" data-graph-integrity="" data-graph-model-integrity="" data-tasks-model-integrity="" data-tagpage-integrity="" data-backup-integrity="" data-zip-integrity="" data-cloud-picker-integrity=""></script>')
     (root / 'sw.js').write_text('// synthetic worker')
     mod.pinned_shell(write=True)
     first = mod.build()
@@ -166,6 +170,15 @@ with tempfile.TemporaryDirectory() as path:
         error = str(exc)
     mod.pinned_shell(write=True)
     second = mod.build()
+    model = root / 'js' / 'graph-model.js'
+    model.write_text('// synthetic graph model v2')
+    model_error = None
+    try:
+        mod.build()
+    except ValueError as exc:
+        model_error = str(exc)
+    mod.pinned_shell(write=True)
+    third = mod.build()
     (root / 'js' / 'tagpage.js').write_text('// synthetic tag page v2')
     tag_error = None
     try:
@@ -173,13 +186,15 @@ with tempfile.TemporaryDirectory() as path:
     except ValueError as exc:
         tag_error = str(exc)
     mod.pinned_shell(write=True)
-    print(json.dumps([error, first, second, tag_error, mod.build()]))
+    print(json.dumps([error, first, second, tag_error, mod.build(), model_error, third]))
 `], { cwd: root, encoding: 'utf8' }));
   assert.match(states[0], /Graph version pin is stale/);
   assert.notEqual(states[1].v, states[2].v);
   assert.notEqual(states[1].sha256['./'], states[2].sha256['./']);
   assert.notEqual(states[1].sha256['js/graph.js'], states[2].sha256['js/graph.js']);
   assert.match(states[3], /Tag page version pin is stale/);
+  assert.match(states[5], /Graph model version pin is stale/);
+  assert.notEqual(states[2].sha256['./'], states[6].sha256['./']);
   assert.notEqual(states[2].v, states[4].v);
   assert.notEqual(states[2].sha256['./'], states[4].sha256['./']);
   assert.notEqual(states[2].sha256['js/tagpage.js'], states[4].sha256['js/tagpage.js']);

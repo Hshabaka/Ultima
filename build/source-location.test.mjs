@@ -11,10 +11,7 @@ async function fixture(rows, home = tabs) {
   const U = { el() {}, register() {}, store: { list: async () => records }, tags: { list: async () => [] },
     data: { list: async () => [] }, home: { load: async () => home }, outline: { isRealPage: n => !n.t } };
   const ctx = { window: { Ultima: U }, document: { addEventListener() {} } };
-  for (const m of ['format', 'tree', 'fields', 'task-state', 'page-label', 'tasks']) runInNewContext(script(m), ctx);
-  // Bind the in-module model builder for the test without adding a production API.
-  const graph = script('graph'); assert.ok(graph.includes('U.graphRender = render;'));
-  runInNewContext(graph.replace('U.graphRender = render;', 'U.fixtureGraphBuild = build;'), ctx);
+  for (const m of ['format', 'tree', 'fields', 'task-state', 'page-label', 'tasks-model', 'graph-model']) runInNewContext(script(m), ctx);
   return { U, tree: await U.tree.load() };
 }
 const plain = value => JSON.parse(JSON.stringify(value));
@@ -29,7 +26,7 @@ test('true source follows root ancestry, not child tab flags, task type, or tab 
   assert.equal(index.forNode(tree,'ordinary').source.id,'nd');
   assert.equal(U.tree.locationIndex([...tabs].reverse()).forNode(tree,'work-item').source.id,'work');
   assert.equal(index.forNode(tree,'does-not-exist').source,null);
-  const hub = U.tasksHub.buildFrom(tree, [], {}, tabs);
+  const hub = U.tasksModel.buildFrom(tree, [], {}, tabs);
   assert.equal(hub.find(x=>x.id==='nested').tab,'Tasks');
   assert.equal(hub.find(x=>x.id==='work-item').tab,'Work');
   assert.equal(hub.find(x=>x.id==='missing').tab,'Unknown tab');
@@ -52,22 +49,22 @@ function edgeSet(graph, type) {
 test('Graph uses one clickable built-in Tasks branch; unknown tabs attach only to Home', async () => {
   const ref = make('capture-ref',{tab:'tasks',t:'ref',ref:'work-item',cb:0});
   const { U }=await fixture([capture,nested,work,missing,ordinary,ref]);
-  const graph=await U.fixtureGraphBuild('all'), parent=edgeSet(graph,'parent'), links=edgeSet(graph,'link');
+  const graph=await U.graphModel.build('all'), parent=edgeSet(graph,'parent'), links=edgeSet(graph,'link');
   for(const key of ['ncapture>tasks','nnested>ncapture','tasks>root','nwork-item>h/work','nordinary>h/nd','nmissing>root']) assert.ok(parent.has(key),key);
   assert.ok(links.has('tasks>nwork-item'));
   assert.equal(graph.nodes.find(n=>n.key==='tasks').link,'tasks');
   assert.equal(graph.nodes.filter(n=>n.key==='tasks').length,1);
   assert.ok(!parent.has('ncapture>h/work'));
-  const hidden=await U.fixtureGraphBuild('none');
+  const hidden=await U.graphModel.build('none');
   assert.ok(!hidden.nodes.some(n=>n.key==='tasks'||n.key==='ncapture'));
-  const jump=await U.fixtureGraphBuild('none','p/nested');
+  const jump=await U.graphModel.build('none','p/nested');
   assert.ok(edgeSet(jump,'parent').has('ncapture>tasks'));
 });
 
 test('Graph cap keeps the built-in branch and does not attach descendants to a false parent', async () => {
   const many=Array.from({length:310},(_,i)=>make('extra-'+i,{tab:'work'}));
   const { U }=await fixture([capture,nested,work,missing,...many]);
-  const graph=await U.fixtureGraphBuild('all');
+  const graph=await U.graphModel.build('all');
   assert.ok(graph.nodes.length>300);
   const parent=edgeSet(graph,'parent');
   assert.ok(parent.has('ncapture>tasks'));

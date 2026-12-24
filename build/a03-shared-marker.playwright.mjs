@@ -116,7 +116,7 @@ try{
   await seed(purge,['od','dbx'],true);await seed(restore,['od']);
   e.mode.set(purge.label+':od','offline');
   await assert.rejects(op(purge,'purge','group'),/could not be verified/);
-  assert.equal(e.files.size,2);assert.deepEqual(await purge.p.evaluate(()=>audioDeletes),[]);
+  assert.equal(e.files.size,0,'verify all providers before adding the first claim');assert.deepEqual(await purge.p.evaluate(()=>audioDeletes),[]);
   await op(restore,'restore','group');
   e.mode.delete(purge.label+':od');
   await assert.rejects(op(purge,'purge','group'),/Restore was requested/);

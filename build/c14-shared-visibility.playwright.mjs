@@ -13,7 +13,7 @@ try{
   const U=Ultima;
   const rows=[['root','Visible test root',null,false],['child','Visible test child','root',false],['deleted','Deleted test root',null,true],['under-deleted','Under deleted test root','deleted',false],['orphan','Orphan test root','missing',false],['under-orphan','Under orphan test root','orphan',false],['loop-a','Loop test A','loop-b',false],['loop-b','Loop test B','loop-a',false]];
   for(const [id,title,parent,deleted] of rows)await U.data.save('/nodes/'+id+'.json',U.format.encode({id,title,parent,deleted,cb:1}));
-  const t=await U.tree.load(), tasks=await U.tasksHub.build();
+  const t=await U.tree.load(), tasks=await (await U.loadTasksModel()).build();
   return {tree:Object.fromEntries(rows.map(([id])=>[id,t.visible(id)])), tasks:tasks.items.map(x=>x.id).sort(),recovered:t.recovered().map(r=>r.id).sort()};
  });
  assert.deepEqual(matrix,{tree:{root:true,child:true,deleted:false,'under-deleted':false,orphan:false,'under-orphan':false,'loop-a':false,'loop-b':false},tasks:['child','root'],recovered:['loop-a','loop-b','orphan','under-orphan']});

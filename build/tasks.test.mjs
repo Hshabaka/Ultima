@@ -13,8 +13,9 @@ function hub() {
   runInNewContext(script('fields'), ctx);
   runInNewContext(script('task-state'), ctx);
   runInNewContext(script('page-label'), ctx);
+  runInNewContext(script('tasks-model'), ctx);
   runInNewContext(script('tasks'), ctx);
-  return Ultima.tasksHub;
+  return { ...Ultima.tasksModel, ...Ultima.tasksHub };
 }
 
 const node = (id, extra = {}) => ({ id, parent: null, title: id, order: 0, deleted: false, cb: 0, tab: '', ...extra });

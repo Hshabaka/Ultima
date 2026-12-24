@@ -23,6 +23,7 @@
     "js/fields.js",
     "js/format.js",
     "js/graph.js",
+    "js/graph-model.js",
     "js/guard.js",
     "js/home-network-dock.js",
     "js/home-tabs-view.js",
@@ -50,6 +51,7 @@
     "js/task-state.js",
     "js/page-label.js",
     "js/tasks.js",
+    "js/tasks-model.js",
     "js/theme.js",
     "js/tree.js",
     "js/viewer.js",
@@ -76,5 +78,5 @@
     "build/files.py": "build/files.py"
   },
   "max_file_bytes": 750000,
-  "max_total_bytes": 4350000
+  "max_total_bytes": 4360000
 }

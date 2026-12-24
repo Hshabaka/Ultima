@@ -17,7 +17,7 @@ try{
   const name=await link?.text();
   if(!name?.startsWith('ult-release-v2-'+v+'-'))return false;
   const release=await caches.open(name);
-  return !!(await release.match(new URL('./',location.href))&&await release.match(new URL('js/graph.js',location.href)));
+  return !!(await release.match(new URL('./',location.href))&&await release.match(new URL('js/graph.js',location.href))&&await release.match(new URL('js/graph-model.js',location.href))&&await release.match(new URL('js/tasks-model.js',location.href)));
  },manifest.v);
  let prepared=false;
  for(let i=0;i<180&&!prepared;i++){
@@ -27,7 +27,10 @@ try{
  assert.ok(prepared,'The current release archived its root and Graph module before disconnect');
  assert.equal(await warm.evaluate(()=>typeof Ultima.graphRender),'undefined');
  await c.setOffline(true);
- const p=await c.newPage();await p.goto(new URL('index.html#/p/offline-review',base).href);await p.locator('#pathbox .ptitle').waitFor();
+ const p=await c.newPage();await p.goto(new URL('index.html#/tasks',base).href);await p.locator('.tklist').waitFor({state:'attached'});
+ assert.equal(await p.evaluate(()=>typeof Ultima.tasksModel.build),'function');
+ assert.equal(await p.evaluate(()=>typeof Ultima.graphModel),'undefined');
+ await p.goto(new URL('index.html#/p/offline-review',base).href);await p.locator('#pathbox .ptitle').waitFor();
  assert.equal(await p.evaluate(()=>navigator.onLine),false);
  assert.equal(await p.locator('#pathbox .ptitle').inputValue(),'Offline sample page');
  assert.equal(await p.evaluate(()=>typeof Ultima.graphRender),'undefined');
@@ -35,5 +38,5 @@ try{
  await p.waitForFunction(()=>/^Graph, 3 nodes/.test(document.querySelector('.gcv')?.getAttribute('aria-label')));
  assert.equal(await cv.evaluate(e=>e.getBoundingClientRect().top===e.parentElement.getBoundingClientRect().top),true);
  assert.equal(await p.locator('.graph-source').count(),0);
- console.log({manifest:manifest.v,offlineBeforeFirstGraphVisit:true,realTouch:true,contextIsolated:true,noPathRow:true});
+ console.log({manifest:manifest.v,offlineBeforeFirstTasksAndGraphVisits:true,realTouch:true,contextIsolated:true,noPathRow:true});
 }finally{await b.close();}

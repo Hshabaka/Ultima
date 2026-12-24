@@ -41,11 +41,11 @@ async function checkDockStartup(script) {
       assert.equal(await dock.isVisible(), true, 'Basic routing works without the optional network');
       assert.equal(await dock.locator('.geo-network').count(), 0);
       assert.equal(await dock.locator('.home-fallback').isVisible(), true);
-      assert.deepEqual(await dock.locator('button:visible').evaluateAll(buttons => buttons.map(b => b.id)), ['dock-add','searchbtn','tasksbtn','homebtn','graphbtn','tagsbtn','tabsbtn']);
+      assert.deepEqual(await dock.locator('button:visible').evaluateAll(buttons => buttons.map(b => b.id)), ['dock-add','tabsbtn','searchbtn','tasksbtn','homebtn','graphbtn','tagsbtn']);
     }
     resume();
     await dock.locator('#homebtn .geo-network').waitFor();
-    assert.deepEqual(await dock.locator('button:visible').evaluateAll(buttons => buttons.map(b => b.id)), ['dock-add','searchbtn','tasksbtn','homebtn','graphbtn','tagsbtn','tabsbtn']);
+    assert.deepEqual(await dock.locator('button:visible').evaluateAll(buttons => buttons.map(b => b.id)), ['dock-add','tabsbtn','searchbtn','tasksbtn','homebtn','graphbtn','tagsbtn']);
     assert.deepEqual(errors, []);
   } finally {
     resume();
@@ -90,7 +90,7 @@ async function checkHomeBar() {
     await page.evaluate(() => { localStorage.removeItem('gateTabs'); window.__releaseTabs(); });
     await dock.locator('#homebtn .geo-network[data-corners="7"]').waitFor();
     assert.equal(await dock.isVisible(), true);
-    assert.deepEqual(await dock.locator('button:visible').evaluateAll(buttons => buttons.map(b => b.id)), ['dock-add','searchbtn','tasksbtn','homebtn','graphbtn','tagsbtn','tabsbtn']);
+    assert.deepEqual(await dock.locator('button:visible').evaluateAll(buttons => buttons.map(b => b.id)), ['dock-add','tabsbtn','searchbtn','tasksbtn','homebtn','graphbtn','tagsbtn']);
 
     // A sync wave plus OneDrive warnings: no tab read, no redraw.
     await page.evaluate(() => {
