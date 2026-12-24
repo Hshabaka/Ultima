@@ -101,7 +101,7 @@ try {
   /* B: error on a brand-new empty line from the add bar -> the line and its
      Retry stay instead of the draft silently vanishing; retry succeeds. */
   await setMode('error');
-  if (!await page.locator('.addbar').isVisible()) await page.locator('#dock-add').click();
+  await page.locator('.addbar').waitFor();
   await page.locator('.addbar .abin').fill('/');
   await page.getByRole('option', { name: 'Add record', exact: true }).click();
   const alertB = page.getByRole('alert');
@@ -126,7 +126,7 @@ try {
 
   /* C: microphone refused -> same clear failure; Dismiss removes it. */
   await setMode('deny');
-  if (!await page.locator('.addbar').isVisible()) await page.locator('#dock-add').click();
+  await page.locator('.addbar').waitFor();
   await page.locator('.addbar .abin').fill('/');
   await page.getByRole('option', { name: 'Add record', exact: true }).click();
   await page.getByRole('alert').waitFor();

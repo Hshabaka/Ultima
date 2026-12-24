@@ -16,7 +16,7 @@ try{
   if(mode==='existing')await Ultima.tree.createFromDraft('old-existing',{title:'Existing title',tab:'block-old'});
  },{names:[old,next],mode});
  const full=new URL('#/h/block-old',base).href;await Promise.all([a.goto(full),z.goto(full)]);
- if(process.env.BASELINE!=='1')await z.locator('#dock-add').click();
+ if(process.env.BASELINE!=='1')await z.locator('#dock-composer').waitFor();
  if(mode==='existing')await z.locator('.oitem[data-id="old-existing"] textarea.ltxt').fill('Existing title /');
  else await z.locator('.addbar').getByRole('button',{name:'Blocks',exact:true}).click();
  const [chooser]=await Promise.all([z.waitForEvent('filechooser'),z.getByRole('option',{name:'Image / file',exact:true}).click()]);
