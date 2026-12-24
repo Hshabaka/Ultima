@@ -188,7 +188,7 @@
     var input = nameInput({ cls: 'rename-input', label: spec.label, value: spec.value,
       dir: 'auto', maxLength: spec.maxLength, spellcheck: false });
     return new Promise(function (resolve) {
-      var form = U.el('form', null, 'rename-form'), actions = renameActions(true);
+      var form = U.el('form'), actions = renameActions(true);
       actions.cancel.onclick = function () { U.modal.close(); };
       form.onsubmit = function (e) { e.preventDefault(); resolve(input.value.trim()); U.modal.close(); };
       form.append(renameField(input, spec.label), actions.bar);
