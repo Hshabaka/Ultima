@@ -28,10 +28,11 @@
 
 Run `node --test --test-concurrency=4 build/*.test.mjs` and `python3 build/release_manifest.py --check`. For web changes, also test both cached shell addresses and an offline restart with a real service worker. Use clean browser contexts and synthetic workspaces for account transitions; use mocked providers. Do not use a synchronized account to compare two versions. Validate Android on an Android device and standalone HTML as its own product before claiming release readiness.
 
-## R11: Graph and Tasks read boundaries
+## R11: Graph, Tasks and Tag Details read boundaries
 
 - `js/tasks-model.js` collects tasks and produces grouping, order, filters and rank plans. `js/tasks.js` owns filter controls, device preferences, rendering and applying user edits. Classification still comes from Task State.
 - `js/graph-model.js` builds read-only nodes and typed edges. Home, tabs, pages and links/tags feed the map; slash blocks without children, tags or links stay out. The cap trims only optional dots. `js/graph.js` owns canvas drawing, gestures, keyboard and reduced motion. Dragging a dot into the upper strip isolates it; double-clicking/double-tapping empty space recenters. The selected dot is announced; arrows, brackets, Enter, +/-, 0, I and Escape keep their existing navigation, zoom and isolation behavior.
+- The private read model inside `js/tagpage.js` loads Tag Details items and prepares filters, grouping, date labels and calendar buckets. The view uses that output; settings controls, screen state and existing writes stay outside the model. Both units are in the existing pinned, lazy Tag Details asset, so there is no new request.
 - The raw Pages cap has 10,000 bytes more room for the two model files, Home dock styling, and replica purge checks. The gzip ceilings, per-file cap and precache verification still apply.
 
 ## Permanent deletion across devices
