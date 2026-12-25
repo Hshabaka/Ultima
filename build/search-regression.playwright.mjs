@@ -127,8 +127,7 @@ try {
     const home = p.locator('#homebtn'), branch = p.locator('#dock-tabs');
     if (!mobile) {
       await home.hover();
-      assert.equal(await branch.isVisible(), false, 'hovering Home never opens Tabs');
-      await choose('Tabs'); await branch.waitFor();
+      await branch.waitFor();
       const target = branch.getByRole('button', {name:'Orchard Work', exact:true});
       await target.hover(); await p.waitForTimeout(450);
       assert.equal(new URL(p.url()).hash, '#/search', 'hovering a tab does not navigate');

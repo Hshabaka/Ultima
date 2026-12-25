@@ -9,9 +9,9 @@ const js = readFileSync(new URL('../js/home-network-dock.js', import.meta.url), 
 
 test('C15: loop gate covers keyboard, dialog, popover, Alerts, sign-out, hidden, focus', () => {
   assert.match(js, /!document\.body\.classList\.contains\('kbopen'\)/);
-  assert.match(js, /!\(sets && !sets\.hidden\) && !\(pop && !pop\.hidden\)/);
+  assert.match(js, /sets\.hidden && pop\.hidden/);
   assert.match(js, /!document\.getElementById\('alp'\)/);
-  assert.match(js, /!\(bell && bell\.getAttribute\('aria-expanded'\)==='true'\)/);
+  assert.match(js, /bell\.getAttribute\('aria-expanded'\) !== 'true'/);
   assert.match(js, /U\.session\.signedIn\(\)/);
   assert.match(js, /!document\.hidden/);
   assert.match(js, /document\.hasFocus\(\)/);
@@ -21,7 +21,7 @@ test('C15: stopped states cancel the frame; wake-ups observe class/hidden flips'
   assert.match(js, /function pause\(\) \{\s*cancelAnimationFrame\(raf\); raf=0;/);
   assert.match(js, /if \(!visible\(\)\) \{ pause\(\); return; \}/);
   assert.match(js, /observe\(document\.body, \{ attributes:true, attributeFilter:\['class'\] \}\)/);
-  assert.match(js, /\[\['sets','hidden'\],\['pop','hidden'\],\['bellbtn','aria-expanded'\]\]\.forEach/);
+  assert.match(js, /\[\[sets,'hidden'\],\[pop,'hidden'\],\[bell,'aria-expanded'\]\]\.forEach/);
   assert.match(js, /window\.addEventListener\('focus',syncRestMotion\)/);
   assert.match(js, /document\.addEventListener\('visibilitychange',syncRestMotion\)/);
 });

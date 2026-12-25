@@ -1,13 +1,16 @@
-/* Static guards against reintroducing the removed Home opening or arc. */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const read = name => readFileSync(new URL('../'+name, import.meta.url),'utf8');
 const js = read('js/home-network-dock.js');
 const css = read('css/app.css') + read('quiet-focus-network.css');
-test('Legacy Home opening, tab arc, haptics, and appearance rules are removed', () => {
-  assert.doesNotMatch(js, /arcOpenedAt|navigator\.vibrate|tabArcHintSeen|hts-first-hint|menuEntries|showDial|hts-dial|hts-wash|pointercancel/);
-  assert.doesNotMatch(css, /hts-dial|hts-wash|hts-filament|hts-node|hts-hinting|--hts-unit|--hts-inverse/);
-  assert.match(js, /tabButton\.addEventListener\('click'/);
-  assert.match(read('js/app.js'), /'homebtn'\)\.addEventListener\('click', function \(\) \{ U\.go\('home'\)/);
+test('Centered Home picker replaces the old surfaces and arc', () => {
+  for (const name of ['index.html','js/home-network-dock.js','js/outline-editor.js','css/app.css','quiet-focus-network.css']) {
+    assert.doesNotMatch(read(name), /tabsbtn|tabs-edge|tabs-control|composer-tabs-slot|placeTabsControl|hts-dial|hts-wash|arcOpenedAt|tabArcHintSeen|showDial/, name);
+  }
+  assert.match(js, /onHome\('pointerenter'/);
+  assert.match(js, /onHome\('pointerdown'/);
+  assert.match(js, /onHome\('click'[\s\S]*?U\.go\('home'\)/);
+  assert.match(css, /#dock-tab-shield[^}]*touch-action:none/);
+  assert.doesNotMatch(read('js/app.js'), /'homebtn'\)\.addEventListener\('click'/);
 });
