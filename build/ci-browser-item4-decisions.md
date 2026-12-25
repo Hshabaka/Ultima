@@ -26,10 +26,12 @@ The 83 protected execution rows are identical to those on current main. All 280 
 
 ## Decisions by group
 
-| Group | Disposition | Reason and required qualification |
+Disposition is per script, not per environment variant. The required lane runs one row per promoted script with the explicit settings in `ci-browser-item4.json` and the script defaults for everything else. Variants that require other settings remain opt-in unless another workflow already schedules them.
+
+| Group | Disposition | Coverage reason and qualification notes |
 |---|---|---|
 | `a10-atomic-merge` | CI | ZIP Merge rollback and lock-held atomic write, with truthful UI on failure. |
-| `a10-cloud-delete-interruption` | CI | Interrupted bulk or partial delete keeps offline copies and reconciles cleanup; run both mock stores. |
+| `a10-cloud-delete-interruption` | CI | CI runs the default partial-delete interruption on mock OneDrive and checks offline copies and reconciliation. Other modes and Dropbox are opt-in. |
 | `a10-cloud-delete-version-guard` | CI | Both mock stores must refuse a stale approved revision or changed account before mutation. |
 | `a10-cloud-line-only` | CI setup | Line-only deletion is a distinct local batch with duplicate Saved links; supply current manifest and retain success/failure checks. |
 | `a10-device-delete` | CI setup | Device-wide delete includes downloaded copies and a durable reload marker, unlike line-only deletion; supply manifest and isolation. |
@@ -68,30 +70,30 @@ The 83 protected execution rows are identical to those on current main. All 280 
 | `e08-new-outline-quota` | CI | First Outline write refusal creates no partial page and preserves exact text in copy-only review after reload. |
 | `e08-outline-recovery` | CI | Outline stale preview, browser restart, retry/discard, account transitions and logout are distinct from Item recoveries. |
 | `e10-account-guard-rtl` | CI setup | Account switch/paused-store labels and mixed-direction identity text; pass current manifest and retain synthetic provider variants. |
-| `e10-backup-replace-two-tabs` | CI | Backup Replace and Item edit respect which tab committed first; distinct from single-tab restore format and scheduled backup rotation. |
+| `e10-backup-replace-two-tabs` | CI | CI runs the default edit-first case and checks that Backup Replace respects the earlier Item edit. The other ordering is opt-in. |
 | `e10-bin-single-purge-two-tabs` | CI | A stale individual Bin confirmation cannot purge a concurrently edited page; distinct from replica and bulk purge. |
 | `e10-checkbox-two-tabs` | CI | A stale Done control cannot resurrect a removed checkbox or overwrite the concurrent title. |
 | `e10-child-composer-two-tabs` | CI | Stale Item composer cannot file text or an attachment beneath a removed parent. |
-| `e10-cloud-rename-two-tabs` | CI | Cloud rename rechecks reviewed row, current destination and store state; both providers are mocked. |
-| `e10-cloud-single-choice-two-tabs` | CI | Single-link destructive selection follows the reviewed workflow and refuses stale choices; not covered by bulk deletion alone. |
-| `e10-cloud-upload-two-tabs` | CI | Disallows committing a mock upload to a removed destination or changed account; distinguish app guarantees from real service behavior. |
+| `e10-cloud-rename-two-tabs` | CI | CI runs the default stale-rename case on mock OneDrive. Other modes and Dropbox are opt-in. |
+| `e10-cloud-single-choice-two-tabs` | CI | CI runs the default fresh single-link choice on mock OneDrive. Stale cases and Dropbox are opt-in. |
+| `e10-cloud-upload-two-tabs` | CI | CI runs the default removed-destination case on mock OneDrive. Changed account and Dropbox are opt-in. |
 | `e10-date-two-tabs` | CI | Stale Date selection in Item or Outline cannot overwrite the latest value, reminder/repeat or independent edit. |
 | `e10-empty-backspace-two-tabs` | CI | Backspace on a stale empty row cannot delete a title saved in another tab. |
 | `e10-filter-row-wrap` | CI | Concurrent filter edits survive while mixed-script labels and values still fit, filter and remove correctly. |
 | `e10-formatting-two-tabs` | CI | Stale style removal must preserve a newer Callout and unrelated title; include the keyboard path. |
-| `e10-home-composer-two-tabs` | CI | Home composer cannot file into a deleted tab and must handle intervening sign-out; full/compact paths are separate. |
+| `e10-home-composer-two-tabs` | CI | CI runs the full Home route composer guard. Compact and other route variants are opt-in. |
 | `e10-home-file-two-tabs` | CI | Home attachment bytes and link are not written until the reviewed filing destination is still live. |
 | `e10-home-shortcut-settings-two-tabs` | CI | Stale shortcut neighbors in Settings View do not overwrite another ordering change. |
 | `e10-home-slash-two-tabs` | CI | Slash block creation with a renamed/deleted Home destination keeps the draft out of the wrong tab. |
 | `e10-home-tab-delete-two-tabs` | CI | Home-tab deletion from Settings must recheck the reviewed destination after a concurrent edit. |
-| `e10-item-conflict-copy-two-tabs` | CI | Stale Item scalar choice keeps exact pending input as a copy and never replays it over the newer save; test memory fallback. |
+| `e10-item-conflict-copy-two-tabs` | CI | CI checks that stale Item input survives as a copy without replay. The explicit memory fallback is opt-in. |
 | `e10-item-delete-two-tabs` | CI | Item delete review excludes a child appended after confirmation; distinct from selected/bulk controls. |
 | `e10-item-done-two-tabs` | CI | Stale Done must not alter an Item when its supporting task tag changes type/assignment. |
-| `e10-item-metadata-two-tabs` | CI | Stale Remove cannot clear another tab's newer file or link; both metadata kinds count. |
+| `e10-item-metadata-two-tabs` | CI | CI runs the default stale file removal case. Link removal and other modes are opt-in. |
 | `e10-kept-copy-atomic` | CI | Failed copy application preserves both records; newer-format data stays untouched while supported recovery still works. |
 | `e10-move-destination-two-tabs` | CI | Stale plus already-invalid descendant destinations must not create a parent cycle. |
 | `e10-position-two-tabs` | CI | Stale root reorder cannot undo the newer move/order, while fresh ordinary drag and independent title edit still work. |
-| `e10-record-collision-two-tabs` | CI | Concurrent recorder actions on synthetic mics do not overwrite each other's waiting audio. |
+| `e10-record-collision-two-tabs` | CI | CI runs the default two-tab collision with synthetic mics and checks that the second tab cannot overwrite waiting audio. The other guard cases are opt-in. |
 | `e10-record-title-two-tabs` | CI | Recording completion preserves another tab's title and queues the captured audio. |
 | `e10-recovered-newer-path` | CI | Recognize and show a newer-format record from its recovered path without writing it. |
 | `e10-recovered-two-tabs` | CI | Stale Recovered action cannot undo another tab's move/delete; current unplaced item still restores. |
@@ -109,10 +111,10 @@ The 83 protected execution rows are identical to those on current main. All 280 
 | `e10-tag-create-two-tabs` | CI | Tag creation preserves the draft when group or selected option changes in another tab. |
 | `e10-tag-field-schema-two-tabs` | CI | Stale schema editor cannot erase fields changed by another tab after render. |
 | `e10-tag-option-filter-rtl` | CI setup | Grouped Tag option direction and date/range names fit with mixed text; require loopback and current manifest instead of live default. |
-| `e10-tag-selection-two-tabs` | CI | Multi-line tag selection is atomic in Outline and Tasks when a row or tag disappears. |
+| `e10-tag-selection-two-tabs` | CI | CI runs the default Outline multi-line selection case when a row disappears. Tasks and other modes are opt-in. |
 | `e10-tag-view-settings-two-tabs` | CI | Stale grouping or filter controls preserve the competing setting changed in another tab. |
 | `e10-task-rank-two-tabs` | CI | Stale Tasks Up cannot replace a newer ranking. |
-| `e10-untag-two-tabs` | CI | Untag must not discard field edits the other tab just saved; cover both editor paths. |
+| `e10-untag-two-tabs` | CI | CI runs the default stale untag in the Item editor. The Outline editor and other modes are opt-in. |
 | `home-radial` | Remove | Two-line alias for center-dock.playwright.mjs; old radial UI was removed, center-dock is already protected, and no other tracked references were found. |
 | `item-playback-controls` | CI | Actual Outline and Item WAV playback controls exercise both fixture/native modes without changing the note or writing to a provider. |
 | `lifecycle-ownership` | Remove | Historical pre-fix reproducer asserts that private search history and reused account-specific task filter carry across logout. Current main intentionally clears them. Retain the tab flavor and disconnect case in logout-preferences, and remove the stale path from build/ownership.json (ownership unit test requires all listed paths to exist). |
