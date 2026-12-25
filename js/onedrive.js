@@ -196,6 +196,7 @@
         })).json();
         return { rev: jr.eTag, modified: jr.lastModifiedDateTime, hash: (jr.hashes && jr.hashes.sha256Hex) || null };
       }
+      if (!total) throw fail('empty-file', 'Empty file');
       var item = { '@microsoft.graph.conflictBehavior': rev ? 'replace' : 'fail' };
       var s = await (await call(function (t) {
         var h = { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' };

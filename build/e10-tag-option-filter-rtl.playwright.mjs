@@ -1,7 +1,7 @@
 /* E10 grouped Tag filters; isolated browser data. Make option direction and date value naming regressions fail explicitly. */
 import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
-const base=new URL(process.env.BASE||'https://hshabaka.github.io/Ultima/');
+const base=new URL(process.env.BASE||'http://127.0.0.1:8901/');
 assert(base.href==='https://hshabaka.github.io/Ultima/'||base.hostname==='127.0.0.1');
 const engine=process.env.ENGINE||'chromium',width=Number(process.env.WIDTH||320);
 const browser=await ({chromium,firefox,webkit})[engine].launch(engine==='chromium'?{executablePath:'/usr/bin/google-chrome'}:{});

@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { chromium, firefox, webkit } from 'playwright';
-const base=new URL(process.env.BASE), before=new URL(process.env.C06_BASELINE), engine=process.env.ENGINE||'chromium';
-assert.ok([base,before].every(u=>u.hostname==='127.0.0.1'));
+const base=new URL(process.env.BASE), before=(process.env.C06_BASELINE ? new URL(process.env.C06_BASELINE) : null), engine=process.env.ENGINE||'chromium';
+assert.ok([base,before].filter(Boolean).every(u=>u.hostname==='127.0.0.1'));
 const b=await ({chromium,firefox,webkit}[engine]).launch(engine==='chromium'?{executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome'}:{});
 const local=async(c,origin)=>{await c.route('**/*',r=>new URL(r.request().url()).origin===origin&&r.request().method()==='GET'?r.continue():r.abort());};
 const fixture=async c=>c.addInitScript(()=>{localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');localStorage.setItem('ultima.od.token',JSON.stringify({access:'synthetic',account:{id:'fixture',email:'fixture@fixture.invalid'},exp:Date.now()+3600000}));});
@@ -16,15 +16,18 @@ const settle=async(fn,description)=>{for(let i=0;i<180;i++){if(await fn())return
 try{
  for(const signed of [false,true]){
   const stats=[];
-  for(const site of [before,base]){
+  for(const site of [before,base].filter(Boolean)){
    const c=await b.newContext({serviceWorkers:'block',viewport:{width:390,height:820}});await local(c,site.origin);if(signed)await fixture(c);
    const p=await c.newPage();await p.goto(site.href);await p.locator(signed?'#signin.on':'.gate h1').waitFor();
    stats.push(await metrics(p));await c.close();
   }
+  const candidate=stats.at(-1);assert.ok(!candidate.graph&&!candidate.graphModel&&!candidate.tasksModel);
+  if(before){
   assert.equal(stats[0].graph,true);assert.equal(stats[1].graph,false);
   assert.equal(stats[1].graphModel,false);assert.equal(stats[1].tasksModel,false);
   assert.equal(stats[0].requests-stats[1].requests,1);assert.ok(stats[1].encoded<stats[0].encoded&&stats[1].decoded<stats[0].decoded);
   console.log(JSON.stringify({engine,signed,baseline:stats[0],candidate:stats[1]}));
+  }else console.log(JSON.stringify({engine,signed,candidate}));
  }
  const c=await b.newContext({serviceWorkers:'block',viewport:{width:390,height:820}});await local(c,base.origin);await fixture(c);
  const p=await c.newPage();await p.goto(base.href);await p.locator('#signin.on').waitFor();

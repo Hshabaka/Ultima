@@ -10,8 +10,9 @@ const J = o => JSON.stringify(o);
 
 /* One app instance (zip + guard + sync + backup) over a fake device store, the same
    wiring index.html uses, so the round-trip runs through the real data API. */
-function makeApp({ records = [], queue = [], signedIn = true, testImportLimit } = {}) {
+function makeApp({ records = [], queue = [], signedIn = true, testImportLimit, testZipLimit } = {}) {
   const files = new Map(records.map(r => [r.key, clone(r)]));
+  const downloads = [];
   const waiting = queue.map((q, i) => ({ id: i + 1, ...clone(q) }));
   const metas = new Map();
   function keepAudio(items) {
@@ -65,8 +66,34 @@ function makeApp({ records = [], queue = [], signedIn = true, testImportLimit } 
   };
   runInNewContext(script('file-size-policy'), ctx);
   if (testImportLimit !== undefined) Ultima.fileSizePolicy = { ...Ultima.fileSizePolicy, importPayloadBytes: testImportLimit };
-  for (const name of ['zip', 'format', 'guard', 'sync-presentation', 'sync', 'backup']) runInNewContext(script(name), ctx);
-  return { U: Ultima, files, waiting };
+  if (testZipLimit !== undefined) {
+    ctx.Blob = Blob;
+    let selected;
+    ctx.URL = {
+      createObjectURL: blob => { selected = blob; return 'blob:test-export'; },
+      revokeObjectURL() {}
+    };
+    ctx.document.body = { appendChild() {} };
+    ctx.document.createElement = tag => {
+      assert.equal(tag, 'a');
+      return { click() { downloads.push({ filename: this.download, blob: selected }); }, remove() {} };
+    };
+  }
+  for (const name of ['zip', 'format', 'guard', 'sync-presentation', 'sync', 'backup']) {
+    let source = script(name);
+    if (name === 'zip' && testZipLimit !== undefined) {
+      const limit = /\bvar MAX_ENTRIES = 0xffff;/;
+      assert.match(source, limit);
+      source = source.replace(limit, `var MAX_ENTRIES = ${testZipLimit};`);
+    }
+    if (name === 'backup') {
+      const registration = '  U.backup = {';
+      assert.ok(source.includes(registration));
+      source = source.replace(registration, '  U.testUnpackSavedSnapshot = unpackSavedSnapshot;\n' + registration);
+    }
+    runInNewContext(source, ctx);
+  }
+  return { U: Ultima, files, waiting, downloads };
 }
 
 const rec = (path, content, extra = {}) => ({
@@ -178,6 +205,56 @@ test('raw backup: 65,534 and 65,535 archive entries round-trip; 65,536 cannot re
   const status = {};
   assert.equal(await U.backup.exportNow('raw', status), false);
   assert.match(status.textContent, /^Export failed: Too many files for one export zip/);
+});
+
+test('item 9: over a small ZIP entry cap, backup explains the refusal and never downloads a partial archive', async () => {
+  const { U, downloads } = makeApp({ signedIn: false, testZipLimit: 3 });
+  const files = ['alpha', 'bravo', 'charlie'].map(id => node(id));
+  const status = {};
+  U.data.snapshot = async () => ({ files, queue: [] }); // three files plus the manifest
+  assert.equal(await U.backup.exportNow('raw', status), false);
+  assert.equal(status.textContent, 'Export failed: Too many files for one export zip.');
+  assert.equal(downloads.length, 0);
+
+  U.data.snapshot = async () => ({ files: files.slice(0, 1), queue: [] });
+  assert.equal(await U.backup.exportNow('raw', status), true);
+  assert.equal(downloads.length, 1);
+  assert.match(downloads[0].filename, /^ultima-raw-.*\.zip$/);
+  const archive = new Uint8Array(await downloads[0].blob.arrayBuffer());
+  assert.equal(U.zip.read(archive).length, 2);
+  assert.equal(U.backup.parseImport(archive).files[0].path, '/nodes/alpha.json');
+});
+
+test('item 11: ZIP and saved snapshot paths use the same case-insensitive identity', async () => {
+  const device = node('example');
+  const { U } = makeApp({ records: [device] });
+  const current = await U.data.snapshot();
+  const upper = '/Nodes/EXAMPLE.JSON';
+  const record = { ...device, path: upper };
+  const snapshot = files => J({ app: 'ultima', kind: 'snapshot', v: 1, files, queue: [] });
+  const unpack = files => U.backup.parseImport(U.backup.build('raw', { files, queue: [] }).bytes);
+  for (const parsed of [unpack([record]), U.testUnpackSavedSnapshot(snapshot({ [upper]: device.content }))]) {
+    assert.equal(parsed.files[0].path, upper, 'do not rewrite the archive or display spelling');
+    const plan = U.backup.planImport(parsed, current);
+    assert.deepEqual([...plan.same], [upper]);
+    assert.equal(plan.add.length, 0);
+    assert.equal((await U.backup.applyImport(parsed, 'merge', U.data, plan)).same, 1);
+  }
+  assert.throws(() => unpack([record, device]), /twice.*Nothing was imported/);
+  assert.throws(() => U.testUnpackSavedSnapshot(snapshot({ [upper]: device.content, [device.path]: device.content })), /twice.*Nothing was imported/);
+});
+
+test('item 11: invalid import paths are explained before writing a file', async () => {
+  const { U, files } = makeApp();
+  const good = node('valid');
+  const bad = { ...good, path: 'nodes/missing-root.json' };
+  const reason = /expected a path starting with \/.*Nothing was imported/;
+  const zip = U.backup.build('raw', { files: [good, bad], queue: [] });
+  assert.throws(() => U.backup.parseImport(zip.bytes), reason);
+  assert.throws(() => U.testUnpackSavedSnapshot(J({ app: 'ultima', kind: 'snapshot', v: 1,
+    files: { [good.path]: good.content, [bad.path]: bad.content }, queue: [] })), reason);
+  await assert.rejects(U.data.mergeImport({ files: [good, bad], queue: [] }, new Set()), reason);
+  assert.equal(files.size, 0);
 });
 
 test('restore round-trip: raw export restores library files and preserves audio separately', async () => {

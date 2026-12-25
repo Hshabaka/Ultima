@@ -2385,7 +2385,7 @@
     this.draw();
     U.record.start(t, {
       stillHere: stillHere,
-      prepareSelectedTab: async function () {
+      prepare: async function () {
         if (!stillHere()) return 'The recording location changed. Open the line again.';
         var record = await U.store.get(U.tree.path(id));
         var latest = record && !record.deleted && U.tree.parse(record).node;

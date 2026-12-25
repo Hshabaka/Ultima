@@ -33,9 +33,12 @@ try{
     console.log(`${route}: stale option chosen even after it was removed from the definition.`);
    } else {
     await z.getByText(/that option was removed/i).waitFor();assert.equal(await read(a),'original');
+    // Item renders asynchronously: removing the save notice does not mean the old picker was replaced.
+    const oldControl=route==='item'?await z.getByRole('button',{name:'Fixture choice: Original choice',exact:true}).elementHandle():null;
     await z.getByRole('button',{name:'Reopen field',exact:true}).click();
     await z.getByRole('dialog',{name:'Field changed',exact:true}).getByRole('button',{name:'Refresh field',exact:true}).click();
     await z.locator('#savemsg').waitFor({state:'detached'});
+    if(oldControl){await z.waitForFunction(control=>!control.isConnected,oldControl);await oldControl.dispose();}
     if(route==='outline')await z.locator('.oitem[data-id="e10-schema-note"]').getByRole('button',{name:'Edit Fixture choice',exact:true}).click();
     await z.getByRole('button',{name:'Fixture choice: Original choice',exact:true}).click();
     assert.equal(await choices.getByRole('button',{name:'Choice removed later',exact:true}).count(),0);
