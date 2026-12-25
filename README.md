@@ -107,8 +107,13 @@ One page app. Live at https://hshabaka.github.io/Ultima/
   are always included. Tokens are never exported.
 - Automatic snapshot (Settings > Backup, weekly by default) writes one dated JSON
   file under `/backups/` in the connected app folder while Ultima is open, keeping
-  the newest 5. A snapshot holds every live file's text and waiting recordings,
-  never tokens or sync state, and snapshots never nest inside exports or each other.
+  the newest 5 within a combined 512 MiB of UTF-8 snapshot JSON. The oldest copies
+  are removed only after every connected store confirms the replacement. The limit
+  can be temporarily exceeded while upload or cleanup is pending. A new snapshot
+  that exceeds the limit on its own is skipped without removing older copies; use
+  the manual export in that case. Backup shows the last cloud-confirmed snapshot and
+  any pending work or failure. Snapshots hold library text and embedded media, not
+  cloud attachment bytes, tokens, or sync state; they never nest inside exports.
 - Deleting a page is soft: it stays in Settings > Delete > Pages with everything
   under it until permanently deleted there. An Undo bar offers one-tap restore
   right after deleting. Conflict losers are kept 5 days in Recovered.
