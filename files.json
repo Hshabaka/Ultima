@@ -1,5 +1,5 @@
 {
- "v": "4e008e86cd",
+ "v": "88c3b1e20c",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -35,6 +35,7 @@
   "js/onedrive.js",
   "js/outline-list-rules.js",
   "js/outline-connectors.js",
+  "js/outline-page-picker.js",
   "js/outline-editor.js",
   "js/pathbar.js",
   "js/pdf-offline.js",
@@ -107,7 +108,8 @@
   "js/onedrive.js": "260b8f96639ae55ac3d294e165e6dab051429bf703c0d7f6fd9672c0f105a336",
   "js/outline-list-rules.js": "3107e7e61773b3a3a7b647ee08633f626eb0b813ab8bff2f7dd4b87f8307396c",
   "js/outline-connectors.js": "606c773a6d60c8ee617e348b612125331de0edba6168491f9c33d8a76a79d54c",
-  "js/outline-editor.js": "b0a35d844cfce634e4f626997f4f5f57639fb0d101cfdca121afac727b57957c",
+  "js/outline-page-picker.js": "07bf9bfa081d5ea7f25bb083bae35517b7f8c1ab64f6107e0a839aa132598bef",
+  "js/outline-editor.js": "dcc2fe55b493c20c7d88b1c9141f23d055447fb5554c99930a9784e47f0634a2",
   "js/pathbar.js": "c77a02688fe0ddcb3a2876ed5b4b02b6eaee4bb9f39724eb4a13203fc6605c55",
   "js/pdf-offline.js": "e9c3fb6677d363917e8e63f864badbb49e9fa52a1ed1f1e28ac2c815c36f8786",
   "js/pdf-pack.json": "a98e041ab56899ed46b6518aade556fd09b247715a7e8dff22a2893c8aec6c1c",
@@ -142,6 +144,6 @@
   "js/vendor/pdf.worker.part3.txt": "84f4a365a699b69a4508172b30306a131a406b78c23f83fc0c139ac08a1db48a",
   "js/vendor/wasm/jbig2_nowasm_fallback.js": "70150223396487e1ccfef7eac61fc780074ad7fcc9e843b702a8a3bc23107494",
   "js/vendor/wasm/openjpeg_nowasm_fallback.js": "2855f1590e7fd7abbbf204cd13a5c09d30c92fe2c9313fb72b64aa763fe8b4f3",
-  "./": "f6af60c876113c41609d76b3544a2f3fd932cb7a7dc2a873a532b364fb4d3e04"
+  "./": "0618b33fc4239994e20344063770557e1ccc799ea5390e91d4db4997dd0dd25e"
  }
 }
