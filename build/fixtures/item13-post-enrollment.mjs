@@ -11,6 +11,7 @@ export async function installPostEnrollmentFixture(context) {
         ensure: async () => ({}),
         requireAdmission: async () => {},
         permit() {},
+        dispatchGuard() { return Object.assign(async () => {}, {assertScope() {}}); },
         success: async () => {},
       });
     }, true);
