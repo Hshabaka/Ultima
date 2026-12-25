@@ -32,7 +32,7 @@
 
   /* ============ Part 6: status, in one place ============ */
   var S = U.sync = {
-    status: { phase: 'idle', lastOk: null, kind: null, error: null, store: null, waiting: 0, conflicts: 0, progress: null, guards: [], audioWaiting: 0, providerErrors: [], fileErrors: [] },
+    status: { phase: 'idle', lastOk: null, deviceHeld: false, kind: null, error: null, store: null, waiting: 0, conflicts: 0, progress: null, guards: [], audioWaiting: 0, providerErrors: [], fileErrors: [] },
     listeners: [], timer: null, running: null, asked: {}, askedGuard: {}
   };
 
@@ -1149,9 +1149,9 @@
   };
 
   /* ============ Cycle ============ */
-  S.run = function () {
+  S.run = function (manual) {
     if (S.running) return S.running;
-    S.running = Promise.resolve().then(run1).catch(function (e) {
+    S.running = Promise.resolve().then(function () { return run1(manual); }).catch(function (e) {
       setStatus({ phase: 'error', kind: e && e.kind, error: e && e.message, progress: null });
     }).finally(function () { S.running = null; });
     return S.running;
@@ -1160,19 +1160,32 @@
   /* One tab syncs at a time: a Web Lock serializes the cycle across tabs, so two open tabs never push
      the same files in parallel (the loser's cycle then runs right after and finds nothing to do).
      Without Web Locks the tab just runs its own cycle, as before. */
-  function run1() {
-    var body = function () { return runBody(); };
+  function run1(manual) {
+    var body = function () { return runBody(manual); };
     if (navigator.locks && navigator.locks.request) return navigator.locks.request('ultima.sync', body);
     return body();
   }
 
-  function runBody() {
+  function runBody(manual) {
     return (async function () {
       if (U.session.changing || !U.session.signedIn()) return;
-      setStatus({ phase: 'syncing', providerErrors: [], fileErrors: [] });
+      U.devices.resetNote();
+      var enrollment;
+      setStatus({ phase: 'syncing', deviceHeld: false, kind: null, error: null, providerErrors: [], fileErrors: [] });
+      try {
+        var od = U.session.get && U.session.get('od');
+        // Preserve the existing unidentified-login warning, without listing or writing any provider files.
+        if (od && od.auth.signedIn() && od.auth.identityUnverified && od.auth.identityUnverified()) await checkIdentity(od);
+        enrollment = await U.devices.ensure() || {};
+      }
+      catch (e) {
+        setStatus({ phase: 'error', deviceHeld: true, kind: e.kind === 'auth' ? 'auth' : 'device-hold', store: e.deviceStore || null,
+          error: e.kind === 'device-hold' ? e.message : 'Device verification is unavailable. Cloud changes were held.', progress: null });
+        return;
+      }
       var err = null, failed = {}, problems = [], fileErrors = [];
       try {
-        S.changed = false;
+        S.changed = S.pushed = false;
         await S.activeSet();
         var rs = U.session.active();
         for (var i = 0; i < rs.length; i++) {
@@ -1201,7 +1214,12 @@
       if (S.changed) redraw();
       await recount();
       if (err) setStatus({ phase: err.e.kind === 'network' ? 'offline' : 'error', error: err.e.message, kind: err.e.kind, store: err.store, progress: null, providerErrors: problems, fileErrors: fileErrors });
-      else setStatus({ phase: 'idle', lastOk: Date.now(), error: null, kind: null, store: null });
+      else {
+        var at = Date.now(), complete = !Object.keys(failed).length && !S.status.waiting && !S.status.conflicts && !S.status.guards.length && S.status.audioWaiting === 0;
+        var advance = complete && (manual === true || S.changed || S.pushed || !enrollment.lastOk || enrollment.needsStamp || (U.devices.audioChanged && U.devices.audioChanged()));
+        if (advance) await U.devices.success(at);
+        setStatus({ phase: 'idle', lastOk: advance ? at : enrollment.lastOk || S.status.lastOk, error: null, kind: null, store: null });
+      }
     })();
   }
 
@@ -1217,6 +1235,7 @@
     clearTimeout(countTimer);
     audioCountVersion++;
     pullProof = {};
+    U.devices.reset();
     S.asked = {};
     S.askedGuard = {};
     setStatus({ phase: 'idle', lastOk: null, error: null, kind: null, store: null, waiting: 0, conflicts: 0, guards: [], audioWaiting: 0, providerErrors: [], fileErrors: [] });
@@ -1502,7 +1521,7 @@
     await store.setMeta('sig.' + id, null);
     try {
       if (r.deleted) {
-        if (rev) await R.api.remove(r.path, rev);
+        if (rev) { await R.api.remove(r.path, rev); S.pushed = true; }
         else if (r.uploading === id) {
           var existing = await R.api.meta(r.path);
           if (existing) { var changed = new Error('File changed during upload'); changed.kind = 'conflict'; throw changed; }
@@ -1516,6 +1535,7 @@
         });
       } else {
         var m = await R.api.upload(r.path, r.content, rev);
+        S.pushed = true;
         await store.mutateFile(path, function (cur) {
           if (!cur || (cur.revs[id] || null) !== rev) return;
           cur.revs[id] = m.rev; cur.pulled = m.modified;

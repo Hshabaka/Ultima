@@ -224,6 +224,7 @@
 
   async function assertAccounts(expected) {
     if (!expected.length) return;  // no component ever reached a provider
+    await U.devices.requireAdmission();
     var live = accounts();
     if (!live.length || U.session.changing || live.length !== expected.length) throw new Error('Reconnect the original cloud accounts before retrying.');
     for (var i = 0; i < live.length; i++) {

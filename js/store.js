@@ -659,7 +659,22 @@
     } catch (e) { /* no permission or preferences available; keep the app usable */ }
   }
 
+  async function enrollmentSnapshot() {
+    var db = await open();
+    return new Promise(function (resolve, reject) {
+      var tx = db.transaction(['files', 'meta', 'queue'], 'readonly'), m = tx.objectStore('meta');
+      var files = tx.objectStore('files').getAll(), queue = tx.objectStore('queue').count();
+      var keys = m.getAllKeys(), imported = m.get('imported.audio');
+      tx.oncomplete = function () {
+        resolve({ files: files.result.map(norm), pending: queue.result > 0 || !!(imported.result && imported.result.v && imported.result.v.length) ||
+          keys.result.some(function (k) { return typeof k === 'string' && (k.startsWith(draftPrefix) || k.startsWith('purge.')); }) });
+      };
+      tx.onabort = function () { reject(tx.error || new Error('Could not check local device files')); };
+    });
+  }
+
   U.store = {
+    enrollmentSnapshot: enrollmentSnapshot,
     captureBackup: captureBackup,
     get: function (path) { return run('files', 'readonly', function (s) { return s.get(keyOf(path)); }).then(norm); },
     put: function (rec) {

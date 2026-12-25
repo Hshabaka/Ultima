@@ -24,7 +24,7 @@
   }
 
   /* The Settings sentence always names paused stores that need a decision. */
-  function statusDetails(s) {
+  function statusDetails(s, settings) {
     var n, base;
     if (s.phase === 'syncing') base = s.progress && s.progress.total ? 'Syncing ' + s.progress.done + ' of ' + s.progress.total : 'Syncing';
     else {
@@ -34,6 +34,7 @@
       if (s.phase === 'error' || s.phase === 'offline') {
         var nm = s.store || 'Dropbox';
         var m = {
+          'device-hold': s.error,
           network: (s.store ? 'No connection to ' + s.store + '.' : 'No connection.') + ' Your edits stay on this device and sync later.',
           auth: nm + ' sign-in expired. Log out and sign in again.',
           scope: 'The ' + nm + ' app has no permission for files.' + (nm === 'Dropbox' ? ' Check its permissions in the Dropbox console.' : ''),
@@ -42,7 +43,7 @@
           'quota-backup': 'Not enough browser storage to keep both versions. Free space, then review the conflict again.'
         }[s.kind] || 'Sync failed. Trying again soon.';
         base = (s.providerErrors.length > 1 ? multipleProviderText(s.providerErrors) : m) + extra;
-      } else if (s.lastOk && s.audioWaiting === 0) base = 'Synced ' + syncTime(s.lastOk, false) + extra;
+      } else if (s.lastOk && s.audioWaiting === 0) base = (settings ? 'Last synced at ' : 'Synced ') + syncTime(s.lastOk, settings) + extra;
       else base = extra ? extra.slice(3) : '';
     }
     if (s.audioWaiting === null || s.audioWaiting > 0) {
@@ -60,6 +61,7 @@
   function present(s) {
     return {
       get details() { return statusDetails(s); },
+      get settings() { return statusDetails(s, true); },
       get compact() { return s.lastOk ? 'last synced ' + syncTime(s.lastOk, true) : 'not synced yet'; },
       syncing: s.phase === 'syncing',
       needsReview: !!s.conflicts,
