@@ -172,9 +172,9 @@
     }
     await store.setMeta('cursor.' + id, null);
     delete pullProof[id];
-    var rotation = await store.getMeta('backup.rotation');
+    var rotation = await store.getMeta(SNAP_ROTATION);
     if (rotation && Array.isArray(rotation.targets) && rotation.targets.some(function (r) { return r.provider === id; })) {
-      await store.setMeta('backup.rotation', null); // leave all old copies; a new target set needs a new snapshot
+      await store.setMeta(SNAP_ROTATION, null); // leave all old copies; a new target set needs a new snapshot
     }
     await store.setMeta('sig.' + id, null);
     await store.setMeta('account.' + id, null);
@@ -967,12 +967,81 @@
     return targetsStillSignedIn(targets) ? targets : null;
   }
 
-  S.captureBackup = function (path, key, makeBody) {
-    if (!navigator.locks || !navigator.locks.request) return Promise.resolve(null);
+  var SNAP_ROTATION = 'backup.rotation', SNAP_LAST = 'backup.confirmed', SNAP_ERROR = 'backup.error';
+  function currentBackupAccounts() {
+    if (U.session.changing) return [];
+    return U.session.active().map(function (r) { return { provider: r.id, account: currentIdentity(r) }; });
+  }
+  function sameBackupAccounts(expected) {
+    var active = currentBackupAccounts();
+    return active.length && Array.isArray(expected) && active.length === expected.length && expected.every(function (target) {
+      return active.some(function (r) { return r.provider === target.provider && U.guard.compareIdentity(r.account, target.account) === 'ok'; });
+    });
+  }
+  function backupFailure(stage, e) {
+    return { stage: stage, kind: e && (e.name === 'QuotaExceededError' ? 'quota' : e.kind) || 'storage' };
+  }
+  var snapshotErrorOverride;
+  S.noteSnapshotFailure = async function (stage, e) {
+    var targets = currentBackupAccounts();
+    if (!targets.length) return;
+    var error = backupFailure(stage, e);
+    var entry = { targets: targets, error: error };
+    snapshotErrorOverride = entry;
+    try {
+      await withSyncLock(async function () {
+        if (sameBackupAccounts(targets)) await store.setMeta(SNAP_ERROR, entry);
+      });
+    } catch (writeError) { /* Still visible on this device while its storage is unavailable. */ }
+  };
+  function backupConflict(r) { return r && r.conflict && Object.keys(r.conflict).length; }
+  function snapshotSyncIssue(waiting, paths, stage) {
+    var file = S.status.fileErrors.find(function (f) { return paths.indexOf(f.path) >= 0; });
+    // If the pull itself failed, no upload/delete could be attempted on that store.
+    var problem = !file && S.status.providerErrors.find(function (p) {
+      return !pullProof[p.id] && waiting.targets.some(function (t) { return t.provider === p.id; });
+    });
+    if (file || problem) {
+      var provider = file && U.session.get(file.provider);
+      return { stage: stage, kind: (file || problem).kind, store: provider ? provider.name : problem && problem.name };
+    }
+  }
+  function snapshotConfirmed(row, targets) {
+    return row && !row.deleted && !row.dirty && !backupConflict(row) && targets.every(function (target) {
+      return row.revs[target.provider] && synced(row, target.provider);
+    });
+  }
+  S.knownSnapshot = async function (rows, createdAt) {
+    // Older releases did not persist confirmations. Use checked revisions, never the schedule clock.
+    var targets = await snapshotTargets(Date.now()), best = null;
+    if (!targets) return null;
+    rows.forEach(function (row) {
+      if (!snapshotConfirmed(row, targets)) return;
+      var created = createdAt(row.content);
+      if (Number.isFinite(created) && (!best || created > best.created)) best = { path: row.path, created: created, targets: targets };
+    });
+    return best;
+  };
+  S.snapshotStatus = async function (known) {
+    var data = await Promise.all([store.getMeta(SNAP_LAST), store.getMeta(SNAP_ROTATION), store.getMeta(SNAP_ERROR)]);
+    var last = data[0], waiting = data[1], error = snapshotErrorOverride || data[2];
+    if (last && !sameBackupAccounts(last.targets)) last = null;
+    if (known && sameBackupAccounts(known.targets) && (!last || known.created > last.created)) last = known;
+    if (waiting && !sameBackupAccounts(waiting.targets)) waiting = null;
+    if (error && !sameBackupAccounts(error.targets)) error = null;
+    return { last: last || null, pending: !!waiting, cleaning: !!(waiting && waiting.removing),
+      error: waiting && waiting.error || (error && (!waiting || error.error.stage === 'cleanup') ? error.error : null) };
+  };
+
+  S.captureBackup = function (path, makeBody) {
+    if (!navigator.locks || !navigator.locks.request) {
+      var noLocks = new Error('Automatic snapshot requires coordinated sync.'); noLocks.kind = 'locks';
+      return Promise.reject(noLocks);
+    }
     return withSyncLock(async function () {
       var targets = await snapshotTargets(Date.now());
       if (!targets) return null;
-      var saved = await store.captureBackup(key, function (snapshot) {
+      var saved = await store.captureBackup(SNAP_ROTATION, function (snapshot) {
         if (!targetsStillSignedIn(targets) || snapshot.files.some(function (r) { return r.path.toLowerCase() === path.toLowerCase(); })) return null;
         var content = makeBody(snapshot);
         if (!content) return null;
@@ -983,26 +1052,70 @@
     });
   };
 
-  // Same account and current remote revisions must acknowledge the new snapshot before pruning.
-  S.rotateBackups = function (key, enabled, chooseOld) {
-    if (!enabled() || !navigator.locks || !navigator.locks.request) return Promise.resolve(false);
+  // Only a replacement acknowledged by every current store authorizes oldest-first pruning.
+  S.rotateBackups = function (enabled, chooseOld, createdAt) {
+    if (!navigator.locks || !navigator.locks.request) return Promise.resolve(false);
     return withSyncLock(async function () {
-      var waiting = await store.getMeta(key), targets = await snapshotTargets(Date.now());
-      if (!waiting || !targets || !Array.isArray(waiting.targets) || waiting.targets.length !== targets.length || !targetsStillSignedIn(waiting.targets)) return false;
-      function confirmed(r) {
-        return r && !r.deleted && !r.dirty && !r.conflict && targets.every(function (target) {
-          return r.revs[target.provider] && synced(r, target.provider);
-        });
+      var waiting = await store.getMeta(SNAP_ROTATION);
+      if (!waiting || !sameBackupAccounts(waiting.targets)) return false;
+      async function note(issue) {
+        if (JSON.stringify(issue || null) === JSON.stringify(waiting.error || null)) return;
+        waiting.error = issue || null;
+        await store.setMeta(SNAP_ROTATION, waiting);
       }
-      if (!confirmed(await store.get(waiting.path))) return false;
+      function confirmed(r) { return snapshotConfirmed(r, waiting.targets); }
+      var replacement = await store.get(waiting.path);
+      if (!confirmed(replacement)) {
+        var uploadIssue = snapshotSyncIssue(waiting, [waiting.path], 'upload');
+        if (!replacement || replacement.deleted || backupConflict(replacement)) {
+          uploadIssue = { stage: 'upload', kind: backupConflict(replacement) ? 'conflict' : 'missing' };
+        }
+        if (uploadIssue) await note(uploadIssue);
+        return false;
+      }
+      var targets = await snapshotTargets(Date.now());
+      if (!targets || !targetsStillSignedIn(waiting.targets)) {
+        var stage = waiting.removing ? 'cleanup' : 'upload';
+        var problem = snapshotSyncIssue(waiting, waiting.removing || [waiting.path], stage);
+        if (problem) await note(problem);
+        return false;
+      }
+      var last = await store.getMeta(SNAP_LAST), created = createdAt(replacement.content);
+      // Confirmation is separate from cleanup and from the local scheduling timestamp.
+      if ((!last || !sameBackupAccounts(last.targets) || last.path !== waiting.path) && Number.isFinite(created)) {
+        if (!targetsStillSignedIn(waiting.targets)) return false;
+        await store.setMeta(SNAP_LAST, { path: waiting.path, created: created, targets: waiting.targets });
+      }
+      snapshotErrorOverride = null;
+      if (await store.getMeta(SNAP_ERROR)) await store.setMeta(SNAP_ERROR, null);
+      if (waiting.removing) {
+        var cleanupIssue = snapshotSyncIssue(waiting, waiting.removing, 'cleanup');
+        for (var path of waiting.removing) {
+          var removed = await store.get(path);
+          if (backupConflict(removed)) { await note({ stage: 'cleanup', kind: 'conflict' }); return false; }
+          if (removed && removed.deleted && waiting.targets.some(function (t) {
+            return removed.revs[t.provider] || !synced(removed, t.provider);
+          })) { await note(cleanupIssue); return false; }
+        }
+      }
+      if (!enabled()) { await note(null); return false; }
       var old = chooseOld(await store.list('/backups/'), waiting.path, confirmed);
+      if (!old) { await note({ stage: 'cleanup', kind: 'protected' }); return false; }
+      if (!old.length) { await store.setMeta(SNAP_ROTATION, null); return true; }
+      if (!targetsStillSignedIn(waiting.targets)) return false;
+      // Save the exact targets before marking local tombstones. Keep the marker until all stores remove them.
+      waiting.removing = old.map(function (r) { return r.path; }); waiting.error = null;
+      await store.setMeta(SNAP_ROTATION, waiting);
       for (var r of old) {
-        if (!enabled() || !targetsStillSignedIn(targets)) return false;
-        await changeFile(r.path, function (current, latest) {
-          if (enabled() && current === r.content && confirmed(latest) && targetsStillSignedIn(targets)) return null;
-        });
+        if (!enabled() || !targetsStillSignedIn(waiting.targets)) return false;
+        var changed = await changeFile(r.path, function (current, latest, related, witness) {
+          if (enabled() && current === r.content && latest.v === r.v && confirmed(latest) &&
+              confirmed(witness) && witness.content === replacement.content && waiting.targets.every(function (t) {
+                return latest.revs[t.provider] === r.revs[t.provider] && witness.revs[t.provider] === replacement.revs[t.provider];
+              }) && targetsStillSignedIn(waiting.targets)) return null;
+        }, false, null, null, null, null, waiting.path);
+        if (changed === undefined) { await note({ stage: 'cleanup', kind: 'protected' }); return false; }
       }
-      await store.setMeta(key, null);
       return true;
     });
   };
