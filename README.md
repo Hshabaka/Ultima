@@ -83,6 +83,9 @@ One page app. Live at https://hshabaka.github.io/Ultima/
 - Only the store API hosts (Dropbox, Microsoft) and the exact public GitHub path for the
   standalone HTML download are allowed in the Content-Security-Policy. The HTML request
   never sends cloud credentials or opens the downloaded code in the web app.
+- Edit the owning CSS rule instead of appending an override that matches the same state. Keep
+  theme, viewport and interaction differences explicit, and check computed styles and screenshots
+  before and after moving rules between cascade positions.
 - Modules stay small with one job each. New behavior goes in its own module or the module that
   owns the job; views never talk to a store, only to the data API in `js/sync.js`.
 - Every JSON file the app writes carries a format version (`v`), specified in `FORMAT.md`
