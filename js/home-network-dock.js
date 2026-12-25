@@ -4,14 +4,13 @@
   var U = window.Ultima, el = U.el;
   var dock = document.getElementById('bbar'), trigger = document.getElementById('homebtn');
   var fallback = trigger.querySelector('.home-fallback');
-  var tabButton = document.getElementById('tabsbtn');
-  var tabsControl = document.getElementById('tabs-control'), edge = document.getElementById('tabs-edge');
   var left = dock.querySelector('.dock-start'), right = dock.querySelector('.dock-end');
-  var branch = document.getElementById('dock-tabs');
+  var branch = document.getElementById('dock-tabs'), shield = document.getElementById('dock-tab-shield');
+  var sets = document.getElementById('sets'), pop = document.getElementById('pop'), bell = document.getElementById('bellbtn');
   var dockItems = new Map(Array.from(dock.querySelectorAll('[data-dock-route]')).map(function (b) {
     return [b.dataset.dockRoute, b];
   }));
-  var currentTabs = [], releaseBranch;
+  var currentTabs = [], tabsKey;
 
   var S = 'http://www.w3.org/2000/svg';
   function svg(tag, attrs) {
@@ -148,32 +147,22 @@
     return graph;
   }
   function dockMotionVisible() {
-    var sets=document.getElementById('sets'), pop=document.getElementById('pop'), bell=document.getElementById('bellbtn');
     return !networkMotion.matches && !document.hidden && (!document.hasFocus || document.hasFocus()) &&
-      U.session.signedIn() && !dock.hidden && !dock.inert && !document.body.classList.contains('kbopen') && !(sets && !sets.hidden) && !(pop && !pop.hidden) &&
-      !document.getElementById('alp') && !(bell && bell.getAttribute('aria-expanded')==='true');
+      dockReady() && !document.getElementById('alp');
   }
   function syncRestMotion() { if (restMotion) restMotion.resume(); }
+  function syncDockState() { syncRestMotion(); if ((press || mode) && !available()) dismiss(); }
   networkMotion.addEventListener('change',function () {
     if (restMotion) restMotion.reset();
   });
-  if (window.ResizeObserver) new ResizeObserver(function () {
-    if (!tabButton.getClientRects().length) { ++branchRequest; closeBranch(false); }
-  }).observe(tabButton);
   document.addEventListener('visibilitychange',syncRestMotion);
   window.addEventListener('pageshow',syncRestMotion);
   window.addEventListener('focus',syncRestMotion);
-  /* C15 wake-ups: keyboard and dialog/popover state flip a class or the
-     hidden attribute; Alerts flips the bell's aria-expanded on both its
-     real open and close (the #alp panel itself is appended/removed);
-     tick() is the backstop that stops within a frame, these observers
-     are what restart the loop when the state clears. */
-  new MutationObserver(syncRestMotion).observe(document.body, { attributes:true, attributeFilter:['class'] });
-  new MutationObserver(syncRestMotion).observe(dock, { attributes:true, attributeFilter:['hidden','inert'] });
-  [['sets','hidden'],['pop','hidden'],['bellbtn','aria-expanded']].forEach(function (pair) {
-    var node=document.getElementById(pair[0]);
-    if (node) new MutationObserver(syncRestMotion).observe(node, { attributes:true, attributeFilter:[pair[1]] });
-  });
+  /* C15: resume the dock clock when the keyboard or an app layer closes. */
+  new MutationObserver(syncDockState).observe(document.body, { attributes:true, attributeFilter:['class'] });
+  new MutationObserver(syncDockState).observe(dock, { attributes:true, attributeFilter:['hidden','inert'] });
+  [[sets,'hidden'],[pop,'hidden'],[bell,'aria-expanded']].forEach(([node,attr]) =>
+    new MutationObserver(syncDockState).observe(node, {attributes:true, attributeFilter:[attr]}));
   function activateNode(graph, route) {
     if (!graph) return;
     graph.querySelectorAll('[data-route]').forEach(function (branch) {
@@ -200,111 +189,205 @@
     var route = U.current || 'home', tasks = dockItems.get('tasks');
     tasks.classList.toggle('cur', route === 'tasks');
     if (route === 'tasks') tasks.setAttribute('aria-current', 'page'); else tasks.removeAttribute('aria-current');
-    if (route.indexOf('h/') === 0) tabButton.setAttribute('aria-current', 'page'); else tabButton.removeAttribute('aria-current');
   }
-  var page = document.getElementById('view');
+  let mode, request = 0, releaseLayer, leaveTimer, press, suppressUntil = 0;
+  function dockReady() {
+    return U.session.signedIn() && !dock.inert && !dock.hidden && !document.body.classList.contains('kbopen') &&
+      sets.hidden && pop.hidden && bell.getAttribute('aria-expanded') !== 'true';
+  }
+  const available = () => dockReady() && !U.session.changing;
+
+  function highlight(button) {
+    const old = branch.querySelector('.is-target');
+    if (old !== button) {
+      old?.classList.remove('is-target');
+      button?.classList.add('is-target');
+    }
+  }
+  function stopLeaving() { clearTimeout(leaveTimer); leaveTimer = 0; }
   function closeBranch(restore) {
+    request++;
+    mode = null;
+    stopLeaving();
     if (branch.hidden) return;
-    branch.hidden = true;
-    page.style.removeProperty('--tabs-graph-reserve');
-    tabButton.setAttribute('aria-expanded', 'false');
-    if (releaseBranch) { releaseBranch(); releaseBranch = null; }
-    if (restore) tabButton.focus({preventScroll:true});
+    branch.hidden = shield.hidden = true;
+    trigger.setAttribute('aria-expanded', 'false');
+    delete branch.dataset.mode;
+    releaseLayer?.();
+    releaseLayer = null;
+    if (restore && available()) trigger.focus();
+  }
+  function choose(button) {
+    closeBranch(false);
+    U.go(button.dataset.route);
+  }
+
+  // Mirror column widths while preserving Settings order in the DOM.
+  function tracksFor(sizes, limit) {
+    const tracks = [sizes[0]];
+    for (let i = 1; i < sizes.length; i += 2) {
+      const w = Math.max(sizes[i], sizes[i + 1] || 0);
+      tracks.unshift(w);
+      tracks.push(w);
+    }
+    for (let inset = 0; inset <= 12; inset++) {
+      const fit = tracks.map(w => Math.max(44, w - inset));
+      if (fit.reduce((a,b) => a + b, 0) <= limit) return fit;
+    }
   }
   function renderBranch() {
-    var focused = branch.contains(document.activeElement) && document.activeElement.dataset.route;
-    var scrollTop = branch.scrollTop;
-    var row = el('div', null, 'dock-tab-row');
-    var buttons = currentTabs.map(function (t) {
-      var route = 'h/' + t.id, b = el('button', null, 'dock-tab');
-      b.type = 'button'; b.dataset.route = route;
-      if (U.current === route) b.setAttribute('aria-current', 'page');
-      b.appendChild(el('bdi', t.name));
-      b.onclick = function () { closeBranch(false); U.go(route); };
+    const focus = branch.contains(document.activeElement) && document.activeElement.dataset.route;
+    const measure = el('div', null, 'dock-tab-measure'), scroll = branch.scrollTop;
+    const buttons = currentTabs.map(tab => {
+      const b = el('button', null, 'dock-tab');
+      b.type = 'button'; b.dataset.route = 'h/' + tab.id;
+      if (U.current === b.dataset.route) b.setAttribute('aria-current', 'page');
+      b.appendChild(el('bdi', tab.name));
       return b;
     });
-    row.append.apply(row, buttons);
-    branch.replaceChildren(row);
-    // Measure real labels after fonts and page zoom, then wrap at the earlier of width or six.
-    var width = row.getBoundingClientRect().width;
-    var sizes = buttons.map(function (b) { return b.getBoundingClientRect().width; });
-    var total = 0, n = 0;
-    buttons.forEach(function (button, i) {
-      if (n && (n === 6 || total + sizes[i] > width + 0.1)) {
-        row = el('div', null, 'dock-tab-row');
-        branch.appendChild(row);
-        total = 0; n = 0;
+    measure.append(...buttons);
+    branch.replaceChildren(measure);
+    const width = branch.clientWidth, sizes = buttons.map(b => Math.min(b.offsetWidth, width));
+    const rows = document.createDocumentFragment();
+    for (let first = 0; first < sizes.length;) {
+      let last = first + 1, tracks = [sizes[first]];
+      while (last < sizes.length && last - first < 6) {
+        const next = tracksFor(sizes.slice(first, last + 1), width);
+        if (!next) break;
+        tracks = next;
+        last++;
       }
-      row.appendChild(button);
-      total += sizes[i]; n++;
-    });
-    branch.scrollTop = scrollTop;
-    if (focused) {
-      var next = buttons.find(function (b) { return b.dataset.route === focused; });
-      if (next) next.focus({preventScroll:true});
+      const row = el('div', null, 'dock-tab-row'), center = (tracks.length + 1) / 2;
+      row.style.gridTemplateColumns = tracks.map(w => w + 'px').join(' ');
+      buttons.slice(first, last).forEach((b,i) => {
+        b.style.gridColumn = center + (i % 2 ? (i + 1) / 2 : -i / 2);
+        row.appendChild(b);
+      });
+      row.children[2 * Math.floor((last - first - 1) / 2)].classList.add('first-visual-tab');
+      rows.appendChild(row);
+      first = last;
     }
-    // A transparent multirow chooser must not cover Graph labels. The canvas
-    // uses its existing resize handler and reclaims the space on close.
-    page.style.removeProperty('--tabs-graph-reserve');
-    var canvas = page.querySelector('.gcv');
-    if (canvas && branch.children.length > 1) {
-      var inset = canvas.getBoundingClientRect().bottom - branch.getBoundingClientRect().top + 8;
-      var scale = canvas.offsetWidth ? canvas.getBoundingClientRect().width / canvas.offsetWidth : 1;
-      page.style.setProperty('--tabs-graph-reserve', Math.max(0, inset / scale) + 'px');
+    branch.replaceChildren(rows);
+    branch.scrollTop = scroll;
+    if (focus) buttons.find(b => b.dataset.route === focus)?.focus({preventScroll:true});
+  }
+  async function openBranch(input) {
+    if (mode === input || !available()) return;
+    closeBranch(false);
+    const seq = request, route = U.current;
+    mode = input;
+    try { await U.home.load(); } catch (e) {
+      if (seq === request) closeBranch(false);
+      return;
+    }
+    if (seq !== request) return;
+    if (route !== U.current || !available()) return closeBranch(false);
+    branch.dataset.mode = input;
+    branch.hidden = false;
+    shield.hidden = input !== 'touch';
+    renderBranch();
+    trigger.setAttribute('aria-expanded', 'true');
+    releaseLayer = U.layers.push(() => closeBranch(true), {isOpen:() => !branch.hidden});
+    if (input === 'keyboard') branch.querySelector('button').focus();
+    if (input === 'touch') {
+      const buzzed = vibrate();
+      if (press) {
+        press.retryHaptic = !buzzed;
+        highlight(tabAt(press.lastX, press.lastY));
+      }
     }
   }
-  window.addEventListener('resize', function () { if (!branch.hidden) renderBranch(); });
-  var branchRequest = 0;
-  /* Move the same control and its one ordered menu between the two actual surfaces. */
-  U.home.placeTabsControl = function (composerSlot, onEdge) {
-    var next = composerSlot || edge;
-    if (tabsControl.parentElement !== next || edge.hidden === onEdge || tabsControl.hidden !== (!composerSlot && !onEdge)) {
-      ++branchRequest; closeBranch(false);
-      if (tabsControl.parentElement !== next) next.appendChild(tabsControl);
-      edge.hidden = !onEdge;
-      tabsControl.hidden = !composerSlot && !onEdge;
-    }
-  };
-  tabButton.addEventListener('click', async function (e) {
-    if (!branch.hidden) { ++branchRequest; closeBranch(true); return; }
-    var request = ++branchRequest, seq = U._renderSeq, keyboard = !e.detail;
-    if (!tabButton.getClientRects().length || !U.session.signedIn()) return;
-    try { await U.home.load(); } catch (e) { return; }
-    if (request !== branchRequest || seq !== U._renderSeq || !tabButton.getClientRects().length || !U.session.signedIn() || !currentTabs.length) return;
-    branch.hidden = false;
-    branch.scrollTop = 0;
-    renderBranch();
-    tabButton.setAttribute('aria-expanded', 'true');
-    releaseBranch = U.layers.push(function () { closeBranch(true); }, {isOpen:function () { return !branch.hidden; }});
-    if (keyboard) (branch.querySelector('[aria-current]') || branch.querySelector('button')).focus();
+  function vibrate() {
+    try { return navigator.vibrate?.(12); } catch (e) { return false; }
+  }
+  function tabAt(x,y) {
+    return document.elementFromPoint(x,y)?.closest('.dock-tabs .dock-tab');
+  }
+  function clearPress() { clearTimeout(press?.timer); press = null; }
+  function dismiss() { clearPress(); closeBranch(false); }
+  const onHome = (kind, fn) => trigger.addEventListener(kind, fn);
+  onHome('pointerdown', e => {
+    suppressUntil = 0;
+    if (!e.isPrimary || e.button !== 0 || e.pointerType === 'mouse' || !available()) return;
+    clearPress();
+    press = {id:e.pointerId, x:e.clientX, y:e.clientY, lastX:e.clientX, lastY:e.clientY};
+    trigger.setPointerCapture(e.pointerId);
+    press.timer = setTimeout(() => { press.held = true; openBranch('touch'); }, 450);
   });
-  branch.addEventListener('keydown', function (e) {
-    var button = document.activeElement, next;
-    if (!branch.contains(button) || !button.matches('.dock-tab')) return;
-    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-      var dir = e.key === 'ArrowLeft' ? -1 : 1;
-      var buttons = Array.from(branch.querySelectorAll('.dock-tab'));
-      next = buttons[(buttons.indexOf(button) + dir + buttons.length) % buttons.length];
-    } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-      var row = button.parentElement;
-      var neighbor = e.key === 'ArrowUp' ? row.previousElementSibling : row.nextElementSibling;
+  onHome('pointermove', e => {
+    if (e.pointerId !== press?.id) return;
+    if (!press.held && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 11) {
+      press.moved = true;
+      clearTimeout(press.timer);
+    }
+    press.lastX = e.clientX; press.lastY = e.clientY;
+    if (press.held && mode === 'touch') highlight(tabAt(e.clientX, e.clientY));
+  });
+  onHome('pointerup', e => {
+    if (e.pointerId !== press?.id) return;
+    // Some browsers grant the first touch activation only at release.
+    if (press.retryHaptic) vibrate();
+    const button = press.held && mode === 'touch' && tabAt(e.clientX, e.clientY);
+    if (press.held || press.moved) suppressUntil = performance.now() + 800;
+    clearPress();
+    highlight(null);
+    if (button) choose(button);
+  });
+  ['pointercancel','lostpointercapture'].forEach(type => onHome(type, e => {
+    if (e.pointerId === press?.id) dismiss();
+  }));
+  onHome('contextmenu', e => { if (press || mode === 'touch') e.preventDefault(); });
+  onHome('click', e => {
+    if (e.detail && performance.now() < suppressUntil) { suppressUntil = 0; return; }
+    closeBranch(false);
+    U.go('home');
+  });
+  onHome('pointerenter', e => { if (e.pointerType === 'mouse' && !mode) openBranch('mouse'); });
+  document.addEventListener('pointermove', e => {
+    if (e.pointerType !== 'mouse' || mode !== 'mouse') return;
+    const r = branch.getBoundingClientRect();
+    // Cross the composer without intercepting its clicks.
+    if (trigger.contains(e.target) || branch.contains(e.target) ||
+        (!branch.hidden && e.clientX >= r.left && e.clientX <= r.right &&
+         e.clientY >= r.bottom && e.clientY <= trigger.getBoundingClientRect().bottom)) return stopLeaving();
+    if (!leaveTimer) leaveTimer = setTimeout(closeBranch, 260);
+  }, {passive:true});
+  document.documentElement.addEventListener('pointerleave', () => {
+    if (mode === 'mouse') closeBranch(false);
+  });
+  onHome('keydown', e => {
+    if (e.key === 'ArrowUp' && available()) { e.preventDefault(); openBranch('keyboard'); }
+  });
+  branch.addEventListener('click', e => {
+    const button = e.target.closest('.dock-tab');
+    if (button) choose(button);
+  });
+  const centerX = b => { const r = b.getBoundingClientRect(); return r.x + r.width / 2; };
+  branch.addEventListener('keydown', e => {
+    const button = e.target.closest('.dock-tab');
+    if (!button) return;
+    const row = button.parentElement, right = e.key === 'ArrowRight', up = e.key === 'ArrowUp';
+    let next;
+    if (right || e.key === 'ArrowLeft') {
+      const items = [...row.children].sort((a,b) => a.style.gridColumn - b.style.gridColumn);
+      next = items[(items.indexOf(button) + (right ? 1 : -1) + items.length) % items.length];
+    } else if (up || e.key === 'ArrowDown') {
+      const neighbor = up ? row.previousElementSibling : row.nextElementSibling;
       if (neighbor) {
-        function center(b) { var r = b.getBoundingClientRect(); return r.x + r.width / 2; }
-        var x = center(button);
-        next = Array.from(neighbor.children).reduce(function (a, b) {
-          return Math.abs(center(b) - x) < Math.abs(center(a) - x) ? b : a;
-        });
+        const x = centerX(button);
+        next = [...neighbor.children].reduce((a,b) => Math.abs(centerX(b) - x) < Math.abs(centerX(a) - x) ? b : a);
       }
     }
     if (next) { e.preventDefault(); next.focus(); }
   });
-  document.addEventListener('pointerdown', function (e) {
-    if (!branch.contains(e.target) && !tabButton.contains(e.target)) { ++branchRequest; closeBranch(false); }
-  });
-  document.addEventListener('focusin', function (e) {
-    if (!branch.contains(e.target) && !tabButton.contains(e.target)) { ++branchRequest; closeBranch(false); }
-  });
-  window.addEventListener('hashchange', function () { ++branchRequest; closeBranch(false); requestAnimationFrame(showCurrent); });
+  shield.addEventListener('click', () => closeBranch(false));
+  ['pointerdown','focusin'].forEach(type => document.addEventListener(type, e => {
+    if (mode && e.target !== shield && !branch.contains(e.target) && !trigger.contains(e.target)) closeBranch(false);
+  }));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) dismiss(); });
+  window.addEventListener('blur', dismiss);
+  window.addEventListener('hashchange', () => { dismiss(); requestAnimationFrame(showCurrent); });
+  window.addEventListener('resize', () => press?.held ? dismiss() : !branch.hidden && renderBranch());
   function placeShortcuts(order) {
     if (dock.dataset.order === order.map(function (d) { return d.route; }).join('|')) return;
     dock.dataset.order = order.map(function (d) { return d.route; }).join('|');
@@ -316,7 +399,12 @@
     currentTabs = tabs;
     placeShortcuts(order);
     showCurrent();
-    if (!branch.hidden) renderBranch();
+    var key = JSON.stringify(tabs.map(function (tab) { return [tab.id, tab.name]; }));
+    if (key === tabsKey) return;
+    tabsKey = key;
+    // Never swap the tab under a held finger.
+    if (press && press.held && !branch.hidden) closeBranch(false);
+    else if (!branch.hidden) renderBranch();
   };
   function defaultEntries() { return U.home.shortcutEntries(U.home.decode(null)); }
   function loadRealTabs() { U.home.load().catch(function () {}); }
@@ -327,8 +415,8 @@
     var on = document.getElementById('signin').classList.contains('on');
     if (on === signedInShown) return;
     signedInShown = on;
-    ++branchRequest; closeBranch(false);
-    currentTabs = []; lastEntries = null;
+    dismiss();
+    currentTabs = []; tabsKey = null; lastEntries = null;
     if (on) {
       /* Do not paint signed-out tabs for a real account while its data loads. */
       dockKey = null; dockGraph = null;

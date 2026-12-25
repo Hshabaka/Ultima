@@ -3598,15 +3598,14 @@
       var label = el('bdi', 'Default', 'abtarget');
       go.append(label, U.fields.svg('chevd'));
       go.onclick = addbar.togglePicker;
-      var tabs = el('div', null, 'composer-tabs-slot');
       var note = el('div', null, 'home-composer-status');
       note.hidden = true; note.setAttribute('role', 'status');
       var drafts = el('div', null, 'dock-composer-drafts');
       drafts.setAttribute('aria-label', 'Block drafts for the selected tab');
-      bar.append(blocks, inp, go, tabs, note);
+      bar.append(blocks, inp, go, note);
       document.getElementById('bbar').before(bar, drafts);
       addbar.el = bar; addbar.inp = inp; addbar.go = go; addbar.label = label;
-      addbar.tabsSlot = tabs; addbar.note = note; addbar.drafts = drafts; addbar.blockButton = blocks;
+      addbar.note = note; addbar.drafts = drafts; addbar.blockButton = blocks;
       addbar.showTarget();
       inp.addEventListener('input', function () {
         if (!addbar.defaultReview && inp.value && !addbar.contextual && !addbar.target) addbar.defaultReview = addbar.defaultTarget;
@@ -3880,19 +3879,18 @@
       if (addbar.binding && !itemRecoveryCurrent(addbar.binding)) addbar.reset();
       var signedIn = U.session.signedIn() && !U.session.changing;
       if (signedIn && !addbar.binding) addbar.binding = itemRecoveryContext();
-      var edge = /^(tags|search|tasks|graph)$/.test(U.current);
+      var readOnlyRoute = /^(tags|search|tasks|graph)$/.test(U.current);
       if (signedIn) {
         var entering = addbar.entryRoute !== U.current;
         addbar.syncEntry();
-        if (!edge && !addbar.contextual && entering) U.home.load().catch(function () {});
+        if (!readOnlyRoute && !addbar.contextual && entering) U.home.load().catch(function () {});
       }
       /* These four views do not create new lines. Keep the navigation usable
          while direct entry is visible; the mobile line toolbar may still take its place. */
-      var show = signedIn && !edge && !(tool.on && tool.el && !tool.el.hidden);
+      var show = signedIn && !readOnlyRoute && !(tool.on && tool.el && !tool.el.hidden);
       addbar.el.hidden = !show;
       addbar.drafts.hidden = !show || addbar.draftRoute !== addbar.entryRoute;
       if (!show && addbar.pick) addbar.closePicker(false);
-      if (U.home.placeTabsControl) U.home.placeTabsControl(show ? addbar.tabsSlot : null, signedIn && edge);
       addbar.place();
     }
   };
