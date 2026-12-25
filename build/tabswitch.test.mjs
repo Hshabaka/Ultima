@@ -10,7 +10,7 @@ test('Centered Home picker replaces the old surfaces and arc', () => {
   }
   assert.match(js, /onHome\('pointerenter'/);
   assert.match(js, /onHome\('pointerdown'/);
-  assert.match(js, /onHome\('click'[\s\S]*?U\.go\('home'\)/);
+  assert.match(js, /trigger\.addEventListener\('click'[\s\S]*?stopImmediatePropagation\(\)[\s\S]*?}, true\);/);
   assert.match(css, /#dock-tab-shield[^}]*touch-action:none/);
-  assert.doesNotMatch(read('js/app.js'), /'homebtn'\)\.addEventListener\('click'/);
+  assert.match(read('js/app.js'), /'homebtn'\)\.addEventListener\('click'[^\n]*U\.go\('home'\)/);
 });
