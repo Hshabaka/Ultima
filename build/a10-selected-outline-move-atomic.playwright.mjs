@@ -4,7 +4,7 @@ import {chromium,firefox,webkit} from 'playwright';
 const base=new URL(process.env.BASE);
 assert.ok(base.hostname==='127.0.0.1'||base.href==='https://hshabaka.github.io/Ultima/');
 const m=await (await fetch(new URL('files.json',base),{cache:'no-store'})).json();
-assert.equal(m.v,'e23fce8eb1');
+assert.equal(m.v,(process.env.MANIFEST||'e23fce8eb1'));
 const engine=process.env.ENGINE||'chromium', noLocks=process.env.NO_LOCKS==='1';
 const b=await ({chromium,firefox,webkit}[engine]).launch(engine==='chromium'?{executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome'}:{});
 try{

@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import {readFile,unlink,writeFile} from 'node:fs/promises';
 import {chromium,firefox,webkit} from 'playwright';
-const base=new URL(process.env.BASE), before=new URL(process.env.C06_BASELINE), engine=process.env.ENGINE||'chromium';
-assert.ok([base,before].every(u=>u.hostname==='127.0.0.1'));
+const base=new URL(process.env.BASE), before=(process.env.C06_BASELINE ? new URL(process.env.C06_BASELINE) : null), engine=process.env.ENGINE||'chromium';
+assert.ok([base,before].filter(Boolean).every(u=>u.hostname==='127.0.0.1'));
 const browser=await ({chromium,firefox,webkit}[engine]).launch(engine==='chromium'?{executablePath:'/usr/bin/google-chrome'}:{});
 const tag='عرض (Sample tag)', route='#/t/c06-lazy';
 const local=(c,url)=>c.route('**/*',r=>{const q=r.request();return q.method()==='GET'&&new URL(q.url()).origin===url.origin?r.continue():r.abort();});
@@ -22,13 +22,16 @@ const pick=p=>p.locator('.tag-list button').filter({hasText:'Sample tag'}).click
 try {
  for(const signed of [false,true]){
   const sample=[];
-  for(const u of [before,base]){
+  for(const u of [before,base].filter(Boolean)){
    const c=await browser.newContext({serviceWorkers:'block',viewport:{width:390,height:820}});await local(c,u);if(signed)await sign(c);
    const p=await c.newPage();await p.goto(u.href);await p.locator(signed?'#signin.on':'.gate h1').waitFor();sample.push(await metrics(p));await c.close();
   }
+  const candidate=sample.at(-1);assert.ok(!candidate.detail&&!candidate.graph);
+  if(before){
   assert.equal(sample[0].detail,true);assert.equal(sample[1].detail,false);assert.ok(sample.every(x=>!x.graph));
   assert.equal(sample[0].requests-sample[1].requests,1);assert.ok(sample[1].encoded<sample[0].encoded&&sample[1].decoded<sample[0].decoded);
   console.log(JSON.stringify({engine,signed,baseline:sample[0],candidate:sample[1]}));
+  }else console.log(JSON.stringify({engine,signed,candidate}));
  }
  const c=await browser.newContext({serviceWorkers:'block',viewport:{width:390,height:820}});await local(c,base);await sign(c);const p=await c.newPage();p.setDefaultTimeout(10000);
  await p.goto(base.href);await p.locator('#signin.on').waitFor();await seed(p);await enter(p);

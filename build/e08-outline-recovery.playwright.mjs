@@ -72,7 +72,7 @@ try {
   }
   async function reject(p,id,text) {
     await p.evaluate(t => quota.titles.push(t),text);
-    await edit(p,id).click(); await edit(p,id).fill(text); await edit(p,id).blur();
+    await edit(p,id).focus(); await edit(p,id).fill(text); await edit(p,id).blur();
   }
   async function closePreview(dialog) { await dialog.getByRole('button',{name:'Close preview unsaved Outline text'}).click(); }
 

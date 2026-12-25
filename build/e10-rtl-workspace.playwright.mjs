@@ -33,6 +33,7 @@ try{
  const saved=()=>p.evaluate(async()=>Promise.all(['/home-tabs.json','/nodes/e10-parent.json','/nodes/e10-child.json','/nodes/e10-latin.json','/nodes/e10-deleted.json','/tags/e10-tag.json','/tagdata/e10-child.json'].map(path=>Ultima.data.read(path))));
  const original=await saved();
  await p.reload({waitUntil:'domcontentloaded'});if(process.env.BASELINE!=='1')await p.locator('#dock-composer').waitFor();
+ await go('#/h/rtlhome');
  await check('Home composer destination',p.locator('.abtarget').filter({hasText:tx.tab}),tx.tab);
  await p.locator('.abgo').click();await check('Home composer picker row',p.locator('.abpick .abp-lab').filter({hasText:tx.tab}),tx.tab);await p.keyboard.press('Escape');
  await go('#/h/rtlhome');await check('Home tab breadcrumb',p.locator('#pathbox .pcur').filter({hasText:tx.tab}),tx.tab);

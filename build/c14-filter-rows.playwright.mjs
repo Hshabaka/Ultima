@@ -2,9 +2,10 @@
 import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
 const engine=process.env.ENGINE||'chromium',width=Number(process.env.WIDTH||390),touch=width<500;
-const bases=[new URL(process.env.BEFORE),new URL(process.env.AFTER)];
+const compareBaseline=!!process.env.BEFORE;
+const bases=[...(compareBaseline?[new URL(process.env.BEFORE)]:[]),new URL(process.env.AFTER||process.env.BASE)];
 for(const u of bases)assert.ok(u.hostname==='127.0.0.1'||u.href==='https://hshabaka.github.io/Ultima/');
-const expected=[process.env.BASE_MANIFEST,process.env.MANIFEST];
+const expected=[...(compareBaseline?[process.env.BASE_MANIFEST]:[]),process.env.MANIFEST];
 const b=await ({chromium,firefox,webkit})[engine].launch(engine==='chromium'?{executablePath:'/usr/bin/google-chrome',args:['--disable-gpu','--disable-lcd-text']}:{ });
 const results=[],chips=process.env.C14_CHIPS==='1';
 try{
@@ -68,6 +69,6 @@ try{
    assert.deepEqual(errors,[]);results.push(report);
   }finally{await c.close();}
  }
- assert.deepEqual(results[0],results[1]);
- console.log(JSON.stringify({engine,width,views:Object.keys(results[0]),markupGeometryPixelsExact:true,selectedOptionsKeyboardEscapePreserved:true}));
+ if(compareBaseline)assert.deepEqual(results[0],results[1]);
+ console.log(JSON.stringify({engine,width,views:Object.keys(results[0]),markupGeometryPixelsExact:compareBaseline,selectedOptionsKeyboardEscapePreserved:true}));
 }finally{await b.close();}

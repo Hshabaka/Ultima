@@ -5,18 +5,15 @@ const base=new URL(process.env.BASE);assert.equal(base.hostname,'127.0.0.1');
 const b=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome'});
 try{
  const c=await b.newContext({serviceWorkers:'block'});
- await c.route('**/*',async r=>{
-  const u=new URL(r.request().url());
-  if(u.origin!==base.origin||r.request().method()!=='GET')return r.abort();
-  if(!u.pathname.endsWith('/js/backup.js'))return r.continue();
-  const response=await r.fetch(),body=await response.text(),needle='var IMPORT_BYTES = 512 * 1024 * 1024;';
-  assert.ok(body.includes(needle));
-  return r.fulfill({response,body:body.replace(needle,'var IMPORT_BYTES = 11;')});
- });
+ await c.route('**/*',r=>r.request().method()==='GET'&&new URL(r.request().url()).origin===base.origin?r.continue():r.abort());
  await c.addInitScript(()=>{localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');localStorage.setItem('ultima.od.token',JSON.stringify({access:'d02-disposable',exp:Date.now()+3600000}));});
  const p=await c.newPage();p.setDefaultTimeout(8000);await p.goto(base.href);await p.locator('#signin.on').waitFor();
- const bytes=await p.evaluate(()=>{
-  const U=Ultima, inspect=U.zip.inspect;
+ const bytes=await p.evaluate(async()=>{
+  const U=Ultima, original=U.fileSizePolicy;
+  // Dependency override in this disposable page only; load the real pinned modules.
+  U.fileSizePolicy=Object.freeze({...original,importPayloadBytes:11});
+  try { await U.loadBackup(true); } finally { U.fileSizePolicy=original; }
+  const inspect=U.zip.inspect;
   const snapshot={files:[{path:'/nodes/d02.json',content:U.format.encode({id:'d02',title:'Ordinary sample'})}],queue:[]};
   window.proof=[];
   U.zip.inspect=input=>{

@@ -1,0 +1,319 @@
+{
+  "rows": [
+    {
+      "file": "a10-atomic-merge.playwright.mjs"
+    },
+    {
+      "file": "a10-cloud-delete-interruption.playwright.mjs"
+    },
+    {
+      "file": "a10-cloud-delete-version-guard.playwright.mjs"
+    },
+    {
+      "file": "a10-cloud-line-only.playwright.mjs"
+    },
+    {
+      "file": "a10-device-delete.playwright.mjs"
+    },
+    {
+      "file": "a10-selected-outline-home-move.playwright.mjs"
+    },
+    {
+      "file": "a10-selected-outline-move-atomic.playwright.mjs"
+    },
+    {
+      "file": "a10-selected-outline-move-sync.playwright.mjs"
+    },
+    {
+      "file": "a10-selected-soft-delete.playwright.mjs"
+    },
+    {
+      "file": "a10-selected-tasks-move.playwright.mjs"
+    },
+    {
+      "file": "a18-sync-majority.playwright.mjs"
+    },
+    {
+      "file": "b19-record-limit.playwright.mjs"
+    },
+    {
+      "file": "b29-no-recreate.playwright.mjs"
+    },
+    {
+      "file": "c06-backup-on-demand.playwright.mjs",
+      "env": {
+        "ORIGINAL_BACKUP": "@item4-fixtures/old-backup.js",
+        "ORIGINAL_ZIP": "@item4-fixtures/old-zip.js"
+      }
+    },
+    {
+      "file": "c06-cloud-picker-on-demand.playwright.mjs",
+      "env": {
+        "OLD_CLOUD_UI": "@item4-fixtures/old-cloud-ui.js"
+      }
+    },
+    {
+      "file": "c06-graph-on-demand.playwright.mjs",
+      "env": {
+        "ORIGINAL_GRAPH": "@item4-fixtures/old-graph.js"
+      }
+    },
+    {
+      "file": "c06-tag-detail-on-demand.playwright.mjs",
+      "env": {
+        "ORIGINAL_TAGPAGE": "@item4-fixtures/old-tagpage.js"
+      }
+    },
+    {
+      "file": "c13-adjacent-cascade.playwright.mjs"
+    },
+    {
+      "file": "c13-record-metadata.playwright.mjs"
+    },
+    {
+      "file": "c14-cloud-glyphs.playwright.mjs"
+    },
+    {
+      "file": "c14-filled-markers.playwright.mjs"
+    },
+    {
+      "file": "c14-filter-rows.playwright.mjs"
+    },
+    {
+      "file": "c14-selection-icons.playwright.mjs"
+    },
+    {
+      "file": "c14-shared-visibility.playwright.mjs"
+    },
+    {
+      "file": "c16-alerts-bin-touch.playwright.mjs",
+      "env": {
+        "CANDIDATE": "1"
+      }
+    },
+    {
+      "file": "c16-field-setup.playwright.mjs"
+    },
+    {
+      "file": "c16-graph-controls.playwright.mjs"
+    },
+    {
+      "file": "c16-review-text.playwright.mjs"
+    },
+    {
+      "file": "cache-same-version.playwright.mjs"
+    },
+    {
+      "file": "d02-import-preflight.playwright.mjs"
+    },
+    {
+      "file": "d03-media-policy.playwright.mjs"
+    },
+    {
+      "file": "e08-item-date-create.playwright.mjs"
+    },
+    {
+      "file": "e08-item-double-quota.playwright.mjs"
+    },
+    {
+      "file": "e08-item-file-quota.playwright.mjs"
+    },
+    {
+      "file": "e08-item-predecessor.playwright.mjs",
+      "env": {
+        "OLD_ARTIFACT": "@item4-fixtures/predecessor",
+        "ARTIFACT": "@item4-fixtures/candidate"
+      }
+    },
+    {
+      "file": "e08-item-scalar-recovery.playwright.mjs"
+    },
+    {
+      "file": "e08-item-text-recovery.playwright.mjs"
+    },
+    {
+      "file": "e08-new-outline-quota.playwright.mjs"
+    },
+    {
+      "file": "e08-outline-recovery.playwright.mjs"
+    },
+    {
+      "file": "e10-account-guard-rtl.playwright.mjs"
+    },
+    {
+      "file": "e10-backup-replace-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-bin-single-purge-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-checkbox-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-child-composer-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-cloud-rename-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-cloud-single-choice-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-cloud-upload-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-date-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-empty-backspace-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-filter-row-wrap.playwright.mjs"
+    },
+    {
+      "file": "e10-formatting-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-home-composer-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-home-file-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-home-shortcut-settings-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-home-slash-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-home-tab-delete-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-item-conflict-copy-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-item-delete-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-item-done-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-item-metadata-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-kept-copy-atomic.playwright.mjs"
+    },
+    {
+      "file": "e10-move-destination-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-position-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-record-collision-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-record-title-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-recovered-newer-path.playwright.mjs"
+    },
+    {
+      "file": "e10-recovered-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-removed-option-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-rtl-attachments.playwright.mjs"
+    },
+    {
+      "file": "e10-rtl-recovered.playwright.mjs"
+    },
+    {
+      "file": "e10-rtl-workspace.playwright.mjs"
+    },
+    {
+      "file": "e10-same-field-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-saved-link-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-settings-names-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-single-selected-delete-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-special-key-delete-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-sync-review-rtl.playwright.mjs"
+    },
+    {
+      "file": "e10-tag-choice-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-tag-create-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-tag-field-schema-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-tag-option-filter-rtl.playwright.mjs"
+    },
+    {
+      "file": "e10-tag-selection-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-tag-view-settings-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-task-rank-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "e10-untag-two-tabs.playwright.mjs"
+    },
+    {
+      "file": "item-playback-controls.playwright.mjs"
+    },
+    {
+      "file": "logout-preferences.playwright.mjs",
+      "env": {
+        "FLAVORS": "tab"
+      }
+    },
+    {
+      "file": "notices-smoke.playwright.mjs"
+    },
+    {
+      "file": "outline-markers-parity.playwright.mjs"
+    },
+    {
+      "file": "review-breadcrumb.playwright.mjs"
+    },
+    {
+      "file": "review-graph-context.playwright.mjs"
+    },
+    {
+      "file": "review-graph-offline.playwright.mjs"
+    },
+    {
+      "file": "review-item-header.playwright.mjs"
+    },
+    {
+      "file": "review-mobile-composer.playwright.mjs"
+    },
+    {
+      "file": "review-presentation.playwright.mjs"
+    },
+    {
+      "file": "settings-download-label.playwright.mjs"
+    }
+  ],
+  "removed": [
+    "home-radial.playwright.mjs",
+    "lifecycle-ownership.playwright.mjs"
+  ]
+}

@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
 const engine=process.env.ENGINE||'chromium',width=Number(process.env.WIDTH||390),touch=width<500;
 const browser=await ({chromium,firefox,webkit})[engine].launch(engine==='chromium'?{executablePath:'/usr/bin/google-chrome',args:['--disable-gpu','--disable-lcd-text']}:{});
-const bases=[new URL(process.env.BEFORE),new URL(process.env.AFTER)];
+const compareBaseline=!!process.env.BEFORE;
+const bases=[...(compareBaseline?[new URL(process.env.BEFORE)]:[]),new URL(process.env.AFTER||process.env.BASE)];
 for(const base of bases)assert.ok(base.hostname==='127.0.0.1'||base.href==='https://hshabaka.github.io/Ultima/');
-const expected=[process.env.BASE_MANIFEST,process.env.MANIFEST], expanded=process.env.C13_OVERRIDES==='1';
+const expected=[...(compareBaseline?[process.env.BASE_MANIFEST]:[]),process.env.MANIFEST], expanded=process.env.C13_OVERRIDES==='1';
 const out={engine,width,entries:[]};
 try{
  for(const theme of ['light','dark','oled','night']){
@@ -18,7 +19,7 @@ try{
     const p=await ctx.newPage(),errors=[];p.setDefaultTimeout(11000);p.on('pageerror',e=>errors.push(e.message));await p.goto(base.href);await p.locator('#signin.on').waitFor();
     assert.equal(await p.evaluate(async()=> (await (await fetch('files.json')).json()).v),expected[i]);
     await p.evaluate(async expanded=>{const U=Ultima;await U.tree.createFromDraft('c13-page',{title:'صفحة العرض (Demo)',cb:1,fl:[{id:'memo',name:'ملخصي (Memo)',type:'text',value:'سطر تجريبي عربي (Arabic value)'}]});
-     await U.data.save('/tags/c13-date.json',U.format.encode({id:'c13-date',name:'مواعيد (Dates)',fields:[{id:'due',name:'ميعاد (Due)',type:'date'},...(expanded?[{id:'description',name:'تفاصيل (Detail)',type:'text'}]:[])],views:[{id:'main',name:'List',type:'list'}]}));await U.tags.tag('c13-page','c13-date');await U.tags.setValues('c13-page','c13-date',{due:U.fields.today(),'due~r':'at',...(expanded?{description:'عينة غير حقيقية (Fixture detail)'}:{})});await U.alerts.refresh();},expanded);
+     await U.data.save('/tags/c13-date.json',U.format.encode({id:'c13-date',name:'مواعيد (Dates)',fields:[{id:'due',name:'ميعاد (Due)',type:'date'},...(expanded?[{id:'description',name:'تفاصيل (Detail)',type:'text'}]:[])],views:[{id:'main',name:'List',type:'list'}]}));await U.tags.tag('c13-page','c13-date');await U.tags.setValues('c13-page','c13-date',{due:U.fields.today()+'T09:00','due~r':'at',...(expanded?{description:'عينة غير حقيقية (Fixture detail)'}:{})});await U.alerts.refresh();},expanded);
     const shot=async(name,loc)=>{await loc.waitFor();const path=process.env.SHOTS?`${process.env.SHOTS}/${engine}-${width}-${theme}-${i}-${name}.png`:undefined;return (await loc.screenshot({path,animations:'disabled',caret:'hide'})).toString('base64');};
     const settle=()=>p.evaluate(async()=>{await document.fonts.ready;let prior='',steady=0;for(let i=0;i<60;i++){await new Promise(requestAnimationFrame);const key=JSON.stringify([...document.querySelectorAll('.ofrow.edit.filled,.alr,.gbar')].map(el=>{const r=el.getBoundingClientRect();return [r.x,r.y,r.width,r.height];}));steady=key===prior?steady+1:0;prior=key;if(i>=12&&steady>=6)return;}throw new Error('Visible controls did not settle');});
     const styles=async(loc,keys)=>{for(let t=0;t<5;t++){const v=await loc.evaluate((el,keys)=>{const s=getComputedStyle(el),r=el.getBoundingClientRect();return {style:keys.map(k=>s.getPropertyValue(k)),rect:[r.x,r.y,r.width,r.height]};},keys);if(v.rect[2]>0&&v.rect[3]>0)return v;await p.evaluate(()=>new Promise(requestAnimationFrame));}throw new Error('Control never reached a measured paint');};
@@ -52,6 +53,10 @@ try{
   }
   const screen=['home','alert','graph','tag',...(expanded?['tag-panel','item-fields','account','picker']:[])];
   const geometries=results.map(flow=>Object.fromEntries(Object.entries(flow).filter(([k])=>!screen.includes(k))));
+  if(!compareBaseline){
+   for(const [name,g] of Object.entries(geometries[0]))assert.ok(g.rect[2]>0&&g.rect[3]>0,`${theme} ${name} is visible`);
+   out.entries.push({theme,visibleControls:Object.keys(geometries[0])});continue;
+  }
   assert.deepEqual(geometries[1],geometries[0],`Changed computed layout for ${engine} ${width} ${theme}`);
   const compare=await browser.newPage();
   try {

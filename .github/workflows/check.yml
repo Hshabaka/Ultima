@@ -122,3 +122,20 @@ jobs:
           git archive f028a7d265123b56e81c7805fb4fa2cc05da23bb | tar xf - -C "$RUNNER_TEMP/ultima-restore-compat-310"
           node build/ci-browser.mjs --source build --target "$TESTS" \
             --frozen "$RUNNER_TEMP/ultima-restore-compat-310"
+      - name: verify the additional classified Playwright groups
+        env:
+          BASE: http://127.0.0.1:8902
+        run: |
+          set -euo pipefail
+          TESTS="$RUNNER_TEMP/ultima-tests"
+          FIXTURES="$TESTS/item4-fixtures"
+          bash build/ci-browser-item4-fixtures.sh "$FIXTURES"
+          MANIFEST="$(node -p 'require("./files.json").v')"
+          CHROME_BIN="$(command -v google-chrome)"
+          export MANIFEST CHROME_BIN
+          python3 -m http.server 8902 --bind 127.0.0.1 --directory "$FIXTURES/candidate" > "$TESTS/item4-http.log" 2>&1 &
+          SERVER=$!
+          trap 'kill "$SERVER"' EXIT
+          curl --fail --retry 8 --retry-connrefused --output "$TESTS/item4-manifest.json" "$BASE/files.json"
+          cmp "$TESTS/item4-manifest.json" "$FIXTURES/candidate/files.json"
+          node build/ci-browser.mjs --source build --target "$TESTS" --suite item4 --jobs 3

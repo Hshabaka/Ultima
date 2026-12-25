@@ -4,7 +4,7 @@ const engine=process.env.ENGINE||'chromium', width=Number(process.env.WIDTH||390
 const browser=await ({chromium,firefox,webkit})[engine].launch(engine==='chromium'?{executablePath:'/usr/bin/google-chrome'}:{});
 const out=[];
 try{
- for(const [id,href] of [['before',process.env.BEFORE],['after',process.env.AFTER]]){
+ for(const [id,href] of [['before',process.env.BEFORE],['after',process.env.AFTER||process.env.BASE]].filter(([,url])=>url)){
   const base=new URL(href);assert.equal(base.hostname,'127.0.0.1');
   const ctx=await browser.newContext({viewport:{width,height:820},hasTouch:width<500,isMobile:width<500&&engine!=='firefox',reducedMotion:'reduce',serviceWorkers:'block',timezoneId:'UTC'});
   await ctx.route('**/*',r=>new URL(r.request().url()).origin===base.origin&&r.request().method()==='GET'?r.continue():r.abort());
