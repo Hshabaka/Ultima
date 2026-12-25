@@ -233,7 +233,7 @@
     /* Never downgrade, checked against the freshest record in this transaction:
        a newer-format file refuses edits, deletes and older restores alike. */
     U.format.assertWritable(path, r && !r.deleted ? r.content : null, next);
-    if (next === null && !r.uploading && !Object.values(r.revs).some(Boolean) && !hasDetached(r)) return null;
+    if (next === null && !r.backupRotation && !r.uploading && !Object.values(r.revs).some(Boolean) && !hasDetached(r)) return null;
     r = r || { path: path, revs: {}, sv: {}, pulled: null, v: 0 };
     r.deleted = next === null;
     if (next !== null) r.content = next;
@@ -1012,7 +1012,6 @@
     });
   }
   S.knownSnapshot = async function (rows, createdAt) {
-    // Legacy copies must have checked revisions.
     var targets = await snapshotTargets(Date.now()), best = null;
     if (!targets) return false;
     rows.forEach(function (row) {
@@ -1043,7 +1042,7 @@
       if (!targets) return null;
       var saved = await store.captureBackup(SNAP_ROTATION, function (snapshot) {
         if (!targetsStillSignedIn(targets) || snapshot.files.some(function (r) { return r.path.toLowerCase() === path.toLowerCase(); })) return null;
-        var content = makeBody(snapshot);
+        var content = makeBody(snapshot, function (row) { return snapshotConfirmed(row, targets); });
         if (!content) return null;
         return { record: finishRecord({ path: path, content: content, v: 1, revs: {}, sv: {}, deleted: false }), marker: { path: path, targets: targets } };
       });
@@ -1063,7 +1062,6 @@
     }
     await store.setMeta(SNAP_ROTATION, null);
   }
-  // Fence each push with proof from this cycle's pulls.
   async function snapshotCleanupFence() {
     var waiting = await store.getMeta(SNAP_ROTATION);
     if (!waiting || !await snapshotTargets(Date.now()) || !targetsStillSignedIn(waiting.targets)) return null;
@@ -1109,8 +1107,8 @@
         return false;
       }
       var last = await store.getMeta(SNAP_LAST), created = createdAt(replacement.content);
-      // Confirmation is separate from cleanup and from the local scheduling timestamp.
-      if ((!last || !sameBackupAccounts(last.targets) || last.path !== waiting.path) && Number.isFinite(created)) {
+      if (!Number.isFinite(created)) { await note({ kind: 'newest' }); return false; }
+      if (!last || !sameBackupAccounts(last.targets) || last.path !== waiting.path) {
         if (!targetsStillSignedIn(waiting.targets)) return false;
         await store.setMeta(SNAP_LAST, { path: waiting.path, created: created, targets: waiting.targets });
       }
@@ -1127,21 +1125,17 @@
         }
       }
       if (!enabled()) { await note(null); return false; }
-      var old = chooseOld(await store.list('/backups/'), waiting.path, confirmed);
-      if (!old) {
-        await store.setMeta(SNAP_ERROR, { targets: waiting.targets, error: { stage: 'cleanup', kind: 'protected' } });
-        await store.setMeta(SNAP_ROTATION, null);
-        return false;
-      }
+      var old = chooseOld(await store.list('/backups/'), waiting.path);
+      if (!old) { await note({ stage: 'cleanup', kind: 'protected' }); return false; }
       if (!old.length) { await store.setMeta(SNAP_ROTATION, null); return true; }
       if (!targetsStillSignedIn(waiting.targets)) return false;
-      // Save the exact targets before marking local tombstones. Keep the marker until all stores remove them.
+      // Keep the marker until cloud cleanup finishes.
       waiting.removing = old.map(function (r) { return r.path; }); waiting.proof = replacement.revs; waiting.error = null;
       await store.setMeta(SNAP_ROTATION, waiting);
       for (var r of old) {
         if (!enabled() || !targetsStillSignedIn(waiting.targets)) return false;
         var changed = await changeFile(r.path, function (current, latest, related, witness) {
-          if (enabled() && current === r.content && latest.v === r.v && confirmed(latest) &&
+          if (enabled() && current === r.content && latest.v === r.v && !latest.uploading && !backupConflict(latest) &&
               confirmed(witness) && witness.content === replacement.content && waiting.targets.every(function (t) {
                 return latest.revs[t.provider] === r.revs[t.provider] && witness.revs[t.provider] === replacement.revs[t.provider];
               }) && targetsStillSignedIn(waiting.targets)) { latest.backupRotation = waiting.path; return null; }

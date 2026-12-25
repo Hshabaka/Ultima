@@ -971,32 +971,30 @@
     }
     return bytes;
   }
-  // Only a recognized snapshot header establishes deletion order.
-  function snapshotDate(text) {
+  function snapshotDate(text, order) {
     var h = typeof text === 'string' && /^\{"app":"ultima","kind":"snapshot","v":(\d+),"created":"([^"]+)"/.exec(text.slice(0, 160));
-    return h && +h[1] >= 1 && +h[1] <= FORMAT ? Date.parse(h[2]) : NaN;
+    return h && (order || +h[1] >= 1 && +h[1] <= FORMAT) ? Date.parse(h[2]) : NaN;
   }
-  function pruneSnapshots(rows, keep, byteLimit, replacement, confirmed) {
-    var sorted = rows.filter(function (r) { return !r.deleted && snapshotPath(r.path); }).map(function (r) {
-      return { row: r, created: snapshotDate(r.content), bytes: typeof r.content === 'string' ? snapshotBytes(r.content) : Infinity };
+  function autoRows(rows) {
+    return rows.filter(function (r) { return !r.deleted && snapshotPath(r.path); }).sort(function (a, b) {
+      return snapshotDate(a.content, true) - snapshotDate(b.content, true) || a.path.localeCompare(b.path);
     });
-    var count = sorted.length, bytes = sorted.reduce(function (sum, item) { return sum + item.bytes; }, 0);
-    if (count <= keep && bytes <= byteLimit) return [];
-    if (sorted.some(function (r) { return !Number.isFinite(r.created); })) return null;
-    sorted.sort(function (a, b) { return a.created - b.created || a.row.path.localeCompare(b.row.path); });
-    var drop = [];
-    for (var item of sorted) {
-      if (count <= keep && bytes <= byteLimit) return drop;
-      if (count <= 1 || item.row.path === replacement || !confirmed(item.row)) return null;
-      drop.push(item.row);
-      count--; bytes -= item.bytes;
+  }
+  function pruneSnapshots(sorted, keep, cap, replacement) {
+    var sizes = sorted.map(function (r) { return snapshotBytes(r.content || ''); });
+    var total = sizes.reduce(function (sum, n) { return sum + n; }, 0), i = 0;
+    while (sorted.length - i > keep || total > cap) {
+      var r = sorted[i];
+      if (!r || r.path === replacement || r.uploading || r.conflict || U.format.isNewer(r.content) ||
+          !Number.isFinite(snapshotDate(r.content, true))) return null;
+      total -= sizes[i++];
     }
-    return null;
+    return sorted.slice(0, i);
   }
   async function snapshotNow(now, automatic) {
     now = now || new Date();
     var path = snapshotName(now);
-    function buildSnapshot(snapshot) {
+    function buildSnapshot(snapshot, confirmed) {
       var c = collect(snapshot), files = Object.create(null), renamed = Object.create(null);
       if (automatic && (autoMode() === 'off' || !c.files.length || c.dirty || c.conflicts || c.pendingDeletes || c.queue.length)) return null;
       var plan = exportRecordPaths(c.files), queuedPaths = {};
@@ -1020,9 +1018,12 @@
       var snap = { app: 'ultima', kind: 'snapshot', v: FORMAT, created: now.toISOString(), files: files, queue: queue };
       if (Object.keys(renamed).length) snap.renamed = renamed;
       var text = JSON.stringify(snap);
-      if (automatic && snapshotBytes(text) > U.fileSizePolicy.autoSnapshotTotalBytes) {
-        var large = new Error('Snapshot too large.');
-        large.kind = 'snapshot-too-large'; throw large;
+      if (automatic) {
+        var rows = autoRows(snapshot.files), last = rows.at(-1), kind;
+        if (snapshotBytes(text) > U.fileSizePolicy.autoSnapshotTotalBytes) kind = 'snapshot-too-large';
+        else if (last && (!confirmed(last) || !(snapshotDate(last.content) <= now.getTime()))) kind = 'newest';
+        else if (!pruneSnapshots(rows.concat({ path: path, content: text }), SNAP_KEEP, U.fileSizePolicy.autoSnapshotTotalBytes, path)) kind = 'protected';
+        if (kind) throw Object.assign(new Error(kind), { kind: kind });
       }
       return text;
     }
@@ -1035,8 +1036,8 @@
   async function confirmSnapshotRotation() {
     var panel = snapshotPanel, paths;
     try {
-      var rotated = await U.sync.rotateBackups(function () { return autoMode() !== 'off'; }, function (rows, newest, confirmed) {
-        var drop = pruneSnapshots(rows, SNAP_KEEP, U.fileSizePolicy.autoSnapshotTotalBytes, newest, confirmed);
+      var rotated = await U.sync.rotateBackups(function () { return autoMode() !== 'off'; }, function (rows, newest) {
+        var drop = pruneSnapshots(autoRows(rows), SNAP_KEEP, U.fileSizePolicy.autoSnapshotTotalBytes, newest);
         if (drop && panel && panel.last.isConnected) {
           var removed = new Set(drop.map(function (r) { return r.path; }));
           paths = rows.filter(function (r) { return !r.deleted && snapshotPath(r.path) && !removed.has(r.path); })
@@ -1078,7 +1079,7 @@
       if (issue.kind === 'limit') return stage + ' on ' + issue.store + ': request limit reached. Ultima will retry.';
       if (issue.kind === 'conflict') return stage + ': a copy changed. Review the conflict in Settings > Sync.';
       if (issue.kind === 'missing') return stage + ': the replacement could not be verified. Ultima stopped cleanup. Use Export everything for a manual backup.';
-      if (issue.kind === 'protected') return stage + ': an older copy could not be verified. It was kept. Use Export everything for a manual backup.';
+      if (issue.kind === 'protected' || issue.kind === 'newest') return 'Automatic snapshots paused: ' + (issue.kind === 'newest' ? 'the newest copy is not verified.' : 'a protected copy blocks cleanup.') + ' Use Export everything.';
       if (issue.store) return stage + ' on ' + issue.store + ': request failed. Check Settings > Sync.';
       return stage + (issue.stage === 'cleanup' ? ': could not update snapshots. Retry sync.' : ': could not save on this device. Check device storage or use Export everything.');
     }
