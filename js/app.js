@@ -501,6 +501,13 @@
     }
   }, {
     id: 'backup', title: 'Backup', build: function (box) {
+      var storage = el('div', 'Persistent storage: checking…', 'note');
+      box.appendChild(storage);
+      U.store.persistenceStatus().then(function (granted) {
+        var label = granted === true ? 'on. Manual clearing still removes local data.'
+          : granted === false ? 'off.' : 'status unavailable.';
+        storage.textContent = 'Persistent storage: ' + label;
+      });
       if (U.backup) { U.backup.settingsBuild(box, function () { openSettings('backup'); }); return; }
       var status = el('div', 'Loading Backup…', 'note'); status.setAttribute('role', 'status'); box.appendChild(status);
       U.loadBackup(false).then(function (backup) {
