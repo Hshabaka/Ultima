@@ -50,16 +50,22 @@
     if (checkAccount) checkAccount();
     var R = U.session.get(provider);
     if (!R || !R.auth.signedIn()) throw err('auth', 'Connect ' + (provider === 'od' ? 'OneDrive' : 'Dropbox') + ' in Settings first.');
-    if (write) await U.devices.requireAdmission();
+    var dispatch = write && (checkAccount && checkAccount.dispatch || U.devices.dispatchGuard());
     for (var i = 0; i < 2; i++) {
       var secret = await R.auth.token(i > 0);
       if (checkAccount) checkAccount();
-      if (write) U.devices.permit();
       if (!secret) throw err('auth', 'Sign in to this cloud account again.');
+      if (dispatch) await dispatch();
       var headers = new Headers(opts.headers); headers.set('Authorization', 'Bearer ' + secret);
       var r = await request(url, Object.assign({ redirect: 'error' }, opts, { headers: headers }));
       if (r.status !== 401 || i) return r;
     }
+  }
+  function bindWrite(checkAccount) {
+    var dispatch = U.devices.dispatchGuard();
+    function same() { if (checkAccount) checkAccount(); dispatch.assertScope(); }
+    same.dispatch = dispatch;
+    return same;
   }
   async function dbRpc(endpoint, data, checkAccount) {
     var r = await authFetch('dbx', DB + 'files/' + endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }, checkAccount);
@@ -179,7 +185,7 @@
       for (var off = 0; off < file.size; off += OD_CHUNK) {
         var to = Math.min(off + OD_CHUNK, file.size);
         if (checkAccount) checkAccount();
-        U.devices.permit();
+        await checkAccount.dispatch();
         var r = await checked(await request(url, { method: 'PUT', redirect: 'error', credentials: 'omit', signal: signal, headers: { 'Content-Range': 'bytes ' + off + '-' + (to - 1) + '/' + file.size }, body: file.slice(off, to) }));
         var result = await r.json();
         if (to === file.size && (r.status === 200 || r.status === 201)) m = result;
@@ -200,6 +206,7 @@
     metadata: metadata,
     upload: async function (provider, file, progress, signal, checkAccount) {
       if (checkAccount) checkAccount();
+      checkAccount = bindWrite(checkAccount);
       if (!(file instanceof Blob) || !file.name) throw err('file', 'Choose a file first.');
       var name = safeName(file.name), m;
       if (signal && signal.aborted) throw new DOMException('Upload cancelled', 'AbortError');
@@ -230,6 +237,7 @@
        metadata updates, so that check blocked every old link. The write is still protected - it
        carries If-Match with the just-read version, so a real change between read and write fails. */
     rename: async function (item, name, checkAccount) {
+      checkAccount = bindWrite(checkAccount);
       var m = await metadata(item, checkAccount);
       if (checkAccount) checkAccount();
       var target = safeName(name);
@@ -255,12 +263,13 @@
        (If-Match / parent_rev), so a genuinely changed file is caught at the provider instead of
        every old link being refused. */
     remove: async function (item) {
-      var m = await metadata(item);
-      if (m.provider === 'dbx') await dbRpc('delete_v2', { path: m.id, parent_rev: m.rev });
-      else await odReq(odItem(m.id), { method: 'DELETE', headers: { 'If-Match': m.rev } });
+      var checkAccount = bindWrite(), m = await metadata(item, checkAccount);
+      if (m.provider === 'dbx') await dbRpc('delete_v2', { path: m.id, parent_rev: m.rev }, checkAccount);
+      else await odReq(odItem(m.id), { method: 'DELETE', headers: { 'If-Match': m.rev } }, checkAccount);
     },
     /* Bulk deletion pins the checked version and account before each request. */
     removeReviewed: async function (item, checkAccount) {
+      checkAccount = bindWrite(checkAccount);
       var m = await metadata(item, checkAccount);
       checkAccount();
       if (m.rev !== item.rev || m.name !== item.name || m.size !== item.size) throw err('conflict', 'A selected cloud file changed. Open Delete again.');

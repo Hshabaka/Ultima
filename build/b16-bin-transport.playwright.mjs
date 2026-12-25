@@ -8,7 +8,7 @@ const valid=/^\/ultima-trash-[0-9a-f]{64}\.marker$/;
 try{
  for(const target of ['dbx','od']){
   const markers=new Map(),attempts=[],requests=[],sessions=new Map();let seq=0;
-  let audioRev='audio-r1',race=false,leaveBytes=true;const audioPath='/records/voice.webm',audioAttempts=[];
+  let audioRev='audio-r1',race=false,leaveBytes=true,authoritativeAudioReads=0,checkedBeforeDelete=0;const audioPath='/records/voice.webm',audioAttempts=[];
   let barrierOn=false, barrierDone=false;const waiting=[];
   async function sharedAbsent(path, notFound){
     if(!barrierOn||barrierDone)return notFound();
@@ -28,19 +28,30 @@ try{
      localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');
      localStorage.setItem('ultima.'+id+'.token',JSON.stringify({access:'synthetic-fixture-token',exp:Date.now()+3_600_000}));
      localStorage.setItem('ultima.'+id+'.account',JSON.stringify({id:'mock-id',email:'sample@example.test'}));
+     if(id==='dbx'){
+       const account={id:'synthetic-od-audio',email:'onedrive@example.test'};
+       localStorage.setItem('ultima.od.token',JSON.stringify({access:'synthetic-od-audio-fixture',exp:Date.now()+3600000,account}));
+     }
    },target);
    await ctx.route('**/*', async route=>{
     const r=route.request(),u=new URL(r.url()),method=r.method();
     if(u.origin===base.origin&&method==='GET')return route.continue();
     const json=(obj,status=200)=>route.fulfill({status,json:obj,headers:{'Access-Control-Allow-Origin':'*'}});
-    const stage=(path,text)=>{
+    const stage=(path,text,provider=target)=>{
       assert.match(path,valid);const payload=JSON.parse(text);assert.ok(['purge','restore'].includes(payload.action));assert.deepEqual(Object.keys(payload),['v','action','owner']);
       attempts.push({path,label,action:payload.action});
-      if(markers.has(path))return json({error_summary:'path/conflict'},409);
-      markers.set(path,text);return json({rev:'r1',eTag:'r1'});
+      const marker=provider+path;
+      if(markers.has(marker))return json({error_summary:'path/conflict'},409);
+      markers.set(marker,text);return json({rev:'r1',eTag:'r1'});
     };
     requests.push([label,u.hostname,method,u.pathname]);
+    if(target==='dbx'&&u.hostname==='api.dropboxapi.com'&&u.pathname==='/2/users/get_current_account'){
+      assert.equal(r.headers().authorization,'Bearer synthetic-fixture-token');
+      return json({account_id:'mock-id',email:'sample@example.test',name:{display_name:'Synthetic Dropbox'}});
+    }
     if(target==='dbx'&&u.hostname==='api.dropboxapi.com'&&u.pathname==='/2/files/delete_v2'){
+      assert.ok(authoritativeAudioReads>checkedBeforeDelete,'each Dropbox backup delete requires a fresh authoritative OneDrive read');
+      checkedBeforeDelete=authoritativeAudioReads;
       const arg=r.postDataJSON();assert.equal(arg.path,audioPath);return removeAudio(arg.parent_rev,json);
     }
     if(target==='dbx'&&u.hostname==='api.dropboxapi.com'&&u.pathname==='/2/files/get_metadata'){
@@ -48,7 +59,7 @@ try{
       const path=r.postDataJSON().path;
       if(path===audioPath)return audioRev?json({'.tag':'file',rev:audioRev}):json({error_summary:'path/not_found'},409);
       assert.match(path,valid);
-      return markers.has(path)?json({'.tag':'file',rev:'r1'}):sharedAbsent(path,()=>json({error_summary:'path/not_found'},409));
+      return markers.has('dbx'+path)?json({'.tag':'file',rev:'r1'}):sharedAbsent(path,()=>json({error_summary:'path/not_found'},409));
     }
     if(target==='dbx'&&u.hostname==='content.dropboxapi.com'){
       assert.equal(r.headers().authorization,'Bearer synthetic-fixture-token');
@@ -57,14 +68,19 @@ try{
         assert.deepEqual(arg,{path:arg.path,mode:{'.tag':'add'},autorename:false,mute:true});
         return stage(arg.path,r.postData());
       }
-      if(u.pathname==='/2/files/download')return markers.has(arg.path)?route.fulfill({status:200,body:markers.get(arg.path),headers:{'Access-Control-Allow-Origin':'*','Access-Control-Expose-Headers':'Dropbox-API-Result','Dropbox-API-Result':'{"rev":"r1"}'}}):json({error_summary:'path/not_found'},409);
+      if(u.pathname==='/2/files/download')return markers.has('dbx'+arg.path)?route.fulfill({status:200,body:markers.get('dbx'+arg.path),headers:{'Access-Control-Allow-Origin':'*','Access-Control-Expose-Headers':'Dropbox-API-Result','Dropbox-API-Result':'{"rev":"r1"}'}}):json({error_summary:'path/not_found'},409);
     }
-    if(target==='od'&&u.hostname==='graph.microsoft.com'){
-      assert.equal(r.headers().authorization,'Bearer synthetic-fixture-token');
+    if(u.hostname==='graph.microsoft.com'){
+      assert.equal(r.headers().authorization,target==='dbx'?'Bearer synthetic-od-audio-fixture':'Bearer synthetic-fixture-token');
       const m=/\/special\/approot:\/([^:]+):(?:\/(content|createUploadSession))?$/.exec(u.pathname);
       if(m){
         const path='/'+decodeURIComponent(m[1]).replace('~','/');
         if(path===audioPath){
+          if(target==='dbx'){
+            assert.equal(method,'GET','a reviewed-absent OneDrive recording is never deleted');
+            authoritativeAudioReads++;
+            return json({error:{code:'itemNotFound'}},404);
+          }
           if(method==='DELETE')return removeAudio(r.headers()['if-match'],json);
           if(method==='GET')return audioRev?json({eTag:audioRev}):json({error:{code:'itemNotFound'}},404);
         }
@@ -73,13 +89,13 @@ try{
           assert.deepEqual(r.postDataJSON(),{item:{'@microsoft.graph.conflictBehavior':'fail'}});assert.equal(r.headers()['if-match'],undefined);
           const key=String(++seq);sessions.set(key,path);return json({uploadUrl:'https://upload.1drv.com/marker-fixture/'+key});
         }
-        if(method==='GET')return markers.has(path)?(m[2]==='content'?route.fulfill({status:200,body:markers.get(path)}):json({eTag:'r1'})):sharedAbsent(path,()=>json({error:{code:'itemNotFound'}},404));
+        if(method==='GET')return markers.has('od'+path)?(m[2]==='content'?route.fulfill({status:200,body:markers.get('od'+path)}):json({eTag:'r1'})):sharedAbsent(path,()=>json({error:{code:'itemNotFound'}},404));
       }
     }
-    if(target==='od'&&u.hostname==='upload.1drv.com'&&method==='PUT'){
+    if(u.hostname==='upload.1drv.com'&&method==='PUT'){
       assert.equal(r.headers().authorization,undefined);
       assert.match(r.headers()['content-range'],/^bytes 0-\d+\/\d+$/);
-      return stage(sessions.get(u.pathname.split('/').at(-1)),r.postData());
+      return stage(sessions.get(u.pathname.split('/').at(-1)),r.postData(),'od');
     }
     return route.abort();
    });
@@ -87,8 +103,9 @@ try{
    assert.equal(await p.evaluate(()=>typeof Ultima.audio.remove),'undefined','the unused legacy no-readback deletion helper must not be callable');
    await p.evaluate(async id=>{
     const U=Ultima;await U.store.setMeta('account.'+id,{id:'mock-id',email:'sample@example.test'});
+    if(id==='dbx')await U.store.setMeta('account.od',{id:'synthetic-od-audio',email:'onedrive@example.test'});
     await U.tree.createFromDraft('voice',{title:'Disposable B16 audio page',deleted:true,dt:123,a:{dur:1}});
-    await U.store.mutateFile('/nodes/voice.json',r=>{r.revs[id]='base';r.sv[id]=r.v;return r;});
+    await U.store.mutateFile('/nodes/voice.json',r=>{r.revs[id]='base';r.sv[id]=r.v;if(id==='dbx'){r.revs.od='base-od';r.sv.od=r.v;}return r;});
     U.audio.flush=()=>Promise.resolve();U.runSync=()=>Promise.resolve();
     await U.store.addQueue({nid:'voice',data:'data:audio/webm;base64,AQID'});
    },target);

@@ -121,7 +121,7 @@
   /* The whole folder in one pass; the signature lets sync skip a listing that is the same as the last one. */
   async function plainList(check) {
     var devices = check === 'devices';
-    var url = API + '/children?$select=name,eTag,lastModifiedDateTime,file' + (devices ? ',size' : '') + '&$top=200', entries = [];
+    var url = API + '/children?$select=name,eTag,lastModifiedDateTime,file' + (devices ? ',size,createdDateTime' : '') + '&$top=200', entries = [];
     var visited = new Set();
     while (url) {
       if (check && (visited.size >= 32 || new URL(url).pathname !== new URL(API + '/children').pathname)) throw fail('server', 'Incomplete OneDrive listing');
@@ -130,9 +130,10 @@
       var j = await (await get(url)).json();
       if (check && !Array.isArray(j.value)) throw fail('server', 'Incomplete device listing');
       (j.value || []).forEach(function (it) {
+        if (check && (!it || typeof it.name !== 'string' || !it.name)) throw fail('server', 'Incomplete OneDrive listing');
         if (devices && it.name && /^ultima-device-.*\.device$/i.test(it.name)) {
           if (!it.file) throw fail('server', 'Invalid device card');
-          entries.push({path: '/' + it.name, rev: it.eTag, modified: it.lastModifiedDateTime, size: it.size});
+          entries.push({path: '/' + it.name, rev: it.eTag, modified: it.lastModifiedDateTime, size: it.size, created: it.createdDateTime});
         }
         if (devices || !it.file || !it.name) return;
         var p = dec(it.name);
@@ -197,32 +198,37 @@
        Microsoft refuses with kind 'conflict' instead of overwriting. An update up to 4 MB is one PUT; a new or larger file uses an upload session.
        -> { rev, modified } */
     upload: async function (path, text, rev) {
-      await U.devices.requireAdmission();
-      return upload(path, text, rev, function () { U.devices.permit(); });
+      return upload(path, text, rev, U.devices.dispatchGuard());
     },
     writeDevice: function (path, text, rev, check) {
       if (!/^\/ultima-device-[a-f0-9]{32}\.device$/.test(path)) throw fail('scope', 'Invalid device path');
       return upload(path, text, rev, check);
     },
 
+    removeDevice: async function (path, rev, check) {
+      if (!/^\/ultima-device-[a-f0-9]{32}\.device$/.test(path) || !rev) throw fail('scope', 'Invalid device removal');
+      return remove(path, rev, check);
+    },
+
     /* Delete only if the file is still at rev. */
-    remove: async function (path, rev) {
-      await U.devices.requireAdmission();
-      await call(function (t) {
-        U.devices.permit();
-        var h = { Authorization: 'Bearer ' + t };
-        if (rev) h['If-Match'] = rev;
-        return fetch(itemUrl(path), { method: 'DELETE', headers: h });
-      });
-      return {};
-    }
+    remove: async function (path, rev) { return remove(path, rev, U.devices.dispatchGuard()); }
   };
+
+  async function remove(path, rev, check) {
+    await call(async function (t) {
+      await check();
+      var h = { Authorization: 'Bearer ' + t };
+      if (rev) h['If-Match'] = rev;
+      return fetch(itemUrl(path), { method: 'DELETE', headers: h });
+    });
+    return {};
+  }
 
   async function upload(path, text, rev, check) {
     var bytes = isBin(path) ? U.blob.toBytes(text) : new TextEncoder().encode(text), total = bytes.length, last = null;
     if (rev && total <= SIMPLE) {          /* an update: one request. A new file keeps the upload session, which refuses to overwrite. */
-      var jr = await (await call(function (t) {
-        check();
+      var jr = await (await call(async function (t) {
+        await check();
         var h = { Authorization: 'Bearer ' + t, 'Content-Type': 'text/plain' };
         h['If-Match'] = rev;
         return fetch(itemUrl(path) + '/content?@microsoft.graph.conflictBehavior=replace', { method: 'PUT', headers: h, body: bytes });
@@ -231,8 +237,8 @@
     }
     if (!total) throw fail('empty-file', 'Empty file');
     var item = { '@microsoft.graph.conflictBehavior': rev ? 'replace' : 'fail' };
-    var s = await (await call(function (t) {
-      check();
+    var s = await (await call(async function (t) {
+      await check();
       var h = { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' };
       if (rev) h['If-Match'] = rev;
       return fetch(itemUrl(path) + '/createUploadSession', { method: 'POST', headers: h, body: JSON.stringify({ item: item }) });
@@ -241,7 +247,7 @@
     for (var from = 0; from < total; from += CHUNK) {
       var to = Math.min(from + CHUNK, total);
       var r;
-      check();
+      await check();
       try {
         /* the upload address is already signed: no Authorization header here */
         r = await fetch(uploadUrl, {
