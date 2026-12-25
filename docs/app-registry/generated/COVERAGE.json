@@ -1,12 +1,12 @@
 {
-  "manifest": "09b4a7b16c",
+  "manifest": "4e008e86cd",
   "servedPaths": 73,
   "appJavascriptUnits": 50,
   "vendorJavascriptUnits": 4,
-  "appDefinitions": 3744,
+  "appDefinitions": 3749,
   "vendorDefinitions": 7657,
   "pythonDefinitions": 2,
-  "appUses": 9617,
+  "appUses": 9632,
   "appDefinitionsWithoutIndexedUse": 127,
   "exactDuplicateGroups": 128,
   "shapeCandidates": 2,
@@ -36,7 +36,7 @@
     "files.json": {
       "kind": "non-code",
       "source": "files.json",
-      "sha256": "78e52ac9b1d3518c3cbf988d75b355391204ac95e508a0a8d0e17fcc17a4bb3a",
+      "sha256": "a574c5eb3ae91c9c652aec24e4e7ea5115052ce982419ee4bf5fc61b3f63c45b",
       "bytes": 7937,
       "definitions": 0
     },
@@ -64,7 +64,7 @@
     "index.html": {
       "kind": "non-code",
       "source": "index.html",
-      "sha256": "fa82af8d3ffc97084697e492fb8c1e5f1dd8ea15a8ea2f8d1e21f5ff09c44c14",
+      "sha256": "f6af60c876113c41609d76b3544a2f3fd932cb7a7dc2a873a532b364fb4d3e04",
       "bytes": 8615,
       "definitions": 0
     },
@@ -78,9 +78,9 @@
     "js/app.js": {
       "kind": "app-js",
       "source": "js/app.js",
-      "sha256": "47cdc27a8ed89f00ff89be8cf2ed467299b532b3f1ef67654a50f97426df9947",
-      "bytes": 42619,
-      "definitions": 133
+      "sha256": "4c5942d093c3db5fdb70343ebaec86bdced33650f6d8ee3a12f58abb7c393767",
+      "bytes": 43008,
+      "definitions": 134
     },
     "js/audio.js": {
       "kind": "app-js",
@@ -99,9 +99,9 @@
     "js/backup.js": {
       "kind": "app-js",
       "source": "js/backup.js",
-      "sha256": "045c0b520695059b13dae7658a26cb3b965fcd6cd2e1460fc31f9734b2a8b454",
-      "bytes": 76496,
-      "definitions": 202
+      "sha256": "a3dcd796f8c8d0ca53d692d99015f145fb3e3edfed64068496eeb9e1c7696413",
+      "bytes": 76057,
+      "definitions": 201
     },
     "js/bin.js": {
       "kind": "app-js",
@@ -169,9 +169,9 @@
     "js/format.js": {
       "kind": "app-js",
       "source": "js/format.js",
-      "sha256": "e2f57c68654c161e5bd179f63f0b427effc605877db1d161c84c015edfa11122",
-      "bytes": 3525,
-      "definitions": 10
+      "sha256": "a04cc96ff6f183fd85eae5794fb336e09b789e66a92452f31df019edb76c189b",
+      "bytes": 4112,
+      "definitions": 11
     },
     "js/graph-model.js": {
       "kind": "app-js",
@@ -232,8 +232,8 @@
     "js/onedrive.js": {
       "kind": "app-js",
       "source": "js/onedrive.js",
-      "sha256": "34440c846e73c6d2174f2449237abcf302ea21c1c288dd753ea50f28804fecaa",
-      "bytes": 12399,
+      "sha256": "260b8f96639ae55ac3d294e165e6dab051429bf703c0d7f6fd9672c0f105a336",
+      "bytes": 12457,
       "definitions": 29
     },
     "js/outline-connectors.js": {
@@ -246,8 +246,8 @@
     "js/outline-editor.js": {
       "kind": "app-js",
       "source": "js/outline-editor.js",
-      "sha256": "26d8733985234111d68443abee5e8ed1477948abc26e4b44ec61a190cfa0da4d",
-      "bytes": 193802,
+      "sha256": "b0a35d844cfce634e4f626997f4f5f57639fb0d101cfdca121afac727b57957c",
+      "bytes": 193791,
       "definitions": 559
     },
     "js/outline-list-rules.js": {
@@ -330,22 +330,22 @@
     "js/store.js": {
       "kind": "app-js",
       "source": "js/store.js",
-      "sha256": "d86909904f205158a2f49f2ae8de6d1a2f84b91d3309f1d78950e1eafb55d32e",
-      "bytes": 39281,
-      "definitions": 234
+      "sha256": "60cee610f40c5a69ab71dfb5f9ae86e37eead7b9ba5e21635320da97a93bd1c5",
+      "bytes": 40147,
+      "definitions": 238
     },
     "js/sync-presentation.js": {
       "kind": "app-js",
       "source": "js/sync-presentation.js",
-      "sha256": "0d0363d83d6f70c2ba48f5d407154ebb4904cc45afa18e863f2819ded4626424",
-      "bytes": 3917,
+      "sha256": "03ab346610c202103bf940be53caa38bfc5d5d228fda1887462a7ba36649ee42",
+      "bytes": 4021,
       "definitions": 10
     },
     "js/sync.js": {
       "kind": "app-js",
       "source": "js/sync.js",
-      "sha256": "7befd99854f2f17548b5a07c4cdd0067d7dce51080ba0f38f8c8b7be88cba08b",
-      "bytes": 102432,
+      "sha256": "5c9826b0dcd8ddda83b1d14a0fddfa2c4253a29ef7a04deabde3208c59aa1352",
+      "bytes": 102472,
       "definitions": 314
     },
     "js/tagpage.js": {

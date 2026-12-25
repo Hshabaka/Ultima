@@ -1,8 +1,8 @@
 # Published file and function index
 
-Release manifest **09b4a7b16c** · **73 served paths** · **4,374,765 bytes**.
+Release manifest **4e008e86cd** · **73 served paths** · **4,376,359 bytes**.
 
-First-party JavaScript: **3744** definitions; vendored JavaScript: **7657** definitions across four logical units; historical Python: **2** definitions. First-party uses: **9617** indexed sites (a conditional site can appear on more than one definition).
+First-party JavaScript: **3749** definitions; vendored JavaScript: **7657** definitions across four logical units; historical Python: **2** definitions. First-party uses: **9632** indexed sites (a conditional site can appear on more than one definition).
 
 The approved set is the union of the production precache, optional PDF pack and explicitly served extras. `./` in the release manifest is the `index.html` file, not another file. View entry points, cross-file impact and definitions by opening each registry row.
 
@@ -17,10 +17,10 @@ The approved set is the union of the production precache, optional PDF pack and 
 | [icons/ultima-maskable-512.png](icons--ultima-maskable-512.png.md) | 512px maskable app icon with a mask-safe area. | 0 | precache |
 | [index.html](index.html.md) | Main application shell, startup DOM, early theme, classic script order and lazy integrity attributes. | 0 | serve-only |
 | [js/alerts.js](js--alerts.js.md) | Schedules and renders reminders from date-bearing nodes/tags; owns local alert state and notices. | 76 | precache |
-| [js/app.js](js--app.js.md) | Main runtime shell, Settings, account/network states, sync timer, recovery prompts and app startup. | 133 | precache |
+| [js/app.js](js--app.js.md) | Main runtime shell, Settings, account/network states, sync timer, recovery prompts and app startup. | 134 | precache |
 | [js/audio.js](js--audio.js.md) | Coordinates pending and remote recording bytes, provider/account identity and per-device download/upload cleanup. | 65 | precache |
 | [js/auth.js](js--auth.js.md) | Dropbox sign-in lifecycle and account information. | 13 | precache |
-| [js/backup.js](js--backup.js.md) | ZIP/light export, verified import, read-only local workspace, and automatic snapshots and retention. | 202 | precache |
+| [js/backup.js](js--backup.js.md) | ZIP/light export, verified import, read-only local workspace, and automatic snapshots and retention. | 201 | precache |
 | [js/bin.js](js--bin.js.md) | Recycle Bin UI plus local and provider-aware Restore/permanent-delete flows. | 155 | precache |
 | [js/clock.js](js--clock.js.md) | Desktop clock face and time entry UI. | 26 | precache |
 | [js/cloud-picker.js](js--cloud-picker.js.md) | Lazy file picker for cloud attachments, including provider selection and choices. | 30 | precache |
@@ -30,7 +30,7 @@ The approved set is the union of the production precache, optional PDF pack and 
 | [js/dropbox.js](js--dropbox.js.md) | Dropbox listing, metadata, conditional upload/delete and binary recording transport adapter. | 19 | precache |
 | [js/fields.js](js--fields.js.md) | Field definitions, normalization, field editors, formatting and shared label/control/notice helpers. | 54 | precache |
 | [js/file-size-policy.js](js--file-size-policy.js.md) | Named size ceilings for user data, transport and viewer with specific units. | 1 | precache |
-| [js/format.js](js--format.js.md) | Workspace format version checks and legacy migrations. | 10 | precache |
+| [js/format.js](js--format.js.md) | Workspace version checks, legacy migrations and shared restore path validation/keys. | 11 | precache |
 | [js/graph-model.js](js--graph-model.js.md) | Read-only graph node, edge, source and inclusion model. | 39 | precache |
 | [js/graph.js](js--graph.js.md) | Graph canvas drawing, interactions, isolation, motion and accessibility. | 116 | precache |
 | [js/guard.js](js--guard.js.md) | Separates account binding and pure sync safety/confirmation decisions. | 14 | precache |
@@ -53,7 +53,7 @@ The approved set is the union of the production precache, optional PDF pack and 
 | [js/remotes.js](js--remotes.js.md) | Session registry across Dropbox/OneDrive, shared retry and auth request helpers, provider-agnostic call surface. | 24 | precache |
 | [js/search.js](js--search.js.md) | Local-only workspace search, ranking/results, source scope and personal recent-search state. | 103 | precache |
 | [js/select.js](js--select.js.md) | Multi-selection controls and apply plans for move, reorder, delete and tag across surfaces. | 77 | precache |
-| [js/store.js](js--store.js.md) | Local IndexedDB, transactions, queue, blobs/metadata, preference/compatibility access and editing coordination. | 234 | precache |
+| [js/store.js](js--store.js.md) | Local IndexedDB, transactions, queue, blobs/metadata, preference/compatibility access, browser persistence and editing coordination. | 238 | precache |
 | [js/sync-presentation.js](js--sync-presentation.js.md) | Formats sync counts/state/errors/guards for multiple surfaces. | 10 | precache |
 | [js/sync.js](js--sync.js.md) | Workspace pull/push, conflicts, queue transitions/notifications, replication and data interface. | 314 | precache |
 | [js/tagpage.js](js--tagpage.js.md) | Lazy Tag Details view plus private read model for filtering, grouping and calendar modes. | 220 | precache |
