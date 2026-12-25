@@ -33,6 +33,7 @@
     "js/onedrive.js",
     "js/outline-list-rules.js",
     "js/outline-connectors.js",
+    "js/outline-page-picker.js",
     "js/outline-editor.js",
     "js/pathbar.js",
     "js/pdf-offline.js",
@@ -79,5 +80,5 @@
     "build/files.py": "build/files.py"
   },
   "max_file_bytes": 750000,
-  "max_total_bytes": 4376359
+  "max_total_bytes": 4376825
 }
