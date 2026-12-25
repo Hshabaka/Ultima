@@ -957,7 +957,7 @@
     } catch (e) { return importStopped(e, again); }
     return reviewImport(imported, again);
   }
-  // Count UTF-8 without making a second copy of a potentially large JSON string.
+  // Count UTF-8 without cloning the JSON.
   function snapshotBytes(text) {
     var bytes = text.length;
     for (var i = 0; i < text.length; i++) {
@@ -971,8 +971,7 @@
     }
     return bytes;
   }
-  // Our writer puts the version and UTC creation time before any library data.
-  // Unknown or newer snapshots are counted, but cannot authorize a deletion.
+  // Only a recognized snapshot header establishes deletion order.
   function snapshotDate(text) {
     var h = typeof text === 'string' && /^\{"app":"ultima","kind":"snapshot","v":(\d+),"created":"([^"]+)"/.exec(text.slice(0, 160));
     return h && +h[1] >= 1 && +h[1] <= FORMAT ? Date.parse(h[2]) : NaN;
@@ -1022,7 +1021,7 @@
       if (Object.keys(renamed).length) snap.renamed = renamed;
       var text = JSON.stringify(snap);
       if (automatic && snapshotBytes(text) > U.fileSizePolicy.autoSnapshotTotalBytes) {
-        var large = new Error('Automatic snapshot exceeds its size limit.');
+        var large = new Error('Snapshot too large.');
         large.kind = 'snapshot-too-large'; throw large;
       }
       return text;
@@ -1072,16 +1071,16 @@
     if (issue) {
       var stage = issue.stage === 'cleanup' ? 'Old snapshot cleanup failed' : issue.stage === 'upload' ? 'Snapshot upload failed' : 'Automatic snapshot failed';
       if (issue.kind === 'snapshot-too-large') return stage + ': this snapshot exceeds the size limit. No older snapshots were removed. Use Export everything for a manual backup.';
-      if (issue.kind === 'locks') return stage + ': this browser cannot coordinate automatic snapshots. Use Export everything for a manual backup.';
-      if (issue.kind === 'quota') return stage + ': storage is full. Free space or use Export everything for a manual backup.';
+      if (issue.kind === 'locks') return stage + ': this browser cannot coordinate snapshots. Use Export everything.';
+      if (issue.kind === 'quota') return stage + ': storage is full. Free space or use Export everything.';
       if (issue.kind === 'network') return stage + ' on ' + issue.store + ': connection interrupted. Ultima will retry when sync resumes.';
       if (issue.kind === 'auth' || issue.kind === 'scope') return stage + ' on ' + issue.store + ': check your sign-in and retry sync.';
-      if (issue.kind === 'limit') return stage + ' on ' + issue.store + ': the service is limiting requests. Ultima will retry during sync.';
+      if (issue.kind === 'limit') return stage + ' on ' + issue.store + ': request limit reached. Ultima will retry.';
       if (issue.kind === 'conflict') return stage + ': a copy changed. Review the conflict in Settings > Sync.';
-      if (issue.kind === 'missing') return stage + ': the pending snapshot is missing. Earlier snapshots were kept.';
-      if (issue.kind === 'protected') return stage + ': an older copy could not be verified. It was kept. You can still use Export everything for a manual backup.';
-      if (issue.store) return stage + ' on ' + issue.store + ': the service could not complete the request. Check Settings > Sync.';
-      return stage + (issue.stage === 'cleanup' ? ': could not update stored snapshots. Check storage and retry sync.' : ': could not save on this device. Check device storage or use Export everything.');
+      if (issue.kind === 'missing') return stage + ': the replacement could not be verified. Ultima stopped cleanup. Use Export everything for a manual backup.';
+      if (issue.kind === 'protected') return stage + ': an older copy could not be verified. It was kept. Use Export everything for a manual backup.';
+      if (issue.store) return stage + ' on ' + issue.store + ': request failed. Check Settings > Sync.';
+      return stage + (issue.stage === 'cleanup' ? ': could not update snapshots. Retry sync.' : ': could not save on this device. Check device storage or use Export everything.');
     }
     return pending ? (cleaning ? 'Waiting for old snapshot cleanup to finish syncing.' : 'Waiting for connected stores to confirm the new snapshot.') : '';
   }
@@ -1093,6 +1092,9 @@
     try {
       var result = await U.sync.snapshotStatus(panel.known);
       if (!current()) return;
+      if (result.lost && panel.lost !== result.lost) {
+        panel.lost = result.lost; loadSnapshotPaths(panel);
+      } else if (!result.last && status && status.phase === 'idle' && !panel.checked) loadSnapshotPaths(panel);
       var last = result.last, date = last && new Date(last.created);
       setText(panel.last, last ? 'Last successful snapshot: ' + last.path.slice(SNAP_DIR.length) + ' · ' + date.toLocaleString()
         : 'No cloud-confirmed snapshot recorded yet.');
@@ -1115,6 +1117,18 @@
     if (paths.indexOf(selected) >= 0) list.value = selected;
     panel.restore.disabled = !paths.length;
     if (panel.restore.disabled) list.appendChild(el('option', 'No saved snapshots'));
+  }
+
+  async function loadSnapshotPaths(panel) {
+    panel.checked = true;
+    try {
+      var rows = (await U.data.list(SNAP_DIR)).filter(function (r) { return snapshotPath(r.path); });
+      if (panel !== snapshotPanel) return;
+      showSnapshotPaths(panel, rows.map(function (r) { return r.path; }));
+      var known = await U.sync.knownSnapshot(rows, snapshotDate);
+      if (known !== false) { panel.known = known; refreshSnapshotStatus(); }
+      else panel.checked = false;
+    } catch (e) { setText(panel.message, 'Could not read saved snapshots.'); }
   }
 
   function settingsBuild(box, again) {
@@ -1186,14 +1200,7 @@
     var restoreButton = el('button', 'Restore snapshot'); restoreButton.type = 'button'; restoreButton.disabled = true;
     panel.list = savedList; panel.restore = restoreButton;
     savedRow.append(savedLabel, savedList, restoreButton); box.appendChild(savedRow);
-    U.data.list(SNAP_DIR).then(function (rows) {
-      var snapshots = rows.filter(function (r) { return snapshotPath(r.path); });
-      if (!savedList.options.length) showSnapshotPaths(panel, snapshots.map(function (r) { return r.path; }));
-      U.sync.knownSnapshot(snapshots, snapshotDate).then(function (known) {
-        if (snapshotPanel !== panel || !known) return;
-        panel.known = known; refreshSnapshotStatus();
-      }).catch(function () { /* The last confirmed receipt is still shown, when known. */ });
-    }).catch(function () { note.textContent = 'Could not read saved snapshots.'; });
+    loadSnapshotPaths(panel);
     restoreButton.onclick = function () { U.modal.close(); restoreSavedSnapshot(savedList.value, again); };
     var row = el('div', null, 'row');
     var left = el('div');

@@ -174,7 +174,7 @@
     delete pullProof[id];
     var rotation = await store.getMeta(SNAP_ROTATION);
     if (rotation && Array.isArray(rotation.targets) && rotation.targets.some(function (r) { return r.provider === id; })) {
-      await store.setMeta(SNAP_ROTATION, null); // leave all old copies; a new target set needs a new snapshot
+      await cancelSnapshotCleanup(rotation); // a new target set needs a new snapshot
     }
     await store.setMeta('sig.' + id, null);
     await store.setMeta('account.' + id, null);
@@ -1012,9 +1012,9 @@
     });
   }
   S.knownSnapshot = async function (rows, createdAt) {
-    // Older releases did not persist confirmations. Use checked revisions, never the schedule clock.
+    // Legacy copies must have checked revisions.
     var targets = await snapshotTargets(Date.now()), best = null;
-    if (!targets) return null;
+    if (!targets) return false;
     rows.forEach(function (row) {
       if (!snapshotConfirmed(row, targets)) return;
       var created = createdAt(row.content);
@@ -1026,16 +1026,16 @@
     var data = await Promise.all([store.getMeta(SNAP_LAST), store.getMeta(SNAP_ROTATION), store.getMeta(SNAP_ERROR)]);
     var last = data[0], waiting = data[1], error = snapshotErrorOverride || data[2];
     if (last && !sameBackupAccounts(last.targets)) last = null;
-    if (known && sameBackupAccounts(known.targets) && (!last || known.created > last.created)) last = known;
+    if (known && (!error || known.path !== error.lost) && sameBackupAccounts(known.targets) && (!last || known.created > last.created)) last = known;
     if (waiting && !sameBackupAccounts(waiting.targets)) waiting = null;
     if (error && !sameBackupAccounts(error.targets)) error = null;
-    return { last: last || null, pending: !!waiting, cleaning: !!(waiting && waiting.removing),
+    return { last: last || null, lost: error && error.lost, pending: !!waiting, cleaning: !!(waiting && waiting.removing),
       error: waiting && waiting.error || (error && (!waiting || error.error.stage === 'cleanup') ? error.error : null) };
   };
 
   S.captureBackup = function (path, makeBody) {
     if (!navigator.locks || !navigator.locks.request) {
-      var noLocks = new Error('Automatic snapshot requires coordinated sync.'); noLocks.kind = 'locks';
+      var noLocks = new Error('Snapshot requires Web Locks.'); noLocks.kind = 'locks';
       return Promise.reject(noLocks);
     }
     return withSyncLock(async function () {
@@ -1051,6 +1051,33 @@
       return saved;
     });
   };
+
+  async function cancelSnapshotCleanup(waiting) {
+    for (var path of waiting.removing || []) {
+      await store.mutateFile(path, function (row) {
+        if (!row || row.backupRotation !== waiting.path) return;
+        delete row.backupRotation;
+        if (row.deleted) { row.deleted = false; row.v++; }
+        return finishRecord(row);
+      });
+    }
+    await store.setMeta(SNAP_ROTATION, null);
+  }
+  // Fence each push with proof from this cycle's pulls.
+  async function snapshotCleanupFence() {
+    var waiting = await store.getMeta(SNAP_ROTATION);
+    if (!waiting || !waiting.removing || !await snapshotTargets(Date.now()) || !targetsStillSignedIn(waiting.targets)) return null;
+    var row = await store.get(waiting.path);
+    if (snapshotConfirmed(row, waiting.targets) && waiting.targets.every(function (t) {
+      return waiting.proof && waiting.proof[t.provider] === row.revs[t.provider];
+    })) return waiting.path;
+    var last = await store.getMeta(SNAP_LAST);
+    if (last && last.path === waiting.path) await store.setMeta(SNAP_LAST, null);
+    await store.setMeta(SNAP_ERROR, { targets: waiting.targets, lost: waiting.path, error: { stage: 'cleanup', kind: 'missing' } });
+    snapshotErrorOverride = null;
+    await cancelSnapshotCleanup(waiting);
+    return null;
+  }
 
   // Only a replacement acknowledged by every current store authorizes oldest-first pruning.
   S.rotateBackups = function (enabled, chooseOld, createdAt) {
@@ -1100,11 +1127,15 @@
       }
       if (!enabled()) { await note(null); return false; }
       var old = chooseOld(await store.list('/backups/'), waiting.path, confirmed);
-      if (!old) { await note({ stage: 'cleanup', kind: 'protected' }); return false; }
+      if (!old) {
+        await store.setMeta(SNAP_ERROR, { targets: waiting.targets, error: { stage: 'cleanup', kind: 'protected' } });
+        await store.setMeta(SNAP_ROTATION, null);
+        return false;
+      }
       if (!old.length) { await store.setMeta(SNAP_ROTATION, null); return true; }
       if (!targetsStillSignedIn(waiting.targets)) return false;
       // Save the exact targets before marking local tombstones. Keep the marker until all stores remove them.
-      waiting.removing = old.map(function (r) { return r.path; }); waiting.error = null;
+      waiting.removing = old.map(function (r) { return r.path; }); waiting.proof = replacement.revs; waiting.error = null;
       await store.setMeta(SNAP_ROTATION, waiting);
       for (var r of old) {
         if (!enabled() || !targetsStillSignedIn(waiting.targets)) return false;
@@ -1112,7 +1143,7 @@
           if (enabled() && current === r.content && latest.v === r.v && confirmed(latest) &&
               confirmed(witness) && witness.content === replacement.content && waiting.targets.every(function (t) {
                 return latest.revs[t.provider] === r.revs[t.provider] && witness.revs[t.provider] === replacement.revs[t.provider];
-              }) && targetsStillSignedIn(waiting.targets)) return null;
+              }) && targetsStillSignedIn(waiting.targets)) { latest.backupRotation = waiting.path; return null; }
         }, false, null, null, null, null, waiting.path);
         if (changed === undefined) { await note({ stage: 'cleanup', kind: 'protected' }); return false; }
       }
@@ -1165,7 +1196,8 @@
             }
           }
         }
-        err = (await push(rs, failed, problems, fileErrors)) || err;
+        var backupFence = await snapshotCleanupFence().catch(function (e) { err = err || { e: e, store: null }; return null; });
+        err = (await push(rs, failed, problems, fileErrors, backupFence)) || err;
       } catch (e) {
         err = err || { e: e, store: null };
       }
@@ -1431,7 +1463,7 @@
      Every file still carries its own version check. An isolated file failure stays waiting;
      only a provider-wide error stops queuing more work there. */
   var PARALLEL = 4;
-  async function push(rs, failed, problems, fileErrors) {
+  async function push(rs, failed, problems, fileErrors, backupFence) {
     var recs = (await store.dirty()).filter(function (r) { return r.dirty; });
     var err = null, stopped = null;
     for (var j = 0; j < rs.length; j++) {
@@ -1440,7 +1472,7 @@
       var worker = async function () {
         while (!failed[R.id] && next < recs.length) {
           var rec = recs[next++];
-          try { await pushOne(R, rec.path); }
+          try { await pushOne(R, rec.path, backupFence); }
           catch (e) {
             var kind = e && e.kind || 'unknown';
             var issue = { e: e && e.message ? e : new Error('A file could not be synced.'), store: R.name };
@@ -1458,12 +1490,13 @@
     return stopped || err;
   }
 
-  async function pushOne(R, path) {
+  async function pushOne(R, path, backupFence) {
     var id = R.id, r;
     await store.mutateFile(path, function (cur) {
       /* A conflict stays unresolved for its own provider. Other healthy
          providers can receive this version with their own revision guard. */
-      if (!cur || (cur.conflict && cur.conflict[id]) || synced(cur, id)) return;
+      if (!cur || (cur.conflict && cur.conflict[id]) || synced(cur, id) ||
+          (cur.deleted && cur.backupRotation && cur.backupRotation !== backupFence)) return;
       r = cur;
       if (!cur.deleted && !cur.revs[id]) { cur.uploading = id; return cur; }
     });
