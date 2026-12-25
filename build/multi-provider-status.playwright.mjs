@@ -1,10 +1,12 @@
 /* Verify the names and independent recovery states of two synthetic stores. */
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
 const base=new URL(process.env.BASE||'http://127.0.0.1:8942/');
 const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome'});
 try {
  const ctx=await browser.newContext({serviceWorkers:'block',viewport:{width:390,height:844}});
+ await installPostEnrollmentFixture(ctx);
  await ctx.route('**/*',r=>new URL(r.request().url()).origin===base.origin&&r.request().method()==='GET'?r.continue():r.abort());
  await ctx.addInitScript(()=>{
   localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');

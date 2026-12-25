@@ -46,6 +46,9 @@ try {
       await page.waitForFunction(() => window.testSyncTimer?.ms === 300000);
       await page.evaluate(async () => {
         const U = Ultima;
+        // This timer/layout fixture isolates the existing settings after device enrollment.
+        U.devices.ensure = async () => ({});
+        U.devices.success = async () => {};
         for (const name of ['dbx', 'od']) {
           const api = U.session.get(name).api;
           api.list = async () => ({ entries: [], cursor: 'fixture-cursor', full: false });
@@ -58,15 +61,15 @@ try {
         window.testSyncTimer.tick();
       });
       assert.equal(await page.evaluate(() => window.timerRuns), 1);
-      await sync.locator('.sync-status').filter({hasText:/^Synced /}).waitFor();
+      await sync.locator('.sync-status').filter({hasText:/^Last synced at /}).waitFor();
       const geo = await sync.evaluate(pane => {
         const status = pane.querySelector('.sync-status').getBoundingClientRect();
         const controls = pane.querySelector('.ival').getBoundingClientRect();
         const manual = pane.querySelector('.sync-manual button').getBoundingClientRect();
-        return { statusTop: status.top, statusBottom: status.bottom, controlsBottom: controls.bottom,
-          manualTop: manual.top, manualRight: manual.right, controlsRight: controls.right };
+        return { statusTop: status.top, statusRight: status.right, controlsBottom: controls.bottom,
+          manualLeft: manual.left, manualRight: manual.right, controlsRight: controls.right };
       });
-      assert.ok(geo.statusTop >= geo.controlsBottom && geo.manualTop >= geo.statusBottom, JSON.stringify(geo));
+      assert.ok(geo.statusTop >= geo.controlsBottom && geo.manualLeft >= geo.statusRight, JSON.stringify(geo));
       assert.ok(Math.abs(geo.manualRight - geo.controlsRight) < 2, JSON.stringify(geo));
       if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/settings-sync-${width}.png` });
     } else {

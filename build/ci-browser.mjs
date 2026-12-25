@@ -7,7 +7,8 @@ import { spawn, spawnSync } from 'node:child_process';
 
 const scriptName = /^[a-z0-9][a-z0-9.-]*\.mjs$/;
 const automaticTest = /^[a-z0-9][a-z0-9-]*\.ci\.playwright\.mjs$/;
-const fixedFixtures = ['fixtures/c09-public-310-preclaim.js'];
+const fixedFixtures = ['fixtures/c09-public-310-preclaim.js', 'qualification/item13-device-register.playwright.mjs'];
+const sharedFixtures = ['fixtures/item13-post-enrollment.mjs'];
 
 const { values } = parseArgs({ options: {
   source: { type: 'string' }, target: { type: 'string' }, frozen: { type: 'string' }, list: { type: 'boolean' },
@@ -59,7 +60,7 @@ if (values.list) console.log(JSON.stringify(rows, null, 2));
 else {
   const target = resolve(values.target);
   const paths = { '@shots': join(target, 'shots'), '@frozen': resolve(values.frozen || target) };
-  for (const file of new Set([...rows.map(row => row.file), ...(item4 ? [] : fixedFixtures)])) {
+  for (const file of new Set([...rows.map(row => row.file), ...sharedFixtures, ...(item4 ? [] : fixedFixtures)])) {
     const destination = join(target, 'build', file);
     mkdirSync(dirname(destination), { recursive: true });
     copyFileSync(join(source, file), destination);

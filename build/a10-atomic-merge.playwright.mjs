@@ -1,6 +1,7 @@
 /* Independent A10 atomic Merge check. Two tabs, real IndexedDB/Web Locks, synthetic data only. */
 import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
+import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
 const base=new URL(process.env.BASE);
 assert.equal(base.hostname,'127.0.0.1');
 const name=process.env.ENGINE||'chromium';
@@ -9,6 +10,7 @@ const browser=await engine.launch(name==='chromium'?{executablePath:'/usr/bin/go
 const paths=['/nodes/a10-first.json','/nodes/a10-second.json'];
 try{
  const ctx=await browser.newContext({serviceWorkers:'block'});
+ await installPostEnrollmentFixture(ctx);
  await ctx.route('**/*',r=>new URL(r.request().url()).origin===base.origin&&r.request().method()==='GET'?r.continue():r.abort());
  await ctx.addInitScript(()=>{
   localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');

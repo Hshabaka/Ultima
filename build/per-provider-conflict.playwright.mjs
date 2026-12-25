@@ -1,10 +1,12 @@
 /* One synthetic provider has a conflict; the healthy provider keeps its own revision. */
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
 const base=new URL(process.env.BASE||'http://127.0.0.1:8946/');
 const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome'});
 try {
  const ctx=await browser.newContext({serviceWorkers:'block'});
+ await installPostEnrollmentFixture(ctx);
  await ctx.route('**/*',r=>new URL(r.request().url()).origin===base.origin&&r.request().method()==='GET'?r.continue():r.abort());
  await ctx.addInitScript(()=>{
   localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');

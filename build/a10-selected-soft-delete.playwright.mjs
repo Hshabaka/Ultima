@@ -1,12 +1,14 @@
 /* Review and atomically soft-delete the selected groups with only disposable browser data. */
 import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
+import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
 const base=new URL(process.env.BASE), width=Number(process.env.WIDTH||1280), engine=process.env.ENGINE||'chromium';
 const mode=process.env.MODE||'rollback', taskView=mode==='tasks', noLocks=mode==='no-locks';
 assert.equal(base.hostname,'127.0.0.1');
 const browser=await ({chromium,firefox,webkit}[engine]).launch(engine==='chromium'?{executablePath:'/usr/bin/google-chrome'}:{});
 try {
  const ctx=await browser.newContext({serviceWorkers:'block',viewport:{width,height:840}});
+ await installPostEnrollmentFixture(ctx);
  await ctx.route('**/*',r=>{const u=new URL(r.request().url());return u.origin===base.origin&&u.pathname.startsWith(base.pathname)&&r.request().method()==='GET'?r.continue():r.abort();});
  await ctx.addInitScript(noLocks=>{
   const profile={id:'a10-delete-fixture',email:'fixture@example.test'};

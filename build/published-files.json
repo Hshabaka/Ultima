@@ -19,6 +19,7 @@
     "js/cloud-ui.js",
     "js/cloudfiles.js",
     "js/datepick.js",
+    "js/device-registry.js",
     "js/dropbox.js",
     "js/fields.js",
     "js/format.js",
@@ -80,5 +81,5 @@
     "build/files.py": "build/files.py"
   },
   "max_file_bytes": 750000,
-  "max_total_bytes": 4376825
+  "max_total_bytes": 5000000
 }

@@ -1,6 +1,7 @@
 /* Regression fixture for the December feedback batch. No real accounts or files. */
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
 const base=new URL(process.env.BASE || 'http://127.0.0.1:8901/');
 assert.equal(base.hostname,'127.0.0.1');
 function pdfFixture() {
@@ -19,6 +20,7 @@ try {
  const touch=process.env.TOUCH==='1';
  const ctx=await browser.newContext({viewport:touch?{width:390,height:844}:{width:1080,height:900},
   isMobile:touch,hasTouch:touch,reducedMotion:'reduce'});
+ await installPostEnrollmentFixture(ctx);
  await ctx.route('**/*',r=>r.request().method()==='GET'&&new URL(r.request().url()).origin===base.origin?r.continue():r.abort());
  await ctx.addInitScript(()=>{
   if(!localStorage.getItem('ultima.theme'))localStorage.setItem('ultima.theme','oled');

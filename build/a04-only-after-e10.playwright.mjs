@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 
+import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
 const base = new URL(process.env.BASE || 'http://localhost:8901/');
 const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || '/usr/bin/google-chrome' });
 const shots = process.env.FOLLOWUP_SHOTS;
@@ -12,6 +13,7 @@ const openSettings = async (page, tab) => {
 };
 const makeContext = async () => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 820 }, serviceWorkers: 'block' });
+  await installPostEnrollmentFixture(ctx);
   await ctx.route('**/*', r => new URL(r.request().url()).origin === base.origin ? r.continue() : r.abort());
   await ctx.addInitScript(() => {
     localStorage.setItem('ultima.sync', '0');

@@ -1,12 +1,14 @@
 /* Single-link deletion uses the same reviewed workflow as multi-select, with synthetic providers only. */
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
 const base=new URL(process.env.BASE), mode=process.env.MODE||'fresh', provider=process.env.PROVIDER||'od';
 assert.equal(base.hostname,'127.0.0.1');
 assert.ok(['od','dbx'].includes(provider));
 const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome'});
 try{
  const ctx=await browser.newContext({serviceWorkers:'block',locale:'ar-SA',viewport:{width:390,height:840}});
+ await installPostEnrollmentFixture(ctx);
  await ctx.route('**/*',r=>new URL(r.request().url()).origin===base.origin&&r.request().method()==='GET'?r.continue():r.abort());
  await ctx.addInitScript(provider=>{
   localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');

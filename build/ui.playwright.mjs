@@ -5,6 +5,7 @@
      SHOTS=/tmp node build/ui.playwright.mjs
    Uses synthetic files and mocked providers only; never a real account. */
 import { chromium } from 'playwright';
+import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
 import assert from 'node:assert/strict';
 
 const SHOTS = process.env.SHOTS || '/downloads';
@@ -139,6 +140,7 @@ const PDFLEN = PDF.length, PNGLEN = files['od-file-2'].size;
 /* ================= PHONE ================= */
 {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 760 } });
+  await installPostEnrollmentFixture(ctx);
   await routeAll(ctx);
   const page = await boot(ctx);
   const ids = await page.evaluate(async (sizes) => {
@@ -324,6 +326,7 @@ const PDFLEN = PDF.length, PNGLEN = files['od-file-2'].size;
 {
   const dbxState = { deleted: false, f: { '.tag': 'file', id: 'id:dbx-file-1', name: 'dbx-report.pdf', size: PDF.length, rev: 'abc123abc123', path_lower: '/cloud files/dbx-report.pdf' } };
   const ctx = await browser.newContext({ viewport: { width: 390, height: 760 } });
+  await installPostEnrollmentFixture(ctx);
   await routeAll(ctx);
   await ctx.route('https://api.dropboxapi.com/**', route => {
     const u = new URL(route.request().url()), p = u.pathname;
@@ -504,6 +507,7 @@ const PDFLEN = PDF.length, PNGLEN = files['od-file-2'].size;
 /* ================= DESKTOP ================= */
 {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  await installPostEnrollmentFixture(ctx);
   await routeAll(ctx);
   const page = await boot(ctx);
   const ids = await page.evaluate(async (sizes) => {
@@ -572,6 +576,7 @@ const PDFLEN = PDF.length, PNGLEN = files['od-file-2'].size;
 /* A page with no children, tags or slash blocks must appear at any depth. */
 {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 760 } });
+  await installPostEnrollmentFixture(ctx);
   await routeAll(ctx);
   const page = await boot(ctx);
   await page.evaluate(async () => {

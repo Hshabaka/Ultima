@@ -113,3 +113,21 @@ test('release lists: each runtime PDF list is checked and restored by the genera
     assert.ok(!existsSync(join(dir, 'out')));
   }
 });
+
+
+test('device release matches the loaded shell and rotates for any published app byte', t => {
+  const dir = sample(t), shell = join(dir, 'index.html'), app = join(dir, 'js/clock.js');
+  const before = json(join(dir, manifestPath)).deviceRelease;
+  const readTag = () => readFileSync(shell, 'utf8').match(/data-device-release="([a-f0-9]{64})"/)[1];
+  assert.match(before, /^[a-f0-9]{64}$/);
+  assert.equal(readTag(), before);
+  writeFileSync(app, readFileSync(app, 'utf8') + '\n/* Fixture-only changed release. */\n');
+  check(run(dir, generator, '--check'), 1, /Device release tag is stale/);
+  check(run(dir, generator));
+  const after = json(join(dir, manifestPath)).deviceRelease;
+  assert.notEqual(after, before);
+  assert.equal(readTag(), after);
+  check(run(dir, generator, '--check'));
+  writeFileSync(shell, readFileSync(shell, 'utf8').replace(after, 'bad'));
+  check(run(dir, generator), 1, /hexadecimal device release tag/);
+});

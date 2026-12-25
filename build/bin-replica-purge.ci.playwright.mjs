@@ -1,12 +1,14 @@
 /* Independent phone/laptop stores against one synthetic OneDrive or Dropbox. */
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
 const base = new URL(process.env.BASE), shots = process.env.SHOTS;
 assert.equal(base.hostname, '127.0.0.1');
 const browser = await chromium.launch({executablePath:process.env.CHROME_BIN || '/usr/bin/google-chrome'});
 async function device(env, phone) {
  const viewport = phone ? {width:390,height:820} : {width:1280,height:800};
  const ctx = await browser.newContext({viewport, isMobile:phone, hasTouch:phone, serviceWorkers:'block', reducedMotion:'reduce'});
+ await installPostEnrollmentFixture(ctx);
  await ctx.route('**/*', r=>new URL(r.request().url()).origin===base.origin&&r.request().method()==='GET'?r.continue():r.abort());
  await ctx.addInitScript(id=>{
    localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');

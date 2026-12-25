@@ -1,6 +1,7 @@
 /* Normal Dropbox list_folder continuation results, intercepted entirely in Chromium. */
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
 const BASE=new URL(process.env.BASE||'http://127.0.0.1:8984/');
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome'});
 const keys=['/nodes/left.json','/nodes/recreated.json','/nodes/archive/cut.json','/nodes/archive/return.json'];
@@ -13,6 +14,7 @@ const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Au
 const cursors=[],downloads=[],unexpected=[];let refusePage2=true;
 try{
  const ctx=await browser.newContext({serviceWorkers:'block'});
+ await installPostEnrollmentFixture(ctx);
  await ctx.route('**/*',async r=>{
   const req=r.request(),url=new URL(req.url());
   if(url.origin===BASE.origin && req.method()==='GET')return r.continue();

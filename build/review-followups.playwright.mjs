@@ -2,9 +2,14 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 
+import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
 const base = new URL(process.env.BASE || 'http://localhost:8901/');
 const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || '/usr/bin/google-chrome' });
 const shots = process.env.FOLLOWUP_SHOTS;
+// Optional loopback subgroups only for runners with a shorter per-process limit than CI.
+const selected = process.env.FOLLOWUP_GROUPS?.split(',').map(Number);
+if (selected) assert.ok(selected.length && selected.every(n => Number.isInteger(n) && n >= 1 && n <= 12));
+const runGroup = n => !selected || selected.includes(n);
 const openSettings = async (page, tab) => {
   await page.locator('#signin').click();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
@@ -12,6 +17,7 @@ const openSettings = async (page, tab) => {
 };
 const makeContext = async () => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 820 }, serviceWorkers: 'block' });
+  await installPostEnrollmentFixture(ctx);
   await ctx.route('**/*', r => new URL(r.request().url()).origin === base.origin ? r.continue() : r.abort());
   await ctx.addInitScript(() => {
     localStorage.setItem('ultima.sync', '0');
@@ -32,7 +38,7 @@ const boot = async (ctx, path = '') => {
 
 try {
   /* Mixed inline and tagged fields retain their own identities. */
-  {
+  if (runGroup(1)) {
     const ctx=await makeContext(), pg=await boot(ctx);
     const tag=await pg.evaluate(async()=>{
       const U=window.Ultima;
@@ -72,7 +78,7 @@ try {
     await ctx.close();
   }
   /* Two stale Home settings panels cannot write over each other. Missing tabs still surface their lines. */
-  {
+  if (runGroup(2)) {
     const ctx = await makeContext(), first = await boot(ctx), second = await boot(ctx);
     await first.evaluate(async () => {
       const U = window.Ultima;
@@ -99,7 +105,7 @@ try {
   }
   /* Reordering an older outline snapshot must preserve a title saved by another tab.
      A real pending edit still has to save when its own line is moved. */
-  {
+  if (runGroup(3)) {
     const ctx = await makeContext(), writer = await boot(ctx);
     await writer.evaluate(async () => {
       const tree = window.Ultima.tree;
@@ -153,7 +159,7 @@ try {
     await ctx.close();
   }
   /* Replace must preserve a newer write even when the preview counts stay the same. */
-  {
+  if (runGroup(4)) {
     const ctx = await makeContext(), preview = await boot(ctx), editor = await boot(ctx);
     const exported = await preview.evaluate(async () => {
       const U = window.Ultima;
@@ -239,7 +245,7 @@ try {
     await ctx.close();
   }
   /* Archive audio can be recovered independently, never published over the live recording. */
-  {
+  if (runGroup(5)) {
     const ctx = await makeContext(), page = await boot(ctx);
     const archive = await page.evaluate(async () => {
       const U = window.Ultima, old = 'data:audio/webm;base64,AQID', newer = 'data:audio/webm;base64,BAUG';
@@ -314,7 +320,7 @@ try {
     await ctx.close();
   }
   /* Permanent deletion has an interruption record and must not offer partial restore. */
-  {
+  if (runGroup(6)) {
     const ctx = await makeContext(), first = await boot(ctx);
     const root = '/nodes/a03-root.json', child = '/nodes/a03-child.json', tag = '/tagdata/a03-root.json', media = '/media/a03-photo.json';
     const markers = new Map();
@@ -410,7 +416,7 @@ try {
     await ctx.close();
   }
   /* Delete all applies only to the exact bin shown in the confirmation. */
-  {
+  if (runGroup(7)) {
     const ctx = await makeContext(), first = await boot(ctx);
     const second = await ctx.newPage();
     second.on('pageerror', e => noErrors.push(e.message));
@@ -501,7 +507,7 @@ try {
     await ctx.close();
   }
   /* A waiting recording arriving after confirmation cannot be put into the approved job. */
-  {
+  if (runGroup(8)) {
     const ctx = await makeContext(), one = await boot(ctx), two = await boot(ctx);
     await one.evaluate(async () => {
       const U=Ultima;
@@ -526,7 +532,7 @@ try {
     await ctx.close();
   }
   /* Two definition editors use field identities. A stale outline editor preserves another field. */
-  {
+  if (runGroup(9)) {
     const ctx = await makeContext(), first = await boot(ctx);
     const tid = await first.evaluate(async () => {
       const U = window.Ultima;
@@ -561,7 +567,7 @@ try {
     await ctx.close();
   }
   /* Later unrelated success cannot hide uncommitted work; same-record retry preserves order. */
-  {
+  if (runGroup(10)) {
     const ctx = await makeContext(), page = await boot(ctx, '#/h/nd');
     await page.locator('#dock-composer').waitFor();
     await page.locator('.addbar input[aria-label="Add a line to this tab"]:enabled').waitFor();
@@ -590,7 +596,7 @@ try {
     await ctx.close();
   }
   /* Review hands off the Settings dialog, returns to it, and makes no transfer for Decide later. */
-  {
+  if (runGroup(11)) {
     const ctx = await makeContext(), page = await boot(ctx);
     await page.evaluate(async () => {
       const U = window.Ultima, R = U.session.get('od');
@@ -615,8 +621,9 @@ try {
   }
 
   // B02: skip invalid tag definition members without rewriting source data.
-  {
+  if (runGroup(12)) {
     const ctx=await browser.newContext({serviceWorkers:'block'});
+    await installPostEnrollmentFixture(ctx);
     await ctx.route('**/*',r=>new URL(r.request().url()).origin===base.origin?r.continue():r.abort());
     await ctx.addInitScript(()=>{localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.od.token',JSON.stringify({access:'synthetic',exp:Date.now()+3600000}));});
     const p=await ctx.newPage(), errors=[];

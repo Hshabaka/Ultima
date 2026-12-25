@@ -14,6 +14,8 @@ try {
  const p=await ctx.newPage();await p.goto(base.href);await p.locator('#signin.on').waitFor();
  const initial=await p.evaluate(async()=>{
   const U=Ultima;await U.store.clear();U.runSync=()=>Promise.resolve();
+  // The partial-write fixture starts after device enrollment.
+  U.devices.ensure=async()=>({}); U.devices.success=async()=>{};
   const docs={
    '/tags/review.json':{v:1,id:'review',name:'Delete only this tagged data',fields:[],views:[],deleted:false},
    '/tagdata/a.json':{v:1,id:'a',tags:['review','keep'],values:{review:{memo:'first placeholder'},keep:{memo:'other first'}},futureFlag:'preserve'},

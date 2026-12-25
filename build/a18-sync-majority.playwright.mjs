@@ -1,6 +1,7 @@
 /* A18: UI confirmation for incoming sync against disposable browser profiles and fake adapters only. */
 import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
+import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
 const base=new URL(process.env.BASE||'http://127.0.0.1:8918/');
 assert.ok(base.hostname==='127.0.0.1'||base.href==='https://hshabaka.github.io/Ultima/');
 const engine=process.env.ENGINE||'chromium', width=Number(process.env.WIDTH||390);
@@ -11,6 +12,7 @@ try{
   for(const deleting of [2,3]){
    const label=id==='dbx'?'Dropbox':'OneDrive';
    const c=await browser.newContext({serviceWorkers:'block',viewport:{width,height:840}});
+   await installPostEnrollmentFixture(c);
    await c.route('**/*',r=>{const u=new URL(r.request().url());return u.origin===base.origin&&u.pathname.startsWith(base.pathname)&&r.request().method()==='GET'?r.continue():r.abort();});
    await c.addInitScript(id=>{
     localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');

@@ -102,6 +102,8 @@ function makeSync({ records = [], meta = {}, identity = { id: 'acct-a', email: '
     }
   };
   const Ultima = {
+    // These tests isolate the existing merge and guard engine after device enrollment.
+    devices: { ensure: async () => {}, success: async () => {}, reset() {}, resetNote() {} },
     store: {
       get: async path => clone(files.get(path.toLowerCase())),
       list: async prefix => [...files.values()].filter(r => r.key.startsWith((prefix || '').toLowerCase())).map(clone),
@@ -357,7 +359,7 @@ test('A14: a single failed upload does not strand five healthy files, and remain
 
 test('item 10: an empty OneDrive create is reported without stranding healthy uploads', async () => {
   const requests = [];
-  const provider = { odAuth: { token: async () => 'fixture-token' } };
+  const provider = { odAuth: { token: async () => 'fixture-token' }, devices: { requireAdmission: async () => {}, permit() {} } };
   const ctx = {
     window: { Ultima: provider }, TextEncoder, URL,
     async fetch(url, { method, headers, body }) {

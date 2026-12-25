@@ -1,6 +1,7 @@
 /* Real IndexedDB and Web Locks, disposable contexts, in-memory provider accounts. */
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
 const base=new URL(process.env.BASE);assert.equal(base.hostname,'127.0.0.1');
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome'});
 const sample='data:audio/webm;base64,GkXfo3N5bnRoZXRpYw==';
@@ -27,6 +28,7 @@ function fixture(){
 }
 async function pages(f){
  const c=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
+ await installPostEnrollmentFixture(c);
  const network=[];
  await c.route('**/*',r=>{
   const req=r.request(),url=new URL(req.url());

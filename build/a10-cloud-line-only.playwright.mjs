@@ -1,6 +1,7 @@
 /* One local batch for the selected lines and their Saved links. Every provider is synthetic. */
 import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
+import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
 const base=new URL(process.env.BASE),mode=process.env.MODE||'success',provider=process.env.PROVIDER||'od',engine=process.env.ENGINE||'chromium';
 const width=Number(process.env.WIDTH||390), ids=['plain-root','plain-child','fixture-cloud-a','fixture-cloud-b','fixture-cloud-dup','keep'];
 assert.equal(base.hostname,'127.0.0.1');
@@ -8,6 +9,7 @@ assert.equal((await (await fetch(new URL('files.json',base),{cache:'no-store'}))
 const browser=await ({chromium,firefox,webkit}[engine]).launch(engine==='chromium'?{executablePath:'/usr/bin/google-chrome'}:{});
 try {
  const ctx=await browser.newContext({serviceWorkers:'block',viewport:{width,height:830}}), outside=[];
+ await installPostEnrollmentFixture(ctx);
  await ctx.route('**/*',r=>{
   const req=r.request(),u=new URL(req.url());
   if(u.origin===base.origin&&u.pathname.startsWith(base.pathname)&&req.method()==='GET')return r.continue();

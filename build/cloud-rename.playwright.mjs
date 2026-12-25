@@ -21,6 +21,7 @@
    add cloud-rename.playwright.mjs there.
    Run from the repo with Playwright installed: node build/cloud-rename.playwright.mjs */
 import { chromium } from 'playwright';
+import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
 import assert from 'node:assert/strict';
 
 const base = new URL(process.env.BASE || 'http://127.0.0.1:8901/');
@@ -138,6 +139,7 @@ const browser = await chromium.launch(process.env.CHROME_BIN ? { executablePath:
 try {
   async function openPage(treeFailures) {
     const ctx = await browser.newContext({ serviceWorkers: 'block' });
+    await installPostEnrollmentFixture(ctx);
     await ctx.route('**/*', route => {
       const url = route.request().url();
       if (url === harnessUrl) return route.fulfill({ contentType: 'text/html', body: harness(treeFailures) });

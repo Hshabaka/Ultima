@@ -1,11 +1,13 @@
 /* Only synthetic data and a provider stub. Network outside the application origin is blocked. */
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
 const bytes=11_200_000;
 const base = new URL(process.env.BASE || 'http://127.0.0.1:8901/');
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome'});
 try {
  const ctx=await browser.newContext({serviceWorkers:'block'});
+ await installPostEnrollmentFixture(ctx);
  await ctx.route('**/*',r=>new URL(r.request().url()).origin===base.origin?r.continue():r.abort());
  await ctx.addInitScript(()=>localStorage.setItem('ultima.sync','0'));
  const p=await ctx.newPage(); p.setDefaultTimeout(7000); await p.goto(base.href);
