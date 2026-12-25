@@ -105,6 +105,7 @@ function makeSync({ records = [], meta = {}, identity = { id: 'acct-a', email: '
     // These tests isolate the existing merge and guard engine after device enrollment.
     devices: { ensure: async () => {}, success: async () => {}, reset() {}, resetNote() {} },
     store: {
+      workspaceCurrent: () => true,
       get: async path => clone(files.get(path.toLowerCase())),
       list: async prefix => [...files.values()].filter(r => r.key.startsWith((prefix || '').toLowerCase())).map(clone),
       mutateFile: async (path, update) => {
@@ -196,7 +197,7 @@ test('empty app folder pauses; re-upload decision restores the files to the stor
 });
 
 test('mass Dropbox website deletion pauses; accepting the backup removals leaves every local file intact', async () => {
-  const records = Array.from({ length: 60 }, (_, i) => rec(i));
+  const records = Array.from({ length: 60 }, (_, i) => rec(i,{revs:{dbx:'r'+i,od:'od'+i},sv:{dbx:1,od:1}}));
   const entries = records.slice(0, 40).map(r => ({ path: r.path, tag: 'file', rev: r.revs.dbx }));
   const { U, files, calls } = makeSync({
     records,
@@ -279,7 +280,7 @@ test('unbound store whose folder shares no known files pauses as another account
 
 test('switching account is explicit: forgets the old binding and syncs with the new folder', async () => {
   const { U, files, metas, calls, prompts } = makeSync({
-    records: [rec(1)],
+    records: [rec(1,{revs:{dbx:'r1',od:'confirmed-od'},sv:{dbx:1,od:1}})],
     meta: { 'account.dbx': { id: 'acct-a', email: 'a@example.test' }, 'cursor.dbx': 'old-cursor' },
     identity: { id: 'acct-b', email: 'b@example.test', name: 'B' },
     api: { list: async () => ({ entries: [], cursor: 'c5', full: true }) },
@@ -336,7 +337,7 @@ test('Use-store keeps my losing copy; Use-mine keeps theirs; restore is itself u
 
 test('A14: a single failed upload does not strand five healthy files, and remains pending', async () => {
   let fail = true;
-  const items = Array.from({length:6}, (_,i)=>rec(i+1,{v:2,dirty:true}));
+  const items = Array.from({length:6}, (_,i)=>rec(i+1,{v:2,dirty:true,revs:{dbx:'r'+(i+1),od:'od'+(i+1)},sv:{dbx:1,od:2}}));
   const bad = items[0].path;
   const {U, files, calls} = makeSync({records:items, api:{upload:async path=>{
     if (fail && path===bad) throw Object.assign(new Error('Synthetic first-file server error'),{kind:'server'});
@@ -397,7 +398,7 @@ test('item 10: an empty OneDrive create is reported without stranding healthy up
 
 test('A14: auth, network and limit errors stop queuing uploads to that provider', async () => {
   for (const kind of ['auth','network','limit','scope']) {
-    const items = Array.from({length:6},(_,i)=>rec(i+1,{v:2,dirty:true}));
+    const items = Array.from({length:6},(_,i)=>rec(i+1,{v:2,dirty:true,revs:{dbx:'r'+(i+1),od:'od'+(i+1)},sv:{dbx:1,od:2}}));
     const {U,files,calls}=makeSync({records:items,api:{upload:async path=>{
       if (path===items[0].path) throw Object.assign(new Error('Synthetic provider outage'),{kind});
       return {rev:'upload-' + path};
@@ -438,7 +439,7 @@ test('A15: an unresolved OneDrive conflict does not prevent conditional upload t
 
 test('Dropbox delta last event wins, respects subtree cuts, and replays after interrupted storage', async () => {
   const under = i => `/nodes/archive/${i}.json`;
-  const rows = [rec(1), rec(2), rec(3, { key: under(3), path: under(3) }), rec(4, { key: under(4), path: under(4) })];
+  const rows = [1,2,3,4].map(i => rec(i,{revs:{dbx:'r'+i,od:'od'+i},sv:{dbx:1,od:1},...(i>2?{key:under(i),path:under(i)}:{})}));
   const p1 = rows[0].path, p2 = rows[1].path;
   const events = [
     { path: p1, tag: 'file', rev: 'changed-before-delete' },
