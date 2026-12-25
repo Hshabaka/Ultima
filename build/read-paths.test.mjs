@@ -8,7 +8,8 @@ const json = value => new Response(JSON.stringify(value));
 const graphRoot = 'https://graph.microsoft.com/v1.0/me/drive/special/approot';
 
 function drive(fetch) {
-  const Ultima = { session: { add() {} }, odAuth: { token: async () => 'synthetic' } };
+  const Ultima = { odAuth: { token: async () => 'synthetic' } };
+  runInNewContext(script('remotes'), { window: { Ultima }, setTimeout });
   runInNewContext(script('file-size-policy'), { window: { Ultima } });
   runInNewContext(script('onedrive'), { window: { Ultima }, URL, fetch });
   return Ultima.od;
@@ -108,9 +109,10 @@ test('late parents and old recording metadata can be read without rewriting the 
 
 test('Dropbox preserves ordering across pages and refuses a truncated continuation', async () => {
   const requested = [];
-  const Ultima = { session: { add() {} }, dbxAuth: { token: async () => 'synthetic' } };
+  const Ultima = { dbxAuth: { token: async () => 'synthetic' } };
   const same = '/nodes/note.json', recreated = '/nodes/again.json';
   let failNext = true;
+  runInNewContext(script('remotes'), { window: { Ultima }, setTimeout });
   runInNewContext(script('dropbox'), { window: { Ultima }, URL, fetch: async (_url, opts) => {
     const { cursor } = JSON.parse(opts.body); requested.push(cursor);
     if (cursor === 'start') return json({ cursor: 'next', has_more: true, entries: [
