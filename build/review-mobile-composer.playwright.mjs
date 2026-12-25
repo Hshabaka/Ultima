@@ -59,7 +59,11 @@ try {
    await input.blur();await p.evaluate(()=>{delete window.visualViewport.height;window.visualViewport.dispatchEvent(new Event('resize'));});
 
   }
-  await p.locator('#tabsbtn').tap(); await branch.waitFor();
+  const cd=await c.newCDPSession(p);
+  const r=await home.boundingBox();
+  await cd.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:r.x+r.width/2,y:r.y+r.height/2}]});
+  await branch.waitFor();
+  await cd.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   assert.deepEqual(await branch.locator('button').allTextContents(),['Not defined','Work']);
   if(process.env.SHOTS&&theme==='night')await p.screenshot({path:process.env.SHOTS+'/composer-actual-tabs.png',animations:'disabled'});
   await p.keyboard.press('Escape'); await branch.waitFor({state:'hidden'});

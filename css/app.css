@@ -999,7 +999,7 @@ button.tktitle{cursor:pointer}
 /* Graph page */
 /* The graph fills the viewport beneath the header; the nav floats over the canvas. */
 /* The Graph canvas ends before the nav row. Its live pixels must not feed the footer blur. */
-main#view:has(>.gwrap){padding-bottom:calc(8px + var(--nav-home-height) + env(safe-area-inset-bottom) + var(--tabs-graph-reserve,0px));overflow:hidden}
+main#view:has(>.gwrap){padding-bottom:calc(8px + var(--nav-home-height) + env(safe-area-inset-bottom));overflow:hidden}
 body:has(#view>.gwrap)::before{display:none}
 .gwrap{position:relative;height:100%;display:flex;flex-direction:column}
 .gbar{display:flex;flex-wrap:wrap;gap:4px 6px;padding:2px 12px 6px;flex:none;position:relative;align-items:center}
@@ -1234,7 +1234,7 @@ button.tkmini:hover{background:var(--act)}
 .tkpreset:focus-visible,.tkfbtn:focus-visible,.seldot:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
 
 /* Home is a normal navigation button, with a larger visible animated glyph. */
-#homebtn{touch-action:manipulation;user-select:none;-webkit-tap-highlight-color:transparent}
+#homebtn{touch-action:none;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 :root{--nav-home-height:62px}
 /* Reserve only enough scroll room to clear visible controls. The Home composer uses the same fixed position. */
 body{--view-bottom:calc(22px + env(safe-area-inset-bottom) + var(--nav-home-height))}

@@ -9,6 +9,7 @@ try {
   const c=await b.newContext({viewport:{width,height},isMobile:touch,hasTouch:touch,serviceWorkers:'block'});
   await c.route('**/*',r=>r.request().method()==='GET'&&new URL(r.request().url()).origin===base.origin?r.continue():r.abort());
   await c.addInitScript(()=>{
+   Object.defineProperty(navigator,'vibrate',{configurable:true,value:duration=>{(window.tabVibrations??=[]).push(duration);return true;}});
    localStorage.setItem('ultima.theme','light');localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');
    localStorage.setItem('ultima.od.token',JSON.stringify({access:'fixture',account:{id:'dock-fixture',email:'fixture@fixture.invalid'},exp:Date.now()+3600000}));
   });
@@ -27,8 +28,27 @@ try {
   });
   const legacyRoot=()=>p.evaluate(()=>Ultima.data.read('/nodes/legacy-root.json'));
   const rootBefore=await legacyRoot();
-  const dock=p.locator('#bbar'),home=p.locator('#homebtn'),bars=p.locator('#dock-composer'), input=bars.locator('.abin'), tabs=p.getByRole('button',{name:'Tabs',exact:true}), branch=p.getByRole('group',{name:'Tabs',exact:true});
+  const dock=p.locator('#bbar'),home=p.locator('#homebtn'),bars=p.locator('#dock-composer'), input=bars.locator('.abin'), branch=p.getByRole('group',{name:'Tabs',exact:true});
   const hit=e=>touch?e.tap():e.click();
+  const cd=touch?await c.newCDPSession(p):null;
+  const shield=p.locator('#dock-tab-shield');
+  const centerOf=async el=>{const r=await el.boundingBox();return {x:r.x+r.width/2,y:r.y+r.height/2};};
+  const td=(type,point)=>cd.send('Input.dispatchTouchEvent',{type,touchPoints:point?[point]:[]});
+  const openTabs=async(keepHolding=false)=>{
+   if(touch){
+    await td('touchStart',await centerOf(home));await branch.waitFor();
+    if(!keepHolding)await td('touchEnd');
+   }else{
+    await p.mouse.move(16,64);await home.hover();await branch.waitFor();
+   }
+  };
+  const pickTab=async name=>{await openTabs();await hit(branch.getByRole('button',{name,exact:true}));};
+  const tabSpacing=async composer=>{
+   const row=await branch.locator('.dock-tab-row').last().boundingBox();
+   const target=composer?await bars.boundingBox():await home.boundingBox();
+   assert(Math.abs(row.y+row.height-target.y)<=11,JSON.stringify({row,target}));
+  };
+  const orderByX=()=>branch.locator('.dock-tab-row').first().locator('button').evaluateAll(bs=>bs.map(b=>[b.textContent,b.getBoundingClientRect().x]).sort((a,b)=>a[1]-b[1]).map(x=>x[0]));
   const openComposer=async()=>{await input.waitFor();assert.equal(await dock.evaluate(e=>e.inert),false);};
   await home.locator('.geo-network').waitFor();await openComposer();
   const center=async()=>{
@@ -47,13 +67,12 @@ try {
   assert.equal(await p.locator('#hbar').evaluate(el=>el.offsetHeight),touch?36:47);
   assert.deepEqual(await dock.locator('.dock-start .dock-label').allTextContents(),['Search','Tasks']);
   assert.deepEqual(await dock.locator('.dock-end .dock-label').allTextContents(),['Graph','Tags']);
-  assert.equal(await bars.locator('#tabsbtn').count(),1);
-  assert.equal(await p.locator('#tabs-edge').isVisible(),false);
+  assert.equal(await p.locator('#tabsbtn,#tabs-edge,#tabs-control,.composer-tabs-slot').count(),0);
   assert.equal(await bars.getByRole('button',{name:'Blocks',exact:true}).innerText(),'/');
   await p.waitForFunction(()=>Number(document.querySelector('#homebtn .geo-network')?.dataset.networkBeat)>1);
   await p.emulateMedia({reducedMotion:'reduce'});
-  const rect=await bars.boundingBox(),tr=await tabs.boundingBox();
-  assert(rect.x<tr.x && rect.y===tr.y && tr.x+tr.width===rect.x+rect.width);
+  const rect=await bars.boundingBox(),tr=await bars.locator('.abgo').boundingBox();
+  assert(rect.x<tr.x && tr.x+tr.width>=rect.x+rect.width-1);
   assert(rect.y+rect.height<=(await home.boundingBox()).y);
   if(process.env.SHOTS) await p.screenshot({path:process.env.SHOTS+`/dock-home-${width}.png`,animations:'disabled'});
   await input.fill('Keep this draft');await hit(p.locator('#searchbtn'));
@@ -71,31 +90,57 @@ try {
   assert.equal(new URL(p.url()).hash,'','filing to the fallback leaves Home open');
   await pick.click();await destination.getByRole('button',{name:'Work',exact:true}).click();
   await input.fill('');
-  if(touch) await tabs.tap();else {await tabs.focus();await tabs.press('Enter');}
-  await branch.waitFor();
+  await input.blur();
+  const outgoing=[];const record=req=>outgoing.push(req.url());p.on('request',record);
+  await openTabs(touch);
+  assert.deepEqual(outgoing,[],'Opening Tabs adds no requests');p.off('request',record);
   assert.deepEqual(await branch.locator('button').allTextContents(),['Not defined','Work','شخصي','Default']);
   assert.equal(await branch.locator('svg,.dock-tab-dot').count(),0);
-  assert.equal(await tabs.locator('svg').evaluate(e=>e.getBoundingClientRect().width),15);
+  assert.deepEqual((await orderByX()).filter(s=>s!=='Default'),['شخصي','Not defined','Work']);
+  const first=await centerOf(branch.getByRole('button',{name:'Not defined',exact:true}));
+  assert(Math.abs(first.x-width/2)<1,'First saved tab is centered');
+  await tabSpacing(true);
+  if(touch){
+   await shield.waitFor();assert.deepEqual(await p.evaluate(()=>window.tabVibrations),[12]);
+   assert.match(await shield.evaluate(e=>getComputedStyle(e,'::before').backdropFilter),/blur/);
+   assert.equal(await p.evaluate(()=>document.elementFromPoint(15,150).id),'dock-tab-shield');
+   assert.equal(await p.evaluate(()=>getSelection().toString()),'');
+   const target=branch.getByRole('button',{name:'Work',exact:true});
+   await td('touchMove',await centerOf(target));await target.locator('bdi').evaluate(e=>getComputedStyle(e,'::after').content).then(x=>assert.notEqual(x,'none'));
+   assert.equal(await target.evaluate(e=>e.classList.contains('is-target')),true);
+   await td('touchMove',await centerOf(home));await td('touchEnd');
+   assert.equal(await branch.locator('.is-target').count(),0);
+   assert.equal(new URL(p.url()).hash,'','Lifting on Home after a hold leaves the menu open');
+  }else {
+   assert.equal(await shield.isVisible(),false);
+   const work=branch.getByRole('button',{name:'Work',exact:true});const aim=await centerOf(work);
+   const start=await centerOf(home);await p.mouse.move(start.x,(start.y+aim.y)/2,{steps:4});
+   await p.waitForTimeout(350);assert.equal(await branch.isVisible(),true,'Can cross the composer slowly');
+   await p.mouse.move(aim.x,aim.y,{steps:6});
+   assert.notEqual(await work.locator('bdi').evaluate(e=>getComputedStyle(e,'::after').content),'none');
+   assert.equal(new URL(p.url()).hash,'','Hovering must not navigate');
+  }
   if(width===390) {
+   assert.equal(await branch.locator('.dock-tab-row').count(),1,'four short tabs fit at 390px');
    const palettes=[];
    for(const theme of ['light','dark','oled','night']) {
     palettes.push(await branch.evaluate((e,mode)=>{
      if(mode==='light')document.documentElement.removeAttribute('data-theme');
      else document.documentElement.dataset.theme=mode;
      return [getComputedStyle(e).backgroundColor,getComputedStyle(e.firstElementChild).boxShadow,
-      getComputedStyle(e.querySelector('.dock-tab + .dock-tab'),'::after').backgroundColor];
+      getComputedStyle(e.querySelector('.dock-tab:not(.first-visual-tab)'),'::after').backgroundColor];
     },theme));
    }
-   assert(palettes.every(x=>x[0]==='rgba(0, 0, 0, 0)'&&x[1]!=='none'));
-   assert.equal(new Set(palettes.map(x=>x[1])).size,4,'row rule follows the active theme');
+   assert(palettes.every(x=>x[0]==='rgba(0, 0, 0, 0)'&&x[1]==='none'));
    assert.equal(new Set(palettes.map(x=>x[2])).size,4,'short dividers follow the active theme');
    await branch.evaluate(()=>document.documentElement.removeAttribute('data-theme'));
   }
-  if(!touch){assert.equal(await p.locator(':focus').innerText(),'Not defined');await p.keyboard.press('ArrowRight');assert.equal(await p.locator(':focus').innerText(),'Work');}
+  if(process.env.SHOTS&&!touch)await p.screenshot({path:process.env.SHOTS+'/home-mouse-verified.png',animations:'disabled'});
+  if(!touch){await home.focus();await home.press('ArrowUp');await branch.waitFor();assert.equal(await p.locator(':focus').innerText(),'Not defined');await p.keyboard.press('ArrowRight');assert.equal(await p.locator(':focus').innerText(),'Work');}
   if(process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+`/center-dock-${width}.png`,animations:'disabled'});
   await p.keyboard.press('Escape');await branch.waitFor({state:'hidden'});
-  assert.equal(await tabs.getAttribute('aria-expanded'),'false');
-  await tabs.click();await branch.getByRole('button',{name:'Work',exact:true}).click();await p.waitForURL('**/#/h/work');
+  assert.equal(await home.getAttribute('aria-expanded'),'false');
+  await pickTab('Work');await p.waitForURL('**/#/h/work');
   await p.locator('#view .ltxt').first().waitFor();await center();
   await openComposer();
   assert.equal(await dock.isVisible(),true,'navigation stays available on creation pages');
@@ -105,26 +150,31 @@ try {
   await input.fill('Saved in the current tab');await input.press('Enter');
   await expectStore(async()=>JSON.stringify(await got('Saved in the current tab'))==='[["work",null]]');
   await input.fill('Work-only draft');
-  await tabs.click();await branch.getByRole('button',{name:'شخصي',exact:true}).click();
+  await pickTab('شخصي');
   await openComposer();await p.locator('.abgo').getByText('شخصي',{exact:true}).waitFor();
   assert.equal(await input.inputValue(),'');
   await input.fill('Saved to the Arabic tab');await input.press('Enter');
   await expectStore(async()=>JSON.stringify(await got('Saved to the Arabic tab'))==='[["personal",null]]');
-  await tabs.click();await branch.getByRole('button',{name:'Work',exact:true}).click();
+  await pickTab('Work');
   await openComposer();await p.locator('.abgo').getByText('Work',{exact:true}).waitFor();
   assert.equal(await input.inputValue(),'Work-only draft');
   await input.fill('');
   for (const [route,id] of [['search','searchbtn'],['tasks','tasksbtn'],['graph','graphbtn'],['tags','tagsbtn']]) {
    await hit(p.locator('#'+id));await p.waitForURL('**/#/'+route);await center();
    await bars.waitFor({state:'hidden'});
-   const edge=p.locator('#tabs-edge');await edge.waitFor();
-   const e=await edge.boundingBox();assert(e.width>=44&&e.height>=44&&Math.abs(e.x+e.width-width)<1);
+   assert.equal(await p.locator('#tabs-edge').count(),0);
    if(route==='search'&&process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+`/dock-search-${width}.png`,animations:'disabled'});
-   await hit(tabs);await branch.waitFor();
-   assert(Math.abs(await tabs.locator('svg').evaluate(el=>el.getBoundingClientRect().width)/19-1.3)<0.001);
-   const menu=await branch.boundingBox();assert(menu.x>=0&&menu.x+menu.width<width-15&&menu.y>=0);
+   if(route==='graph') await p.locator('.gtask:enabled').waitFor();
+   if(route==='tasks') await p.locator('.tkbar').waitFor();
+   await openTabs(touch&&route==='tasks');await tabSpacing(false);
    if(route==='search'&&process.env.SHOTS)await p.screenshot({path:process.env.SHOTS+`/dock-search-tabs-${width}.png`,animations:'disabled'});
-   await p.keyboard.press('Escape');await branch.waitFor({state:'hidden'});
+   const work=branch.getByRole('button',{name:'Work',exact:true});
+   if(touch&&route==='tasks'){
+    await td('touchMove',await centerOf(work));assert.equal(await work.evaluate(e=>e.classList.contains('is-target')),true);
+    await td('touchEnd');
+   }else await hit(work);
+   await p.waitForURL('**/#/h/work');await branch.waitFor({state:'hidden'});
+
   }
   await p.evaluate(()=>Ultima.go('p/dock-item'));
   await p.waitForURL('**/#/p/dock-item');await openComposer();
@@ -134,8 +184,7 @@ try {
   await expectStore(async()=>(await got('Child from the item control')).some(([,parent])=>parent==='dock-item'));
   await home.click();await p.waitForURL(u=>!u.hash);await center();
   assert.equal(await legacyRoot(),rootBefore,'new-entry routing does not rewrite old Home-root bytes');
-  await tabs.click();
-  await branch.getByRole('button',{name:'Not defined',exact:true}).click();
+  await pickTab('Not defined');
   await p.waitForURL('**/#/h/nd');
   await p.locator('.oitem[data-id="legacy-root"]').waitFor();
   assert.equal(await p.locator('.oitem[data-id="legacy-root"] textarea').first().inputValue(),'Existing Home entry');
@@ -183,8 +232,9 @@ try {
   await other.evaluate(async()=>{await Ultima.home.editTabs(ts=>ts.unshift({id:'work',name:'Work',icon:'list',tint:'gray'}));});
   await other.close();
   await p.bringToFront();
-  await tabs.click();await branch.waitFor();
+  await openTabs();
   assert.deepEqual(await branch.locator('button').allTextContents(),['Work','Not defined','شخصي','Research','Default']);
+  assert(Math.abs((await centerOf(branch.getByRole('button',{name:'Work',exact:true}))).x-width/2)<1);
   await p.keyboard.press('Escape');
   await p.evaluate(()=>{document.documentElement.dir='rtl';document.documentElement.style.zoom='1.5';});await center();
   await p.evaluate(async()=>{
@@ -195,7 +245,7 @@ try {
    });
    await Ultima.home.load();
   });
-  await center();await tabs.click();await branch.waitFor();
+  await center();await openTabs();
   assert.equal(await branch.locator('button').count(),17);
   const rows=await branch.locator('.dock-tab-row').evaluateAll(rs=>rs.map(r=>Array.from(r.children,b=>{
    const box=b.getBoundingClientRect();return {x:box.x,right:box.right,w:box.width,h:box.height,name:b.textContent};

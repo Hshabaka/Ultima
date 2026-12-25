@@ -1,5 +1,5 @@
 {
- "v": "6b3002d4d4",
+ "v": "f77ac7d377",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -77,9 +77,9 @@
   "icons/ultima-192.png": "0b19beaa073c2e758b2f5771fc955ea41dd9b8d6f4712c8d1926b1bd78da1796",
   "icons/ultima-512.png": "95158ce0897f16e460a32fe929b1ced812099352cdc72f505a4fc517c5b9eff0",
   "icons/ultima-maskable-512.png": "dd3842eb5f984eec6e8f731f40f0ad86c722894460aaeed308b20a6bcc7e23dc",
-  "quiet-focus-network.css": "dc0d557822a57689a0e919ce70c2dc22cc1d15f71210544c830a8752a68b66a2",
+  "quiet-focus-network.css": "16f27a8370a342f41d4d220c70e176ee8faa4f25da29ad957e9f8f81c5404c9a",
   "viewer.html": "27fbb46ba6547be9f777d7460c05d4680bc86ed78cf49c6fae6a88acf7a4a849",
-  "css/app.css": "2b7bbb5fb0d7d3cc52441970721d95bd5e206bf94bab2210faefbe90672bd400",
+  "css/app.css": "bcbb8ddeeb36ea36723eeb49f6c76e4a739349f6052203cfdd6213e9f6f13599",
   "css/viewer.css": "20a25f2b32cd598dc9acf2f69c802306878b46657ce9e3e2c7162385b982c08b",
   "js/alerts.js": "8c2f7cd0b8c23f2d8f4945498b197f2f159b069b203ebd90487c9bbecb4685f2",
   "js/app.js": "47cdc27a8ed89f00ff89be8cf2ed467299b532b3f1ef67654a50f97426df9947",
@@ -98,14 +98,14 @@
   "js/graph.js": "607e798b3c490a5e29931a889f493a5c02d45465b5a00dfb79778cef65afdf02",
   "js/graph-model.js": "71658f26022d200f1266c6c17245322af15949df522f7383ae7b2bd1becf303d",
   "js/guard.js": "6ab99602fe5c7e89516298532a8b8c052a2fb16bdfa12066e569480ca9a3f01e",
-  "js/home-network-dock.js": "d68b78f9a0a0f1cbb9f28a1567b55e4917de891b8c1cbacd9f47735dd2660e40",
+  "js/home-network-dock.js": "d7aced7b61cc54aa6753c2ab95277db66dbdeef69747f924dbaf901729da2b8b",
   "js/home-tabs-view.js": "cc8123a7cd74bfec250a894269d6623e066fa29c17133c4dac7117f2004d45bb",
   "js/itempage.js": "ce423280c489f1709d183eb649a3e54412b895812d5dcc5724f0d41855becf7d",
   "js/modal.js": "64c0856be801fdd5a8f80e3c419e6aa96fccf45e4e4441f15bab1df1774dfa98",
   "js/onedrive-auth.js": "94281c60a5ea62df7fd6d71a0edddcef98d366d3ca941233ff0885f7d25454cd",
   "js/onedrive.js": "aedc2b1ec6bcfddd895abf6300e66b1a9b4fafa0af80727fab6acaf045b975e5",
   "js/outline-list-rules.js": "3107e7e61773b3a3a7b647ee08633f626eb0b813ab8bff2f7dd4b87f8307396c",
-  "js/outline-editor.js": "926cd3164b6c549f59562ab46beb8c7083f2a97212d6518c3bb365ee23faf212",
+  "js/outline-editor.js": "9e49abb609c308f908f8583d9e3cb522cf2a621337f189c97deae1d8933b049a",
   "js/pathbar.js": "c77a02688fe0ddcb3a2876ed5b4b02b6eaee4bb9f39724eb4a13203fc6605c55",
   "js/pdf-offline.js": "01710e84b4b88865e4a0aa0e6dd90dc116c70483e11c809054cc0d3522db0e84",
   "js/pdf-pack.json": "a98e041ab56899ed46b6518aade556fd09b247715a7e8dff22a2893c8aec6c1c",
@@ -140,6 +140,6 @@
   "js/vendor/pdf.worker.part3.txt": "84f4a365a699b69a4508172b30306a131a406b78c23f83fc0c139ac08a1db48a",
   "js/vendor/wasm/jbig2_nowasm_fallback.js": "70150223396487e1ccfef7eac61fc780074ad7fcc9e843b702a8a3bc23107494",
   "js/vendor/wasm/openjpeg_nowasm_fallback.js": "2855f1590e7fd7abbbf204cd13a5c09d30c92fe2c9313fb72b64aa763fe8b4f3",
-  "./": "c0a3032acead8a320af89ce43699e016fd965a5e7d7e6c64c52c00f53f4eeb4e"
+  "./": "06a3777caa42c5f8bb672d9781fe9aa53ea4f621ed313ca719b531ebc7ba2fed"
  }
 }
