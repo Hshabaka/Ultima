@@ -313,19 +313,32 @@
       return withRecording(review.id, async function () {
         var queue = (await waiting()).filter(function (row) { return row.nid === review.id; }).map(function (row) { return row.id; }).sort();
         if (JSON.stringify(queue) !== JSON.stringify(review.queue) && queue.length) throw new Error('The waiting recording changed. It was kept on this device.');
-        var active = [];
+        var active = [], target = path(review.id);
+        var one = review.stores.find(function (entry) { return entry.provider === 'od'; });
+        if (!one && review.stores.some(function (entry) { return entry.provider === 'dbx'; })) {
+          throw new Error('Verify the recording on OneDrive before changing its Dropbox backup.');
+        }
         for (var expected of review.stores) {
           await verifyAccounts();
-          var R = U.session.get(expected.provider), m = await R.api.meta(path(review.id));
+          var R = U.session.get(expected.provider), m = await R.api.meta(target);
           if (!m) continue;  // idempotent retry: an already absent copy is not a deletion request
           if (!expected.rev || m.rev !== expected.rev) throw new Error('A newer recording was kept. Review the cloud copy before continuing.');
           active.push({ store: R, rev: expected.rev });
         }
+        active.sort(function (a,b) { return Number(b.store.id === 'od') - Number(a.store.id === 'od'); });
+        async function backupMayChange() {
+          await verifyAccounts();
+          var od = U.session.get('od');
+          if (!od || await od.api.meta(target)) throw U.remoteTransport.fail('device-hold','Confirm the recording deletion on OneDrive before removing its Dropbox backup.');
+          await verifyAccounts();
+        }
         for (var item of active) {
           await verifyAccounts();
-          try { await item.store.api.remove(path(review.id), item.rev); }
+          var backup = item.store.id === 'dbx' ? backupMayChange : undefined;
+          if (backup) await backup();
+          try { await item.store.api.remove(target,item.rev,backup); }
           catch (e) { if (e.kind !== 'notfound') throw e; }
-          if (await item.store.api.meta(path(review.id))) throw new Error('The recording deletion is not confirmed.');
+          if (await item.store.api.meta(target)) throw new Error('The recording deletion is not confirmed.');
         }
         await verifyAccounts();
         await store.removeReviewedQueue(review.id, queue);

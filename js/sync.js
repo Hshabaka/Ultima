@@ -1183,6 +1183,14 @@
           error: e.kind === 'device-hold' ? e.message : 'Device verification is unavailable. Cloud changes were held.', progress: null });
         return;
       }
+      if (enrollment.firstDownloaded) {
+        // Never mix the first authoritative download with normal Dropbox reads or payload pushes.
+        await U.devices.success(Date.now());
+        redraw();
+        await recount();
+        setStatus({ phase:'idle', lastOk:enrollment.lastOk || null, progress:null });
+        return;
+      }
       var err = null, failed = {}, problems = [], fileErrors = [];
       try {
         S.changed = S.pushed = false;
@@ -1248,6 +1256,11 @@
     var id = R.id;
     await store.mutateFile(rec.path, function (cur) {
       if (!cur || !cur.revs[id] || cur.revs[id] !== expectedRev) return;
+      if (id === 'dbx' && !cur.deleted) {
+        // A deletion made on the Dropbox website only removes that backup.
+        delete cur.revs.dbx; cur.sv.dbx = cur.v; dropConflict(cur,'dbx');
+        return finishRecord(cur);
+      }
       if (cur.deleted) { delete cur.revs[id]; cur.sv[id] = cur.v; dropConflict(cur, id); return finishRecord(cur); }
       if (!synced(cur, id)) { delete cur.revs[id]; setConflict(cur, id, { deleted: true }); return finishRecord(cur); }
       return dropHere(id, cur);
@@ -1481,6 +1494,7 @@
   var PARALLEL = 4;
   async function push(rs, failed, problems, fileErrors, backupFence) {
     var recs = (await store.dirty()).filter(function (r) { return r.dirty; });
+    rs = rs.slice().sort(function (a,b) { return Number(b.id === 'od') - Number(a.id === 'od'); });
     var err = null, stopped = null;
     for (var j = 0; j < rs.length; j++) {
       var R = rs[j], next = 0;
@@ -1506,22 +1520,44 @@
     return stopped || err;
   }
 
+  function isLocalDeletion(rec) {
+    if (rec.deleted) return true;
+    if (!/^\/nodes\/[^/]+\.json$/i.test(rec.path)) return false;
+    try { return JSON.parse(rec.content)?.deleted === true; }
+    catch (e) { return false; }
+  }
+  function checkDeletionAuthority(R, reviewed) {
+    if (R.id !== 'dbx' || !isLocalDeletion(reviewed)) return undefined;
+    return async function () {
+      var od = U.session.get('od'), cur = await store.get(reviewed.path);
+      function paused() { return U.remoteTransport.fail('device-hold', 'Deletion is waiting for confirmation on OneDrive. Dropbox was not changed.'); }
+      if (!od?.auth.signedIn() || !cur || cur.v !== reviewed.v || !isLocalDeletion(cur) || !synced(cur,'od') || cur.conflict?.od) throw paused();
+      var found = await od.api.meta(cur.path);
+      if (cur.deleted ? found : !found || !cur.revs.od || cur.revs.od !== found.rev) throw paused();
+      var after = await store.get(cur.path);
+      if (!after || after.v !== cur.v || !synced(after,'od') || after.conflict?.od || after.revs.od !== cur.revs.od) throw paused();
+    };
+  }
   async function pushOne(R, path, backupFence) {
     var id = R.id, r;
+    // Do not change a Dropbox backup for a pending local deletion until the
+    // same local version is confirmed against its OneDrive revision.
+    var od = U.session.get('od');
     await store.mutateFile(path, function (cur) {
       /* A conflict stays unresolved for its own provider. Other healthy
          providers can receive this version with their own revision guard. */
       if (!cur || (cur.conflict && cur.conflict[id]) || synced(cur, id) ||
+          (id === 'dbx' && isLocalDeletion(cur) && (!od?.auth.signedIn() || !synced(cur,'od') || cur.conflict?.od)) ||
           (cur.deleted && cur.backupRotation && cur.backupRotation !== backupFence)) return;
       r = cur;
       if (!cur.deleted && !cur.revs[id]) { cur.uploading = id; return cur; }
     });
     if (!r) return;
-    var v0 = r.v, rev = r.revs[id] || null;
+    var v0 = r.v, rev = r.revs[id] || null, authority = checkDeletionAuthority(R,r);
     await store.setMeta('sig.' + id, null);
     try {
       if (r.deleted) {
-        if (rev) { await R.api.remove(r.path, rev); S.pushed = true; }
+        if (rev) { await R.api.remove(r.path, rev, authority); S.pushed = true; }
         else if (r.uploading === id) {
           var existing = await R.api.meta(r.path);
           if (existing) { var changed = new Error('File changed during upload'); changed.kind = 'conflict'; throw changed; }
@@ -1534,7 +1570,7 @@
           return finishRecord(cur);
         });
       } else {
-        var m = await R.api.upload(r.path, r.content, rev);
+        var m = await R.api.upload(r.path, r.content, rev, authority);
         S.pushed = true;
         await store.mutateFile(path, function (cur) {
           if (!cur || (cur.revs[id] || null) !== rev) return;
@@ -1670,6 +1706,15 @@
             { label: 'Sign in again', value: 'signin' },
             { label: 'Keep paused', value: 'later', primary: true }
           ];
+        } else if (R.id === 'dbx' && (g.kind === 'empty' || g.kind === 'mass-delete')) {
+          text = (g.kind === 'empty' ? 'The Dropbox backup folder came back empty.' :
+            'Dropbox reports that ' + g.deleting + ' of the ' + g.known + ' files this device knows from it are gone at once.') +
+            '\n\nOneDrive and the files on this device will not be deleted. You can leave those backups missing or explicitly copy the current files back to Dropbox.';
+          buttons = [
+            { label: 'Restore the missing backups', value: 'restore' },
+            { label: 'Leave the backups missing', value: 'accept' },
+            { label: 'Keep paused', value: 'later', primary: true }
+          ];
         } else if (g.kind === 'empty') {
           text = 'The ' + R.name + ' app folder came back empty, while this device knows ' + g.known + (g.known === 1 ? ' file' : ' files') + ' from it. ' +
             'That usually means a different account, or the folder was emptied or renamed outside the app.\n\n' +
@@ -1789,7 +1834,10 @@
     return (await store.mutateFile(rec.path, function (cur) {
       if (!sameChoice(cur, rec, id)) return;
       dropConflict(cur, id);
-      if (c.deleted) return dropHere(id, cur);
+      if (c.deleted) {
+        if (id !== 'dbx') return dropHere(id, cur);
+        delete cur.revs.dbx; cur.sv.dbx = cur.v; return finishRecord(cur);
+      }
       cur.content = d.text; cur.revs[id] = d.rev; cur.pulled = d.modified; cur.deleted = false;
       cur.v = (cur.v || 0) + 1; cur.sv[id] = cur.v;
       return finishRecord(cur);
@@ -1813,8 +1861,9 @@
       U.format.assertWritable(rec.path, d.text, rec.deleted ? null : rec.content);
       await keepBackup({ path: rec.path, content: d.text, deleted: false, kept: 'theirs', store: id, storeName: R.name });
     }
-    if (rec.deleted) await R.api.remove(rec.path, c.rev);
-    else m = await R.api.upload(rec.path, rec.content, c.deleted ? null : c.rev);
+    var authority = checkDeletionAuthority(R,rec);
+    if (rec.deleted) await R.api.remove(rec.path, c.rev, authority);
+    else m = await R.api.upload(rec.path, rec.content, c.deleted ? null : c.rev, authority);
     return (await store.mutateFile(rec.path, function (cur) {
       if (!cur || !cur.conflict || !cur.conflict[id] || cur.conflict[id].rev !== c.rev || !!cur.conflict[id].deleted !== !!c.deleted) return;
       if (m) { cur.revs[id] = m.rev; cur.pulled = m.modified; }
