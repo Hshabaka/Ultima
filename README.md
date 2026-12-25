@@ -71,8 +71,9 @@ One page app. Live at https://hshabaka.github.io/Ultima/
 - `js/app.js` - header, menu, Settings, sync timer, wave ring
 - `js/pwa.js` - offline registration and the update notice
 - `sw.js` - offline storage and update delivery
-- `build/release_manifest.py` - writes `files.json` from `build/published-files.json`
-- `build/pages-artifact.py` - assembles the approved Pages files and verifies their hashes and size limits
+- `build/published-files.json` - approved release paths, grouped by when they are needed
+- `build/release_manifest.py` - generates `files.json`, PDF lists and integrity pins from that configuration
+- `build/pages-artifact.py` - verifies the approved Pages files, shell links, hashes and size limits
 - `build/files.py` - historical evidence only; not the current release generator
 
 ## Rules

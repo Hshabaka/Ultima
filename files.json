@@ -1,5 +1,5 @@
 {
- "v": "f77ac7d377",
+ "v": "7cff42d326",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -107,7 +107,7 @@
   "js/outline-list-rules.js": "3107e7e61773b3a3a7b647ee08633f626eb0b813ab8bff2f7dd4b87f8307396c",
   "js/outline-editor.js": "9e49abb609c308f908f8583d9e3cb522cf2a621337f189c97deae1d8933b049a",
   "js/pathbar.js": "c77a02688fe0ddcb3a2876ed5b4b02b6eaee4bb9f39724eb4a13203fc6605c55",
-  "js/pdf-offline.js": "01710e84b4b88865e4a0aa0e6dd90dc116c70483e11c809054cc0d3522db0e84",
+  "js/pdf-offline.js": "e9c3fb6677d363917e8e63f864badbb49e9fa52a1ed1f1e28ac2c815c36f8786",
   "js/pdf-pack.json": "a98e041ab56899ed46b6518aade556fd09b247715a7e8dff22a2893c8aec6c1c",
   "js/pwa.js": "6407e8ac71b55dceedcb8382b3d0cfb3dfce37307097537fe5954005e02ce3d4",
   "js/record.js": "d64d0af84a75019943aa32c83f58be75d67ae340e25939b89bc2d777d9d54ea3",
