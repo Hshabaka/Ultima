@@ -337,11 +337,12 @@
     if (e.pointerId === press?.id) dismiss();
   }));
   onHome('contextmenu', e => { if (press || mode === 'touch') e.preventDefault(); });
-  onHome('click', e => {
-    if (e.detail && performance.now() < suppressUntil) { suppressUntil = 0; return; }
-    closeBranch(false);
-    U.go('home');
-  });
+  trigger.addEventListener('click', e => {
+    if (e.detail && performance.now() < suppressUntil) {
+      suppressUntil = 0;
+      e.stopImmediatePropagation();
+    } else closeBranch(false);
+  }, true);
   onHome('pointerenter', e => { if (e.pointerType === 'mouse' && !mode) openBranch('mouse'); });
   document.addEventListener('pointermove', e => {
     if (e.pointerType !== 'mouse' || mode !== 'mouse') return;

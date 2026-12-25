@@ -803,6 +803,7 @@
   });
   document.addEventListener('click', function (e) { if (!pop.contains(e.target)) closePop(); });
   document.getElementById('tagsbtn').addEventListener('click', function () { U.go('tags'); });
+  document.getElementById('homebtn').addEventListener('click', function () { U.go('home'); });
   document.getElementById('tasksbtn').addEventListener('click', function () { U.go('tasks'); });
   document.getElementById('graphbtn').addEventListener('click', function () {
     var current = location.hash, from = /^#\/(?:p|h|t)\/[\w-]+$/.test(current) ? current.slice(2) : null;
