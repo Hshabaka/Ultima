@@ -14,16 +14,25 @@ const cardName = /^ultima-device-[0-9a-f]{32}\.device$/;
 const audioID = 'fixture-audio-after-reload', audioName = 'records~' + audioID + '.webm', audioPath = '/records/' + audioID + '.webm';
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome' });
 
-async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone = width === 390, reload = false } = {}) {
+async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone = width === 390, reload = false, deactivate = '' } = {}) {
   const mobile = width === 390;
   const ctx = await browser.newContext({ ...(mobile ? devices['iPhone 13'] : phone ? {userAgent:devices['iPhone 13'].userAgent} : {}), viewport: { width, height: mobile ? 760 : 860 }, timezoneId: 'Asia/Riyadh', locale: 'en-US', serviceWorkers: 'block' });
   let revision = 0;
-  const errors = [], trace = [];
+  const errors = [], trace = [], removed = [];
+  let changeOnDelete = false, suppressDelete = false, deletedCard, deletedName, dbDeleteAttempts = 0, backupSold = false, rejoinRace = false;
   const od = new Map([[cloudName,{ rev:'"od-note"', text:body }]]);
   const db = new Map([[path,{ rev:'db-note', text:mode === 'cloud-divergent' ? body + ' ' : body }]]);
+  const protect = 'ultima-trash-' + '1'.repeat(64) + '.marker';
+  const marker = { rev:'protect-rev', text:'{"v":1,"action":"restore","owner":""}' };
+  const other = 'ultima-device-' + '2'.repeat(32) + '.device';
+  const otherText = JSON.stringify({schema:1,id:'2'.repeat(32),label:'Computer',lastOk:1700000000000});
+  od.set(protect,marker); db.set('/' + protect,marker);
+  if (deactivate === 'other') {
+    od.set(other,{rev:'other-od',text:otherText}); db.set('/' + other,{rev:'other-db',text:otherText});
+  }
   const stage = 'https://fixture.1drv.com/staging/';
   const authOD = 'Bearer od-fixture-token', authDB = 'Bearer dbx-fixture-token';
-  const isWrite = req => req.method() !== 'GET' && /upload|delete|staging|\/content$/.test(new URL(req.url()).pathname);
+  const isWrite = req => req.method() === 'DELETE' || req.method() !== 'GET' && /upload|delete|staging|\/content$/.test(new URL(req.url()).pathname);
   const val = (rev, text) => ({ name: '', file: {}, eTag: rev, size: Buffer.byteLength(text), lastModifiedDateTime:'2026-12-25T14:00:00.000Z' });
   await ctx.addInitScript(({ mode, dbx, odFixture, dbFixture }) => {
     localStorage.setItem('ultima.sync', '0');
@@ -57,7 +66,9 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
       const n = decodeURIComponent(url.pathname.split('/').pop());
       assert.ok(cardName.test(n) || n === audioName); assert.ok(!od.has(n));
       const bytes = req.postDataBuffer(), text = n === audioName ? bytes : bytes.toString(), rev = '"device-' + (++revision) + '"';
-      od.set(n, { rev, text }); return json(val(rev,text), 201);
+      od.set(n, { rev, text });
+      if(rejoinRace && deactivate==='rejoin-inflight') { od.set(deletedName,{...deletedCard,rev:'recreated-inflight'}); rejoinRace=false; }
+      return json(val(rev,text), 201);
     }
     if (url.hostname === 'graph.microsoft.com') {
       assert.equal(auth, authOD);
@@ -68,6 +79,11 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
         return json({id:'fixture-attachment',name:'Empty.txt',size:0,eTag:'attachment-rev',file:{}});
       }
       if (url.pathname === remoteRoot + '/children' || url.pathname === remoteRoot + '/delta') {
+        if (backupSold && deactivate==='backup-success-unknown') return json({},500);
+        if (backupSold && deactivate==='panel-returned') { od.set(deletedName,{...deletedCard,rev:'recreated-in-panel'}); backupSold=false; }
+        if (rejoinRace && deactivate==='rejoin-inventory' && !url.searchParams.get('$select').includes('size')) {
+          od.set(deletedName,{...deletedCard,rev:'recreated-in-inventory'}); rejoinRace=false;
+        }
         if (mode === 'unavailable') return json({ reason:'offline' }, 500);
         if (mode === 'partial-inventory' && url.pathname.endsWith('/children')) return json({ '@odata.nextLink':'https://graph.microsoft.com' + remoteRoot + '/children?next=1' });
         const value = [...od].map(([name, f])=>({...val(f.rev,f.text),name,id:name}));
@@ -78,6 +94,7 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
       const n = decodeURIComponent(raw), found = od.get(n);
       if (action === 'createUploadSession') {
         assert.ok(cardName.test(n) || n === audioName); assert.equal(req.postDataJSON().item['@microsoft.graph.conflictBehavior'], 'fail');
+        if(rejoinRace && deactivate==='rejoin-session') { od.set(deletedName,{...deletedCard,rev:'recreated-in-session'}); rejoinRace=false; }
         return json({uploadUrl:stage + encodeURIComponent(n)});
       }
       if (action === 'content' && req.method() === 'PUT') {
@@ -85,6 +102,16 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
         const text = req.postDataBuffer().toString(), rev = '"device-' + (++revision) + '"';
         od.set(n,{rev,text}); return json(val(rev,text));
       }
+      if (req.method() === 'DELETE') {
+        assert.match(n, cardName);
+        if (!found) return json({},404);
+        if (changeOnDelete) { changeOnDelete = false; found.rev = 'od-card-changed'; }
+        if (req.headers()['if-match'] !== found.rev) return json({},412);
+        if (suppressDelete) { suppressDelete = false; return route.fulfill({status:204,body:''}); }
+        deletedCard=structuredClone(found); deletedName=n; od.delete(n); removed.push(['od',n]);
+        return route.fulfill({status:204,body:''});
+      }
+      if (backupSold && deactivate==='backup-success-unknown' && n===deletedName) return json({},500);
       if (!found) return json({}, 404);
       if (action === 'content') return route.fulfill({ body:found.text, contentType:'text/plain' });
       return json(val(found.rev,found.text));
@@ -107,6 +134,17 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
         db.set(args.path,{rev,text}); return json(metadata(rev));
       }
       if (!found) return json({error_summary:'path/not_found/'},409);
+      if (url.pathname.endsWith('/delete_v2')) {
+        dbDeleteAttempts++;
+        if(deactivate==='backup-resurrection' && dbDeleteAttempts===1) {
+          od.set(args.path.slice(1),{...deletedCard,rev:'synthetic-recreated-card'}); return json({},401);
+        }
+        assert.match(args.path.slice(1),cardName);
+        assert.equal(args.parent_rev,found.rev);
+        db.delete(args.path); removed.push(['dbx',args.path.slice(1)]); backupSold=true;
+        if(deactivate==='backup-success-resurrection') od.set(deletedName,{...deletedCard,rev:'recreated-on-backup-success'});
+        return json({metadata:metadata(found.rev)});
+      }
       if (url.pathname.endsWith('/download')) return route.fulfill({ body:found.text, headers:{'Access-Control-Allow-Origin':base.origin,'Access-Control-Expose-Headers':'Dropbox-API-Result','Dropbox-API-Result':JSON.stringify(metadata(found.rev))} });
       return json(metadata(found.rev));
     }
@@ -132,13 +170,14 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
     await page.getByRole('button',{name:'Sync now',exact:true}).click();
     const success = mode === 'fresh' || mode === 'matching';
     if (success) {
-      await page.locator('.sync-device').getByText('This device',{exact:true}).waitFor();
-      await page.locator('.sync-device').getByText(/^Last sync:/).waitFor();
-      assert.match(await page.locator('.sync-device strong').textContent(), phone ? /Phone/ : /Computer/);
+      const ownRow = page.locator('.sync-device').filter({hasText:'This device'});
+      await ownRow.getByText('This device',{exact:true}).waitFor();
+      await ownRow.getByText(/^Last sync:/).waitFor();
+      assert.match(await ownRow.locator('strong').textContent(), phone ? /Phone/ : /Computer/);
       const snapshot = await page.evaluate(() => Ultima.store.get('/notes/sample.json'));
       assert.equal(snapshot.content,body,'fresh profile pulls real app data');
-      const created = [...od].find(([n])=>cardName.test(n));
-      assert.ok(created); assert.equal([...od].filter(([n])=>cardName.test(n)).length,1);
+      const created = [...od].find(([n])=>cardName.test(n) && n!==other);
+      assert.ok(created); assert.equal([...od].filter(([n])=>cardName.test(n)).length,deactivate === 'other' ? 2 : 1);
       assert.ok(JSON.parse(created[1].text).lastOk > 0);
       if (dbx) assert.equal(db.get('/' + created[0]).text,created[1].text);
       assert.ok(trace.filter(([op])=>op==='release').length>=2);
@@ -161,6 +200,133 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
       assert.equal(trace.some(([op])=>op==='write'),false);
     }
     if (shot && out) await page.screenshot({path:out + '/' + shot});
+    if (deactivate) {
+      const mine = [...od.keys()].find(n=>cardName.test(n) && n!==other);
+      const target = deactivate === 'other' ? other : mine;
+      const choose = () => page.getByRole('button',{name:deactivate === 'other' ? /^Deactivate computer,/ : /^Deactivate this device$/});
+      const confirm = page.getByRole('button',{name:'Deactivate device',exact:true});
+      const rejoin = page.getByRole('button',{name:'Check and rejoin',exact:true});
+      const initial = await page.evaluate(() => Ultima.store.enrollmentSnapshot());
+      const openSync = async p => {
+        await p.locator('#signin.on').waitFor();
+        await p.locator('#signin.on').click();
+        await p.getByRole('button',{name:'Settings',exact:true}).click();
+        await p.locator('#sets').getByRole('button',{name:'Sync',exact:true}).click();
+      };
+      let sameProfile;
+      if (deactivate === 'self') {
+        sameProfile = await ctx.newPage();
+        await sameProfile.goto(base.href);
+        await sameProfile.evaluate(() => Ultima.devices.requireAdmission());
+        await page.bringToFront();
+      }
+      await choose().click();
+      assert.match(await page.locator('.sync-device-actions').textContent(),/Older app versions may still sync/);
+      if (out && (deactivate === 'self' || deactivate === 'other')) await page.screenshot({path:out + '/deactivate-confirm-' + width + '.png'});
+      await page.locator('.sync-device-actions').getByRole('button',{name:'Cancel'}).click();
+      assert.ok(od.has(target)); assert.deepEqual(removed,[]);
+      if (deactivate === 'conflict') changeOnDelete = true;
+      if (deactivate === 'readback') suppressDelete = true;
+      if (deactivate === 'mismatch') db.get('/' + target).text += ' ';
+      await choose().click();
+      if(deactivate==='backup-resurrection') await page.evaluate(()=>{ Ultima.dbxAuth.token=async ()=>'dbx-fixture-token'; });
+      await confirm.click();
+      if(deactivate==='backup-resurrection') {
+        await page.getByText('The OneDrive device record returned. It is still active.',{exact:true}).waitFor();
+        assert.equal(dbDeleteAttempts,1); assert.ok(db.has('/'+target)); assert.ok(od.has(target));
+        assert.deepEqual(removed,[['od',target]]);
+        assert.deepEqual(await page.evaluate(()=>Ultima.store.enrollmentSnapshot()),initial);
+        assert.deepEqual(od.get(protect),marker);
+        console.log('Backup delete 401: reappeared authoritative card stopped retry and UI did not report inactive.');
+        return;
+      }
+      if(['backup-success-resurrection','backup-success-unknown','panel-returned'].includes(deactivate)) {
+        if(deactivate==='backup-success-unknown') {
+          await page.getByText('Could not confirm deactivation on OneDrive. The Dropbox backup may have changed.',{exact:true}).waitFor();
+          await page.getByText('Could not verify devices on OneDrive.',{exact:true}).waitFor();
+        } else {
+          await page.getByText('The OneDrive device record returned. It is still active. Its Dropbox backup was removed.',{exact:true}).waitFor();
+          await page.locator('.sync-device').filter({hasText:'This device'}).waitFor();
+          assert.ok(od.has(target));
+        }
+        assert.equal(await page.getByRole('status').filter({hasText:/Device deactivated/}).count(),0);
+        assert.ok(!db.has('/'+target));
+        assert.deepEqual(await page.evaluate(()=>Ultima.store.enrollmentSnapshot()),initial);
+        console.log(deactivate+': no inactive claim when authoritative state returned or became unknown after backup work.');
+        return;
+      }
+      const outcome = page.getByRole('status').filter({hasText:/Device deactivated|device record changed|OneDrive did not confirm deactivation/i});
+      await outcome.waitFor();
+      if (deactivate === 'conflict' || deactivate === 'readback') {
+        if (deactivate === 'readback') {
+          assert.match(await outcome.textContent(),/OneDrive did not confirm deactivation/);
+          assert.equal(await page.locator('.sync-device').filter({hasText:'This device'}).count(),1);
+        }
+        assert.ok(od.has(target)); assert.ok(db.has('/' + target)); assert.deepEqual(removed,[]);
+        await rejoin.click();
+        await page.getByText('The old device record is still on OneDrive. Check the list before rejoining.').waitFor();
+        await choose().click(); await confirm.click();
+        await page.getByText('Device deactivated. Local files and recordings were kept.').waitFor();
+      }
+      assert.equal(od.has(target),false);
+      if (deactivate === 'mismatch') {
+        assert.ok(db.has('/' + target));
+        assert.match(await outcome.textContent(),/Dropbox backup could not be safely removed/);
+        assert.deepEqual(removed,[['od',target]]);
+      } else {
+        assert.equal(db.has('/' + target),false);
+        assert.deepEqual(removed,[['od',target],['dbx',target]]);
+      }
+      assert.deepEqual(od.get(protect),marker); assert.deepEqual(db.get('/' + protect),marker);
+      assert.deepEqual(await page.evaluate(() => Ultima.store.enrollmentSnapshot()),initial);
+      if (deactivate === 'other') {
+        await page.evaluate(() => Ultima.devices.requireAdmission());
+        assert.ok(od.has(mine)); assert.equal(await rejoin.count(),0);
+      } else {
+        await rejoin.waitFor();
+        if (out && deactivate === 'self') await page.screenshot({path:out + '/deactivated-' + width + '.png'});
+        const writes = trace.filter(([op]) => op === 'write').length;
+        const reject = async p => assert.equal(await p.evaluate(async () => {
+          try { await Ultima.cloudFiles.upload('od', new File([], 'Empty.txt')); return false; }
+          catch (e) { return e.kind === 'device-hold'; }
+        }),true);
+        if (sameProfile) { await reject(sameProfile); await page.bringToFront(); }
+        await page.getByRole('button',{name:'Sync now',exact:true}).click();
+        await page.waitForFunction(() => Ultima.sync.status.deviceHeld);
+        await page.reload(); await openSync(page); await reject(page);
+        assert.equal(od.has(mine),false);
+        assert.equal(trace.filter(([op]) => op === 'write').length,writes,'blocked sync/attachment/reload issued no write');
+        if (deactivate.startsWith('rejoin-')) {
+          rejoinRace=true; await rejoin.click();
+          await page.getByText('The old OneDrive device record returned. Sync is still paused. Review the device list.',{exact:true}).waitFor();
+          assert.equal(await page.getByText(/This device rejoined after checking the cloud/).count(),0);
+          await reject(page); assert.ok(od.has(target));
+          const records=[...od.keys()].filter(n=>cardName.test(n));
+          assert.equal(records.length,deactivate==='rejoin-inflight'?2:1);
+          assert.deepEqual(removed,[['od',target],['dbx',target]]);
+          assert.deepEqual(od.get(protect),marker);
+          assert.deepEqual(await page.evaluate(()=>Ultima.store.enrollmentSnapshot()),initial);
+          console.log(deactivate+': old card returned; no further write admitted or success claimed, and no automatic delete.');
+          return;
+        }
+        if (deactivate === 'mismatch') {
+          await page.evaluate(() => Ultima.store.mutateFile('/notes/sample.json', r => ({...r, deleted:true,dirty:true,v:r.v+1})));
+          await rejoin.click();
+          await page.getByText('This device has changes or older copies that need review. Files and recordings stayed on this device.',{exact:true}).waitFor();
+          assert.equal(trace.filter(([op]) => op === 'write').length,writes,'held rejoin issued no write');
+          assert.equal(await page.evaluate(async () => (await Ultima.store.get('/notes/sample.json')).deleted),true);
+        } else {
+          const releaseChecks = trace.filter(([op]) => op === 'release').length;
+          await rejoin.click();
+          await page.getByText('This device rejoined after checking the cloud. Choose Sync now to sync.').waitFor();
+          assert.ok(trace.filter(([op]) => op === 'release').length >= releaseChecks + 2);
+          const registered = [...od.keys()].filter(n=>cardName.test(n));
+          assert.equal(registered.length,1); assert.notEqual(registered[0],mine);
+          assert.deepEqual(await page.evaluate(() => Ultima.store.enrollmentSnapshot()),initial);
+        }
+      }
+      console.log(`Deactivate ${deactivate}: conditional record removal, guarded local work, and protection markers kept`);
+    }
     if (reload) {
       const record = [...od].find(([n]) => cardName.test(n));
       const priorTime = trace.filter(([op]) => op === 'release').length;
@@ -182,6 +348,13 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
       assert.equal(trace.filter(([op]) => op === 'release').length,priorTime,'restoration does not re-enroll');
       assert.deepEqual(od.get(record[0]),record[1],'reload only reads the previously registered device');
       od.delete(record[0]);
+      const attemptsBefore = trace.filter(([op]) => op === 'write').length;
+      const warmTabBlocked = await page.evaluate(async () => {
+        try { await Ultima.cloudFiles.upload('od', new File([], 'Empty.txt')); return false; }
+        catch (e) { return e.kind === 'device-hold' && Ultima.devices.paused(); }
+      });
+      assert.equal(warmTabBlocked,true,'an already-admitted tab rechecks register on the next write');
+      assert.equal(trace.filter(([op]) => op === 'write').length,attemptsBefore);
       await page.reload();
       await page.locator('#signin.on').waitFor();
       const writes = trace.filter(([op]) => op === 'write').length;
@@ -206,6 +379,9 @@ try {
   await run({ mode:'matching', shot:'item13-sync-devices-390.png' });
   await run({ width:1280, mode:'matching', phone:true, shot:'item13-sync-devices-1280.png' });
   await run({ width:1280, mode:'fresh', reload:true });
+  await run({ mode:'matching', deactivate:'self' });
+  await run({ width:1280,mode:'matching',deactivate:'other' });
+  for (const deactivate of ['conflict','readback','mismatch','backup-resurrection','backup-success-resurrection','backup-success-unknown','panel-returned','rejoin-inventory','rejoin-session','rejoin-inflight']) await run({mode:'matching',deactivate});
   await run({ mode:'dirty',shot:'item13-sync-devices-held-390.png' });
   for (const mode of ['trash','queue','cloud-divergent','dbx-only','stale-release','unavailable','partial-inventory','account-switch']) await run({mode});
 } finally { await browser.close(); }
