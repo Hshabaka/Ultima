@@ -121,7 +121,7 @@
   /* The whole folder in one pass; the signature lets sync skip a listing that is the same as the last one. */
   async function plainList(check) {
     var devices = check === 'devices';
-    var url = API + '/children?$select=name,eTag,lastModifiedDateTime,file' + (devices ? ',size' : '') + '&$top=200', entries = [];
+    var url = API + '/children?$select=name,eTag,lastModifiedDateTime,file' + (devices ? ',size,createdDateTime' : '') + '&$top=200', entries = [];
     var visited = new Set();
     while (url) {
       if (check && (visited.size >= 32 || new URL(url).pathname !== new URL(API + '/children').pathname)) throw fail('server', 'Incomplete OneDrive listing');
@@ -130,9 +130,10 @@
       var j = await (await get(url)).json();
       if (check && !Array.isArray(j.value)) throw fail('server', 'Incomplete device listing');
       (j.value || []).forEach(function (it) {
+        if (check && (!it || typeof it.name !== 'string' || !it.name)) throw fail('server', 'Incomplete OneDrive listing');
         if (devices && it.name && /^ultima-device-.*\.device$/i.test(it.name)) {
           if (!it.file) throw fail('server', 'Invalid device card');
-          entries.push({path: '/' + it.name, rev: it.eTag, modified: it.lastModifiedDateTime, size: it.size});
+          entries.push({path: '/' + it.name, rev: it.eTag, modified: it.lastModifiedDateTime, size: it.size, created: it.createdDateTime});
         }
         if (devices || !it.file || !it.name) return;
         var p = dec(it.name);
@@ -204,18 +205,24 @@
       return upload(path, text, rev, check);
     },
 
+    removeDevice: async function (path, rev, check) {
+      if (!/^\/ultima-device-[a-f0-9]{32}\.device$/.test(path) || !rev) throw fail('scope', 'Invalid device removal');
+      return remove(path, rev, check);
+    },
+
     /* Delete only if the file is still at rev. */
-    remove: async function (path, rev) {
-      var check = U.devices.dispatchGuard();
-      await call(async function (t) {
-        await check();
-        var h = { Authorization: 'Bearer ' + t };
-        if (rev) h['If-Match'] = rev;
-        return fetch(itemUrl(path), { method: 'DELETE', headers: h });
-      });
-      return {};
-    }
+    remove: async function (path, rev) { return remove(path, rev, U.devices.dispatchGuard()); }
   };
+
+  async function remove(path, rev, check) {
+    await call(async function (t) {
+      await check();
+      var h = { Authorization: 'Bearer ' + t };
+      if (rev) h['If-Match'] = rev;
+      return fetch(itemUrl(path), { method: 'DELETE', headers: h });
+    });
+    return {};
+  }
 
   async function upload(path, text, rev, check) {
     var bytes = isBin(path) ? U.blob.toBytes(text) : new TextEncoder().encode(text), total = bytes.length, last = null;

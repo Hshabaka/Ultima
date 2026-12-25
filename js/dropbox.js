@@ -71,6 +71,12 @@
     }).then(function (r) { return r.json(); });
   }
 
+  function syncWriteGuard(extra) {
+    var check = U.devices.dispatchGuard();
+    if (!extra) return check;
+    return async function () { await check(); await extra(); check.assertScope(); };
+  }
+
   U.dbx = {
     root: ROOT,
     isSynced: isSynced,
@@ -141,20 +147,21 @@
 
     /* Write only if the file is still at rev (rev empty = only if it does not exist yet).
        Dropbox refuses with kind 'conflict' instead of overwriting. -> { rev, modified } */
-    upload: async function (path, text, rev) {
-      return upload(path, text, rev, U.devices.dispatchGuard());
+    upload: async function (path, text, rev, extra) {
+      return upload(path, text, rev, syncWriteGuard(extra));
     },
     writeDevice: function (path, text, rev, check) {
       if (!/^\/ultima-device-[a-f0-9]{32}\.device$/.test(path)) throw fail('scope', 'Invalid device path');
       return upload(path, text, rev, check);
     },
 
-    /* Delete only if the file is still at rev. */
-    remove: async function (path, rev) {
-      var check = U.devices.dispatchGuard(), a = { path: ROOT + path };
-      if (rev) a.parent_rev = rev;
-      return rpc('files/delete_v2', a, check);
+    removeDevice: async function (path, rev, check) {
+      if (!/^\/ultima-device-[a-f0-9]{32}\.device$/.test(path) || !rev) throw fail('scope', 'Invalid device removal');
+      return remove(path, rev, check);
     },
+
+    /* Delete only if the file is still at rev. */
+    remove: async function (path, rev, extra) { return remove(path, rev, syncWriteGuard(extra)); },
 
     /* -> { rev, modified }, or null when the file does not exist. */
     meta: async function (path) {
@@ -167,6 +174,12 @@
       }
     }
   };
+
+  function remove(path, rev, check) {
+    var a = { path: ROOT + path };
+    if (rev) a.parent_rev = rev;
+    return rpc('files/delete_v2', a, check);
+  }
 
   async function upload(path, text, rev, check) {
     var arg = { path: ROOT + path, mode: rev ? { '.tag': 'update', update: rev } : { '.tag': 'add' }, autorename: false, mute: true };

@@ -418,28 +418,128 @@
       var devices = el('section', null, 'stsec sync-devices');
       devices.appendChild(el('h3', 'Devices', 'stsechead'));
       var list = el('div', 'Checking devices…', 'note'), deviceNote = el('div', '', 'note');
+      var archives = el('div', null, 'sync-device-actions');
+      var actions = el('div', null, 'sync-device-actions'), actionNote = el('div', '', 'note');
       deviceNote.hidden = true;
       list.setAttribute('aria-live', 'polite');
-      devices.appendChild(list);
-      devices.appendChild(deviceNote);
+      actionNote.setAttribute('role', 'status');
+      devices.append(list, actions, deviceNote, actionNote, archives);
       box.appendChild(devices);
-      var request = 0;
+      var request = 0, selected = null, busy = false, deactivationReport = null, joinReview = null;
+      function actionButton(text, fn) {
+        var button = el('button', text, 'ubtn');
+        button.type = 'button'; button.onclick = fn;
+        return button;
+      }
+      async function deviceAction(fn, confirmed) {
+        if (busy) return;
+        busy = true;
+        deactivationReport = null;
+        actionNote.textContent = '';
+        drawActions();
+        try {
+          if (!await U.outline.flushAndCheck()) { actionNote.textContent = 'Retry unsaved changes before changing device registration.'; return; }
+          var result = await fn();
+          selected = null;
+          if (confirmed) { joinReview = null; actionNote.textContent = confirmed; U.record.stopPlay(); U.refresh(); }
+          else { deactivationReport = result; actionNote.textContent = 'Checking devices on OneDrive…'; }
+        } catch (e) {
+          selected = null; joinReview = null;
+          actionNote.textContent = e.kind === 'device-hold' ? e.message : e.kind === 'conflict' ?
+            'The device record changed. Check the list and try again.' : 'Could not confirm the device change on OneDrive. Check the list before retrying.';
+        } finally { busy = false; refreshDevices(); }
+      }
+      function localCount(files, recordings) {
+        return files + (files === 1 ? ' file' : ' files') + ', ' + recordings + (recordings === 1 ? ' queued recording' : ' queued recordings');
+      }
+      function cardTime(card) {
+        var at = card.lastOk && new Date(card.lastOk);
+        return at ? 'Last sync: ' + odDate.format(at) + ', ' + odTime.format(at) : 'No successful sync yet.';
+      }
+      function drawActions() {
+        actions.replaceChildren();
+        if (busy) { actions.appendChild(el('div', 'Checking device registration…', 'note')); return; }
+        if (selected) {
+          var target = selected;
+          actions.appendChild(el('div', target.thisDevice ? 'Deactivate this device?' : 'Deactivate this ' + target.label.toLowerCase() + '?', 'sync-device-question'));
+          if (!target.thisDevice) actions.appendChild(el('div', cardTime(target), 'note'));
+          actions.appendChild(el('div', 'Its sync record will be removed. Files and sign-in stay on the device. Older app versions may still sync.', 'note'));
+          var confirm = actionButton('Deactivate device', function () { deviceAction(function () { return U.devices.deactivate(target.id, target.rev); }); });
+          var cancel = actionButton('Cancel', function () { selected = null; drawActions(); refreshDevices(); });
+          actions.append(confirm, cancel);
+        } else if (joinReview) {
+          actions.appendChild(el('div', 'Start again from OneDrive?', 'sync-device-question'));
+          actions.appendChild(el('div', joinReview.hasOld ?
+            'This will move your previous workspace (' + localCount(joinReview.files,joinReview.recordings) + ', and any saved drafts) to a Recycle Bin on this device. It will not be synced or backed up.' :
+            joinReview.pending ? 'Finish the first OneDrive download. Upload is still paused.' :
+            'OneDrive will supply the first download. No existing device files will be uploaded.', 'note'));
+          actions.append(actionButton('Start from OneDrive', function () {
+            deviceAction(function () { return U.devices.rejoin(); }, 'The first OneDrive download is complete. Choose Sync now to resume normal sync.');
+          }), actionButton('Cancel', function () { joinReview = null; drawActions(); }));
+        } else if (U.devices.paused()) {
+          actions.appendChild(el('div', 'Sync is paused. Check OneDrive before setting up this device again.', 'note'));
+          actions.appendChild(actionButton('Check and rejoin', async function () {
+            busy = true; drawActions(); actionNote.textContent = '';
+            try { joinReview = await U.devices.checkNewDevice(); }
+            catch (e) { actionNote.textContent = e.kind === 'device-hold' ? e.message : 'Could not verify the device record on OneDrive.'; }
+            finally { busy = false; drawActions(); }
+          }));
+        }
+      }
       function refreshDevices() {
         var waiting = ++request;
+        drawActions();
+        U.devices.inspectMembership().then(function () { if (waiting === request && actions.isConnected) drawActions(); });
+        U.store.localArchives().then(function (rows) {
+          if (waiting !== request || !archives.isConnected) return;
+          archives.replaceChildren();
+          if (!rows.length) return;
+          archives.append(el('strong', 'Device-only Recycle Bin'), el('div', 'Old workspaces are kept in this browser, separate from sync and ordinary backups. Sign in to the original OneDrive account to open them.', 'note'));
+          rows.sort(function (a,b) { return b.created-a.created; }).forEach(function (row) {
+            archives.append(el('div', odDate.format(new Date(row.created)) + ': ' + localCount(row.counts.files,row.counts.queue), 'note'));
+            archives.append(actionButton('Download local copy', async function () {
+              try {
+                var data = await U.store.localArchive(row.id);
+                if (!data.length) throw Error('Local archive could not be read.');
+                var href = URL.createObjectURL(new Blob([JSON.stringify({format:'ultima-device-local-archive',version:1,entries:data})], {type:'application/json'}));
+                var link = el('a'); link.href = href; link.download = 'Ultima-local-archive-' + row.id + '.json';
+                link.click(); setTimeout(function () { URL.revokeObjectURL(href); }, 5000);
+              } catch (e) { actionNote.textContent = 'Could not download the local copy. Nothing was removed.'; }
+            }));
+          });
+        }).catch(function () { if (waiting === request && archives.isConnected) archives.textContent = 'Could not read the device-only Recycle Bin.'; });
         deviceNote.textContent = U.devices.note();
         deviceNote.hidden = !deviceNote.textContent;
         U.devices.list().then(function (cards) {
           if (!list.isConnected || waiting !== request || box.dataset.tab !== 'sync') return;
-          list.textContent = cards === null ? 'Could not verify devices on OneDrive.' : cards.length ? '' : 'No devices registered yet.';
+          list.textContent = cards === null ? 'Could not verify devices on OneDrive.' : cards.length ? '' : 'No active devices.';
+          if (deactivationReport) {
+            if (!cards || !deactivationReport.verifyScope()) actionNote.textContent = 'Could not confirm deactivation in the current OneDrive device list.';
+            else actionNote.textContent = cards.some(function (card) { return card.id === deactivationReport.id; }) ?
+              deactivationReport.returned : deactivationReport.message;
+          }
           if (!cards) return;
+          var canManage = cards.some(function (card) { return card.thisDevice; });
           cards.forEach(function (card) {
             var row = el('div', null, 'sync-device');
             var heading = el('div', null, 'sync-device-title');
             heading.appendChild(el('strong', card.label));
             if (card.thisDevice) heading.appendChild(el('span', 'This device', 'sync-device-own'));
+            if (canManage && (!U.devices.paused() || card.thisDevice && U.devices.pauseMatchesCard())) {
+              var deactivate = actionButton('Deactivate', function () {
+                if (busy) return;
+                selected = card;
+                deactivationReport = null;
+                actionNote.textContent = '';
+                drawActions();
+                actions.querySelector('button').focus();
+              });
+              deactivate.setAttribute('aria-label', card.thisDevice ? 'Deactivate this device' : 'Deactivate ' + card.label.toLowerCase() + ', ' + cardTime(card));
+              heading.appendChild(deactivate);
+            }
             row.appendChild(heading);
-            var at = card.lastOk && new Date(card.lastOk);
-            row.appendChild(el('div', at ? 'Last sync: ' + odDate.format(at) + ', ' + odTime.format(at) : 'No successful sync yet.', 'note'));
+            if (card.joined !== null) row.appendChild(el('div', 'Joined: ' + odDate.format(new Date(card.joined)), 'note'));
+            row.appendChild(el('div', cardTime(card), 'note'));
             list.appendChild(row);
           });
         });
@@ -785,7 +885,7 @@
 
   /* The one entry point used by the timer, by edits, and by the conflict dialog. */
   U.runSync = function (manual) {
-    if (U.session.changing || !U.session.signedIn() || document.hidden || !navigator.onLine || (manual !== true && !syncPrefOn())) return Promise.resolve();
+    if (!U.store.workspaceCurrent() || U.session.changing || !U.session.signedIn() || document.hidden || !navigator.onLine || (manual !== true && !syncPrefOn())) return Promise.resolve();
     return U.sync.run(manual).then(function () {
       if (U.sync.status.deviceHeld) return;
       /* A store paused by this cycle asks for its decision now, outside the sync lock.
@@ -817,6 +917,19 @@
   addEventListener('pageshow', paint);
   addEventListener('storage', function (e) {
     if (e.storageArea !== localStorage) return;
+    if (e.key === U.store.workspaceKey && !U.store.workspaceCurrent()) {
+      clearTimeout(timer);
+      stopWatcher();
+      U.record.stopPlay();
+      if (!document.getElementById('workspace-outdated')) {
+        var notice = el('div',null,'upd'), reload = el('button','Reload Ultima');
+        notice.id='workspace-outdated'; notice.setAttribute('role','alert');
+        notice.append(el('span','This tab shows the previous workspace and can no longer save or sync. Copy any unsaved text you want to keep before reloading.'),reload);
+        reload.type='button'; reload.onclick=function () { location.reload(); };
+        document.body.appendChild(notice);
+      }
+      return;
+    }
     if (e.key === SY || e.key === SS) { schedule(); return; }
     if (U.searchCore.isHistoryReset(e.key)) {
       U.searchCore.clearQueryHere(); U.tasksHub.reloadFilter(); U.refresh(); return;
