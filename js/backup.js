@@ -1088,13 +1088,16 @@
   async function refreshSnapshotStatus(status) {
     if (!snapshotPanel || !snapshotPanel.last.isConnected || (status && status.phase === 'syncing')) return;
     var panel = snapshotPanel, version = ++snapshotStatusVersion;
+    var lastOk = status && status.phase === 'idle' && status.lastOk;
+    if (lastOk && lastOk !== panel.lastOk && (!panel.lastOk || U.sync.changed)) loadSnapshotPaths(panel);
+    if (status) panel.lastOk = lastOk;
     function current() { return version === snapshotStatusVersion && panel.last.isConnected; }
     try {
       var result = await U.sync.snapshotStatus(panel.known);
       if (!current()) return;
-      if (result.lost && panel.lost !== result.lost) {
+      if (result.lost !== panel.lost) {
         panel.lost = result.lost; loadSnapshotPaths(panel);
-      } else if (!result.last && status && status.phase === 'idle' && !panel.checked) loadSnapshotPaths(panel);
+      }
       var last = result.last, date = last && new Date(last.created);
       setText(panel.last, last ? 'Last successful snapshot: ' + last.path.slice(SNAP_DIR.length) + ' · ' + date.toLocaleString()
         : 'No cloud-confirmed snapshot recorded yet.');
@@ -1120,14 +1123,13 @@
   }
 
   async function loadSnapshotPaths(panel) {
-    panel.checked = true;
+    var version = panel.load = (panel.load || 0) + 1;
     try {
       var rows = (await U.data.list(SNAP_DIR)).filter(function (r) { return snapshotPath(r.path); });
-      if (panel !== snapshotPanel) return;
+      if (panel.load !== version || panel !== snapshotPanel) return;
       showSnapshotPaths(panel, rows.map(function (r) { return r.path; }));
       var known = await U.sync.knownSnapshot(rows, snapshotDate);
-      if (known !== false) { panel.known = known; refreshSnapshotStatus(); }
-      else panel.checked = false;
+      if (known !== false && panel.load === version) { panel.known = known; refreshSnapshotStatus(); }
     } catch (e) { setText(panel.message, 'Could not read saved snapshots.'); }
   }
 
@@ -1192,7 +1194,7 @@
     var lastSnapshot = el('div', 'Checking the last successful snapshot…', 'note');
     var snapshotIssue = el('div', '', 'note'); snapshotIssue.setAttribute('role', 'status');
     if (!snapshotPanel) U.sync.onChange(refreshSnapshotStatus);
-    var panel = snapshotPanel = { last: lastSnapshot, message: snapshotIssue };
+    var panel = snapshotPanel = { last: lastSnapshot, message: snapshotIssue, lastOk: U.sync.status.lastOk };
     box.append(lastSnapshot, snapshotIssue);
     refreshSnapshotStatus();
     var savedRow = el('div', null, 'row saved-snapshot-row'), savedLabel = el('label', 'Saved snapshots');

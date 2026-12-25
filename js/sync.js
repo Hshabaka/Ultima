@@ -1066,14 +1066,15 @@
   // Fence each push with proof from this cycle's pulls.
   async function snapshotCleanupFence() {
     var waiting = await store.getMeta(SNAP_ROTATION);
-    if (!waiting || !waiting.removing || !await snapshotTargets(Date.now()) || !targetsStillSignedIn(waiting.targets)) return null;
+    if (!waiting || !await snapshotTargets(Date.now()) || !targetsStillSignedIn(waiting.targets)) return null;
     var row = await store.get(waiting.path);
+    if (!waiting.removing && row && !row.deleted) return null;
     if (snapshotConfirmed(row, waiting.targets) && waiting.targets.every(function (t) {
       return waiting.proof && waiting.proof[t.provider] === row.revs[t.provider];
     })) return waiting.path;
     var last = await store.getMeta(SNAP_LAST);
     if (last && last.path === waiting.path) await store.setMeta(SNAP_LAST, null);
-    await store.setMeta(SNAP_ERROR, { targets: waiting.targets, lost: waiting.path, error: { stage: 'cleanup', kind: 'missing' } });
+    await store.setMeta(SNAP_ERROR, { targets: waiting.targets, lost: waiting.path, error: { stage: waiting.removing ? 'cleanup' : 'upload', kind: 'missing' } });
     snapshotErrorOverride = null;
     await cancelSnapshotCleanup(waiting);
     return null;
