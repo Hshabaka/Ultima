@@ -63,8 +63,8 @@
   }
 
   function rpc(endpoint, arg, check) {
-    return call(function (t) {
-      if (check) check();
+    return call(async function (t) {
+      if (check) await check();
       return fetch('https://api.dropboxapi.com/2/' + endpoint, {
         method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify(arg)
       });
@@ -142,8 +142,7 @@
     /* Write only if the file is still at rev (rev empty = only if it does not exist yet).
        Dropbox refuses with kind 'conflict' instead of overwriting. -> { rev, modified } */
     upload: async function (path, text, rev) {
-      await U.devices.requireAdmission();
-      return upload(path, text, rev, function () { U.devices.permit(); });
+      return upload(path, text, rev, U.devices.dispatchGuard());
     },
     writeDevice: function (path, text, rev, check) {
       if (!/^\/ultima-device-[a-f0-9]{32}\.device$/.test(path)) throw fail('scope', 'Invalid device path');
@@ -152,10 +151,9 @@
 
     /* Delete only if the file is still at rev. */
     remove: async function (path, rev) {
-      await U.devices.requireAdmission();
-      var a = { path: ROOT + path };
+      var check = U.devices.dispatchGuard(), a = { path: ROOT + path };
       if (rev) a.parent_rev = rev;
-      return rpc('files/delete_v2', a, function () { U.devices.permit(); });
+      return rpc('files/delete_v2', a, check);
     },
 
     /* -> { rev, modified }, or null when the file does not exist. */
@@ -172,8 +170,8 @@
 
   async function upload(path, text, rev, check) {
     var arg = { path: ROOT + path, mode: rev ? { '.tag': 'update', update: rev } : { '.tag': 'add' }, autorename: false, mute: true };
-    var r = await call(function (t) {
-      check();
+    var r = await call(async function (t) {
+      await check();
       return fetch('https://content.dropboxapi.com/2/files/upload', {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + t, 'Dropbox-API-Arg': argHeader(arg), 'Content-Type': 'application/octet-stream' },

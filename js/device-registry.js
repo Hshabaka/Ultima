@@ -1,7 +1,7 @@
 /* OneDrive is the device register. Dropbox holds an optional, verified copy. */
 (function () {
   'use strict';
-  var U = window.Ultima, key = 'ultima.device-card';
+  var U = window.Ultima, key = 'ultima.device-card', pauseKey = 'ultima.device-paused';
   var file = /^\/ultima-device-([a-f0-9]{32})\.device$/;
   var loaded = document.currentScript.dataset.deviceRelease;
   var admitted = null, restoring, problem = '', backup = '', audioChanged = false;
@@ -25,7 +25,11 @@
   function parse(text, id) {
     if (typeof text !== 'string' || text.length > 1024) throw Error('Invalid device card');
     var card = JSON.parse(text);
-    if (!card || card.schema !== 1 || Object.keys(card).length !== 4 || card.id !== id || !['Phone', 'Computer', 'Tablet', 'Device'].includes(card.label) ||
+    var legacy = card && card.schema === 1 && Object.keys(card).length === 4;
+    var v2 = card && card.schema === 2 && Object.keys(card).length === 5 && Array.isArray(card.appliedDeletions) &&
+      card.appliedDeletions.length <= 12 && new Set(card.appliedDeletions).size === card.appliedDeletions.length &&
+      card.appliedDeletions.every(function (digest) { return typeof digest === 'string' && /^[a-f0-9]{64}$/.test(digest); });
+    if ((!legacy && !v2) || card.id !== id || !['Phone', 'Computer', 'Tablet', 'Device'].includes(card.label) ||
         !(card.lastOk === null || Number.isSafeInteger(card.lastOk) && card.lastOk > 0 && card.lastOk <= 8640000000000000)) throw Error('Invalid device card');
     return card;
   }
@@ -42,20 +46,21 @@
         var found = await r.api.download(e.path, e);
         if (!found || found.rev !== e.rev || new TextEncoder().encode(found.text).length !== e.size || scope(r) !== identity) return null;
         var card = parse(found.text, match[1]);
-        cards.push({ id: card.id, label: card.label, lastOk: card.lastOk, thisDevice: card.id === localStorage.getItem(key) });
+        cards.push({ id: card.id, label: card.label, lastOk: card.lastOk, rev: found.rev, thisDevice: card.id === localStorage.getItem(key) });
       }
       return cards.sort(function (a, b) { return Number(b.thisDevice) - Number(a.thisDevice) || b.lastOk - a.lastOk || a.id.localeCompare(b.id); });
     } catch (e) { return null; }
   }
-  async function latest(c) {
+  async function latest(c, action) {
+    action = action || 'register this device';
     stable(c);
-    if (U.record && U.record.isBusy()) hold('Wait for the recording to finish saving before registering.');
-    if (document.hidden || !/^[a-f0-9]{64}$/.test(loaded)) hold('Open the current web release to register this device.');
+    if (U.record && U.record.isBusy()) hold('Wait for the recording to finish saving before changing device registration.');
+    if (document.hidden || !/^[a-f0-9]{64}$/.test(loaded)) hold('Open the current web release to ' + action + '.');
     // A per-request query cannot match a previously precached same-origin resource.
     var res = await fetch('files.json?device-check=' + crypto.randomUUID(), { cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(8000) });
     var manifest = res.ok && await res.json();
     stable(c);
-    if (document.hidden || !manifest || manifest.deviceRelease !== loaded) hold('Update and reopen Ultima before registering this device.');
+    if (document.hidden || !manifest || manifest.deviceRelease !== loaded) hold('Update and reopen Ultima to ' + action + '.');
   }
   async function cloudFiles(r, c) {
     var listed = await r.api.enrollmentList(), entries = new Map(), data = new Map();
@@ -106,14 +111,17 @@
     }
     stable(c);
   }
-  async function current(c) {
-    var od = U.session.get('od'), meta = await od.api.meta(c.path);
+  async function current(c, device, known) {
+    device = device || c.device;
+    var od = U.session.get('od'), path = pathFor(device), meta = await od.api.meta(path);
     stable(c);
     if (!meta) return null;
-    var entry = await od.api.download(c.path, meta);
+    if (!meta.rev) hold('Could not verify the device record on OneDrive.');
+    if (known && known.rev === meta.rev) return known;
+    var entry = await od.api.download(path, meta);
     stable(c);
-    if (!entry.rev || entry.rev !== meta.rev) hold('Could not verify this device on OneDrive.');
-    return { card: parse(entry.text, c.device), text: entry.text, rev: entry.rev };
+    if (!entry || entry.rev !== meta.rev) hold('Could not verify the device record on OneDrive.');
+    return { card: parse(entry.text, device), text: entry.text, rev: entry.rev };
   }
   async function update(c, card, previous, check) {
     var od = U.session.get('od');
@@ -137,25 +145,47 @@
     } catch (e) { e.deviceStore = od.name; throw e; }
   }
   function pathFor(device) { return '/ultima-device-' + device + '.device'; }
-  function cached(c) { return admitted && admitted.key === c.key && admitted.device === c.device; }
+  function pauseFor(account) { return pauseKey + '.' + encodeURIComponent(account); }
+  function paused() {
+    var od = scope(U.session.get('od'));
+    return od ? localStorage.getItem(pauseFor(od)) : null;
+  }
+  function pausedMessage() { return 'This device is deactivated for sync. Its files and recordings stayed here.'; }
+  function scopePause(c) {
+    stable(c);
+    var od = c.ids.find(function (entry) { return entry[0] === 'od'; })[1];
+    localStorage.setItem(pauseFor(od), paused() || c.device);
+    admitted = null;
+  }
+  function checkPause() { if (paused()) hold(pausedMessage()); }
+  function cached(c) { return admitted && admitted.key === c.key && admitted.device === c.device && admitted; }
+  function bind(c, present) {
+    c.verified = present;
+    c.lastOk = present && present.card.lastOk;
+    admitted = c;
+    return c;
+  }
   async function restore(c) {
     stable(c);
-    if (cached(c)) return admitted;
+    checkPause();
     if (restoring && restoring.scope === c.key && restoring.device === c.device) return restoring.result;
     var task = { scope: c.key, device: c.device };
     restoring = task;
     task.result = (async function () {
       if (await U.store.getMeta(receipt(c)) !== c.key) return null;
-      var present = await current(c);
-      if (!present) return null;
+      var prior = cached(c), present = await current(c, c.device, prior && prior.verified);
+      if (!present) { scopePause(c); hold(pausedMessage()); }
       stable(c);
-      c.lastOk = present.card.lastOk;
-      admitted = c;
-      return c;
-    })().finally(function () { if (restoring === task) restoring = null; });
+      checkPause();
+      return bind(prior || c, present);
+    })().catch(function (e) {
+      admitted = null;
+      throw e;
+    }).finally(function () { if (restoring === task) restoring = null; });
     return task.result;
   }
   async function requireAdmission() {
+    checkPause();
     var c = context();
     if (!c) hold('Connect and verify OneDrive before sending cloud changes.');
     c.device = localStorage.getItem(key);
@@ -163,11 +193,25 @@
     c.path = pathFor(c.device);
     var ready;
     try { ready = await restore(c); }
-    catch (e) { hold('Could not verify this device on OneDrive. Cloud changes were held.'); }
+    catch (e) { checkPause(); hold('Could not verify this device on OneDrive. Cloud changes were held.'); }
     if (!ready) hold('This device must be registered before cloud changes can be sent.');
     permit();
+    return ready;
+  }
+  // Bind an operation once, then verify its scope and card before every newly dispatched cloud write.
+  function dispatchGuard() {
+    checkPause();
+    var frozen = context();
+    if (!frozen) hold('Connect and verify OneDrive before sending cloud changes.');
+    frozen.device = localStorage.getItem(key);
+    if (!/^[a-f0-9]{32}$/.test(frozen.device)) hold('This device must be registered before cloud changes can be sent.');
+    function assertScope() { checkPause(); stable(frozen); }
+    async function check() { assertScope(); await requireAdmission(); assertScope(); permit(); }
+    check.assertScope = assertScope;
+    return check;
   }
   async function ensure() {
+    checkPause();
     var c = context();
     if (!c) {
       admitted = null;
@@ -175,8 +219,6 @@
       hold('Connect and verify OneDrive to register this device before syncing.');
     }
     c.device = localStorage.getItem(key);
-    if (cached(c)) { stable(c); return admitted; }
-    admitted = null;
     if (!navigator.locks || !navigator.locks.request) hold('This browser cannot safely register a device.');
     if (!/^[a-f0-9]{32}$/.test(c.device)) {
       c.device = crypto.randomUUID().replace(/-/g, '');
@@ -184,8 +226,16 @@
     }
     stable(c);
     c.path = pathFor(c.device);
+    var oldReceipt = await U.store.getMeta(receipt(c));
     var restored = await restore(c), present;
     if (restored) return restored;
+    admitted = null;
+    if (oldReceipt) {
+      if (!await current(c)) {
+        if (oldReceipt !== c.key) hold('This device was registered with a different cloud account setup. Reconnect it before syncing.');
+        scopePause(c); hold(pausedMessage());
+      }
+    }
     await latest(c);
     var local = await U.store.enrollmentSnapshot();
     await clean(c, local);
@@ -194,16 +244,18 @@
     present = await current(c);
     await latest(c);
     sameLocal(await U.store.enrollmentSnapshot());
-    if (!present) await update(c, { schema: 1, id: c.device, label: label(), lastOk: null }, null);
+    checkPause();
+    if (!present) present = await update(c, { schema: 1, id: c.device, label: label(), lastOk: null }, null, checkPause);
     sameLocal(await U.store.enrollmentSnapshot());
     stable(c);
+    checkPause();
     await U.store.setMeta(receipt(c), c.key);
     stable(c);
-    c.lastOk = present ? present.card.lastOk : null;
-    admitted = c;
-    return c;
+    checkPause();
+    return bind(c, present);
   }
   function permit() {
+    checkPause();
     if (!admitted) hold('This device must be registered before cloud changes can be sent.');
     stable(admitted);
   }
@@ -219,9 +271,16 @@
       return;
     }
     if (present && present.text !== prior.text && (!known || known.scope !== c.key || known.rev !== present.rev || known.text !== present.text)) hold('Unrecognized Dropbox device backup.');
-    var saved = await db.api.writeDevice(c.path, verified.text, meta && meta.rev, function () { stable(c); });
+    async function currentAuthority() {
+      permit();
+      var authoritative = await current(c, c.device, verified);
+      if (!authoritative || authoritative.rev !== verified.rev) hold('The OneDrive device record changed.');
+      stable(c); permit();
+    }
+    // Dropbox can retry a write after a failed response; every dispatch needs fresh OneDrive authority.
+    var saved = await db.api.writeDevice(c.path, verified.text, meta && meta.rev, currentAuthority);
     var read = await db.api.download(c.path);
-    stable(c);
+    await currentAuthority();
     if (!saved.rev || read.rev !== saved.rev || read.text !== verified.text) hold('Could not confirm Dropbox backup.');
     await U.store.setMeta(backupKey, { scope: c.key, rev: read.rev, text: read.text });
   }
@@ -229,10 +288,12 @@
     try {
       permit();
       var c = admitted, previous = await current(c);
-      if (!previous) { admitted = null; hold('The OneDrive device record is missing.'); }
+      if (!previous) { scopePause(c); hold(pausedMessage()); }
+      // A preparatory or rollback build must not rewrite any v2 card or mirror stale evidence.
+      if (previous.card.schema !== 1) { bind(c, previous); c.needsStamp = false; audioChanged = false; return; }
       var verified = previous;
-      if (!previous.card.lastOk || at > previous.card.lastOk) verified = await update(c, Object.assign({}, previous.card, { lastOk: at }), previous);
-      c.lastOk = verified.card.lastOk;
+      if (!previous.card.lastOk || at > previous.card.lastOk) verified = await update(c, Object.assign({}, previous.card, { lastOk: at }), previous, permit);
+      bind(c, verified);
       c.needsStamp = false;
       audioChanged = false;
       try { await mirror(c, previous, verified); backup = ''; }
@@ -242,7 +303,7 @@
       problem = 'Could not save the last sync time to OneDrive.';
     }
   }
-  U.devices = { list: list, ensure: ensure, requireAdmission: requireAdmission, permit: permit, success: success,
+  U.devices = { list: list, ensure: ensure, requireAdmission: requireAdmission, permit: permit, dispatchGuard: dispatchGuard, success: success,
     note: function () { return [problem, backup].filter(Boolean).join(' '); },
     markAudio: function () { audioChanged = true; },
     audioChanged: function () { return audioChanged; },
