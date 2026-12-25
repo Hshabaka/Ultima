@@ -62,18 +62,14 @@
 <button id="searchbtn" class="dock-label" type="button" data-dock-route="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><span>Search</span></button>
 <button id="tasksbtn" class="dock-label" type="button" data-dock-route="tasks"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.6 2.6L16 9"/></svg><span>Tasks</span></button>
 </div>
-<button id="homebtn" class="rbtn" type="button" aria-label="Home" title="Home"><svg class="home-fallback" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7M5 9v11h14V9M10 20v-6h4v6"/></svg><span>Home</span></button>
+<button id="homebtn" class="rbtn" type="button" aria-label="Home" title="Home" aria-expanded="false" aria-controls="dock-tabs"><svg class="home-fallback" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7M5 9v11h14V9M10 20v-6h4v6"/></svg><span>Home</span></button>
 <div class="dock-end">
 <button id="graphbtn" class="dock-label" type="button" data-dock-route="graph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="12" r="2.6"/><circle cx="18.5" cy="5" r="2.6"/><circle cx="18.5" cy="19" r="2.6"/><path d="m7.4 10.8 8.7-4.6m-8.7 7 8.7 4.6m2.4-10.2v8.8"/></svg><span>Graph</span></button>
 <button id="tagsbtn" class="dock-label" type="button" data-dock-route="tags"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><path d="M6 6h.01"/></svg><span>Tags</span></button>
 </div>
 </nav>
-<div id="tabs-edge" hidden>
-<div id="tabs-control" hidden>
-<button id="tabsbtn" type="button" aria-label="Tabs" title="Tabs" aria-expanded="false" aria-controls="dock-tabs"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Z" fill="currentColor" stroke="none"/><path d="m3.5 11.5 8.5 5 8.5-5m-17 4 8.5 5 8.5-5"/></svg><span>Tabs</span></button>
+<div id="dock-tab-shield" hidden></div>
 <div id="dock-tabs" class="dock-tabs" role="group" aria-label="Tabs" hidden></div>
-</div>
-</div>
 <div id="pop" hidden role="dialog" aria-label="Account"></div>
 <div id="sets" hidden role="dialog" aria-modal="true" aria-label="Settings"></div>
 <script src="js/store.js"></script>
