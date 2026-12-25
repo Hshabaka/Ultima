@@ -70,8 +70,17 @@
     return out.sort(function (a, b) { return a.path < b.path ? -1 : a.path > b.path ? 1 : 0; });
   }
 
+  function importKey(path, quiet) {
+    var reason = typeof path !== 'string' || path[0] !== '/' ? 'expected a path starting with /'
+      : /[\\\0]|\.\./.test(path) ? 'invalid path characters'
+      : /^\/cloud files(?:\/|$)/i.test(path) ? 'Cloud Files are outside the backup'
+      : /\.json$/i.test(path) || /^\/records\/[\w-]+\.(?:webm|m4a|ogg|wav|mp3|aac)$/i.test(path) ? '' : 'unsupported file type';
+    if (!reason) return path.toLowerCase();
+    if (!quiet) throw new Error('Ultima will not restore this file: ' + reason + '. Nothing was imported.');
+  }
+
   U.format = {
-    FMT: FMT, version: version, isNewer: isNewer, refusal: refusal,
+    FMT: FMT, importKey: importKey, version: version, isNewer: isNewer, refusal: refusal,
     assertWritable: assertWritable, stamp: stamp, encode: encode, newerIn: newerIn
   };
 })();
