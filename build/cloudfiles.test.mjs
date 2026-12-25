@@ -9,9 +9,12 @@ const mo=(ext={})=>({id:'od-file-1',name:'Plan.pdf',size:15,eTag:'"v1"',file:{},
 const empty=()=>new Response(null,{status:204});
 const root='/v1.0/me/drive';
 function harness(handler, providers=['od','dbx']) {
-  const calls=[], tokens=[], U={ dbxAuth:{}, odAuth:{}, session:{add:()=>{},get(id){return providers.includes(id)?{auth:{signedIn:()=>true,token:async(refresh)=>{tokens.push([id,refresh]);return 'sample-'+id;}}}:null;}} };
+  const calls=[], tokens=[], U={ dbxAuth:{}, odAuth:{} };
   const context={window:{Ultima:U},fetch:async (url,opts)=>{const u=new URL(url), h=new Headers(opts.headers); const call={u,h,m:opts.method||'GET',b:opts.body}; calls.push(call); const r=handler(call); assert.ok(r,`Unexpected mock request: ${call.m} ${u.origin}${u.pathname}`); return r;},Headers,Response,TextEncoder,Blob,URL,DOMException,setTimeout};
-  for(const p of ['dropbox','file-size-policy','onedrive','cloudfiles']) runInNewContext(readFileSync(new URL('../js/'+p+'.js',import.meta.url),'utf8'),context);
+  const load = p => runInNewContext(readFileSync(new URL('../js/'+p+'.js',import.meta.url),'utf8'),context);
+  load('remotes');
+  U.session.get = id => providers.includes(id) ? {auth:{signedIn:()=>true,token:async refresh=>{tokens.push([id,refresh]);return 'sample-'+id;}}} : null;
+  for(const p of ['dropbox','file-size-policy','onedrive','cloudfiles']) load(p);
   return {U,api:U.cloudFiles,calls,tokens};
 }
 function odStructure({u,m}) {
