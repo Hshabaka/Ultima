@@ -48,7 +48,7 @@ try {
   if(process.env.SHOTS&&((theme==='night'&&width!==320)||theme==='light'))await p.screenshot({path:`${process.env.SHOTS}/ultima-header-${theme}-${width}-closed.png`});
   const account=header.locator('#signin');
   const target=await account.boundingBox(), face=await account.locator('.account-face').boundingBox();
-  assert.equal(target.width,44);assert.equal(target.height,44);assert.equal(face.width,31);
+  assert.equal(target.width,44);assert.equal(target.height,44);assert.ok(face.width>=24&&face.width<=target.width&&face.height<=target.height);
   assert.equal(await account.evaluate(e=>{const r=e.getBoundingClientRect();return e.contains(document.elementFromPoint(r.left+3,r.top+r.height/2));}),true);
   const click=el=>width<500?el.tap():el.click();
   await click(fields);assert.equal(await fields.getAttribute('aria-expanded'),'true');

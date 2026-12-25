@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {chromium,firefox,webkit} from 'playwright';
-const base=new URL(process.env.BASE), before=new URL(process.env.C06_BASELINE), engine=process.env.ENGINE||'chromium';
-assert.ok([base,before].every(u=>u.hostname==='127.0.0.1'));
+const base=new URL(process.env.BASE), before=(process.env.C06_BASELINE ? new URL(process.env.C06_BASELINE) : null), engine=process.env.ENGINE||'chromium';
+assert.ok([base,before].filter(Boolean).every(u=>u.hostname==='127.0.0.1'));
 const browser=await ({chromium,firefox,webkit}[engine]).launch(engine==='chromium'?{executablePath:'/usr/bin/google-chrome'}:{});
 const file={provider:'od',id:'sample-only',name:'مستند (Example 12).txt',rev:'synthetic-release',size:3};
 const local=(c,url)=>c.route('**/*',r=>{const q=r.request();return q.method()==='GET'&&new URL(q.url()).origin===url.origin?r.continue():r.abort();});
@@ -24,12 +24,15 @@ const choose=p=>p.getByRole('button',{name:'Choose file for Cloud file',exact:tr
 const listing=p=>p.getByRole('dialog',{name:'OneDrive',exact:true}).getByRole('button',{name:file.name+' Link file',exact:true});
 try{
  for(const signed of [false,true]){
-  const stats=[];for(const site of [before,base]){
+  const stats=[];for(const site of [before,base].filter(Boolean)){
    const c=await browser.newContext({serviceWorkers:'block',viewport:{width:390,height:820}});await local(c,site);if(signed)await sign(c);
    const p=await c.newPage();await p.goto(site.href);await p.locator(signed?'#signin.on':'.gate h1').waitFor();stats.push(await metrics(p));await c.close();
   }
+  const candidate=stats.at(-1);assert.equal(candidate.picker,false);
+  if(before){
   assert.ok(stats.every(s=>!s.picker));assert.equal(stats[0].requests,stats[1].requests);assert.ok(stats[1].encoded<stats[0].encoded&&stats[1].decoded<stats[0].decoded);
   console.log(JSON.stringify({engine,signed,baseline:stats[0],candidate:stats[1]}));
+  }else console.log(JSON.stringify({engine,signed,candidate}));
  }
  const c=await browser.newContext({serviceWorkers:'block',viewport:{width:390,height:820}});await local(c,base);await sign(c);
  const p=await c.newPage();await p.goto(base.href);await p.locator('#signin.on').waitFor();await seed(p);

@@ -24,13 +24,16 @@ try {
    pause(){this.paused=true;}
   };
   await U.tree.createFromDraft('item-play-fixture',{title:'تسجيل تجربة (Demo)',a:{dur:6}});
+  // A recording-only line deep-links back to Outline; use a real tagged Item.
+  await U.data.save('/tags/playback-tag.json',U.format.encode({id:'playback-tag',name:'Playback fixture',fields:[]}));
+  await U.tags.tag('item-play-fixture','playback-tag');
  },{clip,audioMode});
  const saved=()=>p.evaluate(()=>Ultima.data.read('/nodes/item-play-fixture.json'));
  const original=await saved();assert.equal(JSON.parse(original).a.dur,6);
  const flow=[];
  for(const kind of process.env.BASELINE==='1'?['item']:['outline','item']){
   await p.goto(new URL(kind==='outline'?'#/h/nd':'#/p/item-play-fixture',base).href);
-  const row=p.locator(kind==='outline'?'.oitem[data-id="item-play-fixture"] .recline':'.phrec .recline').first();
+  const row=p.locator(kind==='outline'?'.oitem[data-id="item-play-fixture"] .recline':'.ipbody > .recwrap .recline').first();
   const play=row.getByRole('button',{name:'Play',exact:true});const stop=row.getByRole('button',{name:'Stop',exact:true});const seek=row.getByRole('slider',{name:'Seek',exact:true});
   if(process.env.BASELINE==='1'){
     const error=p.waitForEvent('pageerror');await play.click();assert.match((await error).message,/redrawRow/);flow.push('Item callback fails before fix');break;

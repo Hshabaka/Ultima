@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
-const base=new URL(process.env.BASE||'https://hshabaka.github.io/Ultima/');
+const base=new URL(process.env.BASE||'http://127.0.0.1:8901/');
 assert.ok(base.hostname==='127.0.0.1'||base.href==='https://hshabaka.github.io/Ultima/');
-assert.equal((await(await fetch(new URL('files.json',base))).json()).v,process.env.MANIFEST || '1b300aa83c');
+assert.equal((await(await fetch(new URL('files.json',base))).json()).v,process.env.MANIFEST);
 const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome'});
 const cases=[{label:'Page title',old:'Saved page title',pending:'Pending title fixture',path:'/nodes/e08-item.json'},
  {label:'Inline sample',old:'Saved inline text',pending:'Pending inline fixture',path:'/nodes/e08-item.json'},

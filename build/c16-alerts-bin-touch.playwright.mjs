@@ -23,12 +23,12 @@ try{
    await add('nodes','c16-trash',{title:deleted,order:2});
    await U.tree.remove('c16-trash');
    await add('tags','c16-dates',{name:'فريق Team',fields:[{id:'due',name:'ميعاد Due',type:'date'}]});
-   await add('tagdata','c16-alert',{tags:['c16-dates'],values:{'c16-dates':{due:U.fields.today(),'due~p':'day'}}});
+   await add('tagdata','c16-alert',{tags:['c16-dates'],values:{'c16-dates':{due:U.fields.today()+'T09:00','due~r':'at','due~p':'day'}}});
    await U.alerts.refresh();
   },{label,deleted});
   const bell=p.locator('#bellbtn');await bell.click();
   const dialog=p.getByRole('dialog',{name:'Alerts',exact:true});await dialog.waitFor();
-  await dialog.getByText(label,{exact:true}).waitFor();
+  await dialog.locator('.alr .alt b').filter({hasText:label}).waitFor();
   await p.evaluate(()=>Ultima.alerts.refresh());
   await dialog.locator('.alo').waitFor({state:'visible'});
   const getDir=loc=>loc.evaluate(el=>[el.getAttribute('dir'),getComputedStyle(el).direction]);

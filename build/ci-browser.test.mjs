@@ -44,3 +44,47 @@ test('C21: an opted-in test actually executes and propagates failure', t => {
   assert.equal(result.status, 12, result.stderr);
   assert.match(result.stdout, /C21 synthetic new case ran/);
 });
+
+const item4Inventory = JSON.parse(readFileSync(new URL('./ci-browser-item4.json', import.meta.url), 'utf8'));
+function item4Fixture(t) {
+  const f = fixture(t);
+  for (const row of item4Inventory.rows) writeFileSync(join(f.source, row.file), '');
+  return f;
+}
+
+test('item 4 discovers all classified scripts without changing the protected lane', t => {
+  const { source, run } = item4Fixture(t);
+  writeFileSync(join(source, 'future-protected.ci.playwright.mjs'), '');
+  const protectedList = run('--list');
+  assert.equal(protectedList.status, 0, protectedList.stderr);
+  assert.deepEqual(JSON.parse(protectedList.stdout), [...legacy, {file:'future-protected.ci.playwright.mjs'}]);
+  const additional = run('--suite', 'item4', '--list');
+  assert.equal(additional.status, 0, additional.stderr);
+  assert.deepEqual(JSON.parse(additional.stdout), item4Inventory.rows);
+  writeFileSync(join(source, 'forgot-to-classify.playwright.mjs'), '');
+  assert.match(run('--suite', 'item4', '--list').stderr, /Unassigned browser groups: forgot-to-classify/);
+});
+
+test('item 4 fails if a classified group is missing or a retired group returns', t => {
+  const { source, run } = item4Fixture(t);
+  const file = item4Inventory.rows[0].file;
+  rmSync(join(source, file));
+  assert.match(run('--suite', 'item4', '--list').stderr, /Invalid or duplicate item 4 browser group/);
+  writeFileSync(join(source, file), '');
+  writeFileSync(join(source, item4Inventory.removed[0]), '');
+  assert.match(run('--suite', 'item4', '--list').stderr, /Retired browser group still present/);
+});
+
+test('item 4 execution reports failures and exits nonzero even while other groups pass', t => {
+  const { source, target } = item4Fixture(t);
+  const [first, second] = item4Inventory.rows;
+  writeFileSync(join(source, first.file), 'process.exit(4);');
+  writeFileSync(join(source, second.file), 'console.log("qualified fixture ran");');
+  const exact = [first.file, second.file].map(file => file.replaceAll('.', '\\.')).join('|');
+  const result = spawnSync(process.execPath, [script, '--source', source, '--target', target, '--suite', 'item4', '--jobs', '2', '--match', `^(?:${exact})$`], {
+    encoding:'utf8', env:{...process.env, BASE:'http://127.0.0.1:8901'}
+  });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stdout, /qualified fixture ran/);
+  assert.match(result.stdout, /Item 4 browser suite: 1\/2 passed/);
+});
