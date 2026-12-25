@@ -10,8 +10,9 @@ const J = o => JSON.stringify(o);
 
 /* One app instance (zip + guard + sync + backup) over a fake device store, the same
    wiring index.html uses, so the round-trip runs through the real data API. */
-function makeApp({ records = [], queue = [], signedIn = true, testImportLimit } = {}) {
+function makeApp({ records = [], queue = [], signedIn = true, testImportLimit, testZipLimit } = {}) {
   const files = new Map(records.map(r => [r.key, clone(r)]));
+  const downloads = [];
   const waiting = queue.map((q, i) => ({ id: i + 1, ...clone(q) }));
   const metas = new Map();
   function keepAudio(items) {
@@ -65,8 +66,29 @@ function makeApp({ records = [], queue = [], signedIn = true, testImportLimit } 
   };
   runInNewContext(script('file-size-policy'), ctx);
   if (testImportLimit !== undefined) Ultima.fileSizePolicy = { ...Ultima.fileSizePolicy, importPayloadBytes: testImportLimit };
-  for (const name of ['zip', 'format', 'guard', 'sync-presentation', 'sync', 'backup']) runInNewContext(script(name), ctx);
-  return { U: Ultima, files, waiting };
+  if (testZipLimit !== undefined) {
+    ctx.Blob = Blob;
+    let selected;
+    ctx.URL = {
+      createObjectURL: blob => { selected = blob; return 'blob:test-export'; },
+      revokeObjectURL() {}
+    };
+    ctx.document.body = { appendChild() {} };
+    ctx.document.createElement = tag => {
+      assert.equal(tag, 'a');
+      return { click() { downloads.push({ filename: this.download, blob: selected }); }, remove() {} };
+    };
+  }
+  for (const name of ['zip', 'format', 'guard', 'sync-presentation', 'sync', 'backup']) {
+    let source = script(name);
+    if (name === 'zip' && testZipLimit !== undefined) {
+      const limit = /\bvar MAX_ENTRIES = 0xffff;/;
+      assert.match(source, limit);
+      source = source.replace(limit, `var MAX_ENTRIES = ${testZipLimit};`);
+    }
+    runInNewContext(source, ctx);
+  }
+  return { U: Ultima, files, waiting, downloads };
 }
 
 const rec = (path, content, extra = {}) => ({
@@ -178,6 +200,24 @@ test('raw backup: 65,534 and 65,535 archive entries round-trip; 65,536 cannot re
   const status = {};
   assert.equal(await U.backup.exportNow('raw', status), false);
   assert.match(status.textContent, /^Export failed: Too many files for one export zip/);
+});
+
+test('item 9: over a small ZIP entry cap, backup explains the refusal and never downloads a partial archive', async () => {
+  const { U, downloads } = makeApp({ signedIn: false, testZipLimit: 3 });
+  const files = ['alpha', 'bravo', 'charlie'].map(id => node(id));
+  const status = {};
+  U.data.snapshot = async () => ({ files, queue: [] }); // three files plus the manifest
+  assert.equal(await U.backup.exportNow('raw', status), false);
+  assert.equal(status.textContent, 'Export failed: Too many files for one export zip.');
+  assert.equal(downloads.length, 0);
+
+  U.data.snapshot = async () => ({ files: files.slice(0, 1), queue: [] });
+  assert.equal(await U.backup.exportNow('raw', status), true);
+  assert.equal(downloads.length, 1);
+  assert.match(downloads[0].filename, /^ultima-raw-.*\.zip$/);
+  const archive = new Uint8Array(await downloads[0].blob.arrayBuffer());
+  assert.equal(U.zip.read(archive).length, 2);
+  assert.equal(U.backup.parseImport(archive).files[0].path, '/nodes/alpha.json');
 });
 
 test('restore round-trip: raw export restores library files and preserves audio separately', async () => {
