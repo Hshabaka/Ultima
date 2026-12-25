@@ -73,6 +73,18 @@ test('release lists: a regenerated artifact cannot omit a shell dependency', t =
   }
 });
 
+test('release lists: a regenerated artifact cannot omit a linked webmanifest icon', t => {
+  const dir = sample(t);
+  const icon = 'icons/ultima-maskable-512.png';
+  assert.ok(paths.cache.includes(icon));
+  editJson(dir, configPath, data => { data.cache = paths.cache.filter(f => f !== icon); });
+  check(run(dir, generator));
+  check(run(dir, generator, '--check'));
+  check(run(dir, pages, '--out', 'out'), 1,
+    /manifest\.webmanifest references 'icons\/ultima-maskable-512\.png', missing from the approved precache/);
+  assert.ok(!existsSync(join(dir, 'out')));
+});
+
 test('release lists: incomplete or substituted PDF assets are rejected before generation', t => {
   const dir = sample(t);
   for (const substitute of [false, true]) {
