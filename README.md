@@ -111,7 +111,10 @@ One page app. Live at https://hshabaka.github.io/Ultima/
   are removed only after every connected store confirms the replacement. The limit
   can be temporarily exceeded while upload or cleanup is pending. A new snapshot
   that exceeds the limit on its own is skipped without removing older copies; use
-  the manual export in that case. Backup shows the last cloud-confirmed snapshot and
+  the manual export in that case. If the newest backup cannot be verified or a
+  newer-format copy prevents safe cleanup, automatic captures pause without deleting
+  those copies and resume when safe. Older ordinary copies may rotate out after
+  a verified newer copy is saved. Backup shows the last cloud-confirmed snapshot and
   any pending work or failure. Snapshots hold library text and embedded media, not
   cloud attachment bytes, tokens, or sync state; they never nest inside exports.
 - Deleting a page is soft: it stays in Settings > Delete > Pages with everything
