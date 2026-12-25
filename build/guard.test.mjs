@@ -83,7 +83,7 @@ const rec = (i, extra = {}) => ({
   revs: { dbx: 'r' + i }, sv: { dbx: 1 }, v: 1, dirty: false, deleted: false, conflict: null, ...extra
 });
 
-function makeSync({ records = [], meta = {}, identity = { id: 'acct-a', email: 'a@example.test', name: 'A' }, api = {}, answers = [] } = {}) {
+function makeSync({ records = [], meta = {}, identity = { id: 'acct-a', email: 'a@example.test', name: 'A' }, api = {}, answers = [], provider = 'dbx' } = {}) {
   const files = new Map(records.map(r => [r.key, clone(r)]));
   const metas = new Map(Object.entries(meta).map(([k, v]) => [k, clone(v)]));
   const calls = { list: 0, download: 0, upload: [], remove: [], removeRevs: [] };
@@ -91,7 +91,7 @@ function makeSync({ records = [], meta = {}, identity = { id: 'acct-a', email: '
   const fragment = () => ({ nodes: [], append(...parts) { this.nodes.push(...parts.flatMap(part => part?.nodes ?? [part])); } });
   let online = true;
   const R = {
-    id: 'dbx', name: 'Dropbox',
+    id: provider, name: provider === 'od' ? 'OneDrive' : 'Dropbox',
     auth: { signedIn: () => online, identity: () => identity, account: () => identity },
     api: {
       list: async cursor => { calls.list++; return api.list ? api.list(cursor) : { entries: [], cursor: 'c1', full: false }; },
@@ -129,7 +129,7 @@ function makeSync({ records = [], meta = {}, identity = { id: 'acct-a', email: '
       getMeta: async k => clone(metas.get(k)),
       setMeta: async (k, v) => { metas.set(k, clone(v)); }
     },
-    session: { active: () => online ? [R] : [], get: id => id === 'dbx' ? R : null, signedIn: () => true, changing: false },
+    session: { active: () => online ? [R] : [], get: id => id === provider ? R : null, signedIn: () => true, changing: false },
     el: (tag, textContent) => ({tag, textContent}),
     modal: { isOpen: () => false, ask: async (title, detail, buttons) => {
       prompts.push({title, detail, buttons});
@@ -353,6 +353,41 @@ test('A14: a single failed upload does not strand five healthy files, and remain
   assert.deepEqual(calls.upload,[bad]);
   assert.equal(U.sync.status.waiting,0);
   assert.equal(U.sync.status.fileErrors.length,0);
+});
+
+test('item 10: an empty OneDrive create is reported without stranding healthy uploads', async () => {
+  const requests = [];
+  const provider = { odAuth: { token: async () => 'fixture-token' } };
+  const ctx = {
+    window: { Ultima: provider }, TextEncoder, URL,
+    async fetch(url, { method, headers, body }) {
+      requests.push({ url, method, rev: headers['If-Match'], length: body.length });
+      if (headers['If-Match'] === 'stale') return new Response('stale revision', { status: 412 });
+      return new Response(JSON.stringify({ eTag: `uploaded-${headers['If-Match']}` }));
+    }
+  };
+  for (const name of ['remotes', 'file-size-policy', 'onedrive']) runInNewContext(script(name), ctx);
+  const empty = rec('empty', { content: '', revs: {}, sv: {}, dirty: true });
+  const healthy = Array.from({ length: 5 }, (_, i) => rec(i, { revs: { od: `r${i}` }, sv: { od: 1 }, v: 2, dirty: true }));
+  const { U, files, calls } = makeSync({
+    records: [empty, ...healthy], provider: 'od', api: { upload: provider.od.upload }
+  });
+  await U.sync.run();
+  assert.equal(calls.upload[0], empty.path);
+  assert.equal(requests.length, healthy.length);
+  assert.ok(requests.every(r => r.method === 'PUT' && r.length > 0 && r.rev && r.url.includes('/content?')));
+  assert.equal(files.get(empty.path).dirty, true);
+  assert.equal(files.get(empty.path).content, '');
+  assert.ok(healthy.every(r => !files.get(r.path).dirty));
+  assert.equal(U.sync.status.waiting, 1);
+  assert.equal(U.sync.status.fileErrors[0].kind, 'empty-file');
+  assert.equal(U.sync.status.fileErrors[0].path, empty.path);
+  assert.match(U.sync.text(), /empty file.*waiting for OneDrive/i);
+
+  // Existing empty updates still use the conditional path; a stale revision must lose.
+  await assert.rejects(provider.od.upload('/nodes/existing.json', '', 'stale'), { kind: 'conflict' });
+  assert.equal((await provider.od.upload('/nodes/existing.json', '', 'current')).rev, 'uploaded-current');
+  assert.deepEqual(requests.slice(-2).map(r => [r.method, r.rev, r.length]), [['PUT', 'stale', 0], ['PUT', 'current', 0]]);
 });
 
 test('A14: auth, network and limit errors stop queuing uploads to that provider', async () => {
