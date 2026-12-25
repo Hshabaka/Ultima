@@ -642,6 +642,23 @@
     });
   }
 
+  async function persisted() {
+    try {
+      var granted = await navigator.storage.persisted();
+      return typeof granted === 'boolean' ? granted : null;
+    } catch (e) { return null; }
+  }
+
+  var persistenceRequest;
+  async function requestPersistence() {
+    try {
+      var key = 'ultima.persistence-requested';
+      if (await persisted() !== false || !navigator.storage.persist || localStorage.getItem(key)) return;
+      localStorage.setItem(key, '1');
+      await navigator.storage.persist();
+    } catch (e) { /* no permission or preferences available; keep the app usable */ }
+  }
+
   U.store = {
     captureBackup: captureBackup,
     get: function (path) { return run('files', 'readonly', function (s) { return s.get(keyOf(path)); }).then(norm); },
@@ -743,11 +760,18 @@
         });
       });
     },
-    /* Ask the browser not to clear our data when space is low. */
+    /* Ask once per browser profile, not on every app open. */
     persist: function () {
-      return navigator.storage && navigator.storage.persist
-        ? navigator.storage.persist().catch(function () { return false; })
-        : Promise.resolve(false);
+      if (!persistenceRequest) {
+        persistenceRequest = (navigator.locks && navigator.locks.request
+          ? navigator.locks.request('ultima.persistence', requestPersistence) : requestPersistence())
+          .catch(function () {}).finally(function () { persistenceRequest = null; });
+      }
+      return persistenceRequest;
+    },
+    persistenceStatus: async function () {
+      await persistenceRequest;
+      return persisted();
     }
   };
 
