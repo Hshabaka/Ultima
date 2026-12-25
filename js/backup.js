@@ -548,12 +548,6 @@
   }
 
   /* ---------- import: validate first, touch nothing until it all checks out ---------- */
-  function restorablePath(path) {
-    return typeof path === 'string' &&
-      ((/\.json$/i.test(path) && !/^\/cloud files(?:\/|$)/i.test(path)) || /^\/records\/[\w-]+\.(?:webm|m4a|ogg|wav|mp3|aac)$/i.test(path)) &&
-      path.charAt(0) === '/' && path.indexOf('..') < 0 && path.indexOf('\\') < 0 && path.indexOf('\0') < 0;
-  }
-
   /* bytes -> { manifest, files: [{path, content}], queue: [{nid, data}], warnings: [] }
      Throws a plain-language Error for a foreign, corrupt, or newer export. */
   var IMPORT_BYTES = U.fileSizePolicy.importPayloadBytes;
@@ -598,12 +592,11 @@
     var prefix = manifest.kind === 'full' ? 'raw/' : '';
     var used = {}, files = [], queue = [], warnings = [], total = 0, unreadable = 0;
     used[MANIFEST] = 1;
-    var seenPaths = {};
+    var seenPaths = new Set();
     raw.files.forEach(function (f) {
-      if (!f || !restorablePath(f.path)) throw new Error('The export lists a file Ultima will not restore: ' + (f && f.path) + '. Nothing was imported.');
-      var key = f.path.toLowerCase();
-      if (seenPaths[key]) throw new Error('The export lists ' + f.path + ' twice. Nothing was imported.');
-      seenPaths[key] = 1;
+      var key = U.format.importKey(f && f.path);
+      if (seenPaths.has(key)) throw new Error('The export lists ' + f.path + ' twice. Nothing was imported.');
+      seenPaths.add(key);
       if (f.entry !== prefix + 'files' + f.path) throw new Error('The export manifest does not line up with the zip (' + f.path + '). Nothing was imported.');
       var e = byName[f.entry];
       if (!e || e.size !== f.size || hex(e.crc) !== f.crc32) throw new Error('The export is corrupt or incomplete (' + f.path + '). Nothing was imported.');
@@ -690,7 +683,7 @@
     var plan = { add: [], same: [], differ: [], localOnly: [], pendingDeletes: [], blocked: [], queueAdd: 0, queueSame: 0, reviewed: reviewed };
     var incoming = {};
     imported.files.forEach(function (f) {
-      var key = f.path.toLowerCase();
+      var key = U.format.importKey(f.path);
       incoming[key] = 1;
       if (tombstones.has(key)) plan.pendingDeletes.push(f.path);
       else if (!local[key]) plan.add.push(f.path);
@@ -725,7 +718,7 @@
       var raw = recovery.manifest.raw;
       var bytes = raw.files.concat(raw.queue).reduce(function (n, f) { return n + f.size; }, 0);
       if (raw.counts.queueUnreadable || raw.files.length > 100000 || bytes > U.fileSizePolicy.recoveryRawPayloadBytes ||
-          raw.files.some(function (f) { return !restorablePath(f.path); }) ||
+          raw.files.some(function (f) { return !U.format.importKey(f.path, true); }) ||
           raw.queue.some(function (q) { return !/^[\w-]+$/.test(q.nid); })) {
         throw new Error('A restorable recovery point could not be prepared.');
       }
@@ -931,7 +924,8 @@
       throw new Error('This snapshot is missing or uses an unsupported format.');
     }
     var files = Object.keys(raw.files).map(function (path) {
-      if (!restorablePath(path) || /^\/backups\//i.test(path) || typeof raw.files[path] !== 'string') throw new Error('This snapshot contains an unrecognized file.');
+      U.format.importKey(path);
+      if (/^\/backups\//i.test(path) || typeof raw.files[path] !== 'string') throw new Error('This snapshot contains an unrecognized file.');
       /* renamed: typed stored recordings held under the legacy .webm name so the
          published reader can restore the snapshot too (see exportRecordPaths);
          hand the original path back to the export builder, which re-derives it. */

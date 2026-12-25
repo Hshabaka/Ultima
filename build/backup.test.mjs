@@ -86,6 +86,11 @@ function makeApp({ records = [], queue = [], signedIn = true, testImportLimit, t
       assert.match(source, limit);
       source = source.replace(limit, `var MAX_ENTRIES = ${testZipLimit};`);
     }
+    if (name === 'backup') {
+      const registration = '  U.backup = {';
+      assert.ok(source.includes(registration));
+      source = source.replace(registration, '  U.testUnpackSavedSnapshot = unpackSavedSnapshot;\n' + registration);
+    }
     runInNewContext(source, ctx);
   }
   return { U: Ultima, files, waiting, downloads };
@@ -218,6 +223,38 @@ test('item 9: over a small ZIP entry cap, backup explains the refusal and never 
   const archive = new Uint8Array(await downloads[0].blob.arrayBuffer());
   assert.equal(U.zip.read(archive).length, 2);
   assert.equal(U.backup.parseImport(archive).files[0].path, '/nodes/alpha.json');
+});
+
+test('item 11: ZIP and saved snapshot paths use the same case-insensitive identity', async () => {
+  const device = node('example');
+  const { U } = makeApp({ records: [device] });
+  const current = await U.data.snapshot();
+  const upper = '/Nodes/EXAMPLE.JSON';
+  const record = { ...device, path: upper };
+  const snapshot = files => J({ app: 'ultima', kind: 'snapshot', v: 1, files, queue: [] });
+  const unpack = files => U.backup.parseImport(U.backup.build('raw', { files, queue: [] }).bytes);
+  for (const parsed of [unpack([record]), U.testUnpackSavedSnapshot(snapshot({ [upper]: device.content }))]) {
+    assert.equal(parsed.files[0].path, upper, 'do not rewrite the archive or display spelling');
+    const plan = U.backup.planImport(parsed, current);
+    assert.deepEqual([...plan.same], [upper]);
+    assert.equal(plan.add.length, 0);
+    assert.equal((await U.backup.applyImport(parsed, 'merge', U.data, plan)).same, 1);
+  }
+  assert.throws(() => unpack([record, device]), /twice.*Nothing was imported/);
+  assert.throws(() => U.testUnpackSavedSnapshot(snapshot({ [upper]: device.content, [device.path]: device.content })), /twice.*Nothing was imported/);
+});
+
+test('item 11: invalid import paths are explained before writing a file', async () => {
+  const { U, files } = makeApp();
+  const good = node('valid');
+  const bad = { ...good, path: 'nodes/missing-root.json' };
+  const reason = /expected a path starting with \/.*Nothing was imported/;
+  const zip = U.backup.build('raw', { files: [good, bad], queue: [] });
+  assert.throws(() => U.backup.parseImport(zip.bytes), reason);
+  assert.throws(() => U.testUnpackSavedSnapshot(J({ app: 'ultima', kind: 'snapshot', v: 1,
+    files: { [good.path]: good.content, [bad.path]: bad.content }, queue: [] })), reason);
+  await assert.rejects(U.data.mergeImport({ files: [good, bad], queue: [] }, new Set()), reason);
+  assert.equal(files.size, 0);
 });
 
 test('restore round-trip: raw export restores library files and preserves audio separately', async () => {

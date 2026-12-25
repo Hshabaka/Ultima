@@ -404,8 +404,9 @@
           writes.push({ path: path, record: finishRecord(r) });
         }
         imported.files.forEach(function (f) {
+          var key = U.format.importKey(f.path);
           if (!isRestorable(f.path) || /^\/(?:backups|records)\//i.test(f.path)) throw new Error('This export includes files that Replace cannot restore.');
-          var key = f.path.toLowerCase(), r = byKey.get(key);
+          var r = byKey.get(key);
           if (incoming.has(key)) throw new Error('This export contains a duplicate file.');
           incoming.add(key);
           if (r && !r.deleted && r.content === f.content) { result.same++; return; }
@@ -434,8 +435,9 @@
         current.files.forEach(function (r) { byKey.set(r.path.toLowerCase(), r); });
         var result = { added: 0, same: 0, kept: 0, replaced: 0, removed: 0, pendingDelete: 0, queueAdded: 0, queueSame: 0 };
         imported.files.forEach(function (f) {
+          var key = U.format.importKey(f.path);
           if (!isRestorable(f.path) || typeof f.content !== 'string') throw new Error('This export includes a file that Merge cannot restore.');
-          var key = f.path.toLowerCase(), record = byKey.get(key);
+          var record = byKey.get(key);
           if (seen.has(key)) throw new Error('This export contains a duplicate file.');
           seen.add(key);
           if (reviewedTombstones.has(key) || (record && record.deleted)) result.pendingDelete++;
