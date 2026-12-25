@@ -71,8 +71,9 @@ One page app. Live at https://hshabaka.github.io/Ultima/
 - `js/app.js` - header, menu, Settings, sync timer, wave ring
 - `js/pwa.js` - offline registration and the update notice
 - `sw.js` - offline storage and update delivery
-- `build/release_manifest.py` - writes `files.json` from `build/published-files.json`
-- `build/pages-artifact.py` - assembles the approved Pages files and verifies their hashes and size limits
+- `build/published-files.json` - approved release paths, grouped by when they are needed
+- `build/release_manifest.py` - generates `files.json`, PDF lists and integrity pins from that configuration
+- `build/pages-artifact.py` - verifies the approved Pages files, shell links, hashes and size limits
 - `build/files.py` - historical evidence only; not the current release generator
 
 ## Rules
@@ -83,6 +84,9 @@ One page app. Live at https://hshabaka.github.io/Ultima/
 - Only the store API hosts (Dropbox, Microsoft) and the exact public GitHub path for the
   standalone HTML download are allowed in the Content-Security-Policy. The HTML request
   never sends cloud credentials or opens the downloaded code in the web app.
+- Edit the owning CSS rule instead of appending an override that matches the same state. Keep
+  theme, viewport and interaction differences explicit, and check computed styles and screenshots
+  before and after moving rules between cascade positions.
 - Modules stay small with one job each. New behavior goes in its own module or the module that
   owns the job; views never talk to a store, only to the data API in `js/sync.js`.
 - Every JSON file the app writes carries a format version (`v`), specified in `FORMAT.md`
