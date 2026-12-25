@@ -13,8 +13,7 @@
   var U = window.Ultima;
   var ROOT = '';
 
-  function fail(kind, msg) { var e = new Error(msg || kind); e.kind = kind; return e; }
-  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  var { fail, sleep, retryAfter } = U.remoteTransport;
   function isSynced(path) { return !/^\/cloud files(?:\/|$)/i.test(path) && /\.json$/i.test(path); }
   function isBin(path) { return /\.webm$/i.test(path); }
 
@@ -44,7 +43,7 @@
         throw fail('auth', 'Dropbox sign-in expired');
       }
       if (r.status === 429) {
-        var wait = +r.headers.get('Retry-After') || 5;
+        var wait = retryAfter(r);
         if (wait > 60) throw fail('limit', 'Dropbox asked to slow down');
         pauseUntil = Math.max(pauseUntil, Date.now() + wait * 1000);
         await sleep(wait * 1000);

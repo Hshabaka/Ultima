@@ -14,6 +14,11 @@
   var list = [];
   U.remotes = list;
 
+  function fail(kind, msg) { var e = new Error(msg || kind); e.kind = kind; return e; }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function retryAfter(r) { return +r.headers.get('Retry-After') || 5; }
+  U.remoteTransport = { fail: fail, sleep: sleep, retryAfter: retryAfter };
+
   /* Shared form encoding and error shape; providers own identity, expiry,
      refresh races and the decision to save or discard their sessions. */
   function authExchange(url, expiredMessage) {
@@ -24,12 +29,10 @@
           method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body: new URLSearchParams(body), signal: AbortSignal.timeout(8000)
         });
-      } catch (e) { var offline = new Error('No connection'); offline.kind = 'network'; throw offline; }
+      } catch (e) { throw fail('network', 'No connection'); }
       if (!response.ok) {
         var expired = response.status === 400 || response.status === 401;
-        var refused = new Error(expired ? expiredMessage : 'token ' + response.status);
-        refused.kind = expired ? 'auth' : 'server';
-        throw refused;
+        throw fail(expired ? 'auth' : 'server', expired ? expiredMessage : 'token ' + response.status);
       }
       return response.json();
     };
