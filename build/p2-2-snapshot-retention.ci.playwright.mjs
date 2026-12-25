@@ -217,6 +217,59 @@ try {
   if (process.env.ITEM2_SHOTS) await loss.page.screenshot({ path: process.env.ITEM2_SHOTS + '/item2-replacement-lost.png' });
   await loss.ctx.close();
 
+  const partial = await openBackup();
+  const preAck = await partial.page.evaluate(async () => {
+    const U = window.Ultima;
+    U.fileSizePolicy = { ...U.fileSizePolicy, autoSnapshotTotalBytes: 900 };
+    const replacement = await U.backup.snapshotNow(new Date(), true);
+    window.failUpload = true;
+    await U.sync.run(); await U.backup.confirmSnapshotRotation();
+    const partialOnOne = window.remote.od.has(replacement) && !window.remote.dbx.has(replacement);
+    const pending = await U.sync.snapshotStatus();
+    const api = U.session.get('od').api, list = api.list;
+    window.remote.od.delete(replacement);
+    window.failUpload = false;
+    api.list = async () => ({ entries: [{ path: replacement, tag: 'deleted' }], cursor: 'after-delete', full: false });
+    await U.sync.run(); await U.backup.confirmSnapshotRotation();
+    api.list = list;
+    await U.sync.run(); await U.backup.confirmSnapshotRotation();
+    return { replacement, partialOnOne, pending, after: await U.sync.snapshotStatus(),
+      lostLocal: !(await U.store.get(replacement)), removed: window.removed.slice(),
+      kept: window.seed.every(path => Object.values(window.remote).every(store => store.has(path))),
+      next: await U.backup.snapshotNow(new Date(Date.now() + 8 * 86400000), true) };
+  });
+  assert.ok(preAck.partialOnOne);
+  assert.equal(preAck.pending.pending, true);
+  assert.equal(preAck.pending.cleaning, false);
+  assert.equal(preAck.after.pending, false);
+  assert.deepEqual(preAck.after.error, { stage: 'upload', kind: 'missing' });
+  assert.equal(preAck.after.lost, preAck.replacement);
+  assert.ok(preAck.lostLocal && preAck.kept && preAck.next);
+  assert.deepEqual(preAck.removed, []);
+  await partial.page.getByRole('status').filter({ hasText: 'Snapshot upload failed: the replacement could not be verified.' }).waitFor();
+  await partial.ctx.close();
+
+  const external = await openBackup();
+  const externalPrior = external.page.getByText('Last successful snapshot: ultima-20220103-0900.json', { exact: false });
+  await externalPrior.waitFor();
+  const externalPath = '/backups/ultima-20230104-0900.json';
+  await external.page.evaluate(async path => {
+    const U = window.Ultima;
+    const text = JSON.stringify({ app: 'ultima', kind: 'snapshot', v: 1, created: '2023-01-04T06:00:00Z', files: {}, queue: [] });
+    for (const id of ['od', 'dbx']) {
+      const api = U.session.get(id).api, rev = id + '-other-device-copy';
+      window.remote[id].add(path);
+      api.list = async () => ({ entries: [{ path, rev, tag: 'file' }], cursor: 'other-device', full: false });
+      api.download = async () => ({ rev, text });
+    }
+    await U.sync.run();
+  }, externalPath);
+  await external.page.getByText('Last successful snapshot: ultima-20230104-0900.json', { exact: false }).waitFor();
+  assert.equal(await external.page.getByLabel('Saved snapshots').locator('option').evaluateAll((opts, path) => opts.filter(o => o.value === path).length, externalPath), 1);
+  assert.ok(!(await externalPrior.isVisible()));
+  if (process.env.ITEM2_SHOTS) await external.page.screenshot({ path: process.env.ITEM2_SHOTS + '/item2-external-confirmed.png' });
+  await external.ctx.close();
+
   const protectedOld = await openBackup();
   const later = await protectedOld.page.evaluate(async () => {
     const U = window.Ultima;
@@ -240,5 +293,5 @@ try {
   assert.deepEqual(later.removed, []);
   assert.ok(later.nextOnBoth);
   await protectedOld.ctx.close();
-  console.log('Review regressions: Backup refreshes after first sync; missing replacement or failed pull cancels or withholds older-copy deletion; protected copy never blocks a later scheduled capture.');
+  console.log('Review regressions: Backup refreshes after first sync; missing replacement or failed pull cancels or withholds older-copy deletion; pre-ack loss cannot block a later capture; Backup updates after another device saves a new copy.');
 } finally { await browser.close(); }
