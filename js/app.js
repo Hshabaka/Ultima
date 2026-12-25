@@ -301,7 +301,7 @@
   }
 
   /* Add a new setting by adding one entry here. build(box) fills its section. */
-  var stEl = null, refreshDevicePanel = null, reviewRow = null, guardRow = null;
+  var stEl = null, refreshDevicePanel = null, refreshDropboxReview = null, reviewRow = null, guardRow = null;
 
   /* Review replaces Settings, then restores it unless sign-in started. */
   async function reviewGuardsFromSettings(tab) {
@@ -415,6 +415,40 @@
       manualRow.appendChild(stEl);
       manualRow.appendChild(manual);
       box.appendChild(manualRow);
+      var dbxReview = el('section', null, 'stsec sync-devices');
+      dbxReview.hidden = true;
+      var dbxHeader = el('div', null, 'sync-device-title');
+      var dbxLabel = el('div', '', 'note');
+      var dbxShow = el('button', 'Review items', 'ubtn');
+      var dbxItems = el('div', null, 'note');
+      dbxShow.type = 'button';
+      dbxShow.setAttribute('aria-expanded', 'false');
+      dbxItems.hidden = true;
+      dbxShow.onclick = function () {
+        dbxItems.hidden = !dbxItems.hidden;
+        dbxShow.setAttribute('aria-expanded', String(!dbxItems.hidden));
+        dbxShow.textContent = dbxItems.hidden ? 'Review items' : 'Hide items';
+      };
+      dbxHeader.append(el('h3', 'Dropbox review', 'stsechead'), dbxShow);
+      dbxReview.append(dbxHeader, dbxLabel, dbxItems);
+      box.appendChild(dbxReview);
+      var dbxRequest = 0;
+      refreshDropboxReview = async function () {
+        var seq = ++dbxRequest;
+        dbxReview.hidden = true;
+        var rows = await U.sync.listDropboxReview().catch(function () { return []; });
+        if (seq !== dbxRequest || !dbxReview.isConnected) return;
+        dbxItems.replaceChildren();
+        if (!rows.length) return;
+        dbxLabel.textContent = rows.length + (rows.length === 1 ? ' item' : ' items') + ' waiting. Nothing imported or deleted.';
+        rows.sort(function (a,b) { return a.path.localeCompare(b.path); }).forEach(function (row) {
+          var line = el('div', null, 'row sync-review-file');
+          line.append(el('span', row.path), el('span', row.reason === 'dropbox-only' ? 'Dropbox only' : row.reason === 'device-only' ? 'Kept on this device' : 'OneDrive not verified', 'note'));
+          dbxItems.appendChild(line);
+        });
+        dbxReview.hidden = false;
+      };
+      refreshDropboxReview();
       var devices = el('section', null, 'stsec sync-devices');
       devices.appendChild(el('h3', 'Devices', 'stsechead'));
       var list = el('div', 'Checking devices…', 'note'), deviceNote = el('div', '', 'note');
@@ -663,6 +697,7 @@
     function show(st) {
       lastTab = st.id;
       stEl = null;
+      refreshDropboxReview = null;
       refreshDevicePanel = null;
       reviewRow = null;
       guardRow = null;
@@ -936,6 +971,7 @@
     }
     if (e.key && e.key !== 'ultima.dbx.token' && e.key !== 'ultima.od.token') return;
     if (refreshDevicePanel && stEl && stEl.isConnected) refreshDevicePanel();
+    if (refreshDropboxReview) refreshDropboxReview();
     paint();
     if (!pop.hidden && (!e.key || !e.oldValue || !e.newValue)) openPop();
     if (!e.newValue) { schedule(); U.refresh(); }
@@ -947,6 +983,7 @@
     if (summary.syncing) waveStart(); else waveStop();
     updateOneDrive();
     if (stEl) stEl.textContent = summary.settings;
+    if (refreshDropboxReview && !summary.syncing) refreshDropboxReview();
     if (refreshDevicePanel && stEl && stEl.isConnected && !summary.syncing && (s.phase === 'idle' || s.kind === 'device-hold')) refreshDevicePanel();
     if (reviewRow) reviewRow.hidden = !summary.needsReview;
     if (guardRow) guardRow.hidden = !summary.hasPausedStores;

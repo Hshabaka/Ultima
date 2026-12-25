@@ -151,6 +151,11 @@
     enc: enc, dec: dec,
     deviceEntries: function () { return plainList('devices'); },
     enrollmentList: function () { return plainList('enrollment'); },
+    reviewRoot: async function () {
+      var row = await (await get(API + '?$select=id,folder')).json();
+      if (!row?.folder || typeof row.id !== 'string' || !row.id) throw fail('server','Unreadable OneDrive app folder');
+      return row.id;
+    },
 
     /* Changes since cursor (a Microsoft delta link). No cursor: everything, and a first cursor.
        -> { entries: [{ path, tag: 'file'|'deleted', rev, modified }], cursor, full, sig? }

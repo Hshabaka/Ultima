@@ -72,6 +72,7 @@
   async function recount() {
     var work = await Promise.all([store.counts(), loadGuards(), S.recountAudio().catch(function () {})]);
     var counts = work[0]; counts.guards = work[1];
+    counts.dropboxReview = (await S.listDropboxReview()).length;
     setStatus(counts);
   }
   S.recount = recount;
@@ -165,6 +166,7 @@
           refs.push({ provider: id, account: bound, rev: r.revs[id] || null, sv: r.sv[id], uploading: r.uploading === id });
           r.detached = refs;
         }
+        if (id === 'dbx' && !r.deleted && r.revs.dbx && !r.revs.od) r.dropboxReviewOnly = true;
         delete r.revs[id]; delete r.sv[id]; dropConflict(r, id);
         if (r.uploading === id) delete r.uploading;
         return finishRecord(r);
@@ -1195,27 +1197,42 @@
       try {
         S.changed = S.pushed = false;
         await S.activeSet();
-        var rs = U.session.active();
-        for (var i = 0; i < rs.length; i++) {
-          try {
-            var beforePull = currentIdentity(rs[i]), session = currentSignIn(rs[i].id);
-            delete pullProof[rs[i].id];
-            await pull(rs[i]);
-            var afterPull = currentIdentity(rs[i]);
-            if (session && session === currentSignIn(rs[i].id) && U.guard.compareIdentity(beforePull, afterPull) === 'ok') {
-              pullProof[rs[i].id] = { at: Date.now(), account: afterPull, session: session };
-            }
-          } catch (e) {
-            delete pullProof[rs[i].id];
-            failed[rs[i].id] = 1;                       /* a paused store is not pushed either */
-            if (e.kind !== 'guard') {  /* A guard pause is a decision waiting, not a sync failure. */
-              rememberProvider(problems, rs[i], e);
-              err = err || { e: e, store: rs[i].name };
-            }
+        var rs = U.session.active(), dropboxReview = {scope:reviewScope()}, finishDropbox;
+        function notePullFailure(R,e) {
+          delete pullProof[R.id];
+          failed[R.id] = 1;                       /* a paused store is not pushed either */
+          if (e.kind !== 'guard') {
+            rememberProvider(problems, R, e);
+            err = err || { e: e, store: R.name };
           }
         }
+        function notePullProof(R,before,session) {
+          var after = currentIdentity(R);
+          if (session && session === currentSignIn(R.id) && U.guard.compareIdentity(before,after) === 'ok') {
+            pullProof[R.id] = {at:Date.now(),account:after,session:session};
+          }
+        }
+        for (var R of rs) {
+          try {
+            var beforePull = currentIdentity(R), session = currentSignIn(R.id);
+            delete pullProof[R.id];
+            var finish = await pull(R,dropboxReview);
+            if (finish) finishDropbox = {R:R,run:finish,before:beforePull,session:session};
+            else notePullProof(R,beforePull,session);
+          } catch (e) { notePullFailure(R,e); }
+        }
+        if (finishDropbox) {
+          dropboxReview.oneDrivePullFailed = !!failed.od;
+          try {
+            await finishDropbox.run();
+            notePullProof(finishDropbox.R,finishDropbox.before,finishDropbox.session);
+          } catch (e) { notePullFailure(finishDropbox.R,e); }
+        }
+        if (dropboxReview.scope && !failed.dbx && !failed.od) {
+          await reconcileDropboxReview(dropboxReview).catch(function (e) { err = err || {e:e,store:'Dropbox'}; });
+        }
         var backupFence = await snapshotCleanupFence().catch(function (e) { err = err || { e: e, store: null }; return null; });
-        err = (await push(rs, failed, problems, fileErrors, backupFence)) || err;
+        err = (await push(rs, failed, problems, fileErrors, backupFence, dropboxReview)) || err;
       } catch (e) {
         err = err || { e: e, store: null };
       }
@@ -1223,7 +1240,7 @@
       await recount();
       if (err) setStatus({ phase: err.e.kind === 'network' ? 'offline' : 'error', error: err.e.message, kind: err.e.kind, store: err.store, progress: null, providerErrors: problems, fileErrors: fileErrors });
       else {
-        var at = Date.now(), complete = !Object.keys(failed).length && !S.status.waiting && !S.status.conflicts && !S.status.guards.length && S.status.audioWaiting === 0;
+        var at = Date.now(), complete = !Object.keys(failed).length && !S.status.waiting && !S.status.conflicts && !S.status.guards.length && !S.status.dropboxReview && S.status.audioWaiting === 0;
         var advance = complete && (manual === true || S.changed || S.pushed || !enrollment.lastOk || enrollment.needsStamp || (U.devices.audioChanged && U.devices.audioChanged()));
         if (advance) await U.devices.success(at);
         setStatus({ phase: 'idle', lastOk: advance ? at : enrollment.lastOk || S.status.lastOk, error: null, kind: null, store: null });
@@ -1246,17 +1263,29 @@
     U.devices.reset();
     S.asked = {};
     S.askedGuard = {};
-    setStatus({ phase: 'idle', lastOk: null, error: null, kind: null, store: null, waiting: 0, conflicts: 0, guards: [], audioWaiting: 0, providerErrors: [], fileErrors: [] });
+    setStatus({ phase: 'idle', lastOk: null, error: null, kind: null, store: null, waiting: 0, conflicts: 0, guards: [], audioWaiting: 0, dropboxReview: 0, providerErrors: [], fileErrors: [] });
   };
 
   /* A store no longer has this file. expectedRev is the rev the pull saw when it decided:
      if a download in the same pull already moved the file to a newer rev (deleted and
      recreated), the stale deletion must not take the new copy with it. */
-  async function remoteDeleted(R, rec, expectedRev) {
-    var id = R.id;
+  async function remoteDeleted(R, rec, expectedRev, cycle) {
+    var id = R.id, scope = cycle.scope;
+    var before = id === 'dbx' ? await store.get(rec.path) : null;
+    if (scope && before && !before.deleted && before.revs.dbx===expectedRev && !before.revs.od) {
+      await verifyReviewBindings(scope);
+      var review = {od:scope.od,dbx:scope.dbx,path:rec.path,rev:expectedRev,reason:'device-only'};
+      await store.setCloudDeleteJob(reviewKey(scope,rec.path),review,function () { assertReviewScope(scope); });
+    }
     await store.mutateFile(rec.path, function (cur) {
       if (!cur || !cur.revs[id] || cur.revs[id] !== expectedRev) return;
       if (id === 'dbx' && !cur.deleted) {
+        // Preserve historical provenance in the same write that drops the last
+        // Dropbox revision. A later disconnect cannot turn it into a new file.
+        if (!cur.revs.od) {
+          if (scope) assertReviewScope(scope);
+          cur.dropboxReviewOnly = true;
+        }
         // A deletion made on the Dropbox website only removes that backup.
         delete cur.revs.dbx; cur.sv.dbx = cur.v; dropConflict(cur,'dbx');
         return finishRecord(cur);
@@ -1289,11 +1318,20 @@
 
   /* Take one remote file: download it, then decide against the freshest local record
      (re-read after the download: the user may have edited while it was in flight). */
-  async function applyRemote(R, e) {
-    var id = R.id, d;
+  async function applyRemote(R, e, review, recovery) {
+    var id = R.id, d, prior = id === 'dbx' && await store.get(e.path);
+    if (id === 'dbx' && !recovery && await holdDropbox(review,e.path,e.rev,prior,true)) return;
     try { d = await R.api.download(e.path, { rev: e.rev, modified: e.modified }); }
     catch (x) { if (x.kind === 'notfound') return; throw x; }
-    await store.mutateFile(e.path, function (rec) {
+    if (recovery) {
+      if (d.rev!==recovery.rev || (await R.api.meta(e.path))?.rev!==recovery.rev) return;
+      var again = await oneDriveReviewPath(review,review.scope,e.path);
+      if (again.state!=='paired' || again.rev!==recovery.basis.rev || again.root!==recovery.basis.root) return;
+    } else if (id === 'dbx' && await holdDropbox(review,e.path,d.rev,await store.get(e.path),true)) return;
+    var result = await store.mutateFile(e.path, function (rec) {
+      if (id === 'dbx' && review.scope && (recovery || !prior?.revs?.od)) assertReviewScope(review.scope);
+      if (recovery && (!rec || rec.deleted || rec.revs.od!==recovery.basis.rev ||
+          (recovery.requireSameBytes && (!synced(rec,'od') || rec.content!==d.text)))) return;
       if (!rec) {
         var sv = {}; sv[id] = 1;
         var revs = {}; revs[id] = d.rev;
@@ -1308,9 +1346,12 @@
         if (d.text !== rec.content) { rec.content = d.text; rec.v = (rec.v || 0) + 1; }
         rec.revs[id] = d.rev; rec.pulled = d.modified; rec.sv[id] = rec.v; dropConflict(rec, id);
         if (rec.uploading === id) delete rec.uploading;
+        if (recovery) delete rec.dropboxReviewOnly;
       } else setConflict(rec, id, { rev: d.rev, modified: d.modified });
       return finishRecord(rec);
     });
+    if (recovery && result) S.changed = true;
+    return !!result;
   }
 
   /* ============ Account binding and the mass-delete circuit breaker (guard.js) ============ */
@@ -1347,6 +1388,153 @@
     return { bound: bound, current: current, state: state };
   }
 
+  /* Dropbox is a backup, not a source for a path that has no OneDrive basis.
+     Save only path/revision/reason before advancing the Dropbox cursor. */
+  var dropboxReviewPrefix = 'dropbox.review-v1.';
+  function reviewScope() {
+    if (U.session.changing || !store.workspaceCurrent()) return null;
+    var scope = {};
+    for (var id of ['od','dbx']) {
+      var R = U.session.get(id), who = R && R.auth.signedIn() && currentIdentity(R);
+      if (!who || typeof who.id !== 'string' || !who.id || R.auth.identityUnverified?.()) return null;
+      scope[id] = who.id;
+      scope[id+'Session'] = currentSignIn(id);
+      if (!scope[id+'Session']) return null;
+    }
+    return scope;
+  }
+  function assertReviewScope(scope) {
+    var now = reviewScope();
+    if (!scope || !now || Object.keys(scope).some(function (key) { return scope[key] !== now[key]; })) {
+      throw U.remoteTransport.fail('device-hold','Dropbox review could not verify the current accounts.');
+    }
+  }
+  function reviewPair(scope) { return JSON.stringify([scope.od,scope.dbx]); }
+  function reviewKey(scope, path) { return dropboxReviewPrefix + reviewPair(scope) + '.' + path.toLowerCase(); }
+  async function verifyReviewBindings(scope) {
+    assertReviewScope(scope);
+    var bound = await Promise.all([store.getMeta('account.od'),store.getMeta('account.dbx')]);
+    assertReviewScope(scope);
+    if (bound[0]?.id !== scope.od || bound[1]?.id !== scope.dbx) throw U.remoteTransport.fail('device-hold','Dropbox review could not verify the bound accounts.');
+  }
+  S.listDropboxReview = async function () {
+    var scope = reviewScope();
+    if (!scope) return [];
+    var rows = await store.listMeta(dropboxReviewPrefix + reviewPair(scope) + '.');
+    try { await verifyReviewBindings(scope); } catch (e) { return []; }
+    return rows.filter(function (row) { return row && row.od === scope.od && row.dbx === scope.dbx && typeof row.path === 'string'; });
+  };
+  async function oneDriveReviewPath(cycle, scope, path) {
+    var R = U.session.get('od'), basis;
+    try {
+      await verifyReviewBindings(scope);
+      if (!cycle.inventory) cycle.inventory = (async function () {
+        var root = await R.api.reviewRoot(), listing = await R.api.enrollmentList();
+        if (root !== await R.api.reviewRoot() || listing.full !== true || !Array.isArray(listing.entries)) throw Error('Incomplete OneDrive listing');
+        var files = new Map();
+        for (var row of listing.entries) {
+          var key = row.path.toLowerCase();
+          if (!row.rev || row.tag !== 'file' || files.has(key)) throw Error('Ambiguous OneDrive listing');
+          files.set(key,row);
+        }
+        return {root:root,files:files};
+      })();
+      var inventory = await cycle.inventory, prior = inventory.files.get(path.toLowerCase());
+      assertReviewScope(scope);
+      if (inventory.root !== await R.api.reviewRoot()) return {state:'unverified'};
+      if (prior?.path===path) basis = {rev:prior.rev,root:inventory.root};
+      var current = await R.api.meta(path);
+      if (inventory.root !== await R.api.reviewRoot()) return {state:'unverified'};
+      await verifyReviewBindings(scope);
+      if (!prior && current === null) return {state:'dropbox-only'};
+      if (basis && current && basis.rev === current.rev) return {state:'paired',rev:basis.rev,root:basis.root};
+    } catch (e) { /* Unreadable is not absent. */ }
+    return {state:'unverified',basis:basis};
+  }
+  async function holdDropbox(cycle, path, rev, local, pulling) {
+    var scope = cycle.scope;
+    // Verified ordinary paired state and genuine local originals otherwise use the existing engine.
+    if (!pulling && !local?.revs?.dbx && !scope) return false;
+    if (!scope) {
+      if (local?.revs?.od) return false;
+      throw U.remoteTransport.fail('device-hold','Dropbox review could not verify the current accounts.');
+    }
+    var key = reviewKey(scope,path), old = await store.getMeta(key);
+    if (old && (!pulling || old.rev === rev)) return true;
+    if (local?.revs?.od || (!pulling && !local?.revs?.dbx)) return false;
+    assertReviewScope(scope);
+    await verifyReviewBindings(scope);
+    var verdict = cycle.oneDrivePullFailed ? {state:'unverified'} : await oneDriveReviewPath(cycle,scope,path);
+    assertReviewScope(scope);
+    if (verdict.state === 'paired') return false;
+    var row = {od:scope.od,dbx:scope.dbx,path:path,rev:rev,reason:verdict.state};
+    if (verdict.basis) row.basis = verdict.basis;
+    if (typeof rev !== 'string' || !rev) throw U.remoteTransport.fail('device-hold','Dropbox did not confirm the file revision.');
+    await store.setCloudDeleteJob(key,row,function () { assertReviewScope(scope); });
+    if (local?.revs?.dbx && !local.revs.od) await store.mutateFile(path,function (fresh) {
+      assertReviewScope(scope);
+      if (!fresh || fresh.deleted || fresh.revs.od || fresh.revs.dbx!==local.revs.dbx) return;
+      fresh.dropboxReviewOnly = true;
+      return fresh;
+    });
+    return true;
+  }
+
+  async function reconcileDropboxReview(cycle) {
+    var scope = cycle.scope, R = U.session.get('dbx'), rows = await S.listDropboxReview();
+    if (!rows.length) { S.reviewOffset = 0; return; }
+    // Recheck even if the Dropbox cursor did not report another edit. Bound the work
+    // each cycle and rotate so a file under review cannot starve another one.
+    var start = (S.reviewOffset || 0) % rows.length, count = Math.min(rows.length,8);
+    S.reviewOffset = (start + count) % rows.length;
+    for (var i = 0; i < count; i++) {
+      var item = rows[(start+i)%rows.length], key = reviewKey(scope,item.path), current;
+      if (item.reason === 'device-only') continue;
+      try { current = await R.api.meta(item.path); } catch (e) { continue; }
+      await verifyReviewBindings(scope);
+      var local = await store.get(item.path);
+      if (current === null) {
+        // A file 404 alone does not establish a readable Dropbox app folder.
+        if (!cycle.backupInventory) cycle.backupInventory = R.api.enrollmentList().then(function (listing) {
+          if (listing.full !== true || !Array.isArray(listing.entries) || !listing.cursor) return null;
+          return new Set(listing.entries.map(function (row) { return row.path.toLowerCase(); }));
+        }).catch(function () { return null; });
+        var listed = await cycle.backupInventory;
+        if (!listed || listed.has(item.path.toLowerCase())) continue;
+        try { if (await R.api.meta(item.path) !== null) continue; } catch (e) { continue; }
+        await verifyReviewBindings(scope);
+        // Moving an unpaired cached row back into normal sync could recreate the
+        // old file. Retain its bytes, edit state and local-only exclusion instead.
+        local = await store.get(item.path);
+        var stillCached = local && !local.deleted && !local.revs.od;
+        if (stillCached) await store.mutateFile(item.path,function (fresh) {
+          assertReviewScope(scope);
+          if (!fresh || fresh.deleted || fresh.revs.od) return;
+          fresh.dropboxReviewOnly = true;
+          return fresh;
+        });
+        var keep = stillCached ? Object.assign({},item,{reason:'device-only'}) : null;
+        await store.setCloudDeleteJob(key,keep,function () { assertReviewScope(scope); });
+      } else if (current && current.rev!==item.rev && local?.revs?.dbx===current.rev && local.revs.od) {
+        var paired = await oneDriveReviewPath(cycle,scope,item.path);
+        if (paired.state==='paired' && paired.rev===local.revs.od) {
+          await store.setCloudDeleteJob(key,null,function () { assertReviewScope(scope); });
+        }
+      } else if (current && item.reason==='unverified' && item.rev===current.rev && !local?.deleted && local?.revs?.od) {
+        var verified = await oneDriveReviewPath(cycle,scope,item.path);
+        if (verified.state!=='paired' || verified.rev!==local.revs.od) continue;
+        var sameAuthority = item.basis && verified.rev===item.basis.rev && verified.root===item.basis.root;
+        // A previously observed identical incarnation can resume the original
+        // conflict rules. If there was no such proof, only bind matching bytes
+        // already present in OneDrive; no older backup body may replace them.
+        var recovery = Object.assign({},item,{basis:{rev:verified.rev,root:verified.root},requireSameBytes:!sameAuthority});
+        if (!await applyRemote(R,{path:item.path,rev:item.rev,modified:current.modified},cycle,recovery)) continue;
+        await verifyReviewBindings(scope);
+        await store.setCloudDeleteJob(key,null,function () { assertReviewScope(scope); });
+      }
+    }
+  }
+
   /* Dropbox returns an ordered stream across continuation pages. The last
      event per path wins, including a later parent deletion that covers a file. */
   function orderedDropboxEntries(entries) {
@@ -1372,7 +1560,7 @@
     return false;
   }
 
-  async function pull(R) {
+  async function pull(R, review) {
     var id = R.id, ck = 'cursor.' + id;
     var ident = await checkIdentity(R);
     var guard = await store.getMeta('guard.' + id) || null;
@@ -1390,6 +1578,8 @@
        exist (migration: prove this account's folder overlaps what this device knows). */
     var approved = guard && guard.state === 'approved' ? guard.paths || [] : [];
     var forceFull = approved.length > 0 || (ident.state === 'unbound' && known.length > 0);
+    var migration = id === 'dbx' && review.scope ? 'dropbox.review-scan-v1.' + reviewPair(review.scope) : null;
+    if (migration && !await store.getMeta(migration)) forceFull = true;
     var cursor = forceFull ? null : await store.getMeta(ck);
     if (cursor === undefined && id === 'dbx') cursor = await store.getMeta('cursor');   /* the first version kept it under one name */
     var res;
@@ -1403,7 +1593,7 @@
        guard pause leaves this device exactly as it was. */
     var dbxOrder = id === 'dbx' ? orderedDropboxEntries(res.entries) : null;
     var entries = dbxOrder ? dbxOrder.entries : res.entries;
-    var seen = {}, need = [], listed = 0, candidates = {};
+    var seen = {}, need = [], knownDropboxOnly = [], listed = 0, candidates = {};
     entries.forEach(function (e) {
       if (e.tag !== 'deleted') { seen[e.path.toLowerCase()] = 1; listed++; }
     });
@@ -1419,7 +1609,10 @@
         if (rec && rec.revs[id] && !seen[rec.key]) candidates[rec.key] = rec;
         continue;
       }
-      if (rec && rec.revs[id] === e.rev) continue;          /* nothing new */
+      if (rec && rec.revs[id] === e.rev) {
+        if (id === 'dbx' && !rec.deleted && !rec.revs.od) knownDropboxOnly.push(e);
+        continue;
+      }          /* nothing new */
       need.push(e);
     }
     if (dbxOrder || res.full) {
@@ -1458,41 +1651,58 @@
       if (guard) { await store.setMeta('guard.' + id, null); await recount(); }
       return;
     }
-    if (need.length || Object.keys(candidates).length) S.changed = true;
-    /* Download in batches: a big first pull is parallel requests, not one long line.
-       Progress goes through the status, so Settings can show "Syncing 12 of 340". */
-    var done = 0;
-    if (need.length) setStatus({ progress: { done: 0, total: need.length } });
-    for (var j = 0; j < need.length; j += BATCH) {
-      var settled = await Promise.allSettled(need.slice(j, j + BATCH).map(function (e) {
-        return applyRemote(R, e).then(function () {
-          done++;
-          setStatus({ progress: { done: done, total: need.length } });
-        });
-      }));
-      var failed = settled.find(function (result) { return result.status === 'rejected'; });
-      if (failed) throw failed.reason;
+    var deferred = [];
+    if (id === 'dbx' && review.scope) {
+      deferred = need.filter(function (entry) { return !byKey[entry.path.toLowerCase()]?.revs?.od; });
+      need = need.filter(function (entry) { return byKey[entry.path.toLowerCase()]?.revs?.od; });
     }
-    if (need.length) setStatus({ progress: null });
-    /* Deletions last, each checked against the rev the pre-scan saw. */
-    var candKeys = Object.keys(candidates);
-    for (var m = 0; m < candKeys.length; m++) {
-      var cand = candidates[candKeys[m]];
-      await remoteDeleted(R, cand, cand.revs[id]);
+    if (need.length || deferred.length || Object.keys(candidates).length) S.changed = true;
+    async function downloadBatch(rows) {
+      // A big pull is parallel requests, not one long line.
+      var done = 0;
+      if (rows.length) setStatus({progress:{done:0,total:rows.length}});
+      for (var j = 0; j < rows.length; j += BATCH) {
+        var settled = await Promise.allSettled(rows.slice(j,j+BATCH).map(function (entry) {
+          return applyRemote(R,entry,review).then(function () {
+            setStatus({progress:{done:++done,total:rows.length}});
+          });
+        }));
+        var problem = settled.find(function (outcome) { return outcome.status === 'rejected'; });
+        if (problem) throw problem.reason;
+      }
+      if (rows.length) setStatus({progress:null});
     }
-    if (guard) { await store.setMeta('guard.' + id, null); await recount(); }   /* approved or resolved: the pause is over */
-    if (res.cursor) {
-      await store.setMeta(ck, res.cursor);
-      if (id === 'dbx' && !cursor && U.onDropboxCursorReady) U.onDropboxCursorReady();
+    await downloadBatch(need);
+    async function complete() {
+      for (var entry of knownDropboxOnly) await holdDropbox(review,entry.path,entry.rev,await store.get(entry.path),true);
+      await downloadBatch(deferred);
+      /* Deletions last, each checked against the rev the pre-scan saw. */
+      for (var key of Object.keys(candidates)) {
+        var cand = candidates[key];
+        await remoteDeleted(R,cand,cand.revs[id],review);
+      }
+      if (guard) { await store.setMeta('guard.' + id,null); await recount(); }
+      if (res.cursor) {
+        if (migration) {
+          await verifyReviewBindings(review.scope);
+          await store.setCloudDeleteJob(ck,res.cursor,function () { assertReviewScope(review.scope); });
+          if (res.full) await store.setCloudDeleteJob(migration,true,function () { assertReviewScope(review.scope); });
+        } else await store.setMeta(ck,res.cursor);
+        if (id === 'dbx' && !cursor && U.onDropboxCursorReady) U.onDropboxCursorReady();
+      }
+      if (res.sig) await store.setMeta('sig.' + id,res.sig);
     }
-    if (res.sig) await store.setMeta('sig.' + id, res.sig);
+    // The ordinary OneDrive pull can prove this is a paired file from another
+    // device. Do it before deciding new Dropbox paths, not before paired edits.
+    if (id === 'dbx' && review.scope && (deferred.length || knownDropboxOnly.length)) return complete;
+    await complete();
   }
 
   /* Send what each connected store is missing. One store at a time; inside a store, up to 4 files at once.
      Every file still carries its own version check. An isolated file failure stays waiting;
      only a provider-wide error stops queuing more work there. */
   var PARALLEL = 4;
-  async function push(rs, failed, problems, fileErrors, backupFence) {
+  async function push(rs, failed, problems, fileErrors, backupFence, review) {
     var recs = (await store.dirty()).filter(function (r) { return r.dirty; });
     rs = rs.slice().sort(function (a,b) { return Number(b.id === 'od') - Number(a.id === 'od'); });
     var err = null, stopped = null;
@@ -1502,7 +1712,7 @@
       var worker = async function () {
         while (!failed[R.id] && next < recs.length) {
           var rec = recs[next++];
-          try { await pushOne(R, rec.path, backupFence); }
+          try { await pushOne(R, rec.path, backupFence, review.scope || (rec.revs?.dbx && !rec.revs.od) ? review : null); }
           catch (e) {
             var kind = e && e.kind || 'unknown';
             var issue = { e: e && e.message ? e : new Error('A file could not be synced.'), store: R.name };
@@ -1538,15 +1748,19 @@
       if (!after || after.v !== cur.v || !synced(after,'od') || after.conflict?.od || after.revs.od !== cur.revs.od) throw paused();
     };
   }
-  async function pushOne(R, path, backupFence) {
+  async function pushOne(R, path, backupFence, review) {
     var id = R.id, r;
+    if (review) {
+      var candidate = await store.get(path);
+      if (candidate && !candidate.deleted && !(id === 'od' && candidate.revs?.od) && await holdDropbox(review,path,candidate.revs?.dbx,candidate,false)) return;
+    }
     // Do not change a Dropbox backup for a pending local deletion until the
     // same local version is confirmed against its OneDrive revision.
     var od = U.session.get('od');
     await store.mutateFile(path, function (cur) {
       /* A conflict stays unresolved for its own provider. Other healthy
          providers can receive this version with their own revision guard. */
-      if (!cur || (cur.conflict && cur.conflict[id]) || synced(cur, id) ||
+      if (!cur || cur.dropboxReviewOnly || (cur.conflict && cur.conflict[id]) || synced(cur, id) ||
           (id === 'dbx' && isLocalDeletion(cur) && (!od?.auth.signedIn() || !synced(cur,'od') || cur.conflict?.od)) ||
           (cur.deleted && cur.backupRotation && cur.backupRotation !== backupFence)) return;
       r = cur;

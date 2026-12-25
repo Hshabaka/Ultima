@@ -29,6 +29,7 @@
     if (s.phase === 'syncing') base = s.progress && s.progress.total ? 'Syncing ' + s.progress.done + ' of ' + s.progress.total : 'Syncing';
     else {
       var extra = '';
+      if (s.dropboxReview) extra += ' \u00b7 Dropbox items waiting for review in Settings';
       if (s.waiting) { n = s.waiting; extra += ' \u00b7 ' + n + (n === 1 ? ' edit' : ' edits') + ' waiting'; }
       if (s.conflicts) { n = s.conflicts; extra += ' \u00b7 ' + n + (n === 1 ? ' file needs' : ' files need') + ' your choice'; }
       if (s.phase === 'error' || s.phase === 'offline') {
