@@ -1,5 +1,5 @@
 {
- "v": "16ba61a82d",
+ "v": "570df57f78",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -85,7 +85,7 @@
   "js/app.js": "47cdc27a8ed89f00ff89be8cf2ed467299b532b3f1ef67654a50f97426df9947",
   "js/audio.js": "db40df07b95d1c995fae3a7764c2d11a23ff1e63cd29bef9fac7969456fa1be0",
   "js/auth.js": "c832b13c5ddd05861ca5924c17497f2885f754d3841f1b600c496197d2b1f7e9",
-  "js/backup.js": "5a21f401d4c5a38444a05cb5976aa41ce74cfdc8204ccce7b7801f602b0d8bd8",
+  "js/backup.js": "703822ba82b53fcf973845fa58258ea24f2fcf1b4f243d033fb257ac5c0682ad",
   "js/bin.js": "4e9cf8f8722386a30e9b6c49b46737855c727d9792424effb71b64513ecdf73d",
   "js/clock.js": "d85a574141c445f4042313a49bbea57840e8474ad4cee1dab2cf8845b40a8021",
   "js/cloud-picker.js": "5892c9a9ced9f956ef04551e5d86d0ede6eebd91ccd4528dc9c8a369552f6551",
@@ -117,7 +117,7 @@
   "js/select.js": "36c0aac829bee6e3bbeb2be6b473df5721aa5534478a6ea1cfb10ca4dbedbce0",
   "js/store.js": "d86909904f205158a2f49f2ae8de6d1a2f84b91d3309f1d78950e1eafb55d32e",
   "js/sync-presentation.js": "0d0363d83d6f70c2ba48f5d407154ebb4904cc45afa18e863f2819ded4626424",
-  "js/sync.js": "2c91ee6dddc02e10bee51be415f94ee8f50793ae561ec63e496df8207e675bfe",
+  "js/sync.js": "854dc4035c93b215aaa9bde1e0046df5c9284d91fadee5b2039d6d2d5511af9e",
   "js/tagpage.js": "55e55d55869a7dce6d7c1512907ea62171988f22253c1d8a115c915d59166c72",
   "js/tags.js": "bbd8d5832037e36f6253ee1c9a3835ca8c8bb1a41c97083bfe3e82047468a95e",
   "js/tagslist.js": "a5f13d69b4592b4f2e63aa7f73fe29dda20fdbea77c56661c652032e1fb1fc3f",
@@ -140,6 +140,6 @@
   "js/vendor/pdf.worker.part3.txt": "84f4a365a699b69a4508172b30306a131a406b78c23f83fc0c139ac08a1db48a",
   "js/vendor/wasm/jbig2_nowasm_fallback.js": "70150223396487e1ccfef7eac61fc780074ad7fcc9e843b702a8a3bc23107494",
   "js/vendor/wasm/openjpeg_nowasm_fallback.js": "2855f1590e7fd7abbbf204cd13a5c09d30c92fe2c9313fb72b64aa763fe8b4f3",
-  "./": "95669a32b9f35d9338eef02eaee0d8f15473cb4612a78e27889b459ab149416c"
+  "./": "3afb34bd105745b134235701471e7b9b258ddcc214e094ec1a9f81e9ee8fc572"
  }
 }
