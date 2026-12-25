@@ -1,5 +1,5 @@
 {
- "v": "09b4a7b16c",
+ "v": "b57e98ed25",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -104,7 +104,7 @@
   "js/itempage.js": "ce423280c489f1709d183eb649a3e54412b895812d5dcc5724f0d41855becf7d",
   "js/modal.js": "64c0856be801fdd5a8f80e3c419e6aa96fccf45e4e4441f15bab1df1774dfa98",
   "js/onedrive-auth.js": "94281c60a5ea62df7fd6d71a0edddcef98d366d3ca941233ff0885f7d25454cd",
-  "js/onedrive.js": "34440c846e73c6d2174f2449237abcf302ea21c1c288dd753ea50f28804fecaa",
+  "js/onedrive.js": "260b8f96639ae55ac3d294e165e6dab051429bf703c0d7f6fd9672c0f105a336",
   "js/outline-list-rules.js": "3107e7e61773b3a3a7b647ee08633f626eb0b813ab8bff2f7dd4b87f8307396c",
   "js/outline-connectors.js": "606c773a6d60c8ee617e348b612125331de0edba6168491f9c33d8a76a79d54c",
   "js/outline-editor.js": "26d8733985234111d68443abee5e8ed1477948abc26e4b44ec61a190cfa0da4d",
@@ -118,7 +118,7 @@
   "js/search.js": "423d013ec4206f9065c2aaf2efee4572a24f00d42bae0f421136dc246909d1b8",
   "js/select.js": "36c0aac829bee6e3bbeb2be6b473df5721aa5534478a6ea1cfb10ca4dbedbce0",
   "js/store.js": "d86909904f205158a2f49f2ae8de6d1a2f84b91d3309f1d78950e1eafb55d32e",
-  "js/sync-presentation.js": "0d0363d83d6f70c2ba48f5d407154ebb4904cc45afa18e863f2819ded4626424",
+  "js/sync-presentation.js": "03ab346610c202103bf940be53caa38bfc5d5d228fda1887462a7ba36649ee42",
   "js/sync.js": "7befd99854f2f17548b5a07c4cdd0067d7dce51080ba0f38f8c8b7be88cba08b",
   "js/tagpage.js": "55e55d55869a7dce6d7c1512907ea62171988f22253c1d8a115c915d59166c72",
   "js/tags.js": "bbd8d5832037e36f6253ee1c9a3835ca8c8bb1a41c97083bfe3e82047468a95e",
