@@ -270,28 +270,90 @@ try {
   if (process.env.ITEM2_SHOTS) await external.page.screenshot({ path: process.env.ITEM2_SHOTS + '/item2-external-confirmed.png' });
   await external.ctx.close();
 
-  const protectedOld = await openBackup();
-  const later = await protectedOld.page.evaluate(async () => {
+  const ordinary = await openBackup();
+  const rotated = await ordinary.page.evaluate(async () => {
     const U = window.Ultima;
     U.fileSizePolicy = { ...U.fileSizePolicy, autoSnapshotTotalBytes: 900 };
     const old = await U.store.get(window.seed[0]);
-    old.content = JSON.stringify({ ...JSON.parse(old.content), v: 999 });
+    delete old.revs.dbx;
+    window.remote.dbx.delete(old.path);
     await U.store.put(old);
-    const first = await U.backup.snapshotNow(new Date(), true);
+    const replacement = await U.backup.snapshotNow(new Date(), true);
+    const keptBeforeAck = window.remote.od.has(old.path);
     await U.sync.run(); await U.backup.confirmSnapshotRotation();
-    const firstState = await U.sync.snapshotStatus();
-    const next = await U.backup.snapshotNow(new Date(Date.now() + 8 * 86400000), true);
     await U.sync.run(); await U.backup.confirmSnapshotRotation();
-    return { first, firstState, next, status: await U.sync.snapshotStatus(), removed: window.removed,
-      nextOnBoth: Object.values(window.remote).every(set => set.has(next) && window.seed.every(path => set.has(path))) };
+    const after = (await U.data.list('/backups/')).filter(r => /ultima-\d/.test(r.path));
+    return { old: old.path, replacement, keptBeforeAck, removed: window.removed, after: after.map(r => r.path),
+      bytes: after.reduce((sum, r) => sum + new TextEncoder().encode(r.content).length, 0),
+      last: (await U.sync.snapshotStatus()).last };
   });
-  assert.equal(later.firstState.last.path, later.first);
-  assert.equal(later.firstState.error.kind, 'protected');
-  assert.ok(later.next);
-  assert.equal(later.status.last.path, later.next);
-  assert.equal(later.status.error.kind, 'protected');
-  assert.deepEqual(later.removed, []);
-  assert.ok(later.nextOnBoth);
+  assert.ok(rotated.replacement && rotated.keptBeforeAck);
+  assert.ok(rotated.removed.some(([id, path]) => id === 'od' && path === rotated.old));
+  assert.ok(!rotated.after.includes(rotated.old) && rotated.after.includes(rotated.replacement));
+  assert.ok(rotated.after.length <= 5 && rotated.bytes <= 900);
+  assert.equal(rotated.last.path, rotated.replacement);
+  await ordinary.ctx.close();
+
+  const protectedOld = await openBackup();
+  const protectedResult = await protectedOld.page.evaluate(async () => {
+    const U = window.Ultima;
+    U.fileSizePolicy = { ...U.fileSizePolicy, autoSnapshotTotalBytes: 900 };
+    const old = await U.store.get(window.seed[0]);
+    await U.store.put({ ...old, content: JSON.stringify({ ...JSON.parse(old.content), v: 999 }) });
+    const created = [];
+    for (let i = 0; i < 6; i++) {
+      localStorage.removeItem('ultima.autobackup.last');
+      created.push(await U.backup.maybeAutoSnapshot());
+      await U.sync.run(); await U.backup.confirmSnapshotRotation();
+    }
+    const counts = Object.values(window.remote).map(set => [...set].filter(path => /ultima-\d/.test(path)).length);
+    const kept = window.seed.every(path => Object.values(window.remote).every(set => set.has(path)));
+    return { created, counts, kept, removed: window.removed.slice(), status: await U.sync.snapshotStatus(), old };
+  });
+  assert.deepEqual(protectedResult.created, Array(6).fill(false));
+  assert.deepEqual(protectedResult.counts, [3, 3]);
+  assert.ok(protectedResult.kept);
+  assert.deepEqual(protectedResult.removed, []);
+  assert.equal(protectedResult.status.pending, false);
+  assert.equal(protectedResult.status.error.kind, 'protected');
+  await protectedOld.page.getByRole('status').filter({ hasText: 'Automatic snapshots paused: a protected copy blocks cleanup. Use Export everything.' }).waitFor();
+  if (process.env.ITEM2_SHOTS) await protectedOld.page.screenshot({ path: process.env.ITEM2_SHOTS + '/item2-protected-pause.png' });
+  assert.ok(await protectedOld.page.evaluate(async old => {
+    const U = window.Ultima;
+    await U.store.put(old); // Simulate restoration of a readable copy on a healthy store.
+    await U.sync.run();
+    const resumed = await U.backup.maybeAutoSnapshot();
+    await U.sync.run(); await U.backup.confirmSnapshotRotation();
+    await U.sync.run(); await U.backup.confirmSnapshotRotation();
+    return resumed && !(await U.sync.snapshotStatus()).error;
+  }, protectedResult.old));
   await protectedOld.ctx.close();
+
+  const newest = await openBackup();
+  const unverified = await newest.page.evaluate(async () => {
+    const U = window.Ultima;
+    const saved = await U.store.get(window.seed.at(-1));
+    const row = { ...saved, revs: { od: 'known' } };
+    window.remote.dbx.delete(row.path);
+    await U.store.put(row);
+    return { saved, paused: !(await U.backup.maybeAutoSnapshot()), state: await U.sync.snapshotStatus(),
+      remoteCounts: Object.values(window.remote).map(set => [...set].filter(path => /ultima-\d/.test(path)).length),
+      removed: window.removed.slice() };
+  });
+  assert.ok(unverified.paused);
+  assert.equal(unverified.state.error.kind, 'newest');
+  assert.deepEqual(unverified.remoteCounts, [3, 2]);
+  assert.deepEqual(unverified.removed, []);
+  await newest.page.getByRole('status').filter({ hasText: 'Automatic snapshots paused: the newest copy is not verified. Use Export everything.' }).waitFor();
+  assert.ok(await newest.page.evaluate(async row => {
+    const U = window.Ultima;
+    // The provider acknowledges the older pending upload; the next due check resumes normally.
+    window.remote.dbx.add(row.path);
+    await U.store.put(row);
+    await U.sync.run();
+    return U.backup.maybeAutoSnapshot();
+  }, unverified.saved));
+  await newest.ctx.close();
+  console.log('Amended policy: ordinary unverified older copy rotates out; six due tries keep all future-format copies without exceeding caps; unverified newest pauses and automatic capture resumes when safe.');
   console.log('Review regressions: Backup refreshes after first sync; missing replacement or failed pull cancels or withholds older-copy deletion; pre-ack loss cannot block a later capture; Backup updates after another device saves a new copy.');
 } finally { await browser.close(); }
