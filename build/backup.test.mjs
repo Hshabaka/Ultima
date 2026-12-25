@@ -340,8 +340,18 @@ test('auto snapshots: retention keeps newest five, exports never nest snapshots'
   const fx = fixture();
   const app = makeApp(fx);
   const paths = Array.from({ length: 8 }, (_, i) => `/backups/ultima-2026120${i + 1}-0900.json`);
-  assert.deepEqual([...app.U.backup.pruneSnapshots(paths.concat('/nodes/x.json'), 5)],
-    paths.slice(0, 3));
+  const rows = paths.map((path, i) => ({ path, content: J({ app: 'ultima', kind: 'snapshot', v: 1,
+    created: new Date(Date.UTC(2026, 11, i + 1)).toISOString(), files: {}, queue: [] }) }));
+  const choose = (cap, confirmed = () => true, input = rows) =>
+    app.U.backup.pruneSnapshots(input, 5, cap, paths.at(-1), confirmed);
+  assert.deepEqual(Array.from(choose(Infinity, () => true, rows.concat({ path: '/nodes/x.json', content: 'ignore me' })), r => r.path), paths.slice(0, 3));
+  const bytes = Buffer.byteLength(rows[0].content);
+  assert.deepEqual(Array.from(choose(bytes * 2), r => r.path), paths.slice(0, -2));
+  assert.equal(choose(bytes * 2, r => r.path !== rows[0].path), null, 'stop at an unconfirmed oldest copy');
+  assert.equal(choose(bytes - 1), null, 'never delete the replacement or the final saved copy');
+  assert.equal(choose(bytes * 2, () => true, [{...rows[0], content:'unknown'}, ...rows.slice(1)]), null);
+  const unicode = 'abc é ø عربي 🎤 \uD800';
+  assert.equal(app.U.backup.snapshotBytes(unicode), Buffer.byteLength(unicode));
   const name = await app.U.backup.snapshotNow(new Date(2026, 11, 12, 9, 30));
   assert.equal(name, '/backups/ultima-20261212-0930.json');
   const snap = JSON.parse(app.files.get(name.toLowerCase()).content);

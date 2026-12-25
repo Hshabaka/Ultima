@@ -26,7 +26,7 @@ try {
       };
     }
     const put = (path, value) => U.store.put({ path, content: JSON.stringify(value), v: 1, revs: { od: 'known', dbx: 'known' }, sv: { od: 1, dbx: 1 } });
-    for (let i = 1; i <= 5; i++) await put('/backups/ultima-2022010' + i + '-0900.json', { app: 'ultima', kind: 'snapshot', files: {}, queue: [], v: 1 });
+    for (let i = 1; i <= 5; i++) await put('/backups/ultima-2022010' + i + '-0900.json', { app: 'ultima', kind: 'snapshot', v: 1, created: new Date(Date.UTC(2022, 0, i)).toISOString(), files: {}, queue: [] });
     await put('/nodes/a11-root.json', { v: 1, id: 'a11-root', title: 'Archived parent' });
     await put('/nodes/a11-child.json', { v: 1, id: 'a11-child', title: 'Archived child', parent: 'a11-root', img: 'a11-media' });
     await put('/tagdata/a11-child.json', { v: 1, id: 'a11-child', tags: ['demo'], values: { demo: { sample: 'sample field data' } } });
