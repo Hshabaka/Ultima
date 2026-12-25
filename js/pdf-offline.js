@@ -8,8 +8,9 @@
 const base = new URL('./', location.href);
 const metaName = 'ult-release-pointer-v2';
 const releaseName = /^ult-release-v2-[a-f0-9]{10}-\d+-[a-f0-9-]+$/;
-const pdfFiles = ['js/vendor/pdf.min.js', 'js/vendor/pdf.worker.part1.txt', 'js/vendor/pdf.worker.part2.txt',
-  'js/vendor/pdf.worker.part3.txt', 'js/vendor/wasm/jbig2_nowasm_fallback.js', 'js/vendor/wasm/openjpeg_nowasm_fallback.js'];
+const pdfFiles = ['js/vendor/pdf.min.js', 'js/vendor/pdf.worker.part1.txt',
+  'js/vendor/pdf.worker.part2.txt', 'js/vendor/pdf.worker.part3.txt',
+  'js/vendor/wasm/jbig2_nowasm_fallback.js', 'js/vendor/wasm/openjpeg_nowasm_fallback.js'];
 const key = path => new URL(path, base).href;
 const pointer = async meta => (await meta.match(key('__current-release__')))?.text();
 let pending;

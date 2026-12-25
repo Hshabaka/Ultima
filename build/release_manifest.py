@@ -43,6 +43,49 @@ def pinned_shell(write=False):
             f.write(next_shell)
     return next_shell
 
+def pdf_dependencies():
+    """Read the viewer's actual renderer, ordered worker parts and decoder requests."""
+    with open(os.path.join(ROOT, 'js', 'viewer.js'), encoding='utf-8') as file:
+        viewer = file.read()
+    renderer = re.findall(r"import\('\./(vendor/[^']+\.js)'\)", viewer)
+    worker = re.findall(r"Promise\.all\(\[([\d, ]+)\]\.map\(function \(i\) \{\s*return pdfResponse\('([^']+)' \+ i \+ '([^']+)'\)", viewer)
+    decoder = re.findall(r"wasmUrl: new URL\('([^']+/)', location.href\)", viewer)
+    if len(renderer) != 1 or len(worker) != 1 or len(decoder) != 1:
+        raise ValueError('Cannot verify the PDF viewer dependency layout')
+    order, prefix, suffix = worker[0]
+    parts = [prefix + str(int(i)) + suffix for i in order.split(',')]
+    fallbacks = set()
+    for part in parts:
+        with open(os.path.join(ROOT, part), encoding='utf-8') as file:
+            fallbacks.update(re.findall(r'\b[\w-]+_nowasm_fallback\.js\b', file.read()))
+    if len(parts) != 3 or len(set(parts)) != len(parts) or len(fallbacks) != 2:
+        raise ValueError('Cannot verify the complete PDF renderer pack')
+    return ['js/' + renderer[0], *parts], {decoder[0] + name for name in fallbacks}
+
+def pinned_pdf_lists(pdf, write=False):
+    if not pdf and not os.path.isfile(os.path.join(ROOT, 'viewer.html')):
+        return  # Small build fixtures without a viewer.
+    expected, decoders = pdf_dependencies()
+    if (not isinstance(pdf, list) or pdf[:len(expected)] != expected
+            or len(pdf) != len(expected) + len(decoders) or set(pdf[len(expected):]) != decoders):
+        raise ValueError('Approved PDF group does not match the viewer and decoder dependencies')
+    # These runtime declarations are generated from the same approved list as the offline pins.
+    quotes = ["'" + name + "'" for name in pdf]
+    array = '[' + ',\n  '.join(', '.join(quotes[i:i + 2]) for i in range(0, len(quotes), 2)) + '];'
+    for path, declaration in [('sw.js', 'var PDF = '), ('js/pdf-offline.js', 'const pdfFiles = ')]:
+        path = os.path.join(ROOT, path)
+        with open(path, 'rb') as file:
+            source = file.read()
+        prefix = declaration.encode()
+        updated, count = re.subn(rb'^' + re.escape(prefix) + rb'\[[^\]]*\];', lambda _: prefix + array.encode(), source, flags=re.M)
+        if count != 1:
+            raise ValueError('Expected exactly one generated PDF list in ' + path)
+        if updated != source:
+            if not write:
+                raise ValueError('Generated PDF list is stale: run python3 build/release_manifest.py')
+            with open(path, 'wb') as file:
+                file.write(updated)
+
 def pinned_pdf_pack(pdf, write=False):
     if not pdf:
         return
@@ -63,9 +106,10 @@ def pinned_pdf_pack(pdf, write=False):
 def build():
     files = collect()
     pdf = configured_paths().get('pdf', [])
-    pinned_pdf_pack(pdf)
     if len(set(files + pdf)) != len(files + pdf):
         raise ValueError('Duplicate release path')
+    pinned_pdf_lists(pdf)
+    pinned_pdf_pack(pdf)
     h = hashlib.sha256()
     digests = {}
     shell = hashlib.sha256(pinned_shell()).digest()
@@ -89,8 +133,10 @@ def build():
 if __name__ == '__main__':
     check = len(sys.argv) > 1 and sys.argv[1] == '--check'
     if not check:
+        pdf = configured_paths().get('pdf', [])
+        pinned_pdf_lists(pdf, write=True)
         pinned_shell(write=True)
-        pinned_pdf_pack(configured_paths().get('pdf', []), write=True)
+        pinned_pdf_pack(pdf, write=True)
     data = build()
     text = json.dumps(data, indent=1) + '\n'
     path = os.path.join(ROOT, 'files.json')
