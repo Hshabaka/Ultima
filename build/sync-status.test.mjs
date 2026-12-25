@@ -26,6 +26,12 @@ test('one and multiple providers retain their original failure details and count
  assert.equal(report(failed).compact,report({lastOk:at}).compact);
 });
 
+test('an empty file is reported as pending only for OneDrive',()=>{
+ const failed={phase:'error',store:'OneDrive',kind:'empty-file',waiting:1};
+ assert.equal(report(failed).details,'Empty file still waiting for OneDrive. · 1 edit waiting');
+ assert.equal(report({...failed,providerErrors:[{name:'OneDrive',kind:'empty-file'},{name:'Dropbox',kind:'network'}]}).details,'OneDrive: empty file pending · Dropbox: no connection. · 1 edit waiting');
+});
+
 test('the display module can format a frozen snapshot without the sync engine or browser APIs',()=>{
  const window={Ultima:{}};
  runInNewContext(readFileSync(new URL('../js/sync-presentation.js',import.meta.url),'utf8'),{window});
