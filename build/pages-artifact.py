@@ -3,8 +3,11 @@
 import argparse
 import hashlib
 import json
+import posixpath
 import sys
+from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
+from urllib.parse import urlsplit
 
 sys.dont_write_bytecode = True
 import release_manifest as files
@@ -30,6 +33,43 @@ def source_for(value):
         raise ValueError(f'Approved publication source missing: {value!r}')
     return path
 
+class ShellDependencies(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.references = []
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == 'script':
+            self.references.append(attrs.get('src'))
+            if attrs.get('src') == 'js/registry.js':
+                self.references.extend('js/' + attr[5:-10] + '.js' for attr in attrs
+                                       if attr.startswith('data-') and attr.endswith('-integrity'))
+        elif tag == 'link' and set((attrs.get('rel') or '').lower().split()) & {
+            'stylesheet', 'manifest', 'icon', 'apple-touch-icon', 'preload', 'modulepreload', 'prefetch'
+        }:
+            self.references.append(attrs.get('href'))
+
+
+def verify_shell_dependencies(static, precache, pdf):
+    approved = set(precache) | {'index.html'}  # './' in files.json
+    if pdf and not {'viewer.html', 'js/pdf-offline.js', 'js/pdf-pack.json'}.issubset(approved):
+        raise ValueError('PDF viewer shell and offline pins must be in the precache')
+    for page, contents in static.items():
+        if not page.endswith('.html'):
+            continue
+        parser = ShellDependencies()
+        parser.feed(contents.decode('utf-8'))
+        parser.close()
+        for ref in filter(None, parser.references):
+            url = urlsplit(ref)
+            if url.scheme or url.netloc or not url.path:
+                continue
+            dest = posixpath.normpath(posixpath.join(posixpath.dirname(page), url.path))
+            if dest not in approved or dest not in static:
+                raise ValueError(f'{page} references {ref!r}, missing from the approved precache')
+
+
 def publish(output):
     config = files.configured_paths()
     cache_list = files.collect() + config.get('pdf', [])
@@ -47,6 +87,7 @@ def publish(output):
     if manifest != files.build():
         raise ValueError('files.json does not match the approved precache and current bytes')
     static = {name: source_for(source).read_bytes() for name, source in mapping.items()}
+    verify_shell_dependencies(static, files.collect(), config.get('pdf', []))
     for name, digest in manifest['sha256'].items():
         if hashlib.sha256(static['index.html' if name == './' else name]).hexdigest() != digest:
             raise ValueError(f'Manifest hash mismatch in artifact: {name}')
