@@ -40,12 +40,12 @@ try{
  const p=await ctx.newPage();await p.goto(BASE.href);await p.locator('#signin.on').waitFor();
  await p.evaluate(async keys=>{
   const U=Ultima; await U.store.clear();U.runSync=()=>Promise.resolve();
-  for(const path of keys){const id=path.split('/').at(-1).slice(0,-5);await U.store.put({path,content:JSON.stringify({v:1,id,title:'old '+id,parent:null,order:0,deleted:false}),v:1,revs:{dbx:'old'},sv:{dbx:1},deleted:false,dirty:false});}
+  for(const path of keys){const id=path.split('/').at(-1).slice(0,-5);await U.store.put({path,content:JSON.stringify({v:1,id,title:'old '+id,parent:null,order:0,deleted:false}),v:1,revs:{dbx:'old',od:'onedrive-'+id},sv:{dbx:1,od:1},deleted:false,dirty:false});}
   await U.store.setMeta('account.dbx',{id:'synthetic-account',email:'fixture@example.invalid'});await U.store.setMeta('cursor.dbx','start');
  },keys);
  const cycle=()=>p.evaluate(async keys=>{
   const U=Ultima;await U.sync.run();const rows=await Promise.all(keys.map(k=>U.store.get(k)));
-  return {cursor:await U.store.getMeta('cursor.dbx'),rows:rows.map(r=>r?r.revs.dbx||'local':null),phase:U.sync.status.phase};
+  return {cursor:await U.store.getMeta('cursor.dbx'),rows:rows.map(r=>r?r.revs.dbx||'local':null),copies:rows.map(r=>r&&[r.revs.od,r.content]),phase:U.sync.status.phase};
  },keys);
  const partialNetwork=await cycle();assert.equal(partialNetwork.cursor,'start');assert.deepEqual(partialNetwork.rows,keys.map(()=> 'old'));assert.deepEqual(downloads,[]);
  refusePage2=false;
@@ -56,7 +56,9 @@ try{
   await p.evaluate(path=>{const U=Ultima,original=U.store.mutateFile;window.fixtureRestore=()=>{U.store.mutateFile=original;};U.store.mutateFile=async function(patchPath,update){if(patchPath===path)throw new Error('Synthetic interrupted local delete');return original(patchPath,update);};},A);
   const partialLocal=await cycle();assert.equal(partialLocal.cursor,'start');assert.equal(partialLocal.rows[0],'old');
   await p.evaluate(()=>window.fixtureRestore());
-  const complete=await cycle();assert.equal(complete.cursor,'done');assert.deepEqual(complete.rows,[null,'recreated',null,'recreated-child']);
+  const complete=await cycle();assert.equal(complete.cursor,'done');assert.deepEqual(complete.rows,['local','recreated','local','recreated-child']);
+  for(const i of [0,2])assert.deepEqual(complete.copies[i],partialNetwork.copies[i],
+    'Dropbox-site deletion must preserve the exact local bytes and known OneDrive revision');
   assert.deepEqual(cursors,['start','p2','start','p2','start','p2']);
   assert.deepEqual([...downloads].sort(),[B,D].sort());
   console.log(JSON.stringify({partialNetwork,partialLocal,complete,cursors,downloads}));

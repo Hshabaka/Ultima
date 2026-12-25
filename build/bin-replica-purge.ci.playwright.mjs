@@ -1,4 +1,4 @@
-/* Independent phone/laptop stores against one synthetic OneDrive or Dropbox. */
+/* Independent phone/laptop stores against synthetic OneDrive, with and without a Dropbox backup. */
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
@@ -14,23 +14,26 @@ async function device(env, phone) {
    localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');
    localStorage.setItem('ultima.'+id+'.token',JSON.stringify({access:'synthetic',exp:Date.now()+3600000}));
    localStorage.setItem('ultima.'+id+'.account',JSON.stringify({id:'fixture',email:'replica@fixture.invalid'}));
+   if(id==='dbx')localStorage.setItem('ultima.od.token',JSON.stringify({access:'synthetic-paired',exp:Date.now()+3600000,account:{id:'paired-fixture',email:'onedrive@fixture.invalid'}}));
  },env.id);
- await ctx.exposeBinding('replicaStore', (_,verb,path,text,rev)=>{
-   const old=env.files.get(path);
-   env.log.push({phone,verb,path});
+ await ctx.exposeBinding('replicaStore', (_,provider,verb,path,text,rev)=>{
+   const files=provider===env.id?env.files:env.authority;
+   assert.ok(files,'unexpected replica provider');
+   const old=files.get(path);
+   env.log.push({phone,provider,verb,path});
    if(env.offline===phone) return {kind:'network'};
-   if(verb==='list') return {full:true,entries:[...env.files].filter(([p])=>p.endsWith('.json')).map(([path,value])=>({tag:'file',path,rev:value.rev}))};
+   if(verb==='list') return {full:true,entries:[...files].filter(([p])=>p.endsWith('.json')).map(([path,value])=>({tag:'file',path,rev:value.rev}))};
    if(verb==='meta') return old ? {rev:old.rev} : null;
    if(verb==='download') return old || {kind:'notfound'};
    if(verb==='upload') {
      if((old?.rev??null)!==rev)return {kind:'conflict'};
-     const next={text,rev:'r'+(++env.seq)};env.files.set(path,next);return {rev:next.rev};
+     const next={text,rev:'r'+(++env.seq)};files.set(path,next);return {rev:next.rev};
    }
    if(verb==='remove') {
      if(!old) return {kind:'notfound'};
      if(old.rev!==rev) return {kind:'conflict'};
      if(env.hold===path) return {kind:'network'};
-     env.files.delete(path);return {};
+     files.delete(path);return {};
    }
    throw Error('Unexpected transport call');
  });
@@ -38,14 +41,19 @@ async function device(env, phone) {
  page.on('pageerror', e=>errors.push(e.message));
  await page.goto(base.href); await page.locator('#signin.on').waitFor();
  await page.evaluate(async id=>{
-   const U=Ultima,R=U.session.get(id),identity={id:'fixture',email:'replica@fixture.invalid'};
-   R.auth.signedIn=()=>true;R.auth.identity=()=>identity;
-   await U.store.setMeta('account.'+id,identity);
+   const U=Ultima;
    U.runSync=()=>{}; // Only explicitly tested sync cycles run against the fixture.
-   for(const verb of ['list','meta','download','upload','remove']) R.api[verb]=async(path,text,rev)=>{
-     const result=await replicaStore(verb,path??null,verb==='upload'?text:null,verb==='remove'?text:rev??null);
-     if(result?.kind)throw Object.assign(Error(result.kind),{kind:result.kind});return result;
-   };
+   for(const provider of (id==='dbx'?['dbx','od']:[id])){
+     const R=U.session.get(provider),identity=provider===id?{id:'fixture',email:'replica@fixture.invalid'}:{id:'paired-fixture',email:'onedrive@fixture.invalid'};
+     R.auth.signedIn=()=>true;R.auth.identity=()=>identity;
+     await U.store.setMeta('account.'+provider,identity);
+     for(const verb of ['list','meta','download','upload','remove']) R.api[verb]=async(path,text,rev,guard)=>{
+       const confirm=verb==='remove'?rev:guard;
+       if(typeof confirm==='function')await confirm();
+       const result=await replicaStore(provider,verb,path??null,verb==='upload'?text:null,verb==='remove'?text:rev??null);
+       if(result?.kind)throw Object.assign(Error(result.kind),{kind:result.kind});return result;
+     };
+   }
  },env.id);
  return {page,ctx,errors};
 }
@@ -58,7 +66,7 @@ const state = d => d.page.evaluate(async()=>{
 try {
  for(const [id,firstPhone] of [['od',false],['od',true],['dbx',false],['dbx',true]]) {
    const hold='/nodes/fixture-root.json';
-   const env={id,files:new Map(),seq:0,log:[],offline:null,hold};
+   const env={id,files:new Map(),authority:id==='dbx'?new Map():null,seq:0,log:[],offline:null,hold};
    const first=await device(env,firstPhone), second=await device(env,!firstPhone);
    await first.page.evaluate(async()=>{
      const U=Ultima;
@@ -73,6 +81,7 @@ try {
    assert.deepEqual(await state(second),{root:true,child:true,tag:true,keep:true,pending:false});
    await assert.rejects(purge(first),/still waiting for cloud confirmation/);
    assert.ok(env.files.has(hold));
+   if(env.authority)assert.ok(env.authority.has(hold),'a failed OneDrive delete keeps the OneDrive copy and Dropbox backup pending');
    await assert.rejects(purge(second),/marked for permanent deletion/);
    assert.deepEqual(await state(second),{root:true,child:true,tag:true,keep:true,pending:true});
    env.hold=null;
@@ -103,7 +112,8 @@ try {
    assert.deepEqual([...env.files.keys()].filter(p=>p.endsWith('.json')),['/nodes/fixture-keep.json']);
    if(shots&&id==='od')await p.screenshot({path:shots+'/Phone-Confirmed-Replica-Purge.png',animations:'disabled'});
    assert.deepEqual([...first.errors,...second.errors],[]);await first.ctx.close();await second.ctx.close();
-   console.log('PASS',id,firstPhone?'phone → laptop':'laptop → phone');
+   if(env.authority)assert.deepEqual([...env.authority.keys()].filter(p=>p.endsWith('.json')),['/nodes/fixture-keep.json']);
+   console.log('PASS',id==='dbx'?'paired OneDrive and Dropbox':id,firstPhone?'phone → laptop':'laptop → phone');
  }
  // OneDrive has a completed foreign claim. Dropbox is bound on the stale phone,
  // but has no claim. Retry may neither manufacture proof nor remove the local journal.
