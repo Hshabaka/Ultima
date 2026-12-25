@@ -1,5 +1,5 @@
 {
- "v": "b6c4c7ac79",
+ "v": "09b4a7b16c",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -34,6 +34,7 @@
   "js/onedrive-auth.js",
   "js/onedrive.js",
   "js/outline-list-rules.js",
+  "js/outline-connectors.js",
   "js/outline-editor.js",
   "js/pathbar.js",
   "js/pdf-offline.js",
@@ -105,7 +106,8 @@
   "js/onedrive-auth.js": "94281c60a5ea62df7fd6d71a0edddcef98d366d3ca941233ff0885f7d25454cd",
   "js/onedrive.js": "34440c846e73c6d2174f2449237abcf302ea21c1c288dd753ea50f28804fecaa",
   "js/outline-list-rules.js": "3107e7e61773b3a3a7b647ee08633f626eb0b813ab8bff2f7dd4b87f8307396c",
-  "js/outline-editor.js": "9e49abb609c308f908f8583d9e3cb522cf2a621337f189c97deae1d8933b049a",
+  "js/outline-connectors.js": "606c773a6d60c8ee617e348b612125331de0edba6168491f9c33d8a76a79d54c",
+  "js/outline-editor.js": "26d8733985234111d68443abee5e8ed1477948abc26e4b44ec61a190cfa0da4d",
   "js/pathbar.js": "c77a02688fe0ddcb3a2876ed5b4b02b6eaee4bb9f39724eb4a13203fc6605c55",
   "js/pdf-offline.js": "e9c3fb6677d363917e8e63f864badbb49e9fa52a1ed1f1e28ac2c815c36f8786",
   "js/pdf-pack.json": "a98e041ab56899ed46b6518aade556fd09b247715a7e8dff22a2893c8aec6c1c",
@@ -140,6 +142,6 @@
   "js/vendor/pdf.worker.part3.txt": "84f4a365a699b69a4508172b30306a131a406b78c23f83fc0c139ac08a1db48a",
   "js/vendor/wasm/jbig2_nowasm_fallback.js": "70150223396487e1ccfef7eac61fc780074ad7fcc9e843b702a8a3bc23107494",
   "js/vendor/wasm/openjpeg_nowasm_fallback.js": "2855f1590e7fd7abbbf204cd13a5c09d30c92fe2c9313fb72b64aa763fe8b4f3",
-  "./": "432f931109284d0bce80dbdc7f6792687d9343b7b15792f148011bf67e1e3166"
+  "./": "fa82af8d3ffc97084697e492fb8c1e5f1dd8ea15a8ea2f8d1e21f5ff09c44c14"
  }
 }

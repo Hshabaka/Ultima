@@ -32,6 +32,7 @@
     "js/onedrive-auth.js",
     "js/onedrive.js",
     "js/outline-list-rules.js",
+    "js/outline-connectors.js",
     "js/outline-editor.js",
     "js/pathbar.js",
     "js/pdf-offline.js",
