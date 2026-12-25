@@ -1,5 +1,5 @@
 {
- "v": "07919728bb",
+ "v": "b6c4c7ac79",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -85,7 +85,7 @@
   "js/app.js": "47cdc27a8ed89f00ff89be8cf2ed467299b532b3f1ef67654a50f97426df9947",
   "js/audio.js": "db40df07b95d1c995fae3a7764c2d11a23ff1e63cd29bef9fac7969456fa1be0",
   "js/auth.js": "c832b13c5ddd05861ca5924c17497f2885f754d3841f1b600c496197d2b1f7e9",
-  "js/backup.js": "e4eb006e99447e84bb3b1aff6ec2b13e4a66ae7181666ad4a7d6c39f02c6758f",
+  "js/backup.js": "045c0b520695059b13dae7658a26cb3b965fcd6cd2e1460fc31f9734b2a8b454",
   "js/bin.js": "4e9cf8f8722386a30e9b6c49b46737855c727d9792424effb71b64513ecdf73d",
   "js/clock.js": "d85a574141c445f4042313a49bbea57840e8474ad4cee1dab2cf8845b40a8021",
   "js/cloud-picker.js": "5892c9a9ced9f956ef04551e5d86d0ede6eebd91ccd4528dc9c8a369552f6551",
@@ -117,7 +117,7 @@
   "js/select.js": "36c0aac829bee6e3bbeb2be6b473df5721aa5534478a6ea1cfb10ca4dbedbce0",
   "js/store.js": "d86909904f205158a2f49f2ae8de6d1a2f84b91d3309f1d78950e1eafb55d32e",
   "js/sync-presentation.js": "0d0363d83d6f70c2ba48f5d407154ebb4904cc45afa18e863f2819ded4626424",
-  "js/sync.js": "34bd3125bb6e4327cbdf9c361f4ab27571c971022a9c9b426e55ca1b01086195",
+  "js/sync.js": "7befd99854f2f17548b5a07c4cdd0067d7dce51080ba0f38f8c8b7be88cba08b",
   "js/tagpage.js": "55e55d55869a7dce6d7c1512907ea62171988f22253c1d8a115c915d59166c72",
   "js/tags.js": "bbd8d5832037e36f6253ee1c9a3835ca8c8bb1a41c97083bfe3e82047468a95e",
   "js/tagslist.js": "a5f13d69b4592b4f2e63aa7f73fe29dda20fdbea77c56661c652032e1fb1fc3f",
@@ -128,7 +128,7 @@
   "js/theme.js": "a60f5bc2c525b4c0392655547154a620a411b232a8b2ddf35ca57b5e668bbf97",
   "js/tree.js": "52e89112a053595ea8e68d71535ea34fbc9087b905b7ec6087a5ec52020ceca3",
   "js/viewer.js": "0c155b3e8abd11d9b36bfff9dc56b4d0bba187ebb954ab232ba00798213410eb",
-  "js/file-size-policy.js": "20f7cb9fcbb03bfc6d8e2b6780fadcc58a38820438a326afecf8bd6638ad6072",
+  "js/file-size-policy.js": "12ea97377d4fd2455d1050f5be20f888a341a8e9215ecd1ee1fdbaf45e2cf10c",
   "js/zip.js": "18a36969a6bf7433a1968ac14501d518304c92561041f95519a5c3a8779d9e19",
   "js/vendor/wasm/LICENSE_JBIG2": "9e66b7f1b934a28b37f3bc4dac97915de1674271e79a0a88182a18ed9731b4d1",
   "js/vendor/wasm/LICENSE_OPENJPEG": "a6af136f3e15038a666b61f376612a07d9a4e48cb7c01adbf3e33b3f14ab49b6",
@@ -140,6 +140,6 @@
   "js/vendor/pdf.worker.part3.txt": "84f4a365a699b69a4508172b30306a131a406b78c23f83fc0c139ac08a1db48a",
   "js/vendor/wasm/jbig2_nowasm_fallback.js": "70150223396487e1ccfef7eac61fc780074ad7fcc9e843b702a8a3bc23107494",
   "js/vendor/wasm/openjpeg_nowasm_fallback.js": "2855f1590e7fd7abbbf204cd13a5c09d30c92fe2c9313fb72b64aa763fe8b4f3",
-  "./": "06a3777caa42c5f8bb672d9781fe9aa53ea4f621ed313ca719b531ebc7ba2fed"
+  "./": "432f931109284d0bce80dbdc7f6792687d9343b7b15792f148011bf67e1e3166"
  }
 }

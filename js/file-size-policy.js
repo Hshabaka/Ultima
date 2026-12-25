@@ -10,6 +10,7 @@
     oneDriveSimpleUpdateBytes: 4 * MiB,
     oneDriveChunkBytes: 12 * 327680,  /* OneDrive requires multiples of 320 KiB. */
     dropboxChunkBytes: 4 * MiB,
+    autoSnapshotTotalBytes: 512 * MiB,
     importPayloadBytes: 512 * MiB,
     recoveryRawPayloadBytes: 512 * MiB
   });
