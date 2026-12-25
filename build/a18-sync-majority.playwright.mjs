@@ -50,7 +50,7 @@ try{
    else await p.evaluate(()=>{void Ultima.runSync(true);});
    const review=p.getByRole('dialog',{name:label+' sync paused',exact:true});
    if(deleting===2||control){
-    await p.waitForFunction(async expected=>(await Ultima.store.list('/nodes/')).filter(x=>!x.deleted&&x.path.includes('a18-note')).length===expected,5-deleting);
+    await p.waitForFunction(async expected=>(await Ultima.store.list('/nodes/')).filter(x=>!x.deleted&&x.path.includes('a18-note')).length===expected,id==='dbx'&&!control?5:5-deleting);
     const allowed=await state();assert.deepEqual(allowed.guards,[]);assert.deepEqual(allowed.prompts,[]);
     assert.ok(allowed.mutations.every(([op,path])=>op==='upload'&&path==='/nodes/a18-note-5.json'),'only normal local-only upload may occur');
     console.log(JSON.stringify({engine,width,id,deleting,control,result:'no pause',files:allowed.files.length}));
@@ -64,8 +64,8 @@ try{
     await p.evaluate(()=>Ultima.runSync(true));
     const paused=await state();assert.deepEqual(paused.files,before.files);assert.deepEqual(paused.prompts,before.prompts);assert.deepEqual(paused.mutations,[]);
     await p.evaluate(()=>{void Ultima.sync.reviewGuards(true);});
-    await review.getByRole('button',{name:'Accept the deletions',exact:true}).click();
-    const expectedFiles=['/nodes/a18-note-4.json','/nodes/a18-note-5.json'];
+    await review.getByRole('button',{name:id==='dbx'?'Leave the backups missing':'Accept the deletions',exact:true}).click();
+    const expectedFiles=id==='dbx'?before.files:['/nodes/a18-note-4.json','/nodes/a18-note-5.json'];
     let after;
     for(let i=0;i<100;i++){
       after=await state();

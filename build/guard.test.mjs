@@ -195,7 +195,7 @@ test('empty app folder pauses; re-upload decision restores the files to the stor
   assert.equal(files.size, 3);
 });
 
-test('mass deletion pauses, declining leaves data untouched, accepting applies exactly that set', async () => {
+test('mass Dropbox website deletion pauses; accepting the backup removals leaves every local file intact', async () => {
   const records = Array.from({ length: 60 }, (_, i) => rec(i));
   const entries = records.slice(0, 40).map(r => ({ path: r.path, tag: 'file', rev: r.revs.dbx }));
   const { U, files, calls } = makeSync({
@@ -213,25 +213,28 @@ test('mass deletion pauses, declining leaves data untouched, accepting applies e
   assert.equal(files.size, 60);
   assert.equal(await U.sync.reviewGuards(false), 0); /* not asked again this app open */
   await U.sync.reviewGuards(true);                   /* Accept the deletions */
-  assert.equal(files.size, 40);
+  assert.equal(files.size, 60);
+  assert.equal([...files.values()].filter(r=>!r.revs.dbx).length,20);
+  assert.ok([...files.values()].every(r=>!r.deleted));
+  assert.deepEqual(calls.remove,[]);
   assert.equal(U.sync.status.guards.length, 0);
 });
 
 test('A18: only known synced live removals count and a changed majority set pauses again', async () => {
-  const records = [1,2,3,4].map(i => rec(i));
-  records.push(rec(5, {revs: {od:'only-od'}, sv: {od:1}}));
-  records.push(rec(6, {deleted:true}));
+  const records = [1,2,3,4].map(i => rec(i,{revs:{od:'r'+i},sv:{od:1}}));
+  records.push(rec(5, {revs:{dbx:'only-dbx'},sv:{dbx:1}}));
+  records.push(rec(6,{deleted:true,revs:{od:'r6'},sv:{od:1}}));
   const record = i => ({ path: `/nodes/${i}.json`, tag: 'file', rev: `r${i}` });
   const deleted = i => ({ path: `/nodes/${i}.json`, tag: 'deleted' });
   let entries = [deleted(1), deleted(2), deleted(3), deleted(5), deleted(6), deleted(99)], full = false;
-  const {U,files,metas,calls} = makeSync({records, meta: {'account.dbx': {id:'acct-a'}, 'cursor.dbx':'old'},
+  const {U,files,metas,calls} = makeSync({records, provider:'od',meta: {'account.od': {id:'acct-a'}, 'cursor.od':'old'},
     api: {list: async () => ({entries,full,cursor:'after'})}, answers: ['later','accept','accept']});
   await U.sync.run();
   assert.equal(U.sync.status.guards.length, 1);
   assert.equal(U.sync.status.guards[0].known,4);
   assert.equal(U.sync.status.guards[0].deleting,3);
-  assert.deepEqual(metas.get('guard.dbx').paths.sort(), ['/nodes/1.json','/nodes/2.json','/nodes/3.json']);
-  assert.equal(metas.get('cursor.dbx'),'old');
+  assert.deepEqual(metas.get('guard.od').paths.sort(), ['/nodes/1.json','/nodes/2.json','/nodes/3.json']);
+  assert.equal(metas.get('cursor.od'),'old');
   assert.ok([1,2,3,4,5].every(i => files.has(`/nodes/${i}.json`)), 'all live files remain');
   assert.equal(await U.sync.reviewGuards(false),1);
   assert.equal(await U.sync.reviewGuards(false),0,'not shown twice automatically');
@@ -239,8 +242,8 @@ test('A18: only known synced live removals count and a changed majority set paus
   full = true; entries = [record(3)]; /* changed set: the new path was not approved */
   await U.sync.reviewGuards(true);
   assert.ok([1,2,3,4,5].every(i => files.has(`/nodes/${i}.json`)), 'all live files remain');
-  assert.deepEqual(metas.get('guard.dbx').paths.sort(), ['/nodes/1.json','/nodes/2.json','/nodes/4.json']);
-  assert.equal(metas.get('guard.dbx').state,'paused');
+  assert.deepEqual(metas.get('guard.od').paths.sort(), ['/nodes/1.json','/nodes/2.json','/nodes/4.json']);
+  assert.equal(metas.get('guard.od').state,'paused');
   await U.sync.reviewGuards(true);
   assert.equal(await U.sync.reviewGuards(false),0);
   assert.ok(files.has('/nodes/3.json') && files.has('/nodes/5.json'));
@@ -466,7 +469,7 @@ test('Dropbox delta last event wins, respects subtree cuts, and replays after in
   await U.sync.run();
   assert.deepEqual(cursors, ['start', 'start']);
   assert.equal(metas.get('cursor.dbx'), 'done');
-  assert.ok(!files.has(p1) && !files.has(under(3)), 'the later file and subtree deletions win');
+  assert.ok([p1,under(3)].every(p=>files.has(p) && !files.get(p).deleted && !files.get(p).revs.dbx), 'later file and subtree deletions remove only the Dropbox versions');
   assert.deepEqual(reads.sort(), [p2, under(4)].sort(), 'only final live versions needed to download');
   assert.equal(files.get(p2).revs.dbx, 'recreated-file');
   assert.equal(files.get(under(4)).revs.dbx, 'recreated-child');
@@ -477,18 +480,19 @@ test('disconnect preserves pending deletes for the same account, including delet
   const other = { id: 'acct-b', email: 'b@example.test' };
   let storeId = 'acct-a';
   const fx = makeSync({
-    records: [rec(1, { deleted: true, v: 2, dirty: true }), rec(2), rec(3, { v: 2, dirty: true })],
-    meta: { 'account.dbx': own }, identity: own,
+    provider: 'od',
+    records: [1,2,3].map(i=>rec(i,{revs:{od:'r'+i},sv:{od:1},...(i===1?{deleted:true,v:2,dirty:true}:i===3?{v:2,dirty:true}:{})})),
+    meta: { 'account.od': own }, identity: own,
     api: { list: async () => ({ entries: storeId === 'acct-a' ?
       [{ path: '/nodes/1.json', rev: 'r1', tag: 'file' }, { path: '/nodes/2.json', rev: 'r2', tag: 'file' }] : [], cursor: 'after', full: false }) }
   });
   const { U, files, calls, connect } = fx;
   if (U.sync.pendingFor) {
-    const count = await U.sync.pendingFor('dbx');
+    const count = await U.sync.pendingFor('od');
     assert.deepEqual([count.edits, count.deletes], [1, 1]);
   }
   connect(false);
-  await U.sync.forget('dbx');
+  await U.sync.forget('od');
   assert.equal(files.get('/nodes/1.json')?.deleted, true, 'the pending deletion must survive disconnect even when no active provider tracks it');
   await U.data.remove('/nodes/2.json');
   assert.equal(files.get('/nodes/2.json')?.deleted, true, 'a prior holder still needs confirmation of later deletions');
@@ -497,7 +501,7 @@ test('disconnect preserves pending deletes for the same account, including delet
   await U.sync.run();
   assert.deepEqual(calls.remove, [], 'never replay a deletion from another account');
   assert.ok(files.has('/nodes/1.json'));
-  connect(false); await U.sync.forget('dbx');
+  connect(false); await U.sync.forget('od');
   storeId = 'acct-a'; connect(true, own);
   await U.sync.run();
   assert.deepEqual(calls.removeRevs.map(x => x.join('|')).sort(), ['/nodes/1.json|r1', '/nodes/2.json|r2']);

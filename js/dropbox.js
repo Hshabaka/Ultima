@@ -71,6 +71,12 @@
     }).then(function (r) { return r.json(); });
   }
 
+  function syncWriteGuard(extra) {
+    var check = U.devices.dispatchGuard();
+    if (!extra) return check;
+    return async function () { await check(); await extra(); check.assertScope(); };
+  }
+
   U.dbx = {
     root: ROOT,
     isSynced: isSynced,
@@ -141,8 +147,8 @@
 
     /* Write only if the file is still at rev (rev empty = only if it does not exist yet).
        Dropbox refuses with kind 'conflict' instead of overwriting. -> { rev, modified } */
-    upload: async function (path, text, rev) {
-      return upload(path, text, rev, U.devices.dispatchGuard());
+    upload: async function (path, text, rev, extra) {
+      return upload(path, text, rev, syncWriteGuard(extra));
     },
     writeDevice: function (path, text, rev, check) {
       if (!/^\/ultima-device-[a-f0-9]{32}\.device$/.test(path)) throw fail('scope', 'Invalid device path');
@@ -155,7 +161,7 @@
     },
 
     /* Delete only if the file is still at rev. */
-    remove: async function (path, rev) { return remove(path, rev, U.devices.dispatchGuard()); },
+    remove: async function (path, rev, extra) { return remove(path, rev, syncWriteGuard(extra)); },
 
     /* -> { rev, modified }, or null when the file does not exist. */
     meta: async function (path) {
