@@ -12,7 +12,7 @@
   }
 
   function multipleProviderText(problems) {
-    var reasons = { network: 'no connection', auth: 'sign-in expired', scope: 'no permission for files', limit: 'asked to slow down' };
+    var reasons = { network: 'no connection', auth: 'sign-in expired', scope: 'no permission for files', limit: 'asked to slow down', 'empty-file': 'empty file pending' };
     return problems.map(function (p) { return p.name + ': ' + (reasons[p.kind] || 'sync failed'); }).join(' \u00b7 ') + '.';
   }
 
@@ -38,6 +38,7 @@
           auth: nm + ' sign-in expired. Log out and sign in again.',
           scope: 'The ' + nm + ' app has no permission for files.' + (nm === 'Dropbox' ? ' Check its permissions in the Dropbox console.' : ''),
           limit: nm + ' asked to slow down. Trying again soon.',
+          'empty-file': 'Empty file still waiting for ' + nm + '.',
           'quota-backup': 'Not enough browser storage to keep both versions. Free space, then review the conflict again.'
         }[s.kind] || 'Sync failed. Trying again soon.';
         base = (s.providerErrors.length > 1 ? multipleProviderText(s.providerErrors) : m) + extra;
