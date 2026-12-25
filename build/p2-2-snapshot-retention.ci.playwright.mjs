@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 const base = new URL(process.env.BASE || 'http://127.0.0.1:8982/');
 const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome' });
-try {
+async function openBackup(syncBeforeOpen = true) {
   const ctx = await browser.newContext({ serviceWorkers: 'block', viewport: { width: 390, height: 844 }, isMobile: true, deviceScaleFactor: 1, timezoneId: 'Asia/Riyadh' });
   await ctx.route('**/*', r => new URL(r.request().url()).origin === base.origin && r.request().method() === 'GET' ? r.continue() : r.abort());
   await ctx.addInitScript(() => {
@@ -41,7 +41,7 @@ try {
   await page.locator('#signin.on').waitFor();
   // Seed the app storage before signing in to the isolated browser UI, then mock the
   // synthetic accounts before the first deliberate sync. Requests stay on loopback.
-  await page.evaluate(async () => {
+  await page.evaluate(async preSync => {
     const U = window.Ultima;
     await U.loadBackup(false);
     U.runSync = () => Promise.resolve();
@@ -61,11 +61,16 @@ try {
         window.remote[id].delete(path); window.removed.push([id, path]);
       };
     }
-    await U.sync.run();
-  });
+    if (preSync) await U.sync.run();
+  }, syncBeforeOpen);
   await page.locator('#signin').click();
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Backup', exact: true }).click();
+  return { ctx, page };
+}
+
+try {
+  const { ctx, page } = await openBackup();
   const lastBefore = page.getByText('Last successful snapshot: ultima-20220103-0900.json', { exact: false });
   await lastBefore.waitFor();
   assert.equal(await page.getByLabel('Automatic snapshot schedule').inputValue(), 'daily');
@@ -166,4 +171,74 @@ try {
     console.log('Rollback: previous build reopened the same profile, read the new snapshot byte-for-byte and restored the synthetic note without changing the unrelated file.');
   }
   console.log(`Item 2: 4 automatic copies became 2 (${done.bytes}/900 UTF-8 bytes) on both mock stores; oldest two only. Oversize and quota kept every old copy; pending upload did not claim success; upload and cleanup errors appeared in Settings; last confirmation survived a reload.`);
+  await ctx.close();
+
+  const startup = await openBackup(false);
+  await startup.page.getByText('No cloud-confirmed snapshot recorded yet.').waitFor();
+  await startup.page.getByLabel('Saved snapshots').locator('option').nth(2).waitFor({ state: 'attached' });
+  await startup.page.evaluate(() => window.Ultima.sync.run());
+  await startup.page.getByText('Last successful snapshot: ultima-20220103-0900.json', { exact: false }).waitFor();
+  await startup.ctx.close();
+
+  const loss = await openBackup();
+  await loss.page.getByText('Last successful snapshot: ultima-20220103-0900.json', { exact: false }).waitFor();
+  const result = await loss.page.evaluate(async () => {
+    const U = window.Ultima;
+    U.fileSizePolicy = { ...U.fileSizePolicy, autoSnapshotTotalBytes: 900 };
+    const replacement = await U.backup.snapshotNow(new Date(), true);
+    await U.sync.run(); await U.backup.confirmSnapshotRotation();
+    const staged = await U.sync.snapshotStatus();
+    const list = U.session.get('od').api.list;
+    U.session.get('od').api.list = async () => { throw Object.assign(new Error('Synthetic pull failure'), { kind: 'network' }); };
+    await U.sync.run(); await U.backup.confirmSnapshotRotation();
+    const during = window.removed.slice();
+    window.remote.od.delete(replacement);
+    U.session.get('od').api.list = async () => ({ entries: [{ path: replacement, tag: 'deleted' }], cursor: 'after-delete', full: false });
+    await U.sync.run(); await U.backup.confirmSnapshotRotation();
+    U.session.get('od').api.list = list;
+    const state = await U.sync.snapshotStatus();
+    return { replacement, staged, during, state, landed: window.removed.filter(([, path]) => path !== replacement),
+      historical: window.seed.every(path => Object.values(window.remote).every(set => set.has(path))),
+      saved: (await U.data.list('/backups/')).map(r => r.path) };
+  });
+  assert.equal(result.staged.last.path, result.replacement);
+  assert.equal(result.staged.cleaning, true);
+  assert.deepEqual(result.during, [], 'failed pull cannot authorize any older Snapshot deletion');
+  assert.equal(result.state.last, null);
+  assert.equal(result.state.lost, result.replacement);
+  assert.equal(result.state.pending, false);
+  assert.equal(result.state.error.kind, 'missing');
+  assert.deepEqual(result.landed, []);
+  assert.ok(result.historical);
+  assert.equal(result.saved.filter(path => /ultima-2022010/.test(path)).length, 3);
+  await loss.page.getByRole('status').filter({ hasText: 'the replacement could not be verified. Ultima stopped cleanup.' }).waitFor();
+  await loss.page.getByText('Last successful snapshot: ultima-20220103-0900.json', { exact: false }).waitFor();
+  assert.equal(await loss.page.getByLabel('Saved snapshots').locator('option').count(), 3);
+  if (process.env.ITEM2_SHOTS) await loss.page.screenshot({ path: process.env.ITEM2_SHOTS + '/item2-replacement-lost.png' });
+  await loss.ctx.close();
+
+  const protectedOld = await openBackup();
+  const later = await protectedOld.page.evaluate(async () => {
+    const U = window.Ultima;
+    U.fileSizePolicy = { ...U.fileSizePolicy, autoSnapshotTotalBytes: 900 };
+    const old = await U.store.get(window.seed[0]);
+    old.content = JSON.stringify({ ...JSON.parse(old.content), v: 999 });
+    await U.store.put(old);
+    const first = await U.backup.snapshotNow(new Date(), true);
+    await U.sync.run(); await U.backup.confirmSnapshotRotation();
+    const firstState = await U.sync.snapshotStatus();
+    const next = await U.backup.snapshotNow(new Date(Date.now() + 8 * 86400000), true);
+    await U.sync.run(); await U.backup.confirmSnapshotRotation();
+    return { first, firstState, next, status: await U.sync.snapshotStatus(), removed: window.removed,
+      nextOnBoth: Object.values(window.remote).every(set => set.has(next) && window.seed.every(path => set.has(path))) };
+  });
+  assert.equal(later.firstState.last.path, later.first);
+  assert.equal(later.firstState.error.kind, 'protected');
+  assert.ok(later.next);
+  assert.equal(later.status.last.path, later.next);
+  assert.equal(later.status.error.kind, 'protected');
+  assert.deepEqual(later.removed, []);
+  assert.ok(later.nextOnBoth);
+  await protectedOld.ctx.close();
+  console.log('Review regressions: Backup refreshes after first sync; missing replacement or failed pull cancels or withholds older-copy deletion; protected copy never blocks a later scheduled capture.');
 } finally { await browser.close(); }
