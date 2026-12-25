@@ -204,18 +204,24 @@
       return upload(path, text, rev, check);
     },
 
+    removeDevice: async function (path, rev, check) {
+      if (!/^\/ultima-device-[a-f0-9]{32}\.device$/.test(path) || !rev) throw fail('scope', 'Invalid device removal');
+      return remove(path, rev, check);
+    },
+
     /* Delete only if the file is still at rev. */
-    remove: async function (path, rev) {
-      var check = U.devices.dispatchGuard();
-      await call(async function (t) {
-        await check();
-        var h = { Authorization: 'Bearer ' + t };
-        if (rev) h['If-Match'] = rev;
-        return fetch(itemUrl(path), { method: 'DELETE', headers: h });
-      });
-      return {};
-    }
+    remove: async function (path, rev) { return remove(path, rev, U.devices.dispatchGuard()); }
   };
+
+  async function remove(path, rev, check) {
+    await call(async function (t) {
+      await check();
+      var h = { Authorization: 'Bearer ' + t };
+      if (rev) h['If-Match'] = rev;
+      return fetch(itemUrl(path), { method: 'DELETE', headers: h });
+    });
+    return {};
+  }
 
   async function upload(path, text, rev, check) {
     var bytes = isBin(path) ? U.blob.toBytes(text) : new TextEncoder().encode(text), total = bytes.length, last = null;

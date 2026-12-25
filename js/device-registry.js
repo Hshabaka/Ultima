@@ -126,7 +126,7 @@
   async function update(c, card, previous, check) {
     var od = U.session.get('od');
     var text = JSON.stringify(card);
-    var sent = await od.api.writeDevice(c.path, text, previous && previous.rev, function () { stable(c); if (check) check(); });
+    var sent = await od.api.writeDevice(c.path, text, previous && previous.rev, async function () { stable(c); if (check) await check(); stable(c); });
     var read = await current(c);
     if (!sent.rev || !read || read.rev !== sent.rev || read.text !== text) hold('OneDrive did not confirm the device record.');
     return read;
@@ -210,8 +210,8 @@
     check.assertScope = assertScope;
     return check;
   }
-  async function ensure() {
-    checkPause();
+  async function ensure(rejoining) {
+    if (rejoining !== true) checkPause();
     var c = context();
     if (!c) {
       admitted = null;
@@ -226,11 +226,22 @@
     }
     stable(c);
     c.path = pathFor(c.device);
-    var oldReceipt = await U.store.getMeta(receipt(c));
-    var restored = await restore(c), present;
+    var priorPause = paused(), oldReceipt = await U.store.getMeta(receipt(c));
+    function registrationStable() { if (paused() !== priorPause || rejoining !== true && paused()) hold(pausedMessage()); }
+    async function confirmRegistration() {
+      registrationStable();
+      if (rejoining === true) {
+        var former;
+        try { former = await current(c, priorPause); }
+        catch (e) { hold('Could not verify the old OneDrive device record. Sync is still paused. Review the device list.'); }
+        if (former) hold('The old OneDrive device record returned. Sync is still paused. Review the device list.');
+      }
+      registrationStable(); stable(c);
+    }
+    var restored = rejoining === true ? null : await restore(c), present;
     if (restored) return restored;
     admitted = null;
-    if (oldReceipt) {
+    if (oldReceipt && rejoining !== true) {
       if (!await current(c)) {
         if (oldReceipt !== c.key) hold('This device was registered with a different cloud account setup. Reconnect it before syncing.');
         scopePause(c); hold(pausedMessage());
@@ -244,14 +255,13 @@
     present = await current(c);
     await latest(c);
     sameLocal(await U.store.enrollmentSnapshot());
-    checkPause();
-    if (!present) present = await update(c, { schema: 1, id: c.device, label: label(), lastOk: null }, null, checkPause);
+    await confirmRegistration();
+    if (!present) present = await update(c, { schema: 1, id: c.device, label: label(), lastOk: null }, null, confirmRegistration);
     sameLocal(await U.store.enrollmentSnapshot());
-    stable(c);
-    checkPause();
+    await confirmRegistration();
     await U.store.setMeta(receipt(c), c.key);
-    stable(c);
-    checkPause();
+    await confirmRegistration();
+    if (rejoining === true) localStorage.removeItem(pauseFor(c.ids.find(function (entry) { return entry[0] === 'od'; })[1]));
     return bind(c, present);
   }
   function permit() {
@@ -303,7 +313,81 @@
       problem = 'Could not save the last sync time to OneDrive.';
     }
   }
-  U.devices = { list: list, ensure: ensure, requireAdmission: requireAdmission, permit: permit, dispatchGuard: dispatchGuard, success: success,
+  function withSyncLock(job) {
+    if (!navigator.locks || !navigator.locks.request) hold('This browser cannot safely change device registration.');
+    return navigator.locks.request('ultima.sync', job);
+  }
+  function activeContext() {
+    var c = context();
+    if (!c) hold('Connect and verify OneDrive before changing device registration.');
+    c.device = localStorage.getItem(key);
+    if (!/^[a-f0-9]{32}$/.test(c.device)) hold('Register this device before changing device registration.');
+    c.path = pathFor(c.device);
+    stable(c);
+    return c;
+  }
+  function deactivate(id, rev) {
+    if (!/^[a-f0-9]{32}$/.test(id) || typeof rev !== 'string' || !rev) hold('The selected device was not verified. Refresh and try again.');
+    return withSyncLock(async function () {
+      var c = activeContext(), own = id === c.device, od = U.session.get('od'), db = U.session.get('dbx');
+      if (U.record && U.record.isBusy()) hold('Stop the recording and wait for it to save before changing device registration.');
+      if (await U.store.getMeta(receipt(c)) !== c.key) hold('Register this device before changing device registration.');
+      if (!own || !paused()) await requireAdmission();
+      else if (paused() !== id) hold(pausedMessage());
+      var target = await current(c, id);
+      if (!target || target.rev !== rev) hold('The device record changed. Check the list and try again.');
+      var path = pathFor(id);
+      await latest(c, 'deactivate a device');
+      var verifyActor = own ? function () { stable(c); } : dispatchGuard();
+      if (own) scopePause(c);
+      // Keep the local pause if the answer is uncertain. Rejoin requires a verified absent record.
+      await od.api.removeDevice(path, target.rev, verifyActor);
+      if (await current(c, id)) hold('OneDrive did not confirm deactivation. Review the device list.');
+      var backupUncertain = false, backupRemoved = false;
+      if (c.stores.includes(db)) {
+        try {
+          var meta = await db.api.meta(path), replica = meta && await db.api.download(path, meta);
+          stable(c);
+          if (meta && (!replica || !meta.rev || replica.rev !== meta.rev || replica.text !== target.text)) hold('Dropbox has a different record.');
+          if (replica) {
+            await db.api.removeDevice(path, replica.rev, async function () {
+              await verifyActor();
+              if (await current(c, id)) hold('The OneDrive device record returned. Dropbox was kept.');
+              stable(c);
+            });
+            if (await db.api.meta(path)) hold('Dropbox did not confirm removal.');
+            backupRemoved = true;
+          }
+          stable(c);
+        } catch (e) { backupUncertain = true; }
+      }
+      // The providers do not commit together. An uncached authoritative read after backup handling is mandatory.
+      var finalCard;
+      try { finalCard = await current(c, id); }
+      catch (e) { hold('Could not confirm deactivation on OneDrive. The Dropbox backup may have changed.'); }
+      var returned = 'The OneDrive device record returned. It is still active.' + (backupRemoved ? ' Its Dropbox backup was removed.' : '');
+      if (finalCard) hold(returned);
+      return { id: id, returned: returned,
+        verifyScope: function () { try { stable(c); return true; } catch (e) { return false; } },
+        message: backupUncertain ? 'Device deactivated on OneDrive. Its Dropbox backup could not be safely removed.' :
+          'Device deactivated. Local files and recordings were kept.' };
+
+    });
+  }
+  function rejoin() {
+    return withSyncLock(async function () {
+      var old = paused(), c = activeContext();
+      if (!/^[a-f0-9]{32}$/.test(old)) hold('This device is not waiting to rejoin.');
+      if (await current(c, old)) hold('The old device record is still on OneDrive. Check the list before rejoining.');
+      if (U.record && U.record.isBusy()) hold('Wait for the recording to finish saving before rejoining.');
+      stable(c);
+      if (paused() !== old) hold('Device registration changed. Try again.');
+      if (c.device === old) localStorage.setItem(key, crypto.randomUUID().replace(/-/g, ''));
+      return ensure(true);
+    });
+  }
+  U.devices = { list: list, ensure: function () { return ensure(false); }, requireAdmission: requireAdmission, permit: permit, dispatchGuard: dispatchGuard, success: success,
+    deactivate: deactivate, rejoin: rejoin, paused: function () { return !!paused(); },
     note: function () { return [problem, backup].filter(Boolean).join(' '); },
     markAudio: function () { audioChanged = true; },
     audioChanged: function () { return audioChanged; },

@@ -149,12 +149,13 @@
       return upload(path, text, rev, check);
     },
 
-    /* Delete only if the file is still at rev. */
-    remove: async function (path, rev) {
-      var check = U.devices.dispatchGuard(), a = { path: ROOT + path };
-      if (rev) a.parent_rev = rev;
-      return rpc('files/delete_v2', a, check);
+    removeDevice: async function (path, rev, check) {
+      if (!/^\/ultima-device-[a-f0-9]{32}\.device$/.test(path) || !rev) throw fail('scope', 'Invalid device removal');
+      return remove(path, rev, check);
     },
+
+    /* Delete only if the file is still at rev. */
+    remove: async function (path, rev) { return remove(path, rev, U.devices.dispatchGuard()); },
 
     /* -> { rev, modified }, or null when the file does not exist. */
     meta: async function (path) {
@@ -167,6 +168,12 @@
       }
     }
   };
+
+  function remove(path, rev, check) {
+    var a = { path: ROOT + path };
+    if (rev) a.parent_rev = rev;
+    return rpc('files/delete_v2', a, check);
+  }
 
   async function upload(path, text, rev, check) {
     var arg = { path: ROOT + path, mode: rev ? { '.tag': 'update', update: rev } : { '.tag': 'add' }, autorename: false, mute: true };

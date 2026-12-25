@@ -418,28 +418,92 @@
       var devices = el('section', null, 'stsec sync-devices');
       devices.appendChild(el('h3', 'Devices', 'stsechead'));
       var list = el('div', 'Checking devices…', 'note'), deviceNote = el('div', '', 'note');
+      var actions = el('div', null, 'sync-device-actions'), actionNote = el('div', '', 'note');
       deviceNote.hidden = true;
       list.setAttribute('aria-live', 'polite');
-      devices.appendChild(list);
-      devices.appendChild(deviceNote);
+      actionNote.setAttribute('role', 'status');
+      devices.append(list, actions, deviceNote, actionNote);
       box.appendChild(devices);
-      var request = 0;
+      var request = 0, selected = null, busy = false, deactivationReport = null;
+      function actionButton(text, fn) {
+        var button = el('button', text, 'ubtn');
+        button.type = 'button'; button.onclick = fn;
+        return button;
+      }
+      async function deviceAction(fn, confirmed) {
+        if (busy) return;
+        busy = true;
+        deactivationReport = null;
+        actionNote.textContent = '';
+        drawActions();
+        try {
+          if (!await U.outline.flushAndCheck()) { actionNote.textContent = 'Retry unsaved changes before changing device registration.'; return; }
+          var result = await fn();
+          selected = null;
+          if (confirmed) actionNote.textContent = confirmed;
+          else { deactivationReport = result; actionNote.textContent = 'Checking devices on OneDrive…'; }
+        } catch (e) {
+          selected = null;
+          actionNote.textContent = e.kind === 'device-hold' ? e.message : e.kind === 'conflict' ?
+            'The device record changed. Check the list and try again.' : 'Could not confirm the device change on OneDrive. Check the list before retrying.';
+        } finally { busy = false; refreshDevices(); }
+      }
+      function cardTime(card) {
+        var at = card.lastOk && new Date(card.lastOk);
+        return at ? 'Last sync: ' + odDate.format(at) + ', ' + odTime.format(at) : 'No successful sync yet.';
+      }
+      function drawActions() {
+        actions.replaceChildren();
+        if (busy) { actions.appendChild(el('div', 'Checking device registration…', 'note')); return; }
+        if (selected) {
+          var target = selected;
+          actions.appendChild(el('div', target.thisDevice ? 'Deactivate this device?' : 'Deactivate this ' + target.label.toLowerCase() + '?', 'sync-device-question'));
+          if (!target.thisDevice) actions.appendChild(el('div', cardTime(target), 'note'));
+          actions.appendChild(el('div', 'Its sync record will be removed. Files and sign-in stay on the device. Older app versions may still sync.', 'note'));
+          var confirm = actionButton('Deactivate device', function () { deviceAction(function () { return U.devices.deactivate(target.id, target.rev); }); });
+          var cancel = actionButton('Cancel', function () { selected = null; drawActions(); refreshDevices(); });
+          actions.append(confirm, cancel);
+        } else if (U.devices.paused()) {
+          actions.appendChild(el('div', 'This device is paused. Rejoining checks the cloud first and keeps local files and recordings.', 'note'));
+          actions.appendChild(actionButton('Check and rejoin', function () {
+            deviceAction(function () { return U.devices.rejoin(); }, 'This device rejoined after checking the cloud. Choose Sync now to sync.');
+          }));
+        }
+      }
       function refreshDevices() {
         var waiting = ++request;
+        drawActions();
         deviceNote.textContent = U.devices.note();
         deviceNote.hidden = !deviceNote.textContent;
         U.devices.list().then(function (cards) {
           if (!list.isConnected || waiting !== request || box.dataset.tab !== 'sync') return;
-          list.textContent = cards === null ? 'Could not verify devices on OneDrive.' : cards.length ? '' : 'No devices registered yet.';
+          list.textContent = cards === null ? 'Could not verify devices on OneDrive.' : cards.length ? '' : 'No active devices.';
+          if (deactivationReport) {
+            if (!cards || !deactivationReport.verifyScope()) actionNote.textContent = 'Could not confirm deactivation in the current OneDrive device list.';
+            else actionNote.textContent = cards.some(function (card) { return card.id === deactivationReport.id; }) ?
+              deactivationReport.returned : deactivationReport.message;
+          }
           if (!cards) return;
+          var canManage = cards.some(function (card) { return card.thisDevice; });
           cards.forEach(function (card) {
             var row = el('div', null, 'sync-device');
             var heading = el('div', null, 'sync-device-title');
             heading.appendChild(el('strong', card.label));
             if (card.thisDevice) heading.appendChild(el('span', 'This device', 'sync-device-own'));
+            if (canManage && (card.thisDevice || !U.devices.paused())) {
+              var deactivate = actionButton('Deactivate', function () {
+                if (busy) return;
+                selected = card;
+                deactivationReport = null;
+                actionNote.textContent = '';
+                drawActions();
+                actions.querySelector('button').focus();
+              });
+              deactivate.setAttribute('aria-label', card.thisDevice ? 'Deactivate this device' : 'Deactivate ' + card.label.toLowerCase() + ', ' + cardTime(card));
+              heading.appendChild(deactivate);
+            }
             row.appendChild(heading);
-            var at = card.lastOk && new Date(card.lastOk);
-            row.appendChild(el('div', at ? 'Last sync: ' + odDate.format(at) + ', ' + odTime.format(at) : 'No successful sync yet.', 'note'));
+            row.appendChild(el('div', cardTime(card), 'note'));
             list.appendChild(row);
           });
         });
