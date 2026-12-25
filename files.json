@@ -1,5 +1,5 @@
 {
- "v": "57f43f47e6",
+ "v": "4e008e86cd",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -83,7 +83,7 @@
   "css/app.css": "e8e3c89e95c9659f6052471122355c4e0b5812e534213d2fbdc908c978ef8833",
   "css/viewer.css": "20a25f2b32cd598dc9acf2f69c802306878b46657ce9e3e2c7162385b982c08b",
   "js/alerts.js": "8c2f7cd0b8c23f2d8f4945498b197f2f159b069b203ebd90487c9bbecb4685f2",
-  "js/app.js": "47cdc27a8ed89f00ff89be8cf2ed467299b532b3f1ef67654a50f97426df9947",
+  "js/app.js": "4c5942d093c3db5fdb70343ebaec86bdced33650f6d8ee3a12f58abb7c393767",
   "js/audio.js": "db40df07b95d1c995fae3a7764c2d11a23ff1e63cd29bef9fac7969456fa1be0",
   "js/auth.js": "c832b13c5ddd05861ca5924c17497f2885f754d3841f1b600c496197d2b1f7e9",
   "js/backup.js": "a3dcd796f8c8d0ca53d692d99015f145fb3e3edfed64068496eeb9e1c7696413",
@@ -117,7 +117,7 @@
   "js/remotes.js": "e66cc7a97bf180da61255dc1d20c1ed64df785ff3aedba9a542acc8c49ed3386",
   "js/search.js": "423d013ec4206f9065c2aaf2efee4572a24f00d42bae0f421136dc246909d1b8",
   "js/select.js": "36c0aac829bee6e3bbeb2be6b473df5721aa5534478a6ea1cfb10ca4dbedbce0",
-  "js/store.js": "d86909904f205158a2f49f2ae8de6d1a2f84b91d3309f1d78950e1eafb55d32e",
+  "js/store.js": "60cee610f40c5a69ab71dfb5f9ae86e37eead7b9ba5e21635320da97a93bd1c5",
   "js/sync-presentation.js": "03ab346610c202103bf940be53caa38bfc5d5d228fda1887462a7ba36649ee42",
   "js/sync.js": "5c9826b0dcd8ddda83b1d14a0fddfa2c4253a29ef7a04deabde3208c59aa1352",
   "js/tagpage.js": "55e55d55869a7dce6d7c1512907ea62171988f22253c1d8a115c915d59166c72",
