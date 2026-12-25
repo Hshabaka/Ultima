@@ -9,7 +9,7 @@ const mo=(ext={})=>({id:'od-file-1',name:'Plan.pdf',size:15,eTag:'"v1"',file:{},
 const empty=()=>new Response(null,{status:204});
 const root='/v1.0/me/drive';
 function harness(handler, providers=['od','dbx']) {
-  const calls=[], tokens=[], U={ dbxAuth:{}, odAuth:{}, devices:{ requireAdmission:async()=>{}, permit() {} } };
+  const calls=[], tokens=[], U={ dbxAuth:{}, odAuth:{}, devices:{ requireAdmission:async()=>{}, permit() {}, dispatchGuard() { return Object.assign(async () => {}, {assertScope() {}}); } } };
   const context={window:{Ultima:U},fetch:async (url,opts)=>{const u=new URL(url), h=new Headers(opts.headers); const call={u,h,m:opts.method||'GET',b:opts.body}; calls.push(call); const r=handler(call); assert.ok(r,`Unexpected mock request: ${call.m} ${u.origin}${u.pathname}`); return r;},Headers,Response,TextEncoder,Blob,URL,DOMException,setTimeout};
   const load = p => runInNewContext(readFileSync(new URL('../js/'+p+'.js',import.meta.url),'utf8'),context);
   load('remotes');

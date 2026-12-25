@@ -359,7 +359,7 @@ test('A14: a single failed upload does not strand five healthy files, and remain
 
 test('item 10: an empty OneDrive create is reported without stranding healthy uploads', async () => {
   const requests = [];
-  const provider = { odAuth: { token: async () => 'fixture-token' }, devices: { requireAdmission: async () => {}, permit() {} } };
+  const provider = { odAuth: { token: async () => 'fixture-token' }, devices: { requireAdmission: async () => {}, permit() {}, dispatchGuard() { return Object.assign(async () => {}, {assertScope() {}}); } } };
   const ctx = {
     window: { Ultima: provider }, TextEncoder, URL,
     async fetch(url, { method, headers, body }) {
