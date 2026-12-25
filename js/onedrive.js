@@ -19,8 +19,7 @@
   var SIMPLE = U.fileSizePolicy.oneDriveSimpleUpdateBytes;                              /* up to this size a file goes in one request */
   var CHUNK = U.fileSizePolicy.oneDriveChunkBytes;                                  /* 3.75 MiB: must be a multiple of 320 KiB */
 
-  function fail(kind, msg) { var e = new Error(msg || kind); e.kind = kind; return e; }
-  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  var { fail, sleep, retryAfter } = U.remoteTransport;
   function isSynced(path) { return !/^\/cloud files(?:\/|$)/i.test(path) && /\.json$/i.test(path); }
   function isBin(path) { return /\.webm$/i.test(path); }
 
@@ -56,7 +55,7 @@
       }
       if (r.status === 403) throw fail('scope', 'The OneDrive app has no permission for files');
       if (r.status === 429 || r.status === 503) {
-        var wait = +r.headers.get('Retry-After') || 5;
+        var wait = retryAfter(r);
         if (wait > 60) throw fail('limit', 'OneDrive asked to slow down');
         pauseUntil = Math.max(pauseUntil, Date.now() + wait * 1000);
         await sleep(wait * 1000);
