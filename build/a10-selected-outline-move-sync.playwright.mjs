@@ -1,12 +1,14 @@
 /* A10 atomic Outline picker Move to an existing page. Disposable Chrome and fake provider only. */
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
 const base=new URL(process.env.BASE);
 assert.equal(base.hostname,'127.0.0.1');
 const b=await chromium.launch({executablePath:'/usr/bin/google-chrome'});
 try{
  for(const mode of ['success','stale-destination','new-descendant-destination','changed-synthetic-account']){
  const ctx=await b.newContext({serviceWorkers:'block',viewport:{width:1280,height:840}});
+ await installPostEnrollmentFixture(ctx);
  await ctx.route('**/*',r=>{const u=new URL(r.request().url());return u.origin===base.origin&&u.pathname.startsWith(base.pathname)&&r.request().method()==='GET'?r.continue():r.abort();});
  await ctx.addInitScript(()=>{
   const principal={id:'a10-move-od-only',email:'fixture@example.test'};

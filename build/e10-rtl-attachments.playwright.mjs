@@ -1,11 +1,13 @@
 /* E10 mixed-direction local/cloud labels and text viewer. All file data and cloud results are synthetic. */
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
 const base=new URL(process.env.BASE||'http://127.0.0.1:8983/');
 assert.ok(base.hostname==='127.0.0.1'||base.href==='https://hshabaka.github.io/Ultima/');
 const b=await chromium.launch({executablePath:'/usr/bin/google-chrome'});
 try{
  const c=await b.newContext({locale:'ar-SA',viewport:{width:390,height:820},serviceWorkers:'block'});
+ await installPostEnrollmentFixture(c);
  await c.route('**/*',r=>new URL(r.request().url()).origin===base.origin&&r.request().method()==='GET'?r.continue():r.abort());
  await c.addInitScript(()=>{localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');if(!localStorage.getItem('ultima.od.token'))localStorage.setItem('ultima.od.token',JSON.stringify({access:'fixture',account:{id:'fixture',email:'fixture@fixture.invalid'},exp:Date.now()+3600000}));});
  const p=await c.newPage();p.setDefaultTimeout(9500);

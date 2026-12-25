@@ -46,12 +46,15 @@
     throw err('cloud', 'Cloud file request failed (' + r.status + ').');
   }
   async function authFetch(provider, url, opts, checkAccount) {
+    var write = provider === 'od' ? opts.method && opts.method !== 'GET' : /\/files\/(?:create_folder_v2|move_v2|delete_v2|upload_session\/)/.test(url);
     if (checkAccount) checkAccount();
     var R = U.session.get(provider);
     if (!R || !R.auth.signedIn()) throw err('auth', 'Connect ' + (provider === 'od' ? 'OneDrive' : 'Dropbox') + ' in Settings first.');
+    if (write) await U.devices.requireAdmission();
     for (var i = 0; i < 2; i++) {
       var secret = await R.auth.token(i > 0);
       if (checkAccount) checkAccount();
+      if (write) U.devices.permit();
       if (!secret) throw err('auth', 'Sign in to this cloud account again.');
       var headers = new Headers(opts.headers); headers.set('Authorization', 'Bearer ' + secret);
       var r = await request(url, Object.assign({ redirect: 'error' }, opts, { headers: headers }));
@@ -176,6 +179,7 @@
       for (var off = 0; off < file.size; off += OD_CHUNK) {
         var to = Math.min(off + OD_CHUNK, file.size);
         if (checkAccount) checkAccount();
+        U.devices.permit();
         var r = await checked(await request(url, { method: 'PUT', redirect: 'error', credentials: 'omit', signal: signal, headers: { 'Content-Range': 'bytes ' + off + '-' + (to - 1) + '/' + file.size }, body: file.slice(off, to) }));
         var result = await r.json();
         if (to === file.size && (r.status === 200 || r.status === 201)) m = result;

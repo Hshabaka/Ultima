@@ -1,5 +1,6 @@
 /* Two independent browser stores, simulated provider state only. No request leaves the app origin. */
 import { chromium } from 'playwright';
+import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
 import assert from 'node:assert/strict';
 const base=new URL(process.env.BASE),shots=process.env.SHOTS;
 const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome'});
@@ -9,6 +10,7 @@ const problems=[];
 function scenario(){return {files:new Map(), log:[], mode:new Map()};}
 async function open(env, providers=['od']){
  const ctx=await browser.newContext({serviceWorkers:'block',viewport:{width:390,height:820},reducedMotion:'reduce'});
+ await installPostEnrollmentFixture(ctx);
  await ctx.route('**/*',r=>new URL(r.request().url()).origin===base.origin&&r.request().method()==='GET'?r.continue():r.abort());
  await ctx.addInitScript((names)=>{
    localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');

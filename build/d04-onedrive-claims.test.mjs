@@ -23,7 +23,7 @@ function storage(entries = []) {
 }
 
 function fixture(profile, { access = accessToken, allowed = true } = {}) {
-  const window = { Ultima: {} }, graph = [];
+  const window = { Ultima: { devices: { requireAdmission: async () => {}, permit() {} } } }, graph = [];
   const idToken = `fixture.${Buffer.from(JSON.stringify(profile)).toString('base64url')}.fixture`;
   const context = {
     window, location: { origin: 'https://ultima.test', pathname: '/', search: '?code=fixture-code&state=fixture-state' },

@@ -1,6 +1,7 @@
 /* Preserve the current audio path after removing an obsolete note-metadata maintenance job. */
 import assert from 'node:assert/strict';
 import { chromium, firefox, webkit } from 'playwright';
+import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
 const base=new URL(process.env.BASE),engine=process.env.ENGINE||'chromium';
 assert.ok(base.hostname==='127.0.0.1'||base.href==='https://hshabaka.github.io/Ultima/');
 const browser=await ({chromium,firefox,webkit})[engine].launch(engine==='chromium'?{executablePath:'/usr/bin/google-chrome'}:{});
@@ -9,6 +10,7 @@ function wav(value){
 }
 try {
  const ctx=await browser.newContext({serviceWorkers:'block',viewport:{width:390,height:820},locale:'ar-SA'});
+ await installPostEnrollmentFixture(ctx);
  await ctx.route('**/*',r=>{const url=new URL(r.request().url());return url.origin===base.origin&&(url.protocol==='blob:'||url.pathname.startsWith(base.pathname))&&r.request().method()==='GET'?r.continue():r.abort();});
  await ctx.addInitScript(()=>{localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');localStorage.setItem('ultima.od.token',JSON.stringify({access:'fixture',account:{id:'fixture',email:'fixture@fixture.invalid'},exp:Date.now()+3600000}));});
  const p=await ctx.newPage();p.setDefaultTimeout(8500);await p.goto(base.href);await p.locator('#signin.on').waitFor();

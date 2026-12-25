@@ -301,7 +301,7 @@
   }
 
   /* Add a new setting by adding one entry here. build(box) fills its section. */
-  var stEl = null, reviewRow = null, guardRow = null;
+  var stEl = null, refreshDevicePanel = null, reviewRow = null, guardRow = null;
 
   /* Review replaces Settings, then restores it unless sign-in started. */
   async function reviewGuardsFromSettings(tab) {
@@ -370,7 +370,7 @@
       cb.checked = syncPrefOn();
       r1.appendChild(cb);
       box.appendChild(r1);
-      box.appendChild(el('div', 'Off pauses automatic sync. Pull down to refresh or choose Sync now to sync manually. New voice recordings still upload when you stop.', 'note'));
+      box.appendChild(el('div', 'Off pauses automatic sync. Pull down to refresh or choose Sync now to sync manually. On a registered device, new recordings still upload when you stop.', 'note'));
 
       var r2 = el('label', null, 'row');
       r2.appendChild(el('span', 'Every'));
@@ -397,9 +397,8 @@
       r2.appendChild(both);
       box.appendChild(r2);
 
-      stEl = el('div', U.sync.text(), 'note sync-status');
+      stEl = el('div', U.sync.presentStatus().settings, 'note sync-status');
       stEl.setAttribute('aria-live', 'polite');
-      box.appendChild(stEl);
       var syncNote = stEl;
       var manual = el('button', 'Sync now', 'ubtn');
       manual.type = 'button';
@@ -413,8 +412,40 @@
         finally { manual.disabled = false; }
       };
       var manualRow = el('div', null, 'row sync-manual');
+      manualRow.appendChild(stEl);
       manualRow.appendChild(manual);
       box.appendChild(manualRow);
+      var devices = el('section', null, 'stsec sync-devices');
+      devices.appendChild(el('h3', 'Devices', 'stsechead'));
+      var list = el('div', 'Checking devices…', 'note'), deviceNote = el('div', '', 'note');
+      deviceNote.hidden = true;
+      list.setAttribute('aria-live', 'polite');
+      devices.appendChild(list);
+      devices.appendChild(deviceNote);
+      box.appendChild(devices);
+      var request = 0;
+      function refreshDevices() {
+        var waiting = ++request;
+        deviceNote.textContent = U.devices.note();
+        deviceNote.hidden = !deviceNote.textContent;
+        U.devices.list().then(function (cards) {
+          if (!list.isConnected || waiting !== request || box.dataset.tab !== 'sync') return;
+          list.textContent = cards === null ? 'Could not verify devices on OneDrive.' : cards.length ? '' : 'No devices registered yet.';
+          if (!cards) return;
+          cards.forEach(function (card) {
+            var row = el('div', null, 'sync-device');
+            var heading = el('div', null, 'sync-device-title');
+            heading.appendChild(el('strong', card.label));
+            if (card.thisDevice) heading.appendChild(el('span', 'This device', 'sync-device-own'));
+            row.appendChild(heading);
+            var at = card.lastOk && new Date(card.lastOk);
+            row.appendChild(el('div', at ? 'Last sync: ' + odDate.format(at) + ', ' + odTime.format(at) : 'No successful sync yet.', 'note'));
+            list.appendChild(row);
+          });
+        });
+      }
+      refreshDevicePanel = refreshDevices;
+      refreshDevices();
 
       /* Files waiting for the user's choice. Only visible when there are any. */
       reviewRow = el('div', null, 'row');
@@ -532,6 +563,7 @@
     function show(st) {
       lastTab = st.id;
       stEl = null;
+      refreshDevicePanel = null;
       reviewRow = null;
       guardRow = null;
       Array.prototype.forEach.call(tabs.children, function (b) {
@@ -754,13 +786,15 @@
   /* The one entry point used by the timer, by edits, and by the conflict dialog. */
   U.runSync = function (manual) {
     if (U.session.changing || !U.session.signedIn() || document.hidden || !navigator.onLine || (manual !== true && !syncPrefOn())) return Promise.resolve();
-    return U.sync.run().then(function () {
+    return U.sync.run(manual).then(function () {
+      if (U.sync.status.deviceHeld) return;
       /* A store paused by this cycle asks for its decision now, outside the sync lock.
          It is asked once per app open; Settings keeps the Review button after that. */
       return U.sync.reviewGuards(false);
     }).then(function () {
-      if (manual === true || syncPrefOn()) return U.audio.flush();
+      if (!U.sync.status.deviceHeld && (manual === true || syncPrefOn())) return U.audio.flush();
     }).then(function () {
+      if (U.sync.status.deviceHeld) return;
       if (U.backup) return U.backup.confirmSnapshotRotation();
       return U.store.getMeta('backup.rotation').then(function (pending) {
         if (pending) return U.loadBackup(false).then(function (backup) { return backup.confirmSnapshotRotation(); });
@@ -788,6 +822,7 @@
       U.searchCore.clearQueryHere(); U.tasksHub.reloadFilter(); U.refresh(); return;
     }
     if (e.key && e.key !== 'ultima.dbx.token' && e.key !== 'ultima.od.token') return;
+    if (refreshDevicePanel && stEl && stEl.isConnected) refreshDevicePanel();
     paint();
     if (!pop.hidden && (!e.key || !e.oldValue || !e.newValue)) openPop();
     if (!e.newValue) { schedule(); U.refresh(); }
@@ -798,7 +833,8 @@
     var summary = U.sync.presentStatus(s);
     if (summary.syncing) waveStart(); else waveStop();
     updateOneDrive();
-    if (stEl) stEl.textContent = summary.details;
+    if (stEl) stEl.textContent = summary.settings;
+    if (refreshDevicePanel && stEl && stEl.isConnected && !summary.syncing && (s.phase === 'idle' || s.kind === 'device-hold')) refreshDevicePanel();
     if (reviewRow) reviewRow.hidden = !summary.needsReview;
     if (guardRow) guardRow.hidden = !summary.hasPausedStores;
   });
@@ -923,7 +959,8 @@
           var last = +localStorage.getItem('ultima.autobackup.last') || 0;
           if (Date.now() - last < (mode === 'daily' ? 86400000 : 7 * 86400000)) return;
         } catch (e) { /* defer to Backup when preferences are unavailable */ }
-        U.loadBackup(false).then(function (backup) { return backup.maybeAutoSnapshot(); }).catch(function () {});
+        U.devices.requireAdmission().then(function () { return U.loadBackup(false); })
+          .then(function (backup) { return backup.maybeAutoSnapshot(); }).catch(function () {});
       }
       setTimeout(backgroundBackup, 15000);
       setInterval(backgroundBackup, 3600000);

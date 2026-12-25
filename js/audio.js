@@ -108,6 +108,13 @@
   /* One round: move old audio into the waiting list, upload everything that waits.  */
   async function round() {
     if (navigator.onLine === false) return;
+    if (U.session.signedIn()) {
+      try { await U.devices.requireAdmission(); }
+      catch (e) {
+        (await waiting()).forEach(function (item) { pend[item.nid] = 1; errs[item.nid] = e.message + ' Kept on this device.'; });
+        return;
+      }
+    }
     if (await moveOld()) await recountWaiting();
     var items = await waiting(), rs = liveStores();
     items.forEach(function (x) { pend[x.nid] = 1; });
@@ -125,7 +132,7 @@
           try { await put(rs[j], it.nid, it.data); }
           catch (e) { ok = false; errs[it.nid] = 'Not uploaded yet: ' + (e.kind === 'network' ? 'no connection' : e.message) + '. Kept on this phone.'; }
         }
-        if (ok) { await store.queueRemove(it.id); delete errs[it.nid]; delete pend[it.nid]; }
+        if (ok) { await store.queueRemove(it.id); U.devices.markAudio(); delete errs[it.nid]; delete pend[it.nid]; }
       });
     }
   }

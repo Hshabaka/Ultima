@@ -1,12 +1,14 @@
 /* A10 cloud bulk deletion interruption, no provider network. */
 import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
+import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
 const base=new URL(process.env.BASE), mode=process.env.MODE||'partial', provider=process.env.PROVIDER||'od';
 assert.equal(base.hostname,'127.0.0.1');
 const engine=process.env.ENGINE||'chromium';
 const browser=await ({chromium,firefox,webkit}[engine]).launch(engine==='chromium'?{executablePath:'/usr/bin/google-chrome'}:{});
 try {
  const ctx=await browser.newContext({serviceWorkers:'block',viewport:{width:Number(process.env.WIDTH||390),height:840}});
+ await installPostEnrollmentFixture(ctx);
  await ctx.route('**/*',r=>{const u=new URL(r.request().url());return u.origin===base.origin&&u.pathname.startsWith(base.pathname)&&r.request().method()==='GET'?r.continue():r.abort();});
  await ctx.addInitScript(provider=>{
   if(localStorage.getItem('test-cloud-initialized'))return;

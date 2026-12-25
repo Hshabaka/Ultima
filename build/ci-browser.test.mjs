@@ -13,8 +13,11 @@ function fixture(t) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const source = join(root, 'source'), target = join(root, 'target'), frozen = join(root, 'frozen');
   mkdirSync(join(source, 'fixtures'), { recursive: true });
+  mkdirSync(join(source, 'qualification'), { recursive: true });
   for (const row of legacy) writeFileSync(join(source, row.file), '');
   writeFileSync(join(source, 'fixtures/c09-public-310-preclaim.js'), '');
+  writeFileSync(join(source, 'fixtures/item13-post-enrollment.mjs'), '');
+  writeFileSync(join(source, 'qualification/item13-device-register.playwright.mjs'), '');
   const run = (...args) => spawnSync(process.execPath, [script, '--source', source, ...args], { encoding: 'utf8' });
   return { source, target, frozen, run };
 }

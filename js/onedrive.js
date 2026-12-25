@@ -45,7 +45,7 @@
       var tok = await U.odAuth.token(attempt > 0);
       if (!tok) throw fail('auth', 'Not signed in');
       var r;
-      try { r = await make(tok); } catch (e) { throw fail('network', 'No connection'); }
+      try { r = await make(tok); } catch (e) { if (e.kind === 'device-hold') throw e; throw fail('network', 'No connection'); }
       if (r.ok) return r;
       var body = '';
       try { body = await r.text(); } catch (e) { /* ignore */ }
@@ -119,20 +119,28 @@
   }
 
   /* The whole folder in one pass; the signature lets sync skip a listing that is the same as the last one. */
-  async function plainList() {
-    var url = API + '/children?$select=name,eTag,lastModifiedDateTime,file&$top=200', entries = [];
+  async function plainList(check) {
+    var devices = check === 'devices';
+    var url = API + '/children?$select=name,eTag,lastModifiedDateTime,file' + (devices ? ',size' : '') + '&$top=200', entries = [];
     var visited = new Set();
     while (url) {
+      if (check && (visited.size >= 32 || new URL(url).pathname !== new URL(API + '/children').pathname)) throw fail('server', 'Incomplete OneDrive listing');
       if (visited.has(url)) throw fail('server', 'OneDrive repeated a listing page');
       visited.add(url);
       var j = await (await get(url)).json();
+      if (check && !Array.isArray(j.value)) throw fail('server', 'Incomplete device listing');
       (j.value || []).forEach(function (it) {
-        if (!it.file || !it.name) return;
+        if (devices && it.name && /^ultima-device-.*\.device$/i.test(it.name)) {
+          if (!it.file) throw fail('server', 'Invalid device card');
+          entries.push({path: '/' + it.name, rev: it.eTag, modified: it.lastModifiedDateTime, size: it.size});
+        }
+        if (devices || !it.file || !it.name) return;
         var p = dec(it.name);
         if (p && isSynced(p)) entries.push({ path: p, tag: 'file', rev: it.eTag, modified: it.lastModifiedDateTime });
       });
       url = j['@odata.nextLink'] || null;
     }
+    if (devices) return entries;
     var sig = entries.map(function (e) { return e.path.toLowerCase() + '@' + e.rev; }).sort().join('|') || 'empty';
     return { entries: entries, cursor: 'ls', full: true, sig: sig };
   }
@@ -140,6 +148,8 @@
   U.od = {
     isSynced: isSynced,
     enc: enc, dec: dec,
+    deviceEntries: function () { return plainList('devices'); },
+    enrollmentList: function () { return plainList('enrollment'); },
 
     /* Changes since cursor (a Microsoft delta link). No cursor: everything, and a first cursor.
        -> { entries: [{ path, tag: 'file'|'deleted', rev, modified }], cursor, full, sig? }
@@ -187,45 +197,19 @@
        Microsoft refuses with kind 'conflict' instead of overwriting. An update up to 4 MB is one PUT; a new or larger file uses an upload session.
        -> { rev, modified } */
     upload: async function (path, text, rev) {
-      var bytes = isBin(path) ? U.blob.toBytes(text) : new TextEncoder().encode(text), total = bytes.length, last = null;
-      if (rev && total <= SIMPLE) {          /* an update: one request. A new file keeps the upload session, which refuses to overwrite. */
-        var jr = await (await call(function (t) {
-          var h = { Authorization: 'Bearer ' + t, 'Content-Type': 'text/plain' };
-          h['If-Match'] = rev;
-          return fetch(itemUrl(path) + '/content?@microsoft.graph.conflictBehavior=replace', { method: 'PUT', headers: h, body: bytes });
-        })).json();
-        return { rev: jr.eTag, modified: jr.lastModifiedDateTime, hash: (jr.hashes && jr.hashes.sha256Hex) || null };
-      }
-      if (!total) throw fail('empty-file', 'Empty file');
-      var item = { '@microsoft.graph.conflictBehavior': rev ? 'replace' : 'fail' };
-      var s = await (await call(function (t) {
-        var h = { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' };
-        if (rev) h['If-Match'] = rev;
-        return fetch(itemUrl(path) + '/createUploadSession', { method: 'POST', headers: h, body: JSON.stringify({ item: item }) });
-      })).json();
-      var uploadUrl = signedFileUrl(s.uploadUrl);
-      for (var from = 0; from < total; from += CHUNK) {
-        var to = Math.min(from + CHUNK, total);
-        var r;
-        try {
-          /* the upload address is already signed: no Authorization header here */
-          r = await fetch(uploadUrl, {
-            method: 'PUT', redirect: 'error', credentials: 'omit', headers: { 'Content-Range': 'bytes ' + from + '-' + (to - 1) + '/' + total }, body: bytes.slice(from, to)
-          });
-        } catch (e) { throw fail('network', 'No connection'); }
-        if (r.status === 412 || r.status === 409) throw fail('conflict', 'changed');
-        if (r.status === 404) throw fail('notfound', 'not found');
-        if (r.status === 429 || r.status === 503) throw fail('limit', 'OneDrive asked to slow down');
-        if (!r.ok) throw fail('server', 'OneDrive error ' + r.status);
-        if (to >= total) last = await r.json();
-      }
-      if (!last) throw fail('server', 'OneDrive gave no answer');
-      return { rev: last.eTag, modified: last.lastModifiedDateTime, hash: (last.hashes && last.hashes.sha256Hex) || null };
+      await U.devices.requireAdmission();
+      return upload(path, text, rev, function () { U.devices.permit(); });
+    },
+    writeDevice: function (path, text, rev, check) {
+      if (!/^\/ultima-device-[a-f0-9]{32}\.device$/.test(path)) throw fail('scope', 'Invalid device path');
+      return upload(path, text, rev, check);
     },
 
     /* Delete only if the file is still at rev. */
     remove: async function (path, rev) {
+      await U.devices.requireAdmission();
       await call(function (t) {
+        U.devices.permit();
         var h = { Authorization: 'Bearer ' + t };
         if (rev) h['If-Match'] = rev;
         return fetch(itemUrl(path), { method: 'DELETE', headers: h });
@@ -233,6 +217,46 @@
       return {};
     }
   };
+
+  async function upload(path, text, rev, check) {
+    var bytes = isBin(path) ? U.blob.toBytes(text) : new TextEncoder().encode(text), total = bytes.length, last = null;
+    if (rev && total <= SIMPLE) {          /* an update: one request. A new file keeps the upload session, which refuses to overwrite. */
+      var jr = await (await call(function (t) {
+        check();
+        var h = { Authorization: 'Bearer ' + t, 'Content-Type': 'text/plain' };
+        h['If-Match'] = rev;
+        return fetch(itemUrl(path) + '/content?@microsoft.graph.conflictBehavior=replace', { method: 'PUT', headers: h, body: bytes });
+      })).json();
+      return { rev: jr.eTag, modified: jr.lastModifiedDateTime, hash: (jr.hashes && jr.hashes.sha256Hex) || null };
+    }
+    if (!total) throw fail('empty-file', 'Empty file');
+    var item = { '@microsoft.graph.conflictBehavior': rev ? 'replace' : 'fail' };
+    var s = await (await call(function (t) {
+      check();
+      var h = { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' };
+      if (rev) h['If-Match'] = rev;
+      return fetch(itemUrl(path) + '/createUploadSession', { method: 'POST', headers: h, body: JSON.stringify({ item: item }) });
+    })).json();
+    var uploadUrl = signedFileUrl(s.uploadUrl);
+    for (var from = 0; from < total; from += CHUNK) {
+      var to = Math.min(from + CHUNK, total);
+      var r;
+      check();
+      try {
+        /* the upload address is already signed: no Authorization header here */
+        r = await fetch(uploadUrl, {
+          method: 'PUT', redirect: 'error', credentials: 'omit', headers: { 'Content-Range': 'bytes ' + from + '-' + (to - 1) + '/' + total }, body: bytes.slice(from, to)
+        });
+      } catch (e) { throw fail('network', 'No connection'); }
+      if (r.status === 412 || r.status === 409) throw fail('conflict', 'changed');
+      if (r.status === 404) throw fail('notfound', 'not found');
+      if (r.status === 429 || r.status === 503) throw fail('limit', 'OneDrive asked to slow down');
+      if (!r.ok) throw fail('server', 'OneDrive error ' + r.status);
+      if (to >= total) last = await r.json();
+    }
+    if (!last) throw fail('server', 'OneDrive gave no answer');
+    return { rev: last.eTag, modified: last.lastModifiedDateTime, hash: (last.hashes && last.hashes.sha256Hex) || null };
+  }
 
   U.session.add({ id: 'od', name: 'OneDrive', auth: U.odAuth, api: U.od });
 })();

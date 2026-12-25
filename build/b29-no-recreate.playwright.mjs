@@ -1,12 +1,14 @@
 /* B29: ordinary patch cannot recreate a purged page. Chromium, disposable local data only. */
 import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
+import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
 const base=new URL(process.env.BASE);
 assert.ok(base.hostname==='127.0.0.1'||base.href==='https://hshabaka.github.io/Ultima/');
 const name=process.env.ENGINE||'chromium', engine={chromium,firefox,webkit}[name];
 const browser=await engine.launch(name==='chromium'?{executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome'}:{});
 try{
  const ctx=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
+ await installPostEnrollmentFixture(ctx);
  await ctx.route('**/*',r=>new URL(r.request().url()).origin===base.origin&&r.request().method()==='GET'?r.continue():r.abort());
  await ctx.addInitScript(()=>{
   localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');

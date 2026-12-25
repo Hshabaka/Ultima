@@ -33,7 +33,7 @@
       var tok = await U.dbxAuth.token(attempt > 0);
       if (!tok) throw fail('auth', 'Not signed in');
       var r;
-      try { r = await make(tok); } catch (e) { throw fail('network', 'No connection'); }
+      try { r = await make(tok); } catch (e) { if (e.kind === 'device-hold') throw e; throw fail('network', 'No connection'); }
       if (r.ok) return r;
       var body = '';
       try { body = await r.text(); } catch (e) { /* ignore */ }
@@ -62,8 +62,9 @@
     throw fail('limit', 'Dropbox asked to slow down');
   }
 
-  function rpc(endpoint, arg) {
+  function rpc(endpoint, arg, check) {
     return call(function (t) {
+      if (check) check();
       return fetch('https://api.dropboxapi.com/2/' + endpoint, {
         method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify(arg)
       });
@@ -78,18 +79,20 @@
        -> { entries: [{ path, tag: 'file'|'deleted'|'shadow', folder, rev, modified }], cursor, full }
        A DeletedMetadata entry covers its own path and any descendants if it was a folder.
        A FolderMetadata at a file-shaped path replaces the file, not the folder's children. */
-    list: async function (cursor) {
+    enrollmentList: function () { return U.dbx.list(null, true); },
+    list: async function (cursor, enrollment) {
       var j;
       try {
         j = cursor ? await rpc('files/list_folder/continue', { cursor: cursor })
-                   : await rpc('files/list_folder', { path: ROOT, recursive: true, include_deleted: true });
+                   : await rpc('files/list_folder', { path: ROOT, recursive: true, include_deleted: !enrollment });
       } catch (e) {
-        if (e.kind === 'notfound' && !cursor) return { entries: [], cursor: null, full: true };
+        if (!enrollment && e.kind === 'notfound' && !cursor) return { entries: [], cursor: null, full: true };
         throw e;
       }
       var all = [], visited = new Set();
       for (;;) {
         if (!Array.isArray(j.entries) || !j.cursor) throw fail('server', 'Incomplete Dropbox change listing');
+        if (enrollment && (typeof j.has_more !== 'boolean' || visited.size >= 32)) throw fail('server', 'Incomplete Dropbox listing');
         if (j.has_more && visited.has(j.cursor)) throw fail('server', 'Dropbox repeated a listing page');
         j.entries.forEach(function (entry) { all.push(entry); });
         if (!j.has_more) break;
@@ -99,7 +102,7 @@
       var entries = [];
       all.forEach(function (e) {
         var path = e.path_display || e.path_lower;
-        if (!path || /^\/cloud files(?:\/|$)/i.test(path)) return;
+        if (!path || /^\/(?:cloud files(?:\/|$)|ultima-device-[a-f0-9]{32}\.device$)/i.test(path)) return;
         if (e['.tag'] === 'file') entries.push(isSynced(path)
           ? { path: path, tag: 'file', rev: e.rev, modified: e.server_modified }
           : { path: path, tag: 'shadow' });  // non-app file can still replace a folder
@@ -139,23 +142,20 @@
     /* Write only if the file is still at rev (rev empty = only if it does not exist yet).
        Dropbox refuses with kind 'conflict' instead of overwriting. -> { rev, modified } */
     upload: async function (path, text, rev) {
-      var arg = { path: ROOT + path, mode: rev ? { '.tag': 'update', update: rev } : { '.tag': 'add' }, autorename: false, mute: true };
-      var r = await call(function (t) {
-        return fetch('https://content.dropboxapi.com/2/files/upload', {
-          method: 'POST',
-          headers: { Authorization: 'Bearer ' + t, 'Dropbox-API-Arg': argHeader(arg), 'Content-Type': 'application/octet-stream' },
-          body: isBin(path) ? U.blob.toBytes(text) : text
-        });
-      });
-      var m = await r.json();
-      return { rev: m.rev, modified: m.server_modified, hash: m.content_hash || null };   /* hash: proves the stored bytes, no read-back needed */
+      await U.devices.requireAdmission();
+      return upload(path, text, rev, function () { U.devices.permit(); });
+    },
+    writeDevice: function (path, text, rev, check) {
+      if (!/^\/ultima-device-[a-f0-9]{32}\.device$/.test(path)) throw fail('scope', 'Invalid device path');
+      return upload(path, text, rev, check);
     },
 
     /* Delete only if the file is still at rev. */
-    remove: function (path, rev) {
+    remove: async function (path, rev) {
+      await U.devices.requireAdmission();
       var a = { path: ROOT + path };
       if (rev) a.parent_rev = rev;
-      return rpc('files/delete_v2', a);
+      return rpc('files/delete_v2', a, function () { U.devices.permit(); });
     },
 
     /* -> { rev, modified }, or null when the file does not exist. */
@@ -169,6 +169,20 @@
       }
     }
   };
+
+  async function upload(path, text, rev, check) {
+    var arg = { path: ROOT + path, mode: rev ? { '.tag': 'update', update: rev } : { '.tag': 'add' }, autorename: false, mute: true };
+    var r = await call(function (t) {
+      check();
+      return fetch('https://content.dropboxapi.com/2/files/upload', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + t, 'Dropbox-API-Arg': argHeader(arg), 'Content-Type': 'application/octet-stream' },
+        body: isBin(path) ? U.blob.toBytes(text) : text
+      });
+    });
+    var m = await r.json();
+    return { rev: m.rev, modified: m.server_modified, hash: m.content_hash || null };   /* hash: proves the stored bytes, no read-back needed */
+  }
 
   U.session.add({ id: 'dbx', name: 'Dropbox', auth: U.dbxAuth, api: U.dbx });
 })();

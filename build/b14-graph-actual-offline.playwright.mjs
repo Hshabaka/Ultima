@@ -2,12 +2,14 @@
    intercepted. The held-copy viewer runs with the browser explicitly offline. */
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
 const base=new URL(process.env.BASE||'http://127.0.0.1:8987/');
 const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome'});
 const results=[];
 try {
  for(const conflict of [false,true]){
   const c=await browser.newContext({serviceWorkers:'allow',acceptDownloads:true});
+  await installPostEnrollmentFixture(c);
   const calls=[],graphHits=[];let ran=false;
   const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Authorization, If-Match, Content-Type','Access-Control-Allow-Methods':'GET, PATCH, OPTIONS','Content-Type':'application/json'};
   await c.route('**/*',async r=>{

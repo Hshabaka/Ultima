@@ -1,12 +1,14 @@
 /* Upload picker, mock provider session and concurrent Home/account changes in two actual tabs. */
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
 const base=new URL(process.env.BASE), provider=process.env.PROVIDER||'od', mode=process.env.MODE||'destination';
 assert.equal(base.hostname,'127.0.0.1');
 assert.ok(['od','dbx'].includes(provider));
 const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome'});
 try{
  const c=await browser.newContext({serviceWorkers:'block',locale:'ar-SA',viewport:{width:390,height:820}});
+ await installPostEnrollmentFixture(c);
  const profile={id:'upload-fixture',email:'fixture@example.test'}, earlier='وسم سابق (Old)', newer='مكان أحدث (New)', file='مستند (Upload).txt', bytes=Buffer.from('Synthetic upload only.');
  const item={provider,id:(provider==='dbx'?'id:':'')+'upload-not-real',name:file,rev:'fixture-r1',size:bytes.length};
  const writes=[];

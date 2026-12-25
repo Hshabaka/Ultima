@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
+import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
 import { resolve,relative,isAbsolute } from 'node:path';
 const base=new URL(process.env.BASE), previous=process.env.PREVIOUS_TREE, browser=await chromium.launch({executablePath:'/usr/bin/google-chrome'});
 try {
  const c=await browser.newContext({serviceWorkers:'block'}), requests=[];
+ await installPostEnrollmentFixture(c);
  await c.route('**/*',r=>{const u=new URL(r.request().url());if(u.origin===base.origin&&r.request().method()==='GET')return r.continue(); requests.push(u.hostname);return r.abort();});
  await c.addInitScript(()=>{
    localStorage.setItem('ultima.sync','0'); localStorage.setItem('ultima.autobackup','off');

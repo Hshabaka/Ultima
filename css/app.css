@@ -1131,8 +1131,12 @@ body.selmode .otool{display:none !important}
 /* Settings > Sync: compact controls, with larger targets on touch screens. */
 #sets .spane[data-tab=sync]{--sync-ctl:32px}
 #sets .spane[data-tab=sync] .row{min-height:var(--sync-ctl);gap:6px 8px;font-size:14px}
-#sets .spane[data-tab=sync] .sync-status{margin:8px 0 4px;overflow-wrap:anywhere}
-#sets .spane[data-tab=sync] .sync-manual{justify-content:flex-end}
+#sets .spane[data-tab=sync] .sync-status{margin:0;overflow-wrap:anywhere}
+#sets .spane[data-tab=sync] .sync-manual{display:grid;grid-template-columns:minmax(0,1fr) auto}
+#sets .sync-devices h3{color:var(--fg);font-size:14px;margin:0 0 7px}
+#sets .sync-device{border:1px solid var(--line);border-radius:10px;padding:9px 11px;margin:0 0 6px}
+#sets .sync-device-title{display:flex;flex-wrap:wrap;align-items:center;gap:6px 9px;font-size:14px}
+#sets .sync-device-own{font-size:11px;color:var(--muted);border:1px solid var(--line);padding:1px 6px;border-radius:999px}
 #sets .spane[data-tab=sync] .ival{margin-left:auto}
 #sets .spane[data-tab=sync] .row input[type=checkbox]{width:16px;height:16px}
 #sets .spane[data-tab=sync] .row input[type=number]{width:46px}

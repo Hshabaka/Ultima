@@ -1,12 +1,14 @@
 /* Exact guarded request behavior with intercepted OneDrive and Dropbox fixture responses. */
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
 const base=new URL(process.env.BASE);
 assert.equal(base.hostname,'127.0.0.1');
 const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome'});
 try{
  for(const provider of ['od','dbx']){
   const ctx=await browser.newContext({serviceWorkers:'block'});
+  await installPostEnrollmentFixture(ctx);
   let revision='fresh-r1';const mutations=[];
   const item={provider,id:provider==='dbx'?'id:fixture-1':'fixture-1',name:'Reviewed fixture.txt',size:3,rev:'fresh-r1'};
   const reply=(route,json)=>route.fulfill({json,headers:{'Access-Control-Allow-Origin':'*'}});

@@ -103,7 +103,7 @@ def pinned_pdf_pack(pdf, write=False):
             if file.read() != text:
                 raise ValueError('PDF pack pins are stale: run python3 build/release_manifest.py')
 
-def build():
+def build(write=False):
     files = collect()
     pdf = configured_paths().get('pdf', [])
     if len(set(files + pdf)) != len(files + pdf):
@@ -112,23 +112,47 @@ def build():
     pinned_pdf_pack(pdf)
     h = hashlib.sha256()
     digests = {}
-    shell = hashlib.sha256(pinned_shell()).digest()
-    h.update(b'./\0')
-    h.update(shell)
+    raw_shell = pinned_shell()
+    marker = rb'(data-device-release=")[a-f0-9]{64}(")'
     with open(os.path.join(ROOT, 'sw.js'), 'rb') as worker:
         h.update(b'sw.js\0')
-        h.update(hashlib.sha256(worker.read()).digest())
+        worker_hash = hashlib.sha256(worker.read()).digest()
+        h.update(worker_hash)
     for f in files + pdf:
         with open(os.path.join(ROOT, f), 'rb') as served:
             digest = hashlib.sha256(served.read()).digest()
         h.update(f.encode() + b'\0')
         h.update(digest)
         digests[f] = digest.hex()
-    digests['./'] = shell.hex()
     if pdf:
         h.update(b'pdf-on-demand\0')
         h.update('\0'.join(pdf).encode())
-    return {'v': h.hexdigest()[:10], 'files': ['./'] + files, **({'pdf': pdf} if pdf else {}), 'sha256': digests}
+    compatible = {}
+    if b'data-device-release=' in raw_shell:
+        if len(re.findall(marker, raw_shell)) != 1:
+            raise ValueError('Expected exactly one hexadecimal device release tag')
+        normalized = re.sub(marker, lambda m: m[1] + b'0' * 64 + m[2], raw_shell)
+        tag_hash = h.copy()
+        tag_hash.update(b'device-shell\0' + hashlib.sha256(normalized).digest())
+        tag = tag_hash.hexdigest()
+        new_shell, count = re.subn(marker, lambda m: m[1] + tag.encode() + m[2], raw_shell)
+        if count != 1 or (new_shell != raw_shell and not write):
+            raise ValueError('Device release tag is stale: run python3 build/release_manifest.py')
+        if new_shell != raw_shell:
+            with open(os.path.join(ROOT, 'index.html'), 'wb') as shell_file:
+                shell_file.write(new_shell)
+        raw_shell = new_shell
+        compatible['deviceRelease'] = tag
+    # Preserve the existing release digest order and layout on shells without a device tag.
+    release = hashlib.sha256()
+    shell = hashlib.sha256(raw_shell).digest()
+    release.update(b'./\0' + shell + b'sw.js\0' + worker_hash)
+    for f, digest in digests.items():
+        release.update(f.encode() + b'\0' + bytes.fromhex(digest))
+    if pdf:
+        release.update(b'pdf-on-demand\0' + '\0'.join(pdf).encode())
+    digests['./'] = shell.hex()
+    return {'v': release.hexdigest()[:10], 'files': ['./'] + files, **({'pdf': pdf} if pdf else {}), 'sha256': digests, **compatible}
 
 if __name__ == '__main__':
     check = len(sys.argv) > 1 and sys.argv[1] == '--check'
@@ -137,7 +161,7 @@ if __name__ == '__main__':
         pinned_pdf_lists(pdf, write=True)
         pinned_shell(write=True)
         pinned_pdf_pack(pdf, write=True)
-    data = build()
+    data = build(write=not check)
     text = json.dumps(data, indent=1) + '\n'
     path = os.path.join(ROOT, 'files.json')
     if check:

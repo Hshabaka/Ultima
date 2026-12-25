@@ -1,11 +1,13 @@
 /* E10 account labels and paused-store copy on a disposable browser profile. Provider calls cannot leave the browser. */
 import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
+import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
 const base=new URL(process.env.BASE||'http://127.0.0.1:9002/');
 assert.ok(base.hostname==='127.0.0.1'||base.href==='https://hshabaka.github.io/Ultima/');
 const engine=process.env.ENGINE||'chromium',width=Number(process.env.WIDTH||320), provider=process.env.PROVIDER||'od';
 const browser=await ({chromium,firefox,webkit})[engine].launch(engine==='chromium'?{executablePath:'/usr/bin/google-chrome'}:{});
 const context=await browser.newContext({serviceWorkers:'block',locale:'ar-SA',reducedMotion:'reduce',viewport:{width,height:820}});
+await installPostEnrollmentFixture(context);
 const latin=process.env.LATIN_FIRST==='1', current={id:'fixture-current',name:'New account',email:latin?'Beta.42-المشروع@fictional-account-fixture.example':'مشروع-الاختبار-القديم-للقراءة-فقط.42-Beta@fictional-account-fixture.example'};
 const unknown=process.env.UNKNOWN==='1';
 const bound={id:'fixture-bound',name:'حساب المشروع 27 (Archive 19)',email:null};
