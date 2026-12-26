@@ -183,6 +183,10 @@
 
   async function upload(path, text, rev, check) {
     var arg = { path: ROOT + path, mode: rev ? { '.tag': 'update', update: rev } : { '.tag': 'add' }, autorename: false, mute: true };
+    /* Content uploads must distinguish a new create from an existing identical
+       file. Keep deletion-marker, device-record and audio transport unchanged. */
+    var content = isSynced(path);
+    if (!rev && content) arg.strict_conflict = true;
     var r = await call(async function (t) {
       await check();
       return fetch('https://content.dropboxapi.com/2/files/upload', {
@@ -192,7 +196,13 @@
       });
     });
     var m = await r.json();
-    return { rev: m.rev, modified: m.server_modified, hash: m.content_hash || null };   /* hash: proves the stored bytes, no read-back needed */
+    var ack = { rev: m.rev, modified: m.server_modified, hash: m.content_hash || null };
+    if (content) {
+      /* Verify that the provider stored this content at the exact requested path. */
+      ack.path = typeof m.path_lower === 'string' ? m.path_lower : null;
+      ack.pathExact = !!ack.path && ack.path.toLowerCase() === String(arg.path).toLowerCase();
+    }
+    return ack;
   }
 
   U.session.add({ id: 'dbx', name: 'Dropbox', auth: U.dbxAuth, api: U.dbx });

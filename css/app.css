@@ -1138,6 +1138,11 @@ body.selmode .otool{display:none !important}
 #sets .sync-device-title{display:flex;flex-wrap:wrap;align-items:center;gap:6px 9px;font-size:14px}
 #sets .sync-device-own{font-size:11px;color:var(--muted);border:1px solid var(--line);padding:1px 6px;border-radius:999px}
 #sets .sync-device-title .ubtn{font-size:12px;margin-left:auto}
+#sets .sync-review-file{overflow-wrap:anywhere}
+#sets .sync-review-file .note{flex:none}
+#sets .sync-review-entry+.sync-review-entry{margin-top:8px}
+#sets .sync-review-entry .ubtn{margin:4px 0}
+#sets .sync-review-copy{overflow-wrap:anywhere}
 #sets .sync-device-actions:empty{display:none}
 #sets .sync-device-actions{border:1px solid var(--line);border-radius:10px;padding:9px 11px;margin:6px 0}
 #sets .sync-device-actions .ubtn{margin:8px 8px 0 0}

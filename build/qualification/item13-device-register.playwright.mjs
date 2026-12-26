@@ -154,12 +154,17 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
       }
       const args = req.headers()['dropbox-api-arg'] ? JSON.parse(req.headers()['dropbox-api-arg']) : req.postDataJSON();
       const found = db.get(args.path);
-      const metadata = rev => ({'.tag':'file',rev});
+      const metadata = rev => ({'.tag':'file',rev,path_lower:args.path.toLowerCase(),path_display:args.path});
       if (url.pathname.endsWith('/upload')) {
         assert.ok(cardName.test(args.path.slice(1)) || args.path === audioPath || args.path===targetPath);
         if(args.path===targetPath) providerEdits.push('dbx');
         assert.equal(args.mode['.tag'], found ? 'update' : 'add');
         if (found) assert.equal(args.mode.update, found.rev);
+        if (!serveRollback && !found && args.path === targetPath) {
+          assert.equal(args.strict_conflict, true, 'creating Dropbox content must reject an existing identical file');
+        } else {
+          assert.equal(Object.hasOwn(args, 'strict_conflict'), false, 'device and audio writes, revision updates and rollback retain existing transport');
+        }
         const text = args.path === audioPath ? req.postDataBuffer() : req.postData(), rev = 'db-' + (++revision);
         db.set(args.path,{rev,text}); return json(metadata(rev));
       }
