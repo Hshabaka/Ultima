@@ -183,6 +183,9 @@
 
   async function upload(path, text, rev, check) {
     var arg = { path: ROOT + path, mode: rev ? { '.tag': 'update', update: rev } : { '.tag': 'add' }, autorename: false, mute: true };
+    /* A create must be a create: identical contents already at the path are a
+       conflict, not a silent success, so a returned revision really is ours. */
+    if (!rev) arg.strict_conflict = true;
     var r = await call(async function (t) {
       await check();
       return fetch('https://content.dropboxapi.com/2/files/upload', {
@@ -192,7 +195,11 @@
       });
     });
     var m = await r.json();
-    return { rev: m.rev, modified: m.server_modified, hash: m.content_hash || null };   /* hash: proves the stored bytes, no read-back needed */
+    /* hash: proves the stored bytes, no read-back needed. path/pathExact: prove the
+       provider stored exactly the file that was requested, full path, no suffix. */
+    var stored = typeof m.path_lower === 'string' ? m.path_lower : null;
+    return { rev: m.rev, modified: m.server_modified, hash: m.content_hash || null, path: stored,
+      pathExact: !!stored && stored.toLowerCase() === String(arg.path).toLowerCase() };
   }
 
   U.session.add({ id: 'dbx', name: 'Dropbox', auth: U.dbxAuth, api: U.dbx });

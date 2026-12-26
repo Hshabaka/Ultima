@@ -419,6 +419,7 @@
       dbxReview.hidden = true;
       var dbxHeader = el('div', null, 'sync-device-title');
       var dbxLabel = el('div', '', 'note');
+      dbxLabel.setAttribute('aria-live','polite');
       var dbxShow = el('button', 'Review items', 'ubtn');
       var dbxItems = el('div', null, 'note');
       dbxShow.type = 'button';
@@ -436,15 +437,52 @@
       refreshDropboxReview = async function () {
         var seq = ++dbxRequest;
         dbxReview.hidden = true;
-        var rows = await U.sync.listDropboxReview().catch(function () { return []; });
+        var rows = await U.sync.reviewDropboxCopies().catch(function () { return []; });
         if (seq !== dbxRequest || !dbxReview.isConnected) return;
         dbxItems.replaceChildren();
         if (!rows.length) return;
-        dbxLabel.textContent = rows.length + (rows.length === 1 ? ' item' : ' items') + ' waiting. Nothing imported or deleted.';
-        rows.sort(function (a,b) { return a.path.localeCompare(b.path); }).forEach(function (row) {
+        dbxLabel.textContent = rows.some(function (item) { return item.saved; }) ?
+          'Dropbox copies are still held for review. Nothing was imported or deleted.' :
+          rows.length + (rows.length === 1 ? ' item' : ' items') + ' waiting. Nothing imported or deleted.';
+        rows.sort(function (a,b) { return a.review.path.localeCompare(b.review.path); }).forEach(function (item) {
+          var row = item.review, entry = el('div', null, 'sync-review-entry');
           var line = el('div', null, 'row sync-review-file');
-          line.append(el('span', row.path), el('span', row.reason === 'dropbox-only' ? 'Dropbox only' : row.reason === 'device-only' ? 'Kept on this device' : 'OneDrive not verified', 'note'));
-          dbxItems.appendChild(line);
+          var status = item.saved ? 'Local copy in OneDrive' : item.terminal === 'conflict' ? 'OneDrive refused the save' :
+            item.terminal === 'protocol' ? 'OneDrive reply not verified' :
+            item.pending ? 'OneDrive copy not confirmed' : row.reason === 'dropbox-only' ? 'Dropbox only' :
+            row.reason === 'device-only' ? 'Kept on this device' : 'OneDrive not verified';
+          line.append(el('span', row.path), el('span', status, 'note'));
+          entry.append(line);
+          if (item.title && (item.version !== null || item.saved)) entry.append(el('div','Local copy: ' + item.title,'note sync-review-copy'));
+          if (!item.saved && (item.copy || item.check)) {
+            var send = el('button',item.check ? 'Check OneDrive copy' : 'Put my copy in OneDrive','ubtn');
+            send.type = 'button';
+            send.onclick = async function () {
+              send.disabled = true;
+              try {
+                if (item.check) await U.sync.checkDropboxReviewCopyInOneDrive(row,item.check);
+                else {
+                  if (!await U.outline.flushAndCheck()) throw Error('Save your edits first.');
+                  await U.sync.putDropboxReviewCopyInOneDrive(row,item.copy);
+                }
+                await refreshDropboxReview();
+              } catch (e) {
+                await refreshDropboxReview();
+                if (e.reviewChanged || e.reviewPending) {
+                  dbxLabel.textContent = e.reviewChanged === 'copy' ? 'The local copy changed. Review it again before sending.' :
+                    e.reviewChanged === 'attempt' ? 'This OneDrive attempt changed. Nothing was sent.' :
+                    e.reviewPending === 'folder' ? 'The OneDrive app folder changed. The original save is still unconfirmed.' :
+                    'The previous OneDrive save is still unconfirmed. Nothing was sent again.';
+                } else {
+                  dbxLabel.textContent = e.kind === 'conflict' ? 'OneDrive refused the save. Nothing was overwritten.' :
+                    e.kind === 'protocol' ? 'OneDrive returned an unexpected file. The save was not confirmed.' :
+                    'Could not confirm the copy in OneDrive. Check Sync and try again.';
+                }
+              } finally { send.disabled = false; }
+            };
+            entry.append(send);
+          }
+          dbxItems.appendChild(entry);
         });
         dbxReview.hidden = false;
       };

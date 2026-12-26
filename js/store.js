@@ -916,6 +916,28 @@
     },
     tagSelection: tagSelection,
     mutateFile: mutateFile,
+    /* Read the file, both bindings and the review entry in the same transaction as
+       any row change. A concurrent tab cannot invalidate this proof before commit. */
+    mutateDropboxReview: async function (path, key, decide) {
+      var db = await open();
+      return new Promise(function (resolve, reject) {
+        var tx = transaction(db, ['files','meta'], 'readwrite', {durability:'strict'});
+        var files = tx.objectStore('files'), meta = tx.objectStore('meta'), error, result;
+        var reads = [files.get(keyOf(path)),meta.get(key),meta.get('account.od'),meta.get('account.dbx'),meta.get('guard.od')];
+        var remaining = reads.length;
+        tx.onabort = function () { reject(error || tx.error || Error('Dropbox review could not be saved.')); };
+        tx.oncomplete = function () { resolve(result); };
+        reads.forEach(function (request) { request.onsuccess = function () {
+          if (--remaining) return;
+          try {
+            if (tx.durability !== 'strict') throw Error('This browser cannot safely save Dropbox review.');
+            var row = norm(reads[0].result);
+            result = decide(row, ...reads.slice(1).map(function (r) { return r.result?.v; }));
+            if (result) { result.key = keyOf(path); files.put(result); }
+          } catch (e) { error = e; tx.abort(); }
+        }; });
+      });
+    },
     splitLine: splitLine,
     reviewTagBatch: reviewTagBatch,
     restoreTrash: function (paths, update) { return applyTrashNodes(paths, update, 'Restore stopped. No pages were restored.'); },
