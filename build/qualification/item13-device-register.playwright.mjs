@@ -160,7 +160,11 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
         if(args.path===targetPath) providerEdits.push('dbx');
         assert.equal(args.mode['.tag'], found ? 'update' : 'add');
         if (found) assert.equal(args.mode.update, found.rev);
-        if (!serveRollback) assert.equal(args.strict_conflict === true, !found, 'a create is create-only; an update is not');
+        if (!serveRollback && !found && args.path === targetPath) {
+          assert.equal(args.strict_conflict, true, 'creating Dropbox content must reject an existing identical file');
+        } else {
+          assert.equal(Object.hasOwn(args, 'strict_conflict'), false, 'device and audio writes, revision updates and rollback retain existing transport');
+        }
         const text = args.path === audioPath ? req.postDataBuffer() : req.postData(), rev = 'db-' + (++revision);
         db.set(args.path,{rev,text}); return json(metadata(rev));
       }
