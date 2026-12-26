@@ -93,9 +93,15 @@ test('item 4 execution reports failures and exits nonzero even while other group
 });
 
 test('local qualification ranges keep the exact order and environment of selected rows',t=>{
-  const {run}=fixture(t);
-  const partial=run('--list','--range','2:3');
+  const {source}=fixture(t);
+  const range=(actions,value)=>spawnSync(process.execPath,[script,'--source',source,'--list','--range',value],{
+    encoding:'utf8',env:{...process.env,GITHUB_ACTIONS:actions}
+  });
+  const partial=range('false','2:3');
   assert.equal(partial.status,0,partial.stderr);
   assert.deepEqual(JSON.parse(partial.stdout),legacy.slice(1,3));
-  assert.match(run('--list','--range','0:2').stderr,/Invalid browser row range/);
+  assert.match(range('false','0:2').stderr,/Invalid browser row range/);
+  const hosted=range('true','2:3');
+  assert.equal(hosted.status,1);
+  assert.match(hosted.stderr,/Browser row ranges are only for local qualification/);
 });
