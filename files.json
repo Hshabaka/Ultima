@@ -1,5 +1,5 @@
 {
- "v": "50e4e75056",
+ "v": "8a7310b874",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -82,10 +82,10 @@
   "icons/ultima-maskable-512.png": "dd3842eb5f984eec6e8f731f40f0ad86c722894460aaeed308b20a6bcc7e23dc",
   "quiet-focus-network.css": "16f27a8370a342f41d4d220c70e176ee8faa4f25da29ad957e9f8f81c5404c9a",
   "viewer.html": "27fbb46ba6547be9f777d7460c05d4680bc86ed78cf49c6fae6a88acf7a4a849",
-  "css/app.css": "8481ceea426d1e87a1d39c3f5793ca1c8a8ce60fed76cb38d7fa10ddae674de4",
+  "css/app.css": "87a659cb2d42d6e8cc3af100aa939789eb1a5d5592ac7bd589a82b1a98f59f06",
   "css/viewer.css": "20a25f2b32cd598dc9acf2f69c802306878b46657ce9e3e2c7162385b982c08b",
   "js/alerts.js": "8c2f7cd0b8c23f2d8f4945498b197f2f159b069b203ebd90487c9bbecb4685f2",
-  "js/app.js": "435eeb5add21d416e31e32c72e685d9ff4a0a86ab4664f869c9983cd4e23b063",
+  "js/app.js": "bfbc8d9d091dfa6d10214616e4a1bf8d7252b12e5f6440c997b8991585eb4f35",
   "js/audio.js": "f1dac943d61df93605bf0676802d30c1a10a597f3b0800ec18a8f3e6896e3bea",
   "js/auth.js": "c832b13c5ddd05861ca5924c17497f2885f754d3841f1b600c496197d2b1f7e9",
   "js/backup.js": "a3dcd796f8c8d0ca53d692d99015f145fb3e3edfed64068496eeb9e1c7696413",
@@ -96,7 +96,7 @@
   "js/cloudfiles.js": "15386b057b4e90d1b901b581d1e020d0090c885d0b2de10896d56992aa527656",
   "js/datepick.js": "ff2808f30adebdc07227408ed11d0d9e7367372d2ecac7e2fa83a66c27987b1a",
   "js/device-registry.js": "83ba1a8ea8e8dc46171226e4a442ad15821d009812bb90199841ede513b8870c",
-  "js/dropbox.js": "0c0c9bf87b9938548915647293e756b631d5a7359910356b7e29d0e239601b5a",
+  "js/dropbox.js": "de410f22dced1fbf56dd5abd7f2cce8662ff773af984495095da0f1c510781b3",
   "js/fields.js": "2e7e9641f01e85dbbea2ecbc5b1472eff626786cce3392c0f6983cd4fbe6a3b3",
   "js/format.js": "a04cc96ff6f183fd85eae5794fb336e09b789e66a92452f31df019edb76c189b",
   "js/graph.js": "607e798b3c490a5e29931a889f493a5c02d45465b5a00dfb79778cef65afdf02",
@@ -107,7 +107,7 @@
   "js/itempage.js": "ce423280c489f1709d183eb649a3e54412b895812d5dcc5724f0d41855becf7d",
   "js/modal.js": "64c0856be801fdd5a8f80e3c419e6aa96fccf45e4e4441f15bab1df1774dfa98",
   "js/onedrive-auth.js": "94281c60a5ea62df7fd6d71a0edddcef98d366d3ca941233ff0885f7d25454cd",
-  "js/onedrive.js": "c6eddc0fb3df8148ddb4b33236f0a17450b4077b89393ae90fc20569a87600a1",
+  "js/onedrive.js": "4776d055b45b1b0ce2d6d37a4cb6013476cc924e7da2641c7f4466681f1434ea",
   "js/outline-list-rules.js": "3107e7e61773b3a3a7b647ee08633f626eb0b813ab8bff2f7dd4b87f8307396c",
   "js/outline-connectors.js": "606c773a6d60c8ee617e348b612125331de0edba6168491f9c33d8a76a79d54c",
   "js/outline-page-picker.js": "07bf9bfa081d5ea7f25bb083bae35517b7f8c1ab64f6107e0a839aa132598bef",
@@ -121,9 +121,9 @@
   "js/remotes.js": "e66cc7a97bf180da61255dc1d20c1ed64df785ff3aedba9a542acc8c49ed3386",
   "js/search.js": "423d013ec4206f9065c2aaf2efee4572a24f00d42bae0f421136dc246909d1b8",
   "js/select.js": "36c0aac829bee6e3bbeb2be6b473df5721aa5534478a6ea1cfb10ca4dbedbce0",
-  "js/store.js": "b6a476f0d870b7b6ff127e9f61a53204a2fb8d267a967823e72a974d718aed04",
+  "js/store.js": "7faff0fed40e14cc5f5cc0b55b0acc7f0959deecc4444467fbbf56bfe09aa74e",
   "js/sync-presentation.js": "31eb249688948d2c22ef9fa04f808860e3ab6d65b13169c5bcec742fa5917cf9",
-  "js/sync.js": "485eb12b47cba88cfe1a6557733ab2c40820c432dd559282a642713be16058e7",
+  "js/sync.js": "88d0f401c0aee8e356d3e826e4912937b2ba79557b81c60120b68e97af7486ae",
   "js/tagpage.js": "55e55d55869a7dce6d7c1512907ea62171988f22253c1d8a115c915d59166c72",
   "js/tags.js": "bbd8d5832037e36f6253ee1c9a3835ca8c8bb1a41c97083bfe3e82047468a95e",
   "js/tagslist.js": "a5f13d69b4592b4f2e63aa7f73fe29dda20fdbea77c56661c652032e1fb1fc3f",
@@ -146,7 +146,7 @@
   "js/vendor/pdf.worker.part3.txt": "84f4a365a699b69a4508172b30306a131a406b78c23f83fc0c139ac08a1db48a",
   "js/vendor/wasm/jbig2_nowasm_fallback.js": "70150223396487e1ccfef7eac61fc780074ad7fcc9e843b702a8a3bc23107494",
   "js/vendor/wasm/openjpeg_nowasm_fallback.js": "2855f1590e7fd7abbbf204cd13a5c09d30c92fe2c9313fb72b64aa763fe8b4f3",
-  "./": "259137cf248e3858a24bbdfcc94d97acb845c39e2122683c5b731c749d97521b"
+  "./": "eb9cd4c5b689b48e2fb7f8d4d4ca254edfa97d49c1fa2ad693b7735ddae2ef2c"
  },
- "deviceRelease": "690989ced8225f6f985e5efcf0cedee77db2d8c2c2f2937914b8fa6910859304"
+ "deviceRelease": "d04109b7fbf7c4e4b81768d34ab38ab86bd158fbc020285d3c3fbbe93ab3630d"
 }
