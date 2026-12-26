@@ -1,15 +1,19 @@
 /* Local synthetic integration for the shipped adapters, IndexedDB, Sync and Settings. */
 import { chromium, devices } from 'playwright';
 import assert from 'node:assert/strict';
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { isAbsolute, relative, resolve } from 'node:path';
 
 const base = new URL(process.env.BASE || 'http://127.0.0.1:8913/');
 assert.ok(['127.0.0.1','localhost'].includes(base.hostname));
 const manifest = await (await fetch(new URL('files.json', base))).json();
 const out = process.env.SHOTS;
-const rollback = process.env.ROLLBACK_TREE, reconnect = process.env.ROLLBACK_RECONNECT;
+const rollbackGeneration = process.env.ROLLBACK_GENERATION_TREE;
+const rollback = rollbackGeneration || process.env.ROLLBACK_TREE, reconnect = process.env.ROLLBACK_RECONNECT;
+const parityTree=process.env.LEGACY_PARITY_TREE;
+if(parityTree)assert.equal(JSON.parse(await readFile(resolve(parityTree,'files.json'),'utf8')).v,'e3fdf15e50','exact #449 required for legacy parity');
 if (rollback) assert.ok(isAbsolute(rollback));
+if (rollbackGeneration) assert.equal(JSON.parse(await readFile(resolve(rollback,'files.json'),'utf8')).v,'e3fdf15e50','expected released #449 manifest');
 const body = '{"v":1,"title":"Fixture note","body":"one"}';
 const path = '/notes/sample.json', cloudName = 'notes~sample.json';
 const remoteRoot = '/v1.0/me/drive/special/approot';
@@ -17,20 +21,30 @@ const odFixture = 'fixture-onedrive', dbFixture = 'fixture-dropbox';
 const cardName = /^ultima-device-[0-9a-f]{32}\.device$/;
 const audioID = 'fixture-audio-after-reload', audioName = 'records~' + audioID + '.webm', audioPath = '/records/' + audioID + '.webm';
 const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome' });
+async function selectCloudVersion(page) {
+  await page.getByRole('button',{name:/^Check (device|again)$/}).click();
+  await page.getByRole('button',{name:'Delete all local and use cloud version',exact:true}).click();
+  return page.getByRole('button',{name:'Rejoin device',exact:true});
+}
 
-async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone = width === 390, reload = false, deactivate = '', deletion = '', audioPurge = '' } = {}) {
+
+async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone = width === 390, reload = false, deactivate = '', deletion = '', audioPurge = '', authorityFault = '404', parityOld = false } = {}) {
   const mobile = width === 390;
   const ctx = await browser.newContext({ ...(mobile ? devices['iPhone 13'] : phone ? {userAgent:devices['iPhone 13'].userAgent} : {}), viewport: { width, height: mobile ? 760 : 860 }, timezoneId: 'Asia/Riyadh', locale: 'en-US', serviceWorkers: 'block' });
-  let revision = 0, serveRollback = false;
+  let revision = 0, serveRollback = parityOld, injected=0;
+  const wire=[];
   const errors = [], trace = [], removed = [];
   let changeOnDelete = false, suppressDelete = false, deletedCard, deletedName, dbDeleteAttempts = 0, backupSold = false, rejoinRace = false;
-  let loseReadback=false, failedReadbackName='';
+  let loseReadback=false, failedReadbackName='', flipAuthority=null;
   const targetPath='/nodes/delete-fixture.json', targetName='nodes~delete-fixture.json';
+  const restorePath='/nodes/abcdefghijkl.json', restoreName='nodes~abcdefghijkl.json';
+  const heldPath='/nodes/zyxwvutsrqpo.json', restoreText=title=>JSON.stringify({v:1,id:'abcdefghijkl',title});
   const targetText=title=>JSON.stringify({v:1,id:'delete-fixture',title,parent:null,order:0});
-  const providerEdits=[]; let dbDeleted=false, audioRemoved=false, missingAudioReads=0;
+  const providerEdits=[]; let createdCopy=null, dbDeleted=false, audioRemoved=false, missingAudioReads=0;
   const audioWrites=[];
   const od = new Map([[cloudName,{ rev:'"od-note"', text:body }]]);
   const db = new Map([[path,{ rev:'db-note', text:mode === 'cloud-divergent' ? body + ' ' : body }]]);
+  if (mode.startsWith('returning-notes')) od.set(restoreName,{rev:'note-base-rev',text:restoreText('Cloud version')});
   if (deletion) { od.set(targetName,{rev:'delete-od',text:targetText('Original')}); db.set(targetPath,{rev:'delete-db',text:targetText('Original')}); }
   if (audioPurge) { od.set(audioName,{rev:'audio-od',text:Buffer.from([1,2,3])}); db.set(audioPath,{rev:'audio-db',text:Buffer.from([1,2,3])}); }
   const protect = 'ultima-trash-' + '1'.repeat(64) + '.marker';
@@ -43,7 +57,7 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
   }
   const stage = 'https://fixture.1drv.com/staging/';
   const authOD = 'Bearer od-fixture-token', authDB = 'Bearer dbx-fixture-token';
-  const isWrite = req => req.method() === 'DELETE' || req.method() !== 'GET' && /upload|delete|staging|\/content$/.test(new URL(req.url()).pathname);
+  const isWrite = req => req.method() === 'DELETE' || req.method() !== 'GET' && /upload|delete|staging|\/content$/i.test(new URL(req.url()).pathname);
   const val = (rev, text) => ({ name: '', file: {}, eTag: rev, size: Buffer.byteLength(text), createdDateTime:'2026-12-25T12:00:00.000Z', lastModifiedDateTime:'2026-12-25T14:00:00.000Z' });
   await ctx.addInitScript(({ mode, dbx, odFixture, dbFixture }) => {
     localStorage.setItem('ultima.sync', '0');
@@ -60,8 +74,9 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
     const json = (value, status = 200) => route.fulfill({ json: value, status });
     if (url.origin === base.origin) {
       if (serveRollback) {
-        const p=resolve(rollback,'.'+(url.pathname==='/'?'/index.html':url.pathname));
-        const local=relative(rollback,p);
+        const tree=parityOld?parityTree:rollback;
+        const p=resolve(tree,'.'+(url.pathname==='/'?'/index.html':url.pathname));
+        const local=relative(tree,p);
         if (!local || local.startsWith('..') || isAbsolute(local) || !(await stat(p).catch(()=>null))?.isFile()) return route.fulfill({status:404,body:'Not in the rollback artifact'});
         return route.fulfill({path:p});
       }
@@ -78,25 +93,36 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
       return route.continue();
     }
     trace.push([isWrite(req) ? 'write' : 'read', url.pathname]);
+    if(mode==='authority-off') {
+      wire.push([req.method(),url.hostname,url.pathname,req.headers()['if-match']||null,req.headers()['if-none-match']||null]);
+      if(/ultima-g2-|\.u2data/i.test(url.pathname)) {
+        injected++;
+        if(authorityFault==='abort')return route.abort();
+        if(authorityFault==='malformed')return route.fulfill({status:200,body:'malformed'});
+        return json({},Number(authorityFault));
+      }
+    }
     if (url.href.startsWith(stage)) {
       assert.equal(auth, undefined);
       const n = decodeURIComponent(url.pathname.split('/').pop());
-      assert.ok(cardName.test(n) || n === audioName); assert.ok(!od.has(n));
+      var isNew=mode==='returning-notes-new' && /^nodes~[A-Za-z0-9_-]{12}\.json$/.test(n);
+      assert.ok(cardName.test(n) || n === audioName || isNew); assert.ok(!od.has(n));
+      if(isNew) { assert.notEqual(n,heldPath.replace('/nodes/','nodes~'));createdCopy=n;providerEdits.push('new-note'); }
       const bytes = req.postDataBuffer(), text = n === audioName ? bytes : bytes.toString(), rev = '"device-' + (++revision) + '"';
       od.set(n, { rev, text });
       if (loseReadback && cardName.test(n)) { failedReadbackName=n; loseReadback=false; }
       if(rejoinRace && deactivate==='rejoin-inflight') { od.set(deletedName,{...deletedCard,rev:'recreated-inflight'}); rejoinRace=false; }
-      return json(val(rev,text), 201);
+      return json({...val(rev,text),name:n,parentReference:{id:'fixture-root'}}, 201);
     }
     if (url.hostname === 'graph.microsoft.com') {
       assert.equal(auth, authOD);
-      if (url.pathname === remoteRoot && req.method() === 'GET') return json({id:'fixture-root'});
+      if (url.pathname === remoteRoot && req.method() === 'GET') return json({id:'fixture-root',folder:{}});
       if (url.pathname === '/v1.0/me/drive/items/fixture-root:/Cloud%20files:') return json({id:'fixture-folder',folder:{}});
       if (url.pathname === '/v1.0/me/drive/items/fixture-folder:/Empty.txt:/content' && req.method() === 'PUT') {
         assert.equal(req.headers()['if-none-match'], '*');
         return json({id:'fixture-attachment',name:'Empty.txt',size:0,eTag:'attachment-rev',file:{}});
       }
-      if (url.pathname === remoteRoot + '/children' || url.pathname === remoteRoot + '/delta') {
+      if (url.pathname === remoteRoot + '/children' || url.pathname === remoteRoot + '/delta' || mode==='generation-authority' && url.pathname==='/v1.0/me/drive/items/fixture-root/children') {
         if (backupSold && deactivate==='backup-success-unknown') return json({},500);
         if (backupSold && deactivate==='panel-returned') { od.set(deletedName,{...deletedCard,rev:'recreated-in-panel'}); backupSold=false; }
         if (rejoinRace && deactivate==='rejoin-inventory' && !url.searchParams.get('$select').includes('size')) {
@@ -104,8 +130,15 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
         }
         if (mode === 'unavailable') return json({ reason:'offline' }, 500);
         if (mode === 'partial-inventory' && url.pathname.endsWith('/children')) return json({ '@odata.nextLink':'https://graph.microsoft.com' + remoteRoot + '/children?next=1' });
-        const value = [...od].map(([name, f])=>({...val(f.rev,f.text),name,id:name}));
+        const value = [...od].map(([name, f])=>({...val(f.rev,f.text),name,id:name,parentReference:{id:'fixture-root'}}));
         return json({value,'@odata.deltaLink':'https://graph.microsoft.com' + remoteRoot + '/delta'});
+      }
+      if(mode==='generation-authority' && url.pathname.startsWith('/v1.0/me/drive/items/')) {
+        const [,id,action]=url.pathname.match(/^\/v1\.0\/me\/drive\/items\/([^/]+)(\/content)?$/)||[];
+        const name=id&&decodeURIComponent(id), f=od.get(name);
+        if(!f)return json({},404);
+        assert.equal(req.method(),'GET');
+        return action?route.fulfill({body:f.text,contentType:'application/octet-stream'}):json({...val(f.rev,f.text),name,id:name,parentReference:{id:'fixture-root'}});
       }
       const [, raw, action = ''] = url.pathname.slice(remoteRoot.length).match(/^:\/([^:]+):(?:\/(.*))?$/) || [];
       if (!raw) return json({}, 404);
@@ -114,15 +147,20 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
       const found = od.get(n);
       if (n===failedReadbackName && req.method()==='GET' && !action) { failedReadbackName=''; return json({},500); }
       if (action === 'createUploadSession') {
-        assert.ok(cardName.test(n) || n === audioName); assert.equal(req.postDataJSON().item['@microsoft.graph.conflictBehavior'], 'fail');
+        if (flipAuthority && n===audioName) {
+          od.set(flipAuthority.name,{rev:'pointer-r1',text:Buffer.from(flipAuthority.bytes)});
+          return json({uploadUrl:stage+encodeURIComponent(n)});
+        }
+        assert.ok(cardName.test(n) || n === audioName || mode==='returning-notes-new' && /^nodes~[A-Za-z0-9_-]{12}\.json$/.test(n)); assert.equal(req.postDataJSON().item['@microsoft.graph.conflictBehavior'], 'fail');
         if(rejoinRace && deactivate==='rejoin-session') { od.set(deletedName,{...deletedCard,rev:'recreated-in-session'}); rejoinRace=false; }
         return json({uploadUrl:stage + encodeURIComponent(n)});
       }
       if (action === 'content' && req.method() === 'PUT') {
-        assert.ok(cardName.test(n) || n===targetName); assert.equal(req.headers()['if-match'],found.rev);
+        assert.ok(cardName.test(n) || n===targetName || n===restoreName && mode.startsWith('returning-notes') || n===cloudName&&mode==='authority-off'); assert.equal(req.headers()['if-match'],found.rev);
+        if(n===restoreName) providerEdits.push('restore');
         if(n===targetName) providerEdits.push('od');
         const text = req.postDataBuffer().toString(), rev = '"device-' + (++revision) + '"';
-        od.set(n,{rev,text}); return json(val(rev,text));
+        od.set(n,{rev,text}); return json({...val(rev,text),name:n,parentReference:{id:'fixture-root'}});
       }
       if (req.method() === 'DELETE') {
         if (n===audioName && audioPurge) {
@@ -141,7 +179,7 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
       if (backupSold && deactivate==='backup-success-unknown' && n===deletedName) return json({},500);
       if (!found) return json({}, 404);
       if (action === 'content') return route.fulfill({ body:found.text, contentType:'text/plain' });
-      return json(val(found.rev,found.text));
+      return json({...val(found.rev,found.text),name:n,id:n,parentReference:{id:'fixture-root'}});
     }
     if (url.hostname.endsWith('dropboxapi.com')) {
       assert.equal(auth, authDB);
@@ -203,11 +241,187 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
     }
     if (['quota','readback-recovery','rollback-readback','primary-abort','primary-abort-changed'].includes(mode)) await page.evaluate(() => Ultima.store.put({path:'/notes/old-local.json',content:'local-before-failure',v:1,dirty:true,deleted:false,revs:{},sv:{}}));
     if (mode === 'queue') await page.evaluate(() => Ultima.store.addQueue({ nid:'fixture-audio', data:'data:audio/webm;base64,AAAA' }));
+    if (mode.startsWith('returning-notes')) await page.evaluate(async ({restorePath,heldPath,body})=>{
+      await Ultima.store.put({path:restorePath,content:body,v:2,dirty:true,deleted:false,revs:{},sv:{}});
+      await Ultima.store.put({path:heldPath,content:JSON.stringify({v:1,id:'zyxwvutsrqpo',title:'Unproved device copy'}),v:1,dirty:true,deleted:false,revs:{},sv:{}});
+    },{restorePath,heldPath,body:restoreText('Device version')});
     const baseline = await page.evaluate(() => Ultima.store.enrollmentSnapshot());
     await page.locator('#signin.on').click();
     await page.getByRole('button',{name:'Settings',exact:true}).click();
     await page.locator('#sets').getByRole('button',{name:'Sync',exact:true}).click();
     await page.getByRole('button',{name:'Sync now',exact:true}).click();
+    if(mode==='authority-off') {
+      await page.waitForFunction(()=>Ultima.sync.status.lastOk&&!Ultima.sync.status.deviceHeld);
+      assert.equal(await page.evaluate(()=>!!Ultima.generationActivation?.enabled),false);
+      const result=await page.evaluate(async({path,audioPath,content})=>{
+        const U=Ultima;
+        await U.store.put({...await U.store.get(path),content,v:2,dirty:true});
+        await U.runSync(true);
+        const status=U.sync.status;
+        await U.od.upload(audioPath,'data:audio/webm;base64,AQID',null);
+        await U.dbx.upload(audioPath,'data:audio/webm;base64,AQID',null);
+        await U.cloudFiles.upload('od',new File([],'Empty.txt'));
+        const record=await U.store.get(path);
+        return {held:status.deviceHeld,phase:status.phase,error:status.error,dirty:record.dirty,content:record.content};
+      },{path,audioPath,content:body.replace('one','two')});
+      assert.equal(result.held,false);assert.equal(result.phase,'idle');assert.equal(result.error,null);
+      assert.equal(result.content,body.replace('one','two'));
+      assert.equal(od.get(cloudName).text,result.content,'OneDrive received the note edit');
+      assert.equal(injected,0,'inactive legacy code never attempted to read typed authority');
+      assert.deepEqual(errors,[]);
+      const normalize=s=>s.replace(/ultima-device-[a-f0-9]{32}\.device/g,'<card>');
+      function all(map) {return [...map].map(([k,v])=>[normalize(k),Buffer.isBuffer(v.text)?Array.from(v.text):cardName.test(k.replace(/^\//,''))?JSON.parse(v.text).schema:v.text]);}
+      return {result,od:all(od),db:all(db),writes:wire.filter(([m])=>m!=='GET').map(row=>row.map(v=>typeof v==='string'?normalize(v):v))};
+    }
+    if (mode==='generation-authority' || mode==='generation-rollback') {
+      await page.waitForFunction(()=>Ultima.sync.status.lastOk && !Ultima.sync.status.deviceHeld);
+      const registration=[...od].find(([name])=>cardName.test(name));
+      assert.ok(registration);
+      flipAuthority=await page.evaluate(async ({account,path,body})=>{
+        const bytes=new TextEncoder().encode(body), epoch='a'.repeat(32), C=Ultima.generationCodec;
+        const archive=await C.pack(epoch,'archive',path,bytes), metadata=await C.unpack(epoch,archive.path,archive.bytes);
+        const directory=await Ultima.generationDirectory.create(epoch,'archive',[[path,archive.path,'baseline-archive',bytes.length,metadata.digest]]);
+        const packed=await Promise.all(directory.writes.map(piece=>C.pack(epoch,'index',piece.key,piece.bytes)));
+        const cutover={mode:'point-in-time',baselineDigest:directory.digest,liveDigest:'c'.repeat(64),backupDigest:'d'.repeat(64),backupAccounts:['fixture-dropbox'],includesAllConcurrentChanges:false};
+        const record={v:2,account,root:'fixture-root',epoch:'a'.repeat(32),commit:'e'.repeat(64),cutover,coordinator:'fixture-coordinator'};
+        const packet=await Ultima.generationCodec.pack('0'.repeat(32),'control','authoritative-generation',new TextEncoder().encode(JSON.stringify(record)));
+        const payload=await Ultima.generationCodec.pack(record.epoch,'payload','/records/fixture-audio-after-reload.webm',Uint8Array.of(9,8,7));
+        return {name:packet.path.slice(1),bytes:[...packet.bytes],stored:{name:payload.path.slice(1),bytes:[...payload.bytes]},
+          archive:{name:archive.path.slice(1),bytes:[...archive.bytes]},indexes:packed.map(d=>({name:d.path.slice(1),bytes:[...d.bytes]}))};
+      },{account:odFixture,path,body});
+      if (mode==='generation-rollback') {
+        const typed={rev:'typed-record-before',text:Buffer.from(flipAuthority.stored.bytes)};
+        od.set(flipAuthority.stored.name,structuredClone(typed));
+        db.set('/'+flipAuthority.stored.name,structuredClone(typed));
+        const priorCloudCount=od.size, priorBackupCount=db.size;
+        serveRollback=true;
+        await page.reload(); await page.locator('#signin.on').waitFor();
+        assert.equal(await page.evaluate(()=>typeof Ultima.generationRuntime),'undefined','the exact older shell was loaded, not the updated router');
+        const start=trace.length;
+        const answer=await page.evaluate(path=>Ultima.od.upload(path,'data:audio/webm;base64,AQID',null),audioPath);
+        assert.ok(answer.rev);
+        const backup=await page.evaluate(path=>Ultima.dbx.upload(path,'data:audio/webm;base64,AQID',null),audioPath);
+        assert.ok(backup.rev);
+        assert.deepEqual(db.get(audioPath).text,Buffer.from([1,2,3]),'the old Dropbox mirror writes only the legacy path');
+        assert.deepEqual(od.get(audioName).text,Buffer.from([1,2,3]),'an old signed request can finish in the old namespace');
+        assert.deepEqual(od.get(flipAuthority.name),{rev:'pointer-r1',text:Buffer.from(flipAuthority.bytes)});
+        assert.deepEqual(Buffer.from(od.get(flipAuthority.stored.name).text),typed.text);
+        assert.deepEqual(Buffer.from(db.get('/'+flipAuthority.stored.name).text),typed.text);
+        assert.equal(od.get(flipAuthority.stored.name).rev,typed.rev);
+        assert.equal(db.get('/'+flipAuthority.stored.name).rev,typed.rev);
+        assert.equal(od.size,priorCloudCount+2,'only the synthetic cutover pointer and old recording were added');
+        assert.equal(db.size,priorBackupCount+1);
+        assert.deepEqual(trace.slice(start).filter(([op])=>op==='write').map(([,p])=>p), [
+          remoteRoot+':/'+encodeURIComponent(audioName)+':/createUploadSession',new URL(stage).pathname+encodeURIComponent(audioName),'/2/files/upload'
+        ]);
+        assert.deepEqual(errors,[]);
+        console.log('Exact older app: legacy preissued recording session completed after simulated cutover, and old Dropbox wrote only its legacy path, leaving the typed pointer and same-logical-ID typed OneDrive and Dropbox bytes unchanged.');
+        return;
+      }
+      const countWrites=()=>trace.filter(([op])=>op==='write').length;
+      const before=countWrites();
+      const held=await page.evaluate(async path=>{
+        try {await Ultima.od.upload(path,'data:audio/webm;base64,AQID',null);return null;}
+        catch(e){return [e.kind,e.message];}
+      },audioPath);
+      assert.equal(held[0],'device-hold');assert.match(held[1],/old untrusted/);
+      assert.equal(countWrites(),before+1,'the session was opened before cutover; its signed payload was not sent');
+      assert.ok(!od.has(audioName));
+      let readFrom=trace.length;
+      const result=await page.evaluate(async()=>{
+        const U=Ultima, before=await U.store.enrollmentSnapshot();
+        await U.runSync(true);
+        const errors=[];
+        for(const f of [()=>U.cloudFiles.upload('od',new File([],'Empty.txt')),()=>U.dbx.upload('/nodes/held.json','{}',null),()=>U.devices.rejoin()]){
+          try {await f();}catch(e){errors.push(e.kind);}
+        }
+        return {held:U.sync.status.deviceHeld,message:U.sync.status.error,before,after:await U.store.enrollmentSnapshot(),errors};
+      });
+      assert.equal(result.held,true);assert.match(result.message,/old untrusted/);
+      assert.deepEqual(result.errors,['device-hold','device-hold','device-hold']);
+      assert.deepEqual(result.before,result.after,'the old device copy was not modified by Sync or failed Rejoin');
+      assert.equal(countWrites(),before+1);
+      assert.ok(!trace.slice(readFrom).some(([,path])=>path.endsWith('/delta')),'legacy sync did not pull');
+      od.set(flipAuthority.archive.name,{rev:'baseline-archive',text:Buffer.from(flipAuthority.archive.bytes)});
+      for(const idx of flipAuthority.indexes)od.set(idx.name,{rev:'baseline-index',text:Buffer.from(idx.bytes)});
+      od.set(cloudName,{rev:'old-late',text:'{"v":1,"title":"Late old OneDrive edit","body":"Only in the old folder."}'});
+      await page.getByRole('button',{name:'Compare old OneDrive',exact:true}).click();
+      const old=page.getByRole('dialog',{name:'Compare old OneDrive'});
+      await old.getByText('Changed in old OneDrive',{exact:true}).waitFor();
+      await old.getByRole('button',{name:'View old OneDrive copy',exact:true}).click();
+      await old.locator('pre').filter({hasText:'Late old OneDrive edit'}).waitFor();
+      await old.getByRole('button',{name:'View saved baseline',exact:true}).click();
+      await old.locator('pre').filter({hasText:body}).waitFor();
+      if(out)await page.screenshot({path:out+'/item13-old-onedrive-compare-'+width+'.png'});
+      od.set(cloudName,{rev:'old-later',text:'{"title":"Later edit must be rechecked"}'});
+      await old.getByRole('button',{name:'View old OneDrive copy',exact:true}).click();
+      await old.getByText('Could not verify this copy. Close and check again.',{exact:true}).waitFor();
+      assert.equal(await old.locator('pre').filter({hasText:'Later edit'}).count(),0);
+      await old.getByRole('button',{name:'Close',exact:true}).click();
+      assert.equal(countWrites(),before+1,'old OneDrive Compare is read-only');
+      assert.deepEqual(await page.evaluate(()=>Ultima.store.enrollmentSnapshot()),result.after,'old OneDrive Compare does not touch local notes');
+      od.delete(flipAuthority.name);flipAuthority=null;
+      await page.reload();await page.locator('#signin.on').waitFor();
+      const missing=await page.evaluate(async()=>{await Ultima.runSync(true);return Ultima.sync.status.error;});
+      assert.match(missing,/previously verified/);assert.equal(countWrites(),before+1);
+      assert.deepEqual(od.get(registration[0]),registration[1]);
+      assert.deepEqual(errors,[]);
+      console.log('Generation authority: active Sync, Rejoin, Dropbox and direct attachments hold; issued legacy session sends no payload; missing authority stays held. Old OneDrive Compare verifies both synthetic copies read-only and rejects a later revision.');
+      return;
+    }
+    if (mode.startsWith('returning-notes')) {
+      await page.waitForFunction(()=>Ultima.sync.status.deviceHeld);
+      const startWrites=trace.filter(([op])=>op==='write').length;
+      await page.getByRole('button',{name:'Check device',exact:true}).click();
+      await page.getByRole('button',{name:'Compare Data',exact:true}).click();
+      const popup=page.getByRole('dialog',{name:'Compare Data'}), done=popup.getByRole('button',{name:'Done',exact:true});
+      assert.ok(await done.isDisabled());
+      const diff=popup.locator('.sync-review-entry').filter({hasText:'Device version'}), held=popup.locator('.sync-review-entry').filter({hasText:'Unproved device copy'});
+      assert.ok(await held.getByRole('button',{name:'Restore as new note',exact:true}).isEnabled());
+      assert.equal(await held.getByRole('button',{name:'Restore',exact:true}).count(),0);
+      if(out)await page.screenshot({path:out+'/item13-v5-popup-390.png'});
+      await diff.getByRole('button',{name:mode.endsWith('-new')?'Delete Local':'Restore',exact:true}).click();
+      assert.ok(await done.isDisabled());
+      await held.getByRole('button',{name:mode.endsWith('-new')?'Restore as new note':'Delete Local',exact:true}).click();
+      await done.click();
+      await page.getByText('1 to delete locally · 1 to restore',{exact:true}).waitFor();
+      assert.equal(trace.filter(([op])=>op==='write').length,startWrites);
+      if(out)await page.screenshot({path:out+'/item13-v5-rejoin-390.png'});
+      await page.getByRole('button',{name:'Rejoin device',exact:true}).click();
+      await page.getByText('The first OneDrive download is complete.',{exact:true}).waitFor();
+      assert.deepEqual(providerEdits,[],'Rejoin wrote no selected note payload');
+      assert.equal(od.get(restoreName).text,restoreText('Cloud version'));
+      assert.equal(await page.evaluate(path=>Ultima.store.get(path),heldPath),undefined);
+      assert.equal(await page.evaluate(()=>Ultima.store.listMeta('rejoin.restore.').then(rows=>rows.length)),1);
+      if(mode.endsWith('-new')) {
+        const getPlan=()=>page.evaluate(()=>Ultima.store.listMeta('rejoin.restore.'));
+        const before=await getPlan();
+        assert.equal(before[0].sourceKey,heldPath);assert.notEqual(before[0].path,heldPath);
+        assert.equal(await page.evaluate(path=>Ultima.store.get(path),before[0].path),undefined);
+        await page.reload();await page.locator('#signin.on').waitFor();
+        assert.deepEqual(await getPlan(),before,'restore ID and bytes survive reload');
+        assert.deepEqual(providerEdits,[],'reload with Auto sync off does not send a note');
+      }
+      if(mode.endsWith('-race'))od.set(restoreName,{rev:'external-revision',text:restoreText('Later change')});
+      await page.evaluate(()=>Ultima.sync.run(true));
+      if(mode.endsWith('-race')){
+        assert.equal(await page.evaluate(()=>Ultima.sync.status.deviceHeld),true);
+        assert.deepEqual(providerEdits,[]);assert.equal(od.get(restoreName).text,restoreText('Later change'));
+        assert.equal(await page.evaluate(()=>Ultima.store.listMeta('rejoin.restore.').then(rows=>rows.length)),1);
+      } else if(mode.endsWith('-new')) {
+        assert.equal(await page.evaluate(()=>Ultima.sync.status.deviceHeld),false);
+        assert.deepEqual(providerEdits,['new-note']);assert.equal(od.get(restoreName).text,restoreText('Cloud version'));
+        const created=JSON.parse(od.get(createdCopy).text);
+        assert.equal(created.title,'Unproved device copy');assert.equal(createdCopy,'nodes~'+created.id+'.json');assert.notEqual(created.id,'zyxwvutsrqpo');
+        assert.ok(!od.has('nodes~zyxwvutsrqpo.json'));
+        assert.equal(await page.evaluate(()=>Ultima.store.listMeta('rejoin.restore.').then(rows=>rows.length)),0);
+      } else {
+        assert.equal(await page.evaluate(()=>Ultima.sync.status.deviceHeld),false);
+        assert.deepEqual(providerEdits,['restore']);assert.equal(od.get(restoreName).text,restoreText('Device version'));
+        assert.equal(await page.evaluate(()=>Ultima.store.listMeta('rejoin.restore.').then(rows=>rows.length)),0);
+      }
+      assert.deepEqual(errors,[]);console.log(mode+': v5 choices, conditional first-sync Restore, review-only holds');return;
+    }
     if (mode === 'cloud-divergent') {
       await page.waitForFunction(() => Ultima.sync.status.phase === 'idle' && !Ultima.sync.running && Ultima.sync.status.lastOk);
       assert.equal((await page.evaluate(() => Ultima.store.get('/notes/sample.json'))).content,body);
@@ -219,8 +433,7 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
     }
     if (['quota','readback-recovery','rollback-readback','primary-abort','primary-abort-changed'].includes(mode)) {
       await page.waitForFunction(() => Ultima.sync.status.deviceHeld);
-      await page.getByRole('button',{name:'Check and rejoin',exact:true}).click();
-      const begin = page.getByRole('button',{name:'Start from OneDrive',exact:true});
+      const begin = await selectCloudVersion(page);
       await begin.waitFor();
       if (mode === 'quota' || mode.startsWith('primary-abort')) await page.evaluate(({mode,path}) => {
         const add=IDBObjectStore.prototype.add;
@@ -250,7 +463,7 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
         });
         await page.locator('#signin.on').click(); await page.getByRole('button',{name:'Settings',exact:true}).click();
         await page.locator('#sets').getByRole('button',{name:'Sync',exact:true}).click();
-        await page.getByRole('button',{name:'Check and rejoin',exact:true}).click(); await begin.click();
+        await (await selectCloudVersion(page)).click();
         await page.getByText('The first OneDrive download is complete.',{exact:false}).waitFor();
         const recovered=await read(), changed=mode==='primary-abort-changed';
         assert.equal(recovered.archives.length,changed?2:1);
@@ -306,7 +519,7 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
             assert.equal(await page.evaluate(()=>Ultima.sync.status.deviceHeld),true,'unverified legacy local edits still require review');
             await page.locator('#signin.on').click(); await page.getByRole('button',{name:'Settings',exact:true}).click();
             await page.locator('#sets').getByRole('button',{name:'Sync',exact:true}).click();
-            await page.getByRole('button',{name:'Check and rejoin',exact:true}).click(); await begin.click();
+            await (await selectCloudVersion(page)).click();
             await page.getByText('The first OneDrive download is complete.',{exact:false}).waitFor();
             const archived=await read(); assert.equal(archived.archives.length,2);
             const added=archived.archives.find(row=>row.id!==afterLogout.archives[0].id);
@@ -329,7 +542,7 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
         await page.evaluate(() => Ultima.store.put({path:'/notes/extra-local.json',content:'written while paused',v:1,dirty:true,deleted:false,revs:{},sv:{}}));
         await page.evaluate(() => Ultima.sync.run(true));
         assert.equal(await page.evaluate(()=>Ultima.sync.status.deviceHeld),true);
-        await page.getByRole('button',{name:'Check and rejoin',exact:true}).click(); await begin.click();
+        await (await selectCloudVersion(page)).click();
         await page.getByText('The first OneDrive download is complete.',{exact:false}).waitFor();
         const recovered=await read(); assert.equal(recovered.archives.length,2); assert.equal(recovered.pending,undefined);
         assert.deepEqual(await page.evaluate(()=>Ultima.store.list('').then(rows=>rows.map(x=>x.path))),[path]);
@@ -344,8 +557,7 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
     const success = mode === 'fresh' || mode === 'matching';
     if (mode === 'matching') {
       await page.waitForFunction(() => Ultima.sync.status.deviceHeld);
-      await page.getByRole('button',{name:'Check and rejoin',exact:true}).click();
-      await page.getByRole('button',{name:'Start from OneDrive',exact:true}).click();
+      await (await selectCloudVersion(page)).click();
       await page.getByText('The first OneDrive download is complete.',{exact:false}).waitFor();
       await page.getByRole('button',{name:'Sync now',exact:true}).click();
     }
@@ -443,7 +655,7 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
       const target = deactivate === 'other' ? other : mine;
       const choose = () => page.getByRole('button',{name:deactivate === 'other' ? /^Deactivate computer,/ : /^Deactivate this device$/});
       const confirm = page.getByRole('button',{name:'Deactivate device',exact:true});
-      const rejoin = page.getByRole('button',{name:'Check and rejoin',exact:true});
+      const rejoin = page.getByRole('button',{name:/^Check (device|again)$/});
       const initial = await page.evaluate(() => Ultima.store.enrollmentSnapshot());
       const openSync = async p => {
         await p.locator('#signin.on').waitFor();
@@ -502,7 +714,7 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
         }
         assert.ok(od.has(target)); assert.ok(db.has('/' + target)); assert.deepEqual(removed,[]);
         await rejoin.click();
-        await page.getByText('The earlier device record is still on OneDrive. Setup remains paused.',{exact:true}).waitFor();
+        await page.getByText('Check failed. Download only.',{exact:true}).waitFor();
         await choose().click(); await confirm.click();
         await page.getByText('Device deactivated. Local files and recordings were kept.').waitFor();
       }
@@ -540,8 +752,7 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
           await Ultima.store.addQueue({nid:'local-only-queue', data:'data:audio/webm;base64,AQID'});
           await Ultima.store.setMeta('outline.recovery.synthetic',{body:'unpublished-draft'});
         });
-        await rejoin.click();
-        const begin = page.getByRole('button',{name:'Start from OneDrive',exact:true});
+        const begin = await selectCloudVersion(page);
         await begin.waitFor();
         if (sameProfile) {
           await sameProfile.evaluate(() => new Promise(resolve => {
@@ -554,7 +765,7 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
           assert.equal((await page.evaluate(()=>Ultima.store.get('/notes/old-local.json'))).content,'local-only-content');
           assert.equal(await page.evaluate(()=>Ultima.store.cloudFirstIntent()),undefined);
           await sameProfile.evaluate(() => window.fixtureStopRecording());
-          await rejoin.click(); await begin.waitFor();
+          await selectCloudVersion(page); await begin.waitFor();
         }
         if (deactivate.startsWith('rejoin-')) rejoinRace = true;
         await begin.click();
@@ -662,18 +873,32 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
     throw e;
   } finally { await ctx.close(); }
 }
+async function qualifyOffParity() {
+  assert.ok(parityTree,'supply the exact #449 artifact');
+  const old=await run({mode:'authority-off',parityOld:true});
+  for(const authorityFault of ['404','403','429','503','abort','malformed']) {
+    assert.deepEqual(await run({mode:'authority-off',authorityFault}),old);
+    console.log('Default OFF matched #449: '+authorityFault+' authority fault, zero typed authority requests.');
+  }
+}
 try {
-  if (rollback) await run({mode:'rollback-readback'});
+  if(process.env.ONLY_OFF_PARITY)await qualifyOffParity();
+  else if (rollbackGeneration) await run({mode:'generation-rollback'});
+  else if (process.env.ONLY_GENERATION_ROUTING) {await run({mode:'generation-authority'});await run({mode:'generation-authority',width:1280});}
+  else if (process.env.ONLY_RETURNING) {for(const mode of ['returning-notes','returning-notes-race','returning-notes-new']) await run({mode,dbx:false});}
+  else if (rollback) await run({mode:'rollback-readback'});
   else {
   if (!process.env.SKIP_DELETE) {
     for (const deletion of ['website','unchanged','changed']) await run({deletion});
     for (const audioPurge of ['failed','reappeared','success']) await run({audioPurge});
   }
   if (!process.env.ONLY_DELETE) {
+  for (const mode of ['returning-notes','returning-notes-race','returning-notes-new']) await run({mode,dbx:false});
   for (const mode of ['quota','primary-abort','primary-abort-changed','readback-recovery']) await run({mode});
   await run({ mode:'matching', shot:'item13-sync-devices-390.png' });
   await run({ width:1280, mode:'matching', phone:true, shot:'item13-sync-devices-1280.png' });
   await run({ width:1280, mode:'fresh', reload:true });
+  if(parityTree)await qualifyOffParity();else await run({mode:'authority-off'});
   await run({ mode:'matching', deactivate:'self' });
   await run({ width:1280,mode:'matching',deactivate:'other' });
   for (const deactivate of ['conflict','readback','mismatch','backup-resurrection','backup-success-resurrection','backup-success-unknown','panel-returned','rejoin-inventory','rejoin-session','rejoin-inflight']) await run({mode:'matching',deactivate});
