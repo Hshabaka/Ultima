@@ -5,7 +5,7 @@ Start at the [published-file index](generated/INDEX.md). It lists the purpose of
 - **Planning an edit:** Use the file's [review groups](change-guide.md) and its inbound call sites. Follow the owning function in the *caller* column to see which screen or transaction also needs review.
 - **Checking duplication:** Start with [the reviewed notes](change-guide.md#where-duplication-is-intentional-historical-or-still-unproven) for overlapping rules and why they are separate. The [exact and similar implementation lists](generated/DUPLICATES.md) locate additional copies; unknown rationale stays unknown.
 - **Following a dynamic callback:** Use the [dispatch map](dispatch.md) for routes, provider selection, PDF, lazy modules and browser events. The [unresolved worklist](generated/DYNAMIC.tsv) and [name-only call candidates](generated/MEMBER-CANDIDATES.tsv) are leads, not call-graph edges.
-- **Checking freshness:** Compare [coverage, bytes and source hashes](generated/COVERAGE.json) to the checkout's `files.json` and approved path list. This edition covers release `4e008e86cd`, source commit `9a34a1b7cb89672d7defbecd6a44e356eaa72de7`. Generated coverage follows the source bytes, not the docs-only commit ID. No generated registry file is served by Ultima.
+- **Checking freshness:** Compare [coverage, bytes and source hashes](generated/COVERAGE.json) to the checkout's `files.json` and approved path list. This edition covers release `e3fdf15e50`, source commit `c254933a353d06e1c04fa807b731012b0f12230e`. Generated coverage follows the source bytes, not the docs-only commit ID. No generated registry file is served by Ultima.
 
 ## Read a function row
 
