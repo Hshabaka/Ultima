@@ -279,6 +279,12 @@
       "file": "item-playback-controls.playwright.mjs"
     },
     {
+      "file": "item13-generation-journal.playwright.mjs",
+      "env": {
+        "JOURNAL_ROOT": "@item4-fixtures/journal"
+      }
+    },
+    {
       "file": "logout-preferences.playwright.mjs",
       "env": {
         "FLAVORS": "tab"
@@ -310,6 +316,12 @@
     },
     {
       "file": "settings-download-label.playwright.mjs"
+    },
+    {
+      "file": "shell-style-equality.playwright.mjs",
+      "env": {
+        "PRIOR": "http://127.0.0.1:8903/"
+      }
     }
   ],
   "removed": [

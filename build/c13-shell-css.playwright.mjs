@@ -4,7 +4,9 @@ import {createHash} from 'node:crypto';
 import {chromium,firefox,webkit} from 'playwright';
 const base=new URL(process.env.BASE),engine=process.env.ENGINE||'chromium',width=Number(process.env.WIDTH||390),touch=width<500;
 assert.ok(base.hostname==='127.0.0.1'||base.href==='https://hshabaka.github.io/Ultima/');
-assert.equal((await (await fetch(new URL('files.json',base))).json()).v,process.env.MANIFEST);
+const manifest=await (await fetch(new URL('files.json',base))).json();
+assert.equal(manifest.v,process.env.MANIFEST);
+const startup=manifest.files.includes('js/app.js')?'js/app.js':'js/workspace-ui-bundle.js';
 const b=await ({chromium,firefox,webkit}[engine]).launch(engine==='chromium'?{executablePath:'/usr/bin/google-chrome'}:{});
 const results=[];
 try{
@@ -14,7 +16,7 @@ try{
   const ready=new Promise(r=>{at=r;}),blocked=new Promise(r=>{release=r;});
   const stall=engine!=='webkit';
   try{
-   await c.route('**/*',async route=>{const req=route.request(),u=new URL(req.url());if(u.origin!==base.origin||!u.pathname.startsWith(base.pathname)||req.method()!=='GET')return route.abort();if(stall&&u.pathname===new URL('js/app.js',base).pathname){at();await blocked;}return route.continue();});
+   await c.route('**/*',async route=>{const req=route.request(),u=new URL(req.url());if(u.origin!==base.origin||!u.pathname.startsWith(base.pathname)||req.method()!=='GET')return route.abort();if(stall&&u.pathname===new URL(startup,base).pathname){at();await blocked;}return route.continue();});
    await c.addInitScript(({signedIn,theme})=>{
     localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');localStorage.setItem('ultima.theme',theme);
     if(signedIn)localStorage.setItem('ultima.od.token',JSON.stringify({access:'fixture-token',exp:Date.now()+3600000}));

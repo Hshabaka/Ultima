@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {bootScripts} from './fixtures/boot-scripts.mjs';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import test from 'node:test';
@@ -29,8 +30,8 @@ test('when a redraw row is outside the supplied siblings, keep the existing trai
  assert.equal(forRow(group('ol'),{id:'missing',t:'ul'}),0);
 });
 test('web shell and precache include the shared rules before the Outline without touching the separate viewer',()=>{
- const shell=read('index.html');const include='src="js/outline-list-rules.js"';
- assert.ok(shell.indexOf(include)>0 && shell.indexOf(include)<shell.indexOf('src="js/outline-editor.js"'));
- assert.ok(JSON.parse(read('files.json')).files.includes('js/outline-list-rules.js'));
- assert.ok(!read('viewer.html').includes(include));
+ const include='js/outline-list-rules.js', scripts=bootScripts(read('index.html'));
+ assert.ok(scripts.includes(include)&&scripts.indexOf(include)<scripts.indexOf('js/outline-editor.js'));
+ assert.ok(JSON.parse(read('files.json')).files.includes('js/workspace-ui-bundle.js'));
+ assert.ok(!bootScripts(read('viewer.html')).includes(include));
 });

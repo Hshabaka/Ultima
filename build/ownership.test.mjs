@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
+import {bootScripts} from './fixtures/boot-scripts.mjs';
 const read=path=>readFileSync(new URL(`../${path}`,import.meta.url),'utf8');
 const {rules,lifecycle}=JSON.parse(read('build/ownership.json'));
 test('each unification rule names a live owner, an exception and a maintained check',()=>{
@@ -29,7 +30,7 @@ test('locks and notification channels keep their wire names and are not migrated
 });
 test('the new pure decision files keep their shell order and do not access the DOM, stores or provider clients',()=>{
  const html=read('index.html');
- const scripts=Array.from(html.matchAll(/<script src="([^\"]+)"/g),m=>m[1]);
+ const scripts=bootScripts(html);
  for(const [unit,firstConsumer] of [['js/page-label.js','js/outline-editor.js'],['js/task-state.js','js/search.js'],['js/outline-list-rules.js','js/outline-editor.js'],['js/sync-presentation.js','js/sync.js']]){
   const i=scripts.indexOf(unit);assert.ok(i>0&&i<scripts.indexOf(firstConsumer));
   assert.doesNotMatch(read(unit),/\b(?:document|indexedDB|localStorage|fetch)\b|\bU\.(?:store|session|data|cloudFiles)\b/);

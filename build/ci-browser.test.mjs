@@ -91,3 +91,11 @@ test('item 4 execution reports failures and exits nonzero even while other group
   assert.match(result.stdout, /qualified fixture ran/);
   assert.match(result.stdout, /Item 4 browser suite: 1\/2 passed/);
 });
+
+test('local qualification ranges keep the exact order and environment of selected rows',t=>{
+  const {run}=fixture(t);
+  const partial=run('--list','--range','2:3');
+  assert.equal(partial.status,0,partial.stderr);
+  assert.deepEqual(JSON.parse(partial.stdout),legacy.slice(1,3));
+  assert.match(run('--list','--range','0:2').stderr,/Invalid browser row range/);
+});

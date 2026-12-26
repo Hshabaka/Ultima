@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { legacyRoute } from './fixtures/legacy-runtime.mjs';
 
 const modules = ['remotes', 'onedrive-auth', 'file-size-policy', 'onedrive', 'cloudfiles'].map(name => ({
   name, source: readFileSync(new URL(`../js/${name}.js`, import.meta.url), 'utf8')
@@ -23,7 +24,7 @@ function storage(entries = []) {
 }
 
 function fixture(profile, { access = accessToken, allowed = true } = {}) {
-  const window = { Ultima: { devices: { requireAdmission: async () => {}, permit() {}, dispatchGuard() { return Object.assign(async () => {}, {assertScope() {}}); } } } }, graph = [];
+  const window = { Ultima: { generationRuntime:legacyRoute, devices: { requireAdmission: async () => {}, permit() {}, dispatchGuard() { return Object.assign(async () => {}, {assertScope() {}}); } } } }, graph = [];
   const idToken = `fixture.${Buffer.from(JSON.stringify(profile)).toString('base64url')}.fixture`;
   const context = {
     window, location: { origin: 'https://ultima.test', pathname: '/', search: '?code=fixture-code&state=fixture-state' },

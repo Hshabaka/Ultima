@@ -22,8 +22,6 @@ FILES = {
     'files.json': ('files.json', {'application/json'}),
     'manifest.webmanifest': ('manifest.webmanifest', {'application/manifest+json'}),
     'sw.js': ('sw.js', {'application/javascript', 'text/javascript'}),
-    'css/app.css': ('css/app.css', {'text/css'}),
-    'js/app.js': ('js/app.js', {'application/javascript', 'text/javascript'}),
     'viewer.html': ('viewer.html', {'text/html'}),
 }
 
@@ -67,7 +65,12 @@ def run(artifact, version):
         raise ValueError('Local artifact does not match the expected manifest version')
     opener = request.build_opener(request.ProxyHandler(), RefuseRedirect())
     report = {}
-    for path, (file, types) in FILES.items():
+    startup = 'js/app.js' if 'js/app.js' in manifest['files'] else 'js/workspace-ui-bundle.js'
+    if startup not in manifest['files']:
+        raise ValueError('Expected reviewed app startup script missing from the precache')
+    css = 'workspace-shell.css' if 'workspace-shell.css' in manifest['files'] else 'css/app.css'
+    files = {**FILES, css: (css, {'text/css'}), startup: (startup, {'application/javascript', 'text/javascript'})}
+    for path, (file, types) in files.items():
         expected = (artifact / file).read_bytes()
         url = parse.urljoin(PUBLIC, path)
         rows = {}

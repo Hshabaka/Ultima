@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { legacyRoute } from './fixtures/legacy-runtime.mjs';
 import { webcrypto } from 'node:crypto';
 
 /* B14: cloud rename must not leave a stale duplicate device-download copy, and a
@@ -90,6 +91,7 @@ function harness(opts = {}) {
   };
   const caches = { async has() { return true; }, async open() { return cache; }, async delete() { cacheMap.clear(); return true; } };
   const U = {
+    generationRuntime:legacyRoute,
     el: (tag, text, cls) => new El(tag, text, cls),
     modal: {
       open(title, body, o) { state.modal = { title, body, onClose: o && o.onClose }; },

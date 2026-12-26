@@ -12,12 +12,14 @@ const b=await chromium.launch({executablePath:'/usr/bin/google-chrome'});
 try{
  const c=await b.newContext({serviceWorkers:'block'});
  const old=await c.newPage(), current=await c.newPage();
- const access=new Set(['index.html','files.json',...nextManifest.files]);
+ const accessible=m=>new Set(['index.html','files.json',...m.files]);
+ const oldAccess=accessible(oldManifest),nextAccess=accessible(nextManifest);
  await c.route('**/*',async r=>{
   const u=new URL(r.request().url());if(u.origin!==root.origin||r.request().method()!=='GET'||!u.pathname.startsWith(root.pathname))return r.abort();
-  const file=u.pathname.slice(root.pathname.length)||'index.html';if(!access.has(file))return r.fulfill({status:404});
+  const previous=r.request().frame().page()===old;
+  const file=u.pathname.slice(root.pathname.length)||'index.html';if(!(previous?oldAccess:nextAccess).has(file))return r.fulfill({status:404});
   const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.webmanifest':'application/manifest+json'};
-  return r.fulfill({body:await readFile(join(r.request().frame().page()===old?oldArt:newArt,file)),contentType:mime[extname(file)]||'application/octet-stream'});
+  return r.fulfill({body:await readFile(join(previous?oldArt:newArt,file)),contentType:mime[extname(file)]||'application/octet-stream'});
  });
  await c.addInitScript(()=>{
   localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');
