@@ -1,16 +1,16 @@
 {
-  "manifest": "4e008e86cd",
-  "servedPaths": 73,
-  "appJavascriptUnits": 50,
+  "manifest": "e3fdf15e50",
+  "servedPaths": 75,
+  "appJavascriptUnits": 52,
   "vendorJavascriptUnits": 4,
-  "appDefinitions": 3749,
+  "appDefinitions": 4098,
   "vendorDefinitions": 7657,
   "pythonDefinitions": 2,
-  "appUses": 9632,
-  "appDefinitionsWithoutIndexedUse": 127,
-  "exactDuplicateGroups": 128,
+  "appUses": 10893,
+  "appDefinitionsWithoutIndexedUse": 134,
+  "exactDuplicateGroups": 139,
   "shapeCandidates": 2,
-  "dynamicWorklistSites": 400,
+  "dynamicWorklistSites": 463,
   "files": {
     "build/files.py": {
       "kind": "python",
@@ -22,8 +22,8 @@
     "css/app.css": {
       "kind": "non-code",
       "source": "css/app.css",
-      "sha256": "e8e3c89e95c9659f6052471122355c4e0b5812e534213d2fbdc908c978ef8833",
-      "bytes": 106757,
+      "sha256": "87a659cb2d42d6e8cc3af100aa939789eb1a5d5592ac7bd589a82b1a98f59f06",
+      "bytes": 107762,
       "definitions": 0
     },
     "css/viewer.css": {
@@ -36,8 +36,8 @@
     "files.json": {
       "kind": "non-code",
       "source": "files.json",
-      "sha256": "a574c5eb3ae91c9c652aec24e4e7ea5115052ce982419ee4bf5fc61b3f63c45b",
-      "bytes": 7937,
+      "sha256": "08a2c840f8a8e515c845a64dcc853c354bba67d3d359a254d4af647585e14acc",
+      "bytes": 8275,
       "definitions": 0
     },
     "icons/ultima-192.png": {
@@ -64,8 +64,8 @@
     "index.html": {
       "kind": "non-code",
       "source": "index.html",
-      "sha256": "f6af60c876113c41609d76b3544a2f3fd932cb7a7dc2a873a532b364fb4d3e04",
-      "bytes": 8615,
+      "sha256": "3bccabc81af664e359ecd020b6998dbe1f8e4f49ce017d2f3920e1b5a5e58b5e",
+      "bytes": 8798,
       "definitions": 0
     },
     "js/alerts.js": {
@@ -78,16 +78,16 @@
     "js/app.js": {
       "kind": "app-js",
       "source": "js/app.js",
-      "sha256": "4c5942d093c3db5fdb70343ebaec86bdced33650f6d8ee3a12f58abb7c393767",
-      "bytes": 43008,
-      "definitions": 134
+      "sha256": "bfbc8d9d091dfa6d10214616e4a1bf8d7252b12e5f6440c997b8991585eb4f35",
+      "bytes": 57548,
+      "definitions": 168
     },
     "js/audio.js": {
       "kind": "app-js",
       "source": "js/audio.js",
-      "sha256": "db40df07b95d1c995fae3a7764c2d11a23ff1e63cd29bef9fac7969456fa1be0",
-      "bytes": 16607,
-      "definitions": 65
+      "sha256": "f1dac943d61df93605bf0676802d30c1a10a597f3b0800ec18a8f3e6896e3bea",
+      "bytes": 17751,
+      "definitions": 70
     },
     "js/auth.js": {
       "kind": "app-js",
@@ -106,8 +106,8 @@
     "js/bin.js": {
       "kind": "app-js",
       "source": "js/bin.js",
-      "sha256": "4e9cf8f8722386a30e9b6c49b46737855c727d9792424effb71b64513ecdf73d",
-      "bytes": 49374,
+      "sha256": "08c46242c0189a0dc4ca0e30475601107b08e2b84788ec36339d59d2a64c792a",
+      "bytes": 49414,
       "definitions": 155
     },
     "js/clock.js": {
@@ -134,9 +134,9 @@
     "js/cloudfiles.js": {
       "kind": "app-js",
       "source": "js/cloudfiles.js",
-      "sha256": "5fe41a1b281abfcc3575e3b6c803aec385e1b128761ec5007d0701827d0283f9",
-      "bytes": 17298,
-      "definitions": 38
+      "sha256": "15386b057b4e90d1b901b581d1e020d0090c885d0b2de10896d56992aa527656",
+      "bytes": 18050,
+      "definitions": 40
     },
     "js/datepick.js": {
       "kind": "app-js",
@@ -145,12 +145,19 @@
       "bytes": 11630,
       "definitions": 30
     },
+    "js/device-registry.js": {
+      "kind": "app-js",
+      "source": "js/device-registry.js",
+      "sha256": "83ba1a8ea8e8dc46171226e4a442ad15821d009812bb90199841ede513b8870c",
+      "bytes": 30311,
+      "definitions": 99
+    },
     "js/dropbox.js": {
       "kind": "app-js",
       "source": "js/dropbox.js",
-      "sha256": "db6aaa1ae42a74ca69f3e9fa797ed8f6db41475f06e50b74da48946c9080af50",
-      "bytes": 8471,
-      "definitions": 19
+      "sha256": "1774a13ff007cba653c9bf4536d1999316703941c27d5ad0029e633f0827211b",
+      "bytes": 10184,
+      "definitions": 26
     },
     "js/fields.js": {
       "kind": "app-js",
@@ -232,9 +239,9 @@
     "js/onedrive.js": {
       "kind": "app-js",
       "source": "js/onedrive.js",
-      "sha256": "260b8f96639ae55ac3d294e165e6dab051429bf703c0d7f6fd9672c0f105a336",
-      "bytes": 12457,
-      "definitions": 29
+      "sha256": "4776d055b45b1b0ce2d6d37a4cb6013476cc924e7da2641c7f4466681f1434ea",
+      "bytes": 15456,
+      "definitions": 40
     },
     "js/outline-connectors.js": {
       "kind": "app-js",
@@ -246,9 +253,9 @@
     "js/outline-editor.js": {
       "kind": "app-js",
       "source": "js/outline-editor.js",
-      "sha256": "b0a35d844cfce634e4f626997f4f5f57639fb0d101cfdca121afac727b57957c",
-      "bytes": 193791,
-      "definitions": 559
+      "sha256": "dcc2fe55b493c20c7d88b1c9141f23d055447fb5554c99930a9784e47f0634a2",
+      "bytes": 183772,
+      "definitions": 518
     },
     "js/outline-list-rules.js": {
       "kind": "app-js",
@@ -256,6 +263,13 @@
       "sha256": "3107e7e61773b3a3a7b647ee08633f626eb0b813ab8bff2f7dd4b87f8307396c",
       "bytes": 522,
       "definitions": 3
+    },
+    "js/outline-page-picker.js": {
+      "kind": "app-js",
+      "source": "js/outline-page-picker.js",
+      "sha256": "07bf9bfa081d5ea7f25bb083bae35517b7f8c1ab64f6107e0a839aa132598bef",
+      "bytes": 10305,
+      "definitions": 42
     },
     "js/page-label.js": {
       "kind": "app-js",
@@ -295,9 +309,9 @@
     "js/record.js": {
       "kind": "app-js",
       "source": "js/record.js",
-      "sha256": "d64d0af84a75019943aa32c83f58be75d67ae340e25939b89bc2d777d9d54ea3",
-      "bytes": 9899,
-      "definitions": 46
+      "sha256": "077b6481b5cd04457f8c84b94e0ff2670f82e2fc84e403d8ebd7b0a1ecb88c4f",
+      "bytes": 10318,
+      "definitions": 48
     },
     "js/registry.js": {
       "kind": "app-js",
@@ -330,23 +344,23 @@
     "js/store.js": {
       "kind": "app-js",
       "source": "js/store.js",
-      "sha256": "60cee610f40c5a69ab71dfb5f9ae86e37eead7b9ba5e21635320da97a93bd1c5",
-      "bytes": 40147,
-      "definitions": 238
+      "sha256": "7faff0fed40e14cc5f5cc0b55b0acc7f0959deecc4444467fbbf56bfe09aa74e",
+      "bytes": 54673,
+      "definitions": 328
     },
     "js/sync-presentation.js": {
       "kind": "app-js",
       "source": "js/sync-presentation.js",
-      "sha256": "03ab346610c202103bf940be53caa38bfc5d5d228fda1887462a7ba36649ee42",
-      "bytes": 4021,
-      "definitions": 10
+      "sha256": "31eb249688948d2c22ef9fa04f808860e3ab6d65b13169c5bcec742fa5917cf9",
+      "bytes": 4250,
+      "definitions": 11
     },
     "js/sync.js": {
       "kind": "app-js",
       "source": "js/sync.js",
-      "sha256": "5c9826b0dcd8ddda83b1d14a0fddfa2c4253a29ef7a04deabde3208c59aa1352",
-      "bytes": 102472,
-      "definitions": 314
+      "sha256": "88d0f401c0aee8e356d3e826e4912937b2ba79557b81c60120b68e97af7486ae",
+      "bytes": 150742,
+      "definitions": 411
     },
     "js/tagpage.js": {
       "kind": "app-js",
