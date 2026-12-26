@@ -24,7 +24,7 @@ Review with: [release](../change-guide.md#release), [pdf](../change-guide.md#pdf
 | `Promise argument 1` | [104:22–112:4](../../../sw.js#L104) | fallbackDatabase | - | [sw.js:104:10](../../../sw.js#L104) inline callback site: Promise argument 1 (fallbackDatabase) |
 | `assignment to onupgradeneeded` | [107:30–107:84](../../../sw.js#L107) | Promise argument 1 | - | [sw.js:107:7](../../../sw.js#L107) inline callback site: assignment to onupgradeneeded (Promise argument 1) |
 | `assignment to onsuccess` | [108:24–108:100](../../../sw.js#L108) | Promise argument 1 | - | [sw.js:108:7](../../../sw.js#L108) inline callback site: assignment to onsuccess (Promise argument 1) |
-| `assignment to onerror` [Exact 50](DUPLICATES.md#exact-50) | [109:22–109:52](../../../sw.js#L109) | Promise argument 1 | - | [sw.js:109:7](../../../sw.js#L109) inline callback site: assignment to onerror (Promise argument 1) |
+| `assignment to onerror` [Exact 54](DUPLICATES.md#exact-54) | [109:22–109:52](../../../sw.js#L109) | Promise argument 1 | - | [sw.js:109:7](../../../sw.js#L109) inline callback site: assignment to onerror (Promise argument 1) |
 | `assignment to onblocked` | [110:24–110:70](../../../sw.js#L110) | Promise argument 1 | - | [sw.js:110:7](../../../sw.js#L110) inline callback site: assignment to onblocked (Promise argument 1) |
 | `withFallbackCommit` | [114:1–135:2](../../../sw.js#L114) | file top level | - | [sw.js:148:10](../../../sw.js#L148) call (fallbackNavigation)<br>[sw.js:493:65](../../../sw.js#L493) call (refreshOnce) |
 | `Promise argument 1` | [115:22–134:4](../../../sw.js#L115) | withFallbackCommit | - | [sw.js:115:10](../../../sw.js#L115) inline callback site: Promise argument 1 (withFallbackCommit) |
@@ -42,15 +42,15 @@ Review with: [release](../change-guide.md#release), [pdf](../change-guide.md#pdf
 | `catch argument 1` [Exact 4](DUPLICATES.md#exact-4) | [156:76–156:90](../../../sw.js#L156) | withFallbackCommit argument 2 | - | [sw.js:155:20](../../../sw.js#L155) inline callback site: catch argument 1 (withFallbackCommit argument 2) |
 | `fallbackMigration` | [164:1–172:2](../../../sw.js#L164) | file top level | - | [sw.js:483:19](../../../sw.js#L483) call (commit) |
 | `some argument 1` | [167:34–167:88](../../../sw.js#L167) | fallbackMigration | - | [sw.js:167:7](../../../sw.js#L167) inline callback site: some argument 1 (fallbackMigration) |
-| `filter argument 1` [Exact 125](DUPLICATES.md#exact-125) | [169:26–169:92](../../../sw.js#L169) | fallbackMigration | - | [sw.js:169:13](../../../sw.js#L169) inline callback site: filter argument 1 (fallbackMigration) |
-| `map argument 1` [Exact 126](DUPLICATES.md#exact-126) | [170:10–170:58](../../../sw.js#L170) | fallbackMigration | - | [sw.js:169:13](../../../sw.js#L169) inline callback site: map argument 1 (fallbackMigration) |
+| `filter argument 1` [Exact 136](DUPLICATES.md#exact-136) | [169:26–169:92](../../../sw.js#L169) | fallbackMigration | - | [sw.js:169:13](../../../sw.js#L169) inline callback site: filter argument 1 (fallbackMigration) |
+| `map argument 1` [Exact 137](DUPLICATES.md#exact-137) | [170:10–170:58](../../../sw.js#L170) | fallbackMigration | - | [sw.js:169:13](../../../sw.js#L169) inline callback site: map argument 1 (fallbackMigration) |
 | `validReceipt` | [173:1–179:2](../../../sw.js#L173) | file top level | - | [sw.js:201:16](../../../sw.js#L201) call (filter argument 1)<br>[sw.js:262:16](../../../sw.js#L262) call (filter argument 1) |
 | `every argument 1` | [175:69–178:6](../../../sw.js#L175) | validReceipt | - | [sw.js:175:51](../../../sw.js#L175) inline callback site: every argument 1 (validReceipt) |
 | `completeAccordingToReceipt` | [180:1–186:2](../../../sw.js#L180) | file top level | - | [sw.js:207:40](../../../sw.js#L207) call (fallbackCleanup)<br>[sw.js:278:40](../../../sw.js#L278) call (cleanup) |
 | `fallbackCleanup` | [193:1–245:2](../../../sw.js#L193) | file top level | - | [sw.js:487:24](../../../sw.js#L487) call (commit) |
 | `filter argument 1` | [200:24–202:8](../../../sw.js#L200) | fallbackCleanup | - | [sw.js:200:13](../../../sw.js#L200) inline callback site: filter argument 1 (fallbackCleanup) |
-| `filter argument 1` [Exact 125](DUPLICATES.md#exact-125) | [211:40–213:6](../../../sw.js#L211) | fallbackCleanup | - | [sw.js:211:27](../../../sw.js#L211) inline callback site: filter argument 1 (fallbackCleanup) |
-| `map argument 1` [Exact 126](DUPLICATES.md#exact-126) | [213:12–213:60](../../../sw.js#L213) | fallbackCleanup | - | [sw.js:211:27](../../../sw.js#L211) inline callback site: map argument 1 (fallbackCleanup) |
+| `filter argument 1` [Exact 136](DUPLICATES.md#exact-136) | [211:40–213:6](../../../sw.js#L211) | fallbackCleanup | - | [sw.js:211:27](../../../sw.js#L211) inline callback site: filter argument 1 (fallbackCleanup) |
+| `map argument 1` [Exact 137](DUPLICATES.md#exact-137) | [213:12–213:60](../../../sw.js#L213) | fallbackCleanup | - | [sw.js:211:27](../../../sw.js#L211) inline callback site: map argument 1 (fallbackCleanup) |
 | `filter argument 1` | [216:72–216:113](../../../sw.js#L216) | fallbackCleanup | - | [sw.js:216:55](../../../sw.js#L216) inline callback site: filter argument 1 (fallbackCleanup) |
 | `some argument 1` | [241:47–241:95](../../../sw.js#L241) | fallbackCleanup | - | [sw.js:241:37](../../../sw.js#L241) inline callback site: some argument 1 (fallbackCleanup) |
 | `lockedName` | [252:1–254:2](../../../sw.js#L252) | file top level | - | [sw.js:260:31](../../../sw.js#L260) passed: filter argument 1 (readLockedLedger)<br>[sw.js:262:35](../../../sw.js#L262) call (filter argument 1)<br>[sw.js:272:9](../../../sw.js#L272) call (cleanup) |
@@ -61,7 +61,7 @@ Review with: [release](../change-guide.md#release), [pdf](../change-guide.md#pdf
 | `repairSameVersion` | [312:1–348:2](../../../sw.js#L312) | file top level | - | [sw.js:383:23](../../../sw.js#L383) call (repairOnce)<br>[sw.js:419:25](../../../sw.js#L419) call (refreshOnce) |
 | `map argument 1` | [315:68–320:6](../../../sw.js#L315) | repairSameVersion | - | [sw.js:315:37](../../../sw.js#L315) inline callback site: map argument 1 (repairSameVersion) |
 | `map argument 1` | [326:69–333:6](../../../sw.js#L326) | repairSameVersion | - | [sw.js:326:42](../../../sw.js#L326) inline callback site: map argument 1 (repairSameVersion) |
-| `find argument 1` [Exact 127](DUPLICATES.md#exact-127) | [334:29–334:77](../../../sw.js#L334) | repairSameVersion | - | [sw.js:334:18](../../../sw.js#L334) inline callback site: find argument 1 (repairSameVersion) |
+| `find argument 1` [Exact 138](DUPLICATES.md#exact-138) | [334:29–334:77](../../../sw.js#L334) | repairSameVersion | - | [sw.js:334:18](../../../sw.js#L334) inline callback site: find argument 1 (repairSameVersion) |
 | `map argument 1` | [336:40–336:72](../../../sw.js#L336) | repairSameVersion | - | [sw.js:336:30](../../../sw.js#L336) inline callback site: map argument 1 (repairSameVersion) |
 | `store` | [338:3–345:4](../../../sw.js#L338) | repairSameVersion | - | [sw.js:347:50](../../../sw.js#L347) passed: request argument 2 (repairSameVersion)<br>[sw.js:347:59](../../../sw.js#L347) call (repairSameVersion) |
 | `repairCheck` | [364:1–374:2](../../../sw.js#L364) | file top level | - | [sw.js:560:40](../../../sw.js#L560) call (addEventListener message) |
@@ -71,19 +71,19 @@ Review with: [release](../change-guide.md#release), [pdf](../change-guide.md#pdf
 | `finally argument 1` [Exact 16](DUPLICATES.md#exact-16) | [388:55–388:89](../../../sw.js#L388) | refresh | - | [sw.js:388:33](../../../sw.js#L388) inline callback site: finally argument 1 (refresh) |
 | `refreshOnce` | [392:1–494:2](../../../sw.js#L392) | file top level | - | [sw.js:388:33](../../../sw.js#L388) call (refresh) |
 | `map argument 1` | [438:75–438:152](../../../sw.js#L438) | refreshOnce | - | [sw.js:438:44](../../../sw.js#L438) inline callback site: map argument 1 (refreshOnce) |
-| `find argument 1` [Exact 127](DUPLICATES.md#exact-127) | [439:31–439:79](../../../sw.js#L439) | refreshOnce | - | [sw.js:439:20](../../../sw.js#L439) inline callback site: find argument 1 (refreshOnce) |
+| `find argument 1` [Exact 138](DUPLICATES.md#exact-138) | [439:31–439:79](../../../sw.js#L439) | refreshOnce | - | [sw.js:439:20](../../../sw.js#L439) inline callback site: find argument 1 (refreshOnce) |
 | `then argument 1` | [452:55–454:6](../../../sw.js#L452) | refreshOnce | - | [sw.js:452:11](../../../sw.js#L452) inline callback site: then argument 1 (refreshOnce) |
 | `catch argument 1` [Exact 4](DUPLICATES.md#exact-4) | [454:14–454:28](../../../sw.js#L454) | refreshOnce | - | [sw.js:452:11](../../../sw.js#L452) inline callback site: catch argument 1 (refreshOnce) |
 | `commit` | [463:3–492:4](../../../sw.js#L463) | refreshOnce | - | [sw.js:126:53](../../../sw.js#L126) conditional argument flow: check actual callback or object receiver (then argument 1)<br>[sw.js:493:50](../../../sw.js#L493) passed: request argument 2 (refreshOnce)<br>[sw.js:493:88](../../../sw.js#L493) passed: withFallbackCommit argument 2 (refreshOnce)<br>[sw.js:493:98](../../../sw.js#L493) call (refreshOnce) |
 | `map argument 1` | [475:80–477:6](../../../sw.js#L475) | commit | - | [sw.js:475:65](../../../sw.js#L475) inline callback site: map argument 1 (commit) |
 | `catch argument 1` [Exact 4](DUPLICATES.md#exact-4) | [483:72–483:86](../../../sw.js#L483) | commit | - | [sw.js:483:19](../../../sw.js#L483) inline callback site: catch argument 1 (commit) |
-| `some argument 1` [Exact 128](DUPLICATES.md#exact-128) | [491:58–491:97](../../../sw.js#L491) | commit | - | [sw.js:491:49](../../../sw.js#L491) inline callback site: some argument 1 (commit) |
+| `some argument 1` [Exact 139](DUPLICATES.md#exact-139) | [491:58–491:97](../../../sw.js#L491) | commit | - | [sw.js:491:49](../../../sw.js#L491) inline callback site: some argument 1 (commit) |
 | `tell` | [497:1–500:2](../../../sw.js#L497) | file top level | - | [sw.js:505:25](../../../sw.js#L505) call (check)<br>[sw.js:541:60](../../../sw.js#L541) call (then argument 1) |
 | `forEach argument 1` | [499:14–499:77](../../../sw.js#L499) | tell | - | [sw.js:499:3](../../../sw.js#L499) inline callback site: forEach argument 1 (tell) |
 | `check` | [502:1–506:2](../../../sw.js#L502) | file top level | - | [sw.js:559:39](../../../sw.js#L559) call (addEventListener message) |
 | `catch argument 1` [Exact 4](DUPLICATES.md#exact-4) | [503:40–503:54](../../../sw.js#L503) | check | - | [sw.js:503:24](../../../sw.js#L503) inline callback site: catch argument 1 (check) |
 | `current` | [512:1–533:2](../../../sw.js#L512) | file top level | - | [sw.js:606:23](../../../sw.js#L606) call (immediate invocation) |
-| `filter argument 1` [Exact 128](DUPLICATES.md#exact-128) | [521:48–521:87](../../../sw.js#L521) | current | - | [sw.js:521:19](../../../sw.js#L521) inline callback site: filter argument 1 (current) |
+| `filter argument 1` [Exact 139](DUPLICATES.md#exact-139) | [521:48–521:87](../../../sw.js#L521) | current | - | [sw.js:521:19](../../../sw.js#L521) inline callback site: filter argument 1 (current) |
 | `match` | [532:19–532:115](../../../sw.js#L532) | current | - | [sw.js:532:3](../../../sw.js#L532) returned object member: match (current) |
 | `addEventListener install` | [535:34–538:2](../../../sw.js#L535) | file top level | - | [sw.js:535:1](../../../sw.js#L535) inline callback site: addEventListener install (file top level) |
 | `then argument 1` | [536:30–536:82](../../../sw.js#L536) | addEventListener install | - | [sw.js:536:15](../../../sw.js#L536) inline callback site: then argument 1 (addEventListener install) |
