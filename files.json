@@ -1,5 +1,5 @@
 {
- "v": "8a7310b874",
+ "v": "e3fdf15e50",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -96,7 +96,7 @@
   "js/cloudfiles.js": "15386b057b4e90d1b901b581d1e020d0090c885d0b2de10896d56992aa527656",
   "js/datepick.js": "ff2808f30adebdc07227408ed11d0d9e7367372d2ecac7e2fa83a66c27987b1a",
   "js/device-registry.js": "83ba1a8ea8e8dc46171226e4a442ad15821d009812bb90199841ede513b8870c",
-  "js/dropbox.js": "de410f22dced1fbf56dd5abd7f2cce8662ff773af984495095da0f1c510781b3",
+  "js/dropbox.js": "1774a13ff007cba653c9bf4536d1999316703941c27d5ad0029e633f0827211b",
   "js/fields.js": "2e7e9641f01e85dbbea2ecbc5b1472eff626786cce3392c0f6983cd4fbe6a3b3",
   "js/format.js": "a04cc96ff6f183fd85eae5794fb336e09b789e66a92452f31df019edb76c189b",
   "js/graph.js": "607e798b3c490a5e29931a889f493a5c02d45465b5a00dfb79778cef65afdf02",
@@ -146,7 +146,7 @@
   "js/vendor/pdf.worker.part3.txt": "84f4a365a699b69a4508172b30306a131a406b78c23f83fc0c139ac08a1db48a",
   "js/vendor/wasm/jbig2_nowasm_fallback.js": "70150223396487e1ccfef7eac61fc780074ad7fcc9e843b702a8a3bc23107494",
   "js/vendor/wasm/openjpeg_nowasm_fallback.js": "2855f1590e7fd7abbbf204cd13a5c09d30c92fe2c9313fb72b64aa763fe8b4f3",
-  "./": "eb9cd4c5b689b48e2fb7f8d4d4ca254edfa97d49c1fa2ad693b7735ddae2ef2c"
+  "./": "3bccabc81af664e359ecd020b6998dbe1f8e4f49ce017d2f3920e1b5a5e58b5e"
  },
- "deviceRelease": "d04109b7fbf7c4e4b81768d34ab38ab86bd158fbc020285d3c3fbbe93ab3630d"
+ "deviceRelease": "5500bc37a98899c76476904013b7491c285c660558b20ad24694dbf9942fc6c9"
 }
