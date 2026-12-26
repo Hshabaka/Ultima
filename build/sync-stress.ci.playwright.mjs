@@ -16,11 +16,11 @@ function fixture(){
   if(operation==='list')return {value:{entries:[...rows.entries()].filter(([p])=>p.startsWith('/nodes/')).map(([path,r])=>({path,tag:'file',rev:r.rev,modified:r.modified})),cursor:`next-${provider}`,full:false}};
   const row=rows.get(path);
   if(operation==='meta')return {value:row||null};
-  if(operation==='download')return row?{value:row}:{error:'notfound'};
+  if(operation==='download')return row?{value:decision?.download||row}:{error:'notfound'};
   if(operation==='remove')return {error:'forbidden-in-fixture'};
   if(operation!=='upload')throw new Error(`Unexpected mock operation ${operation}`);
   if((row?.rev||null)!==(rev||null))return {error:'conflict'};
-  const next={rev:`${provider}-${++seq}`,text,modified:new Date(Date.UTC(2026,11,24)+1000*seq).toISOString()};
+  const next={rev:`${provider}-${++seq}`,text,path:decision?.wrongPath?'/other'+path:path,pathExact:!decision?.wrongPath,modified:new Date(Date.UTC(2026,11,24)+1000*seq).toISOString()};
   rows.set(path,next);
   return decision?.after?{error:decision.after}:{value:next};
  }

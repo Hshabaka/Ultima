@@ -49,18 +49,33 @@ async function openBackup(syncBeforeOpen = true) {
     U.runSync = () => Promise.resolve();
     window.seed = [1, 2, 3].map(i => '/backups/ultima-2022010' + i + '-0900.json');
     window.removed = [];
-    const original = (await U.data.list('')).map(row => row.path);
-    window.remote = { od: new Set(original), dbx: new Set(original) };
+    const original = await U.data.list('');
+    const revisions = Object.fromEntries(['od', 'dbx'].map(id => [id, new Map(original.map(row => [row.path, row.revs?.[id]]))]));
+    const paths = original.map(row => row.path);
+    window.remote = { od: new Set(paths), dbx: new Set(paths) };
+    window.metadataReads = [];
     for (const id of ['od', 'dbx']) {
       const api = U.session.get(id).api;
       api.list = async () => ({ entries: [], cursor: 'synthetic', full: false });
       api.upload = async path => {
         if (id === 'dbx' && window.failUpload && path.startsWith('/backups/')) throw Object.assign(new Error('Synthetic upload error'), { kind: 'network' });
-        window.remote[id].add(path); return { rev: 'saved-' + path };
+        const rev = 'saved-' + path;
+        window.remote[id].add(path); revisions[id].set(path, rev); return { rev };
       };
-      api.remove = async path => {
+      api.meta = async path => {
+        const exists = window.remote[id].has(path);
+        window.metadataReads.push([id, path, exists]);
+        return exists ? { rev: revisions[id].get(path) || 'existing-' + path } : null;
+      };
+      api.remove = async (path, rev, check) => {
+        if (id === 'dbx' && typeof check !== 'function') throw new Error('Dropbox cleanup needs a live OneDrive check');
+        if (check) await check();
         if (id === 'dbx' && window.failRemoval) throw Object.assign(new Error('Synthetic cleanup error'), { kind: 'network' });
-        window.remote[id].delete(path); window.removed.push([id, path]);
+        if (id === 'dbx') {
+          const last = window.metadataReads.filter(([, seen]) => seen === path).at(-1);
+          if (last?.[0] !== 'od' || last[2] !== false) throw new Error('OneDrive absence was not checked before Dropbox cleanup');
+        }
+        window.remote[id].delete(path); revisions[id].delete(path); window.removed.push([id, path]);
       };
     }
     if (preSync) await U.sync.run();
@@ -237,6 +252,7 @@ try {
     await U.sync.run(); await U.backup.confirmSnapshotRotation();
     return { replacement, partialOnOne, pending, after: await U.sync.snapshotStatus(),
       lostLocal: !(await U.store.get(replacement)), removed: window.removed.slice(),
+      absenceChecks: window.metadataReads.filter(([, path]) => path === replacement),
       kept: window.seed.every(path => Object.values(window.remote).every(store => store.has(path))),
       next: await U.backup.snapshotNow(new Date(Date.now() + 8 * 86400000), true) };
   });
@@ -247,6 +263,7 @@ try {
   assert.deepEqual(preAck.after.error, { stage: 'upload', kind: 'missing' });
   assert.equal(preAck.after.lost, preAck.replacement);
   assert.ok(preAck.lostLocal && preAck.kept && preAck.next);
+  assert.deepEqual(preAck.absenceChecks, [['dbx', preAck.replacement, false]]);
   assert.deepEqual(preAck.removed, []);
   await partial.page.getByRole('status').filter({ hasText: 'Snapshot upload failed: the replacement could not be verified.' }).waitFor();
   await partial.ctx.close();

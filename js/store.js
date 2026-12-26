@@ -32,6 +32,21 @@
   };
 
   var dbPromise = null;
+  var workspaceKey = 'ultima.workspace-generation', workspace = readWorkspace();
+  function readWorkspace() {
+    try { return localStorage.getItem(workspaceKey); } catch (e) { return undefined; }
+  }
+  function workspaceCurrent() { return readWorkspace() === workspace; }
+  function rotateWorkspace() {
+    if (!workspaceCurrent()) throw Error('This tab is from the previous workspace. Reopen Ultima before making changes.');
+    var next = crypto.randomUUID();
+    localStorage.setItem(workspaceKey,next);
+    workspace = next;
+  }
+  function transaction(db, stores, mode, options) {
+    if (mode === 'readwrite' && !workspaceCurrent()) throw Error('This tab is from the previous workspace. Reopen Ultima before making changes.');
+    return options ? db.transaction(stores,mode,options) : db.transaction(stores,mode);
+  }
   var draftPrefix = 'outline.recovery.';
   function draftKeys() { return IDBKeyRange.bound(draftPrefix, draftPrefix + '\uffff'); }
 
@@ -56,7 +71,7 @@
   function run(storeName, mode, fn) {
     return open().then(function (db) {
       return new Promise(function (resolve, reject) {
-        var t = db.transaction(storeName, mode);
+        var t = transaction(db, storeName, mode);
         var out = fn(t.objectStore(storeName));
         t.oncomplete = function () {
           /* fn may batch several requests of one transaction into an array (store.dirty does). */
@@ -84,7 +99,7 @@
   function pendingFiles() {
     return open().then(function (db) {
       return new Promise(function (resolve, reject) {
-        var out = [], req = db.transaction('files', 'readonly').objectStore('files').openCursor();
+        var out = [], req = transaction(db, 'files', 'readonly').objectStore('files').openCursor();
         req.onsuccess = function () {
           var c = req.result;
           if (!c) { resolve(out); return; }
@@ -101,7 +116,7 @@
   async function mutateFile(path, update, blockTagsPath, addedMedia, draft, linkedPath) {
     var db = await open(), key = keyOf(path);
     return new Promise(function (resolve, reject) {
-      var tx = draft ? db.transaction(['files', 'meta'], 'readwrite', { durability: 'strict' }) : db.transaction('files', 'readwrite');
+      var tx = draft ? transaction(db, ['files', 'meta'], 'readwrite', { durability: 'strict' }) : transaction(db, 'files', 'readwrite');
       var files = tx.objectStore('files'), req = files.get(key), next, fail;
       var meta = draft && tx.objectStore('meta'), recovery = meta && meta.get(draftPrefix + draft.key);
       var related = blockTagsPath && {
@@ -141,7 +156,7 @@
   async function splitLine(first, second, update) {
     var db = await open(), key = keyOf(first);
     return new Promise(function (resolve, reject) {
-      var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
+      var tx = transaction(db, 'files', 'readwrite'), files = tx.objectStore('files');
       var request = files.get(key), failure;
       request.onsuccess = function () {
         try {
@@ -162,7 +177,7 @@
   async function reviewTagBatch(tagPath, update) {
     var db = await open(), key = keyOf(tagPath);
     return new Promise(function (resolve, reject) {
-      var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
+      var tx = transaction(db, 'files', 'readwrite'), files = tx.objectStore('files');
       var def = files.get(key), rows = files.getAll(IDBKeyRange.bound('/tagdata/', '/tagdata/\uffff'));
       var left = 2, count = 0, error;
       function ready() {
@@ -185,7 +200,7 @@
     var db = await open();
     return new Promise(function (resolve, reject) {
       var checkOnly = device && device.checkOnly, receipt = device && device.receipt;
-      var tx = receipt ? db.transaction(['files', 'meta'], 'readwrite', { durability: 'strict' }) : db.transaction('files', checkOnly ? 'readonly' : 'readwrite');
+      var tx = receipt ? transaction(db, ['files', 'meta'], 'readwrite', { durability: 'strict' }) : transaction(db, 'files', checkOnly ? 'readonly' : 'readwrite');
       var files = tx.objectStore('files'), meta = receipt && tx.objectStore('meta');
       var nodes = files.getAll(IDBKeyRange.bound('/nodes/', '/nodes/\uffff'));
       var others = paths.filter(function (path) { return !/^\/nodes\//i.test(path); }).map(function (path) { return files.get(keyOf(path)); });
@@ -212,7 +227,7 @@
   async function moveOneOutlineNode(path, anchors, dest, getParent, update, requireUnplaced) {
     var db = await open();
     return new Promise(function (resolve, reject) {
-      var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
+      var tx = transaction(db, 'files', 'readwrite'), files = tx.objectStore('files');
       var rows = new Map(), queue = [path].concat(anchors), result, failure;
       function read(key, next) {
         if (rows.has(key)) { next(rows.get(key)); return; }
@@ -263,7 +278,7 @@
   async function moveOutlineNodes(update, tabsPath, noChange) {
     var db = await open();
     return new Promise(function (resolve, reject) {
-      var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
+      var tx = transaction(db, 'files', 'readwrite'), files = tx.objectStore('files');
       var request = files.getAll(IDBKeyRange.bound('/nodes/', '/nodes/\uffff'));
       var tabs = tabsPath && files.get(keyOf(tabsPath)), left = tabs ? 2 : 1, result, failure;
       function ready() {
@@ -291,7 +306,7 @@
   async function rankTasks(prefixes, tabsPath, update) {
     var db = await open();
     return new Promise(function (resolve, reject) {
-      var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
+      var tx = transaction(db, 'files', 'readwrite'), files = tx.objectStore('files');
       var requests = prefixes.map(function (prefix) {
         var key = keyOf(prefix);
         return files.getAll(IDBKeyRange.bound(key, key + '\uffff'));
@@ -319,7 +334,7 @@
   async function stageTrash(paths, update) {
     var db = await open();
     return new Promise(function (resolve, reject) {
-      var tx = db.transaction(['files', 'queue', 'meta'], 'readwrite'), files = tx.objectStore('files'), meta = tx.objectStore('meta');
+      var tx = transaction(db, ['files', 'queue', 'meta'], 'readwrite'), files = tx.objectStore('files'), meta = tx.objectStore('meta');
       var nodes = files.getAll(IDBKeyRange.bound('/nodes/', '/nodes/\uffff'));
       var others = paths.filter(function (path) { return !/^\/nodes\//i.test(path); }).map(function (path) { return files.get(keyOf(path)); });
       var pending = meta.getAll(IDBKeyRange.bound('purge.', 'purge.\uffff'));
@@ -348,7 +363,7 @@
   async function finishReplicaTrash(key, job, verify) {
     var db = await open(), ids = new Set(job.ids);
     return new Promise(function (resolve, reject) {
-      var tx = db.transaction(['files', 'meta', 'queue'], 'readwrite');
+      var tx = transaction(db, ['files', 'meta', 'queue'], 'readwrite');
       var files = tx.objectStore('files'), meta = tx.objectStore('meta');
       var journal = meta.get(key), queue = tx.objectStore('queue').openCursor();
       var reads = job.files.map(function (f) { return files.get(keyOf(f.path)); });
@@ -380,7 +395,7 @@
   async function createTaggedPair(tagPath, build) {
     var db = await open();
     return new Promise(function (resolve, reject) {
-      var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
+      var tx = transaction(db, 'files', 'readwrite'), files = tx.objectStore('files');
       var def = files.get(keyOf(tagPath));
       var siblings = files.getAll(IDBKeyRange.bound('/nodes/', '/nodes/\uffff'));
       var left = 2, error;
@@ -402,7 +417,7 @@
   async function addLineTag(nodePath, dataPath, defPath, edit) {
     var db = await open();
     return new Promise(function (resolve, reject) {
-      var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
+      var tx = transaction(db, 'files', 'readwrite'), files = tx.objectStore('files');
       var node = files.get(keyOf(nodePath)), tagData = files.get(keyOf(dataPath));
       var existingDef = defPath && files.get(keyOf(defPath)), left = existingDef ? 3 : 2, error;
       function ready() {
@@ -426,7 +441,7 @@
   async function tagSelection(nodePaths, dataPaths, defPath, edit) {
     var db = await open();
     return new Promise(function (resolve, reject) {
-      var tx = db.transaction('files', 'readwrite'), files = tx.objectStore('files');
+      var tx = transaction(db, 'files', 'readwrite'), files = tx.objectStore('files');
       var def = files.get(keyOf(defPath)), nodes = nodePaths.map(function (p) { return files.get(keyOf(p)); });
       var data = dataPaths.map(function (p) { return files.get(keyOf(p)); }), left = 1 + nodes.length + data.length, error;
       function read(request) { return norm(request.result); }
@@ -449,7 +464,7 @@
   async function markRecordingOffered(id, nid) {
     var db = await open();
     return new Promise(function (resolve, reject) {
-      var tx = db.transaction('queue', 'readwrite'), q = tx.objectStore('queue'), req = q.get(id), found = false;
+      var tx = transaction(db, 'queue', 'readwrite'), q = tx.objectStore('queue'), req = q.get(id), found = false;
       req.onsuccess = function () {
         var entry = req.result;
         if (!entry || entry.nid !== nid) return;
@@ -464,7 +479,7 @@
   async function removeReviewedQueue(nid, ids) {
     var db = await open();
     return new Promise(function (resolve, reject) {
-      var tx = db.transaction('queue', 'readwrite'), queue = tx.objectStore('queue');
+      var tx = transaction(db, 'queue', 'readwrite'), queue = tx.objectStore('queue');
       var req = queue.getAll(), error;
       req.onsuccess = function () {
         try {
@@ -494,7 +509,7 @@
   async function keepImportedAudio(audio) {
     var db = await open();
     return new Promise(function (resolve, reject) {
-      var tx = db.transaction(['queue', 'meta'], 'readwrite'), meta = tx.objectStore('meta');
+      var tx = transaction(db, ['queue', 'meta'], 'readwrite'), meta = tx.objectStore('meta');
       var old = meta.get('imported.audio'), queue = tx.objectStore('queue').getAll(), remaining = 2, result, failure;
       function ready() {
         if (--remaining) return;
@@ -514,7 +529,7 @@
   async function commitImport(update) {
     var db = await open();
     return new Promise(function (resolve, reject) {
-      var tx = db.transaction(['files', 'queue', 'meta'], 'readwrite');
+      var tx = transaction(db, ['files', 'queue', 'meta'], 'readwrite');
       var files = tx.objectStore('files'), queue = tx.objectStore('queue'), meta = tx.objectStore('meta');
       var listed = files.getAll(), waiting = queue.getAll(), audio = meta.get('imported.audio'), remaining = 3, result, failure;
       function ready() {
@@ -543,7 +558,7 @@
   async function editBackups(path, update) {
     var db = await open(), key = path == null ? null : keyOf(path);
     return new Promise(function (resolve, reject) {
-      var tx = db.transaction(key === null ? 'meta' : ['files', 'meta'], 'readwrite');
+      var tx = transaction(db, key === null ? 'meta' : ['files', 'meta'], 'readwrite');
       var meta = tx.objectStore('meta'), files = key === null ? null : tx.objectStore('files');
       var backups = meta.get('backups'), file = files && files.get(key), left = files ? 2 : 1, result, failure;
       function ready() {
@@ -569,7 +584,7 @@
   async function editOutlineDrafts(edit, strict, scan) {
     var db = await open();
     return new Promise(function (resolve, reject) {
-      var tx = strict ? db.transaction('meta', 'readwrite', { durability: 'strict' }) : db.transaction('meta', 'readwrite');
+      var tx = strict ? transaction(db, 'meta', 'readwrite', { durability: 'strict' }) : transaction(db, 'meta', 'readwrite');
       var meta = tx.objectStore('meta'), result, fail;
       function runEdit(rows) {
         try {
@@ -590,7 +605,7 @@
     var db = await open(), clear = reviewed !== undefined;
     var names = ['files', 'queue', 'meta'];
     return new Promise(function (resolve, reject) {
-      var tx = db.transaction(names, clear ? 'readwrite' : 'readonly');
+      var tx = transaction(db, names, clear ? 'readwrite' : 'readonly');
       var files = tx.objectStore('files').openCursor();
       var queue = tx.objectStore('queue').getAllKeys();
       var archive = tx.objectStore('meta').get('imported.audio');
@@ -620,7 +635,7 @@
   async function captureBackup(key, prepare) {
     var db = await open();
     return new Promise(function (resolve, reject) {
-      var tx = db.transaction(['files', 'queue', 'meta'], 'readwrite');
+      var tx = transaction(db, ['files', 'queue', 'meta'], 'readwrite');
       var files = tx.objectStore('files'), queue = tx.objectStore('queue'), meta = tx.objectStore('meta');
       var fs = files.getAll(), qs = queue.getAll(), marker = meta.get(key);
       var left = 3, result = null, failure = null;
@@ -662,7 +677,7 @@
   async function enrollmentSnapshot() {
     var db = await open();
     return new Promise(function (resolve, reject) {
-      var tx = db.transaction(['files', 'meta', 'queue'], 'readonly'), m = tx.objectStore('meta');
+      var tx = transaction(db, ['files', 'meta', 'queue'], 'readonly'), m = tx.objectStore('meta');
       var files = tx.objectStore('files').getAll(), queue = tx.objectStore('queue').count();
       var keys = m.getAllKeys(), imported = m.get('imported.audio');
       tx.oncomplete = function () {
@@ -673,7 +688,213 @@
     });
   }
 
+  var firstSyncKey = 'device.firstSync', enrollmentFence = '/.ultima-first-download.local';
+  var archiveOpen, archivePrefix = 'archive.';
+  function workspaceMeta(name) {
+    return typeof name === 'string' && (/^(?:cursor\.|sig\.|account\.|guard\.|device\.enrolled\.|purge\.|cloudDelete\.|deviceDelete\.|outline\.recovery\.|backup\.)/.test(name) ||
+      ['active','cursor','imported.audio','backups','replace.recovery'].includes(name));
+  }
+  function readWorkspaceMeta(ms, done) {
+    var keys = ms.getAllKeys();
+    keys.onsuccess = function () {
+      var selected = keys.result.filter(workspaceMeta);
+      if (!selected.length) return done([]);
+      var entries = new Array(selected.length), pending = selected.length;
+      selected.forEach(function (key, i) {
+        var row = ms.get(key);
+        row.onsuccess = function () { entries[i] = row.result; if (!--pending) done(entries); };
+      });
+    };
+  }
+  function cloudStartSnapshot() {
+    return open().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var tx = transaction(db,['files','queue','meta'],'readonly'), meta;
+        var files = tx.objectStore('files').getAll(), queue = tx.objectStore('queue').getAll();
+        readWorkspaceMeta(tx.objectStore('meta'),function (rows) { meta = rows; });
+        tx.oncomplete = function () {
+          resolve({files:files.result.filter(function (r) { return r.key !== enrollmentFence; }),queue:queue.result,meta:meta});
+        };
+        tx.onabort = function () { reject(tx.error || Error('Could not check the device workspace.')); };
+      });
+    });
+  }
+  function archiveDB() {
+    if (!archiveOpen) archiveOpen = new Promise(function (resolve, reject) {
+      var req = indexedDB.open('ultima-device-recycle-bin',1);
+      req.onupgradeneeded = function () { req.result.createObjectStore('private',{keyPath:'k'}); };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { archiveOpen = null; reject(req.error); };
+    });
+    return archiveOpen;
+  }
+  function archiveTxn(mode, action) {
+    return archiveDB().then(function (db) {
+      return new Promise(function (resolve,reject) {
+        var tx = transaction(db,'private',mode,mode === 'readwrite' ? {durability:'strict'} : undefined), req;
+        tx.onabort = function () { reject(tx.error || Error('Device-only archive storage was not confirmed.')); };
+        tx.oncomplete = function () { resolve(req && req.result); };
+        try {
+          if (mode === 'readwrite' && tx.durability !== 'strict') throw Error('This browser could not safely store the local archive. Nothing was moved.');
+          req = action(tx.objectStore('private'));
+        } catch (e) { tx.abort(); reject(e); }
+      });
+    });
+  }
+  function archiveOwner() {
+    var od = U.session.get('od');
+    return !U.session.changing && od?.auth.signedIn() && !od.auth.identityUnverified?.() && od.auth.identity()?.id || '';
+  }
+  function journalKey(owner) { return 'journal.' + encodeURIComponent(owner); }
+  function ownerArchives(owner) { return archivePrefix + encodeURIComponent(owner) + '|' ; }
+  function archiveRange(prefix) { return IDBKeyRange.bound(prefix,prefix+'\uffff'); }
+  async function prepareCloudFirst(intent, snapshot, box, guard) {
+    var owner = archiveOwner();
+    if (!owner || owner !== intent.owner) throw Error('The OneDrive account changed. Nothing was moved.');
+    var prefix = box && ownerArchives(owner) + box.id + '.', pending = journalKey(owner);
+    var summary = box && {id:box.id,created:box.at,counts:{files:snapshot.files.length,queue:snapshot.queue.length}};
+    var rows = [];
+    if (summary) {
+      rows.push({k:prefix+'summary',v:summary});
+      snapshot.files.forEach(function (r) { rows.push({k:prefix+'file.'+r.key,v:r}); });
+      snapshot.queue.forEach(function (r) { rows.push({k:prefix+'audio.'+r.id,v:r}); });
+      snapshot.meta.forEach(function (r) { rows.push({k:prefix+'meta.'+r.k,v:r}); });
+    }
+    await archiveTxn('readwrite',function (store) {
+      guard();
+      if (prefix) {
+        var exists=store.get(prefix+'summary');
+        exists.onsuccess=function () {
+          try { if (!exists.result) rows.forEach(function (r) { store.add(r); }); }
+          catch (e) { store.transaction.abort(); }
+        };
+      }
+      store.put({k:pending,v:intent});
+    });
+    var saved = await archiveTxn('readonly',function (store) { return store.get(pending); });
+    if (!saved || JSON.stringify(saved.v) !== JSON.stringify(intent)) throw Error('The local recovery record could not be verified. Nothing was moved.');
+    if (prefix) {
+      var read = await archiveTxn('readonly',function (store) { return store.getAll(archiveRange(prefix)); });
+      function value(r) { return r.k===prefix+'summary' ? JSON.stringify([r.v.id,r.v.counts]) : JSON.stringify(r.v); }
+      var exact = new Map(read.map(function (r) { return [r.k,value(r)]; }));
+      if (exact.size !== rows.length || rows.some(function (r) { return exact.get(r.k) !== value(r); })) throw Error('The device-only copy could not be verified. Nothing was moved.');
+    }
+    guard();
+  }
+  function journal() {
+    var owner = archiveOwner();
+    if (!owner) return Promise.resolve();
+    return archiveTxn('readonly',function (store) { return store.get(journalKey(owner)); }).then(function (row) { return row?.v; });
+  }
+  async function finishJournal(intent) {
+    if (archiveOwner() !== intent.owner) return;
+    await archiveTxn('readwrite',function (store) {
+      var key = journalKey(intent.owner), read = store.get(key);
+      read.onsuccess = function () { if (read.result?.v.id === intent.id) store.delete(key); };
+    });
+  }
+  function installedInventory(records) {
+    return records.map(function (r) { return [r.key,r.revs.od]; });
+  }
+  function knownInstalled(snapshot, intent) {
+    return snapshot.queue.length === 0 && snapshot.meta.every(function (r) {
+      return r.k === 'account.od';
+    }) && snapshot.files.every(function (r) {
+      return r.v === 1 && r.sv?.od === 1 && !r.dirty && !r.deleted && !r.conflict && !r.uploading;
+    }) && JSON.stringify(installedInventory(snapshot.files)) === JSON.stringify(intent.inventory);
+  }
+  async function installCloudFirst(intent, expected, records, account, guard) {
+    var db = await open();
+    return new Promise(function (resolve,reject) {
+      var tx = transaction(db,['files','queue','meta'],'readwrite',{durability:'strict'});
+      var fs = tx.objectStore('files'), qs = tx.objectStore('queue'), ms = tx.objectStore('meta');
+      var fileRead = fs.getAll(), audioRead = qs.getAll(), pending = ms.get(firstSyncKey), count = 4, problem, meta;
+      function ready() {
+        if (--count) return;
+        try {
+          var current = {files:fileRead.result.filter(function (r) { return r.key !== enrollmentFence; }),queue:audioRead.result,meta:meta};
+          if (tx.durability !== 'strict' || pending.result && pending.result.v.id !== intent.id || JSON.stringify(current) !== expected) {
+            throw Error('This device changed during the check. The original files were kept. Try again.');
+          }
+          guard();
+          fs.clear(); qs.clear(); meta.forEach(function (row) { ms.delete(row.k); });
+          records.forEach(function (r) { fs.add(r); });
+          // A legacy app recognizes this as a local tombstone and refuses to
+          // issue a first enrollment. No ready card/receipt precedes installation.
+          fs.put({key:enrollmentFence,path:enrollmentFence,content:'',v:1,dirty:false,deleted:true,revs:{},sv:{},uploading:'device-first-download-hold'});
+          ms.put({k:'account.od',v:account});
+          ms.put({k:firstSyncKey,v:intent});
+          guard();
+        } catch (e) { problem=e; tx.abort(); }
+      }
+      fileRead.onsuccess = audioRead.onsuccess = pending.onsuccess = ready;
+      readWorkspaceMeta(ms,function (rows) { meta=rows; ready(); });
+      tx.oncomplete=resolve;
+      tx.onabort=function () { reject(problem || tx.error || Error('The OneDrive workspace was not saved. Existing data was kept.')); };
+    });
+  }
+  async function completeCloudFirst(intent, expected, guard) {
+    var db=await open();
+    return new Promise(function (resolve,reject) {
+      var tx=transaction(db,['files','queue','meta'],'readwrite',{durability:'strict'});
+      var fs=tx.objectStore('files'), qs=tx.objectStore('queue'), ms=tx.objectStore('meta');
+      var files=fs.getAll(), queue=qs.getAll(), pending=ms.get(firstSyncKey), count=4, problem, meta;
+      function ready() {
+        if (--count) return;
+        try {
+          var all=files.result, snapshot={files:all.filter(function (r) { return r.key!==enrollmentFence; }),queue:queue.result,meta:meta};
+          if (tx.durability!=='strict' || JSON.stringify(pending.result?.v)!==JSON.stringify(intent) ||
+              !all.some(function (r) { return r.key===enrollmentFence && r.deleted; }) || !knownInstalled(snapshot,intent) || JSON.stringify(snapshot)!==expected) {
+            throw Error('Files changed during setup. They are still on this device. Upload is paused.');
+          }
+          guard();
+          ms.put({k:'device.enrolled.'+intent.id,v:intent.scope});
+          ms.put({k:'device.cloudFirstComplete.'+intent.id,v:{scope:intent.scope,former:intent.former}});
+          ms.delete(firstSyncKey);
+          fs.delete(enrollmentFence);
+          guard();
+        } catch (e) { problem=e; tx.abort(); }
+      }
+      files.onsuccess=queue.onsuccess=pending.onsuccess=ready;
+      readWorkspaceMeta(ms,function (rows) { meta=rows; ready(); });
+      tx.oncomplete=resolve;
+      tx.onabort=function () { reject(problem || tx.error || Error('Could not finish device setup. Upload is still paused.')); };
+    });
+  }
+  async function localArchives() {
+    var owner=archiveOwner();
+    if (!owner) return [];
+    var prefix=ownerArchives(owner), keys=await archiveTxn('readonly',function (s) { return s.getAllKeys(archiveRange(prefix)); });
+    var rows=await Promise.all(keys.filter(function (k) { return /^[a-f0-9]{32}\.summary$/.test(k.slice(prefix.length)); }).map(function (k) {
+      return archiveTxn('readonly',function (s) { return s.get(k); });
+    }));
+    return archiveOwner()===owner ? rows.filter(Boolean).map(function (r) { return r.v; }) : [];
+  }
+  async function localArchive(id) {
+    if (!/^[a-f0-9]{32}$/.test(id)) throw Error('Invalid archive.');
+    var owner=archiveOwner();
+    if (!owner) throw Error('Verify your OneDrive sign-in before opening a local archive.');
+    var prefix=ownerArchives(owner)+id+'.';
+    var rows=await archiveTxn('readonly',function (s) { return s.getAll(archiveRange(prefix)); });
+    if (archiveOwner()!==owner) throw Error('The OneDrive sign-in changed.');
+    return rows.map(function (r) { return {kind:r.k.slice(prefix.length).split('.')[0],value:r.v}; });
+  }
+
   U.store = {
+    workspaceKey: workspaceKey,
+    workspaceCurrent: workspaceCurrent,
+    rotateWorkspace: rotateWorkspace,
+    cloudStartSnapshot: cloudStartSnapshot,
+    prepareCloudFirst: prepareCloudFirst,
+    installCloudFirst: installCloudFirst,
+    knownInstalled: knownInstalled,
+    archiveOwner: archiveOwner,
+    cloudFirstJournal: journal,
+    finishCloudFirstJournal: finishJournal,
+    completeCloudFirst: completeCloudFirst,
+    cloudFirstIntent: function () { return U.store.getMeta(firstSyncKey); },
+    localArchives: localArchives,
+    localArchive: localArchive,
     enrollmentSnapshot: enrollmentSnapshot,
     captureBackup: captureBackup,
     get: function (path) { return run('files', 'readonly', function (s) { return s.get(keyOf(path)); }).then(norm); },
@@ -695,6 +916,28 @@
     },
     tagSelection: tagSelection,
     mutateFile: mutateFile,
+    /* Read the file, both bindings and the review entry in the same transaction as
+       any row change. A concurrent tab cannot invalidate this proof before commit. */
+    mutateDropboxReview: async function (path, key, decide) {
+      var db = await open();
+      return new Promise(function (resolve, reject) {
+        var tx = transaction(db, ['files','meta'], 'readwrite', {durability:'strict'});
+        var files = tx.objectStore('files'), meta = tx.objectStore('meta'), error, result;
+        var reads = [files.get(keyOf(path)),meta.get(key),meta.get('account.od'),meta.get('account.dbx'),meta.get('guard.od')];
+        var remaining = reads.length;
+        tx.onabort = function () { reject(error || tx.error || Error('Dropbox review could not be saved.')); };
+        tx.oncomplete = function () { resolve(result); };
+        reads.forEach(function (request) { request.onsuccess = function () {
+          if (--remaining) return;
+          try {
+            if (tx.durability !== 'strict') throw Error('This browser cannot safely save Dropbox review.');
+            var row = norm(reads[0].result);
+            result = decide(row, ...reads.slice(1).map(function (r) { return r.result?.v; }));
+            if (result) { result.key = keyOf(path); files.put(result); }
+          } catch (e) { error = e; tx.abort(); }
+        }; });
+      });
+    },
     splitLine: splitLine,
     reviewTagBatch: reviewTagBatch,
     restoreTrash: function (paths, update) { return applyTrashNodes(paths, update, 'Restore stopped. No pages were restored.'); },
@@ -747,7 +990,7 @@
     setCloudDeleteJob: async function (k, v, guard) {
       var db = await open();
       return new Promise(function (resolve, reject) {
-        var tx = db.transaction('meta', 'readwrite', { durability: 'strict' }), error;
+        var tx = transaction(db, 'meta', 'readwrite', { durability: 'strict' }), error;
         tx.oncomplete = function () { resolve(); };
         tx.onabort = function () { reject(error || tx.error || new Error('Deletion status could not be saved.')); };
         try {
@@ -768,7 +1011,7 @@
     clear: function () {
       return open().then(function (db) {
         return new Promise(function (resolve, reject) {
-          var names = ['files', 'queue', 'meta'], t = db.transaction(names, 'readwrite');
+          var names = ['files', 'queue', 'meta'], t = transaction(db, names, 'readwrite');
           names.forEach(function (n) { t.objectStore(n).clear(); });
           t.oncomplete = function () { resolve(); };
           t.onerror = t.onabort = function () { reject(t.error); };

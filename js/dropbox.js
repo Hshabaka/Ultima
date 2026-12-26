@@ -63,12 +63,18 @@
   }
 
   function rpc(endpoint, arg, check) {
-    return call(function (t) {
-      if (check) check();
+    return call(async function (t) {
+      if (check) await check();
       return fetch('https://api.dropboxapi.com/2/' + endpoint, {
         method: 'POST', headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify(arg)
       });
     }).then(function (r) { return r.json(); });
+  }
+
+  function syncWriteGuard(extra) {
+    var check = U.devices.dispatchGuard();
+    if (!extra) return check;
+    return async function () { await check(); await extra(); check.assertScope(); };
   }
 
   U.dbx = {
@@ -141,22 +147,21 @@
 
     /* Write only if the file is still at rev (rev empty = only if it does not exist yet).
        Dropbox refuses with kind 'conflict' instead of overwriting. -> { rev, modified } */
-    upload: async function (path, text, rev) {
-      await U.devices.requireAdmission();
-      return upload(path, text, rev, function () { U.devices.permit(); });
+    upload: async function (path, text, rev, extra) {
+      return upload(path, text, rev, syncWriteGuard(extra));
     },
     writeDevice: function (path, text, rev, check) {
       if (!/^\/ultima-device-[a-f0-9]{32}\.device$/.test(path)) throw fail('scope', 'Invalid device path');
       return upload(path, text, rev, check);
     },
 
-    /* Delete only if the file is still at rev. */
-    remove: async function (path, rev) {
-      await U.devices.requireAdmission();
-      var a = { path: ROOT + path };
-      if (rev) a.parent_rev = rev;
-      return rpc('files/delete_v2', a, function () { U.devices.permit(); });
+    removeDevice: async function (path, rev, check) {
+      if (!/^\/ultima-device-[a-f0-9]{32}\.device$/.test(path) || !rev) throw fail('scope', 'Invalid device removal');
+      return remove(path, rev, check);
     },
+
+    /* Delete only if the file is still at rev. */
+    remove: async function (path, rev, extra) { return remove(path, rev, syncWriteGuard(extra)); },
 
     /* -> { rev, modified }, or null when the file does not exist. */
     meta: async function (path) {
@@ -170,10 +175,20 @@
     }
   };
 
+  function remove(path, rev, check) {
+    var a = { path: ROOT + path };
+    if (rev) a.parent_rev = rev;
+    return rpc('files/delete_v2', a, check);
+  }
+
   async function upload(path, text, rev, check) {
     var arg = { path: ROOT + path, mode: rev ? { '.tag': 'update', update: rev } : { '.tag': 'add' }, autorename: false, mute: true };
-    var r = await call(function (t) {
-      check();
+    /* Content uploads must distinguish a new create from an existing identical
+       file. Keep deletion-marker, device-record and audio transport unchanged. */
+    var content = isSynced(path);
+    if (!rev && content) arg.strict_conflict = true;
+    var r = await call(async function (t) {
+      await check();
       return fetch('https://content.dropboxapi.com/2/files/upload', {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + t, 'Dropbox-API-Arg': argHeader(arg), 'Content-Type': 'application/octet-stream' },
@@ -181,7 +196,13 @@
       });
     });
     var m = await r.json();
-    return { rev: m.rev, modified: m.server_modified, hash: m.content_hash || null };   /* hash: proves the stored bytes, no read-back needed */
+    var ack = { rev: m.rev, modified: m.server_modified, hash: m.content_hash || null };
+    if (content) {
+      /* Verify that the provider stored this content at the exact requested path. */
+      ack.path = typeof m.path_lower === 'string' ? m.path_lower : null;
+      ack.pathExact = !!ack.path && ack.path.toLowerCase() === String(arg.path).toLowerCase();
+    }
+    return ack;
   }
 
   U.session.add({ id: 'dbx', name: 'Dropbox', auth: U.dbxAuth, api: U.dbx });

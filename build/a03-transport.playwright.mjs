@@ -8,7 +8,7 @@ const valid=/^\/ultima-trash-[0-9a-f]{64}\.marker$/;
 try{
  for(const target of ['dbx','od']){
   const markers=new Map(),attempts=[],requests=[],sessions=new Map();let seq=0;
-  let audioRev='audio-r1',race=false;const audioPath='/records/voice.webm',audioAttempts=[];
+  let audioRev='audio-r1',race=false,authoritativeAudioReads=0,checkedBeforeDelete=0;const audioPath='/records/voice.webm',audioAttempts=[];
   let barrierOn=false, barrierDone=false;const waiting=[];
   async function sharedAbsent(path, notFound){
     if(!barrierOn||barrierDone)return notFound();
@@ -41,6 +41,8 @@ try{
     };
     requests.push([label,u.hostname,method,u.pathname]);
     if(target==='dbx'&&u.hostname==='api.dropboxapi.com'&&u.pathname==='/2/files/delete_v2'){
+      assert.ok(authoritativeAudioReads>checkedBeforeDelete,'each Dropbox backup delete requires a fresh authoritative OneDrive read');
+      checkedBeforeDelete=authoritativeAudioReads;
       const arg=r.postDataJSON();assert.equal(arg.path,audioPath);return removeAudio(arg.parent_rev,json);
     }
     if(target==='dbx'&&u.hostname==='api.dropboxapi.com'&&u.pathname==='/2/files/get_metadata'){
@@ -58,6 +60,12 @@ try{
         return stage(arg.path,r.postData());
       }
       if(u.pathname==='/2/files/download')return markers.has(arg.path)?route.fulfill({status:200,body:markers.get(arg.path),headers:{'Access-Control-Allow-Origin':'*','Access-Control-Expose-Headers':'Dropbox-API-Result','Dropbox-API-Result':'{"rev":"r1"}'}}):json({error_summary:'path/not_found'},409);
+    }
+    if(target==='dbx'&&u.hostname==='graph.microsoft.com'&&/\/special\/approot:\/records~voice\.webm:$/.test(u.pathname)){
+      assert.equal(method,'GET','recovery with an absent OneDrive copy must not dispatch a deletion there');
+      assert.equal(r.headers().authorization,'Bearer synthetic-od-audio-fixture');
+      authoritativeAudioReads++;
+      return json({error:{code:'itemNotFound'}},404);
     }
     if(target==='od'&&u.hostname==='graph.microsoft.com'){
       assert.equal(r.headers().authorization,'Bearer synthetic-fixture-token');
@@ -110,6 +118,19 @@ try{
     await U.data.keepImportedAudio([{nid:'voice',data:'data:audio/webm;base64,BAUG'}]);
     window.audioPlan=await reviewRealRecordingPurge('voice',[id],audioGuard);
   },target);
+  // Keep coverage for both the new Dropbox-only hold and the original
+  // exact-revision race, now under a verified OneDrive connection.
+  const recordingProviders=target==='dbx'?['dbx','od']:[target];
+  if(target==='dbx'){
+    await assert.rejects(first.evaluate(()=>removeRealRecordingPurge(audioPlan,audioGuard)),/Verify the recording on OneDrive/);
+    assert.equal(audioRev,'audio-r1');assert.deepEqual(audioAttempts,[]);
+    assert.equal(await first.evaluate(async()=>(await Ultima.store.queueAll()).filter(x=>x.nid==='voice').length),1);
+    await first.evaluate(async providers=>{
+      const account={id:'synthetic-od-audio',email:'onedrive@example.test'};
+      localStorage.setItem('ultima.od.token',JSON.stringify({access:'synthetic-od-audio-fixture',exp:Date.now()+3600000,account}));
+      window.audioPlan=await reviewRealRecordingPurge('voice',providers,audioGuard);
+    },recordingProviders);
+  }
   race=true;
   await assert.rejects(first.evaluate(()=>removeRealRecordingPurge(audioPlan,audioGuard)),/conflict/);
   assert.equal(audioRev,'audio-r2');assert.deepEqual(audioAttempts,['audio-r1']);
@@ -117,14 +138,15 @@ try{
   await assert.rejects(first.evaluate(()=>removeRealRecordingPurge(audioPlan,audioGuard)),/newer recording was kept/);
   assert.deepEqual(audioAttempts,['audio-r1']);
   // A different explicitly reviewed operation may remove the now-current copy.
-  await first.evaluate(async id=>{
-    window.audioPlan=await reviewRealRecordingPurge('voice',[id],audioGuard);
+  await first.evaluate(async providers=>{
+    window.audioPlan=await reviewRealRecordingPurge('voice',providers,audioGuard);
     await removeRealRecordingPurge(audioPlan,audioGuard);
-  },target);
+  },recordingProviders);
   assert.equal(audioRev,null);assert.deepEqual(audioAttempts,['audio-r1','audio-r2']);
   assert.equal(await first.evaluate(async()=>(await Ultima.store.queueAll()).filter(x=>x.nid==='voice').length),0);
   assert.equal(await first.evaluate(async()=>(await Ultima.data.importedAudio()).filter(x=>x.nid==='voice').length),1);
   console.log(`${target}: transport refused an audio version changed at commit, retained the waiting copy, then a fresh reviewed synthetic action removed only its exact revision. Separate backup copy kept.`);
+  if(target==='dbx') await first.evaluate(()=>localStorage.removeItem('ultima.od.token'));
   for(const p of [first,second])await p.evaluate(async()=>{
     await Ultima.tree.createFromDraft('race',{title:'Create-only battle fixture',deleted:true,dt:456,a:{dur:1}});
     await Ultima.store.mutateFile('/nodes/race.json',r=>{const provider=Ultima.session.active()[0].id;r.revs[provider]='base';return r;});

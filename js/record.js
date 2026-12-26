@@ -84,6 +84,7 @@
   /* Start recording into line node. hooks: { redraw, done(a), fail() } */
   function start(node, hooks) {
     if (rec || acquiring || writing || U.session.changing) return hooks.fail();
+    if (U.store?.workspaceCurrent && !U.store.workspaceCurrent()) return hooks.fail('Reopen Ultima before recording in this tab.');
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === 'undefined') return hooks.fail();
     acquiring = true;
     function refused(reason, release) {
@@ -121,17 +122,21 @@
         refused(null, release);
       }
     }
-    if (!hooks.prepare) { acquire(); return; }
     if (!navigator.locks || !navigator.locks.request) {
-      if (node._new) acquire();
+      if (!hooks.prepare || node._new) acquire();
       else refused('This browser cannot check for another tab recording on this line. Add a new line to record safely.');
       return;
     }
-    navigator.locks.request(captureLock(node.id), { ifAvailable: true }, function (lock) {
-      if (!lock) { refused('This line is recording in another tab. Nothing was recorded here.'); return; }
-      /* A separate lock stays held through the queue and line saves. The
-         audio upload lock is acquired only by audio.js, under its own name. */
-      return new Promise(function (release) { acquire(release); });
+    navigator.locks.request('ultima.workspace.capture', {mode:'shared',ifAvailable:true},function (scope) {
+      if (!scope || U.store?.workspaceCurrent && !U.store.workspaceCurrent()) {
+        refused('Reopen Ultima before recording if this device was just set up.'); return;
+      }
+      if (!hooks.prepare) return new Promise(function (release) { acquire(release); });
+      return navigator.locks.request(captureLock(node.id), { ifAvailable: true }, function (lock) {
+        if (!lock) { refused('This line is recording in another tab. Nothing was recorded here.'); return; }
+        // Both locks stay held through the local queue and line saves.
+        return new Promise(function (release) { acquire(release); });
+      });
     }).catch(function () { refused('Could not check recording in other tabs. Try again.'); });
   }
 
