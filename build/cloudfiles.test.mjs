@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { legacyRoute } from './fixtures/legacy-runtime.mjs';
 const D=4*1024*1024, O=12*327680;
 const json=(o,status=200)=>new Response(JSON.stringify(o),{status,headers:{'Content-Type':'application/json'}});
 const md=(ext={})=>({'.tag':'file',id:'id:doc1',name:'Plan.pdf',size:15,rev:'abc123abc123',path_lower:'/cloud files/plan.pdf',...ext});
@@ -9,7 +10,7 @@ const mo=(ext={})=>({id:'od-file-1',name:'Plan.pdf',size:15,eTag:'"v1"',file:{},
 const empty=()=>new Response(null,{status:204});
 const root='/v1.0/me/drive';
 function harness(handler, providers=['od','dbx']) {
-  const calls=[], tokens=[], U={ dbxAuth:{}, odAuth:{}, devices:{ requireAdmission:async()=>{}, permit() {}, dispatchGuard() { return Object.assign(async () => {}, {assertScope() {}}); } } };
+  const calls=[], tokens=[], U={ generationRuntime:legacyRoute, dbxAuth:{}, odAuth:{}, devices:{ requireAdmission:async()=>{}, permit() {}, dispatchGuard() { return Object.assign(async () => {}, {assertScope() {}}); } } };
   const context={window:{Ultima:U},fetch:async (url,opts)=>{const u=new URL(url), h=new Headers(opts.headers); const call={u,h,m:opts.method||'GET',b:opts.body}; calls.push(call); const r=handler(call); assert.ok(r,`Unexpected mock request: ${call.m} ${u.origin}${u.pathname}`); return r;},Headers,Response,TextEncoder,Blob,URL,DOMException,setTimeout};
   const load = p => runInNewContext(readFileSync(new URL('../js/'+p+'.js',import.meta.url),'utf8'),context);
   load('remotes');

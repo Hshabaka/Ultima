@@ -10,3 +10,9 @@ git show aac57e4adf7d814987b19bb003eaae2c2528bfa0:js/zip.js > "$FIXTURES/old-zip
 git show 773bb5295efeef0c275479c275e3b5e75e2a38d5:js/cloud-ui.js > "$FIXTURES/old-cloud-ui.js"
 git archive 3e306dfdaea976c49bbad06573b1c045ac79b9fe | tar xf - -C "$FIXTURES/predecessor"
 python3 build/pages-artifact.py --out "$FIXTURES/candidate"
+# Raw journal modules are test fixtures, not entries in the shipped artifact.
+mkdir -p "$FIXTURES/journal" "$FIXTURES/shell-prior-source"
+cp js/{store,generation-codec,generation-retirement-journal,generation-weekly}.js "$FIXTURES/journal/"
+# #450 touches only the registry docs; pin its unchanged released shell for pixel parity.
+git archive 968b96caef18b21c4a25593c4fcd662131897780 | tar xf - -C "$FIXTURES/shell-prior-source"
+python3 "$FIXTURES/shell-prior-source/build/pages-artifact.py" --out "$FIXTURES/shell-prior"

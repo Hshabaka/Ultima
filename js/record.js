@@ -152,7 +152,10 @@
     U.blob.fromBlob(blob).then(function (dataUrl) {
       return U.audio.save(id, dataUrl, r.fresh);
     }).then(function () { return hooks.done({ dur: dur }); })
-      .catch(function () { hooks.fail(); }).finally(function () { hideLimitNotice(r); writing = false; if (r.release) r.release(); });
+      .catch(function () { hooks.fail(); }).finally(function () {
+        hideLimitNotice(r); writing = false; if (r.release) r.release();
+        if(U.generationRuntime?.selected())U.runSync(true);
+      });
   }
 
   function stopRecording(r, limit) {

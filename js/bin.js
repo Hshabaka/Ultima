@@ -189,7 +189,13 @@
       }
     }));
   }
-  function restore(id) {
+  function restore(id,reviewed) {
+    if(U.generationRuntime.selected())return purgeLock(function () {
+      if(!U.generationActivation?.enabled||!navigator.locks?.request||!reviewed?.current())throw unverifiedError();
+      return navigator.locks.request('ultima.sync',async function () {
+        return U.generationSync.run(await U.generationRuntime.open(),Object.assign({id:id},reviewed));
+      });
+    });
     return purgeLock(function () {
       if (!navigator.locks || !navigator.locks.request) throw unverifiedError();
       return navigator.locks.request('ultima.sync', async function () {
@@ -354,6 +360,7 @@
   }
 
   function purge(id, reviewedOwner, cloudMarker, cloudGuard, singleReview, progress) {
+    if(U.generationRuntime.selected())return Promise.reject(unverifiedError());
     if (!navigator.locks || !navigator.locks.request) return Promise.reject(new Error('Permanent deletion is unavailable in this browser.'));
     return purgeLock(async function () {
       var job, replicaDone = false, stillHere = U.data.replaceSession();
@@ -515,9 +522,14 @@
       pane.appendChild(el('div', 'Deleted pages', 'blab'));
       pane.appendChild(top);
       pane.appendChild(list);
-      pane.appendChild(el('div', 'Delete all permanently clears deleted pages.', 'note'));
+      if(!U.generationRuntime.selected())pane.appendChild(el('div', 'Delete all permanently clears deleted pages.', 'note'));
       pane.appendChild(result);
       var restoring = new Set(), deleting = new Map(), drawGeneration = 0;
+      async function receipt(r,controller,finished) {
+        var state=await r.coordinator.read(), s=r.scope, providers=finished.claim.markers.slice().reverse().map(function (m) {return [m.provider,m.account,m.root];});
+        await controller.acknowledge(await U.generationReceipt.publish(r,{account:s.account,root:s.root,epoch:s.epoch,providers:providers},
+          {rev:state.rev,active:state.state.active},finished.claim));
+      }
       async function draw() {
         var drawId = ++drawGeneration, data = await Promise.all([U.tree.load(), pendingPurges()]);
         if (drawId !== drawGeneration) return;
@@ -539,8 +551,24 @@
           row.appendChild(retry); list.appendChild(row);
         });
         top.textContent = '';
-        if (!items.length) { if (!pending.length) list.appendChild(el('div', 'Nothing here.', 'note')); return; }
-        top.appendChild(delAllButton(async function (event) {
+        if(U.generationActivation?.enabled&&U.generationRuntime.selected()) {
+          try {
+            var r=await U.generationRuntime.open(), controller=U.generationPurge.open(r), intent=await controller.pending();
+          } catch(e) {if(!result.textContent)result.textContent=e.message;}
+          if(drawId!==drawGeneration)return;
+          if(intent) {
+            var check=el('button',intent.phase==='closing'?'Check pending deletion':'Continue pending deletion','ubtn');check.type='button';top.appendChild(check);
+            check.onclick=async function () {
+              check.disabled=true;
+              var confirmed;
+              try {confirmed=await controller.resume(intent.id);await receipt(r,controller,confirmed);result.textContent='Permanent deletion confirmed.';}
+              catch(e) {result.textContent=confirmed?'Cloud deletion is confirmed. Check again to confirm this device.':e.message;}
+              await draw();U.refresh();
+            };
+          }
+        }
+        if (!items.length) { if (!pending.length&&!intent) list.appendChild(el('div', 'Nothing here.', 'note')); return; }
+        if(!U.generationRuntime.selected())top.appendChild(delAllButton(async function (event) {
           var trigger = event.currentTarget;
           trigger.disabled = true;
           try {
@@ -594,7 +622,11 @@
             restoring.add(it.id); rb.disabled = db.disabled = true;
             var status = el('span', 'Restoring…', 'bs'); txt.appendChild(status);
             result.textContent = 'Restoring page. If it is on another device, its status is checked first.';
-            try { await restore(it.id); result.textContent = 'Page restored on this device.'; }
+            try {
+              var generation=U.generationRuntime.selected();
+              await restore(it.id,generation?{notes:t.group(it.id).slice().sort().map(function (id) {return U.tree.encode(t.get(id));}),current:function () {return rb.isConnected;}}:null);
+              result.textContent=generation?(it.count>1?'Pages restored from OneDrive.':'Page restored from OneDrive.'):'Page restored on this device.';
+            }
             catch (e) { result.textContent = e.message; }
             finally { restoring.delete(it.id); }
             await draw(); U.refresh();
@@ -611,6 +643,54 @@
           db.addEventListener('click', async function () {
             if (restoring.has(it.id) || deleting.has(it.id)) return;
             db.disabled = true;
+            if(U.generationRuntime.selected()) {
+              async function apply(r,controller,pending,proof,approve) {
+                var finished;
+                try {
+                  finished=pending?await controller.resume(pending.id):await controller.start(proof,approve);
+                  result.textContent='Cloud deletion confirmed. Checking this device…';
+                  await receipt(r,controller,finished);
+                  result.textContent='Permanent deletion confirmed.';
+                } catch(e) {result.textContent=finished?'Cloud deletion is confirmed. This device has not confirmed it yet.':e.message;}
+                await draw();U.refresh();
+              }
+              try {
+                if(!U.generationActivation.enabled)throw unverifiedError();
+                var r=await U.generationRuntime.open(), controller=U.generationPurge.open(r), pending=await controller.pending(), path=norm(it.id);
+                if(pending&&pending.basis.node!==path)throw pendingError();
+                if(pending||reviewed) {
+                  await apply(r,controller,pending,reviewed,async function () {return db.isConnected;});return;
+                }
+                var file=await U.store.get(path), note=t.get(it.id), selection={note:it.id,revision:file?.revs?.od};
+                var group=it.count>1||note.a||note.img||note.ref||note.t&&note.t!=='text'||note.fl?.length||await U.store.get(U.tags.tpath(it.id));
+                if(!group) {
+                  reviewed=await U.generationPurgePlan.review(r,selection);
+                  if(!db.isConnected)return;
+                  db.classList.add('sure');db.textContent='Sure?';db.disabled=false;return;
+                }
+                var compound=await U.generationPurgePlan.reviewGroup(r,selection), basis=compound.basis;
+                async function sameGroup() {
+                  var now=await U.tree.load();
+                  return db.isConnected&&sortedIds(now.group(it.id).map(function (id) {return norm(id).toLowerCase();}))===sortedIds(basis.members);
+                }
+                if(!await sameGroup()||basis.members.length!==it.count)throw reviewedChanged();
+                var text='Permanently delete '+basis.members.length+(basis.members.length===1?' page':' pages')+' and their verified copies?';
+                if(basis.components.length>basis.members.length)text+=' Their exclusive files will also be deleted.';
+                if(basis.retained.length)text+=' '+basis.retained.length+(basis.retained.length===1?' shared file stays.':' shared files stay.');
+                var confirmation=el('section',null,'bconfirm'), description=el('p',text,'note');
+                confirmation.setAttribute('aria-label','Review permanent deletion');
+                description.id=title.id+'-permanent';
+                var cancel=el('button','Cancel','ubtn pri'), yes=el('button','Delete','ubtn');
+                cancel.type=yes.type='button';yes.setAttribute('aria-describedby',description.id);
+                cancel.onclick=function () {confirmation.remove();rb.disabled=db.disabled=false;db.focus();};
+                yes.onclick=async function () {
+                  cancel.disabled=yes.disabled=true;
+                  await apply(r,controller,null,compound,sameGroup);
+                };
+                confirmation.append(description,cancel,yes);rb.disabled=true;row.after(confirmation);cancel.focus();
+              } catch(e) {result.textContent=e.message;await draw();U.refresh();}
+              return;
+            }
             if (!reviewed) {
               try {
                 var sameSession = U.data.replaceSession();

@@ -9,7 +9,7 @@ function store(storage, saved = new Map()) {
   const window = {};
   runInNewContext(source, {
     window, navigator: { storage },
-    localStorage: { getItem: key => saved.get(key), setItem: (key, value) => saved.set(key, value) }
+    localStorage: { getItem: key => saved.get(key) ?? null, setItem: (key, value) => saved.set(key, value) }
   });
   return window.Ultima.store;
 }

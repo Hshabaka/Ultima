@@ -2,6 +2,9 @@
 import { chromium } from 'playwright';
 import assert from 'node:assert/strict';
 const base = new URL(process.env.BASE || 'http://localhost:8901/');
+const manifest = await (await fetch(new URL('files.json', base))).json();
+const coreScript = manifest.files.includes('js/app.js') ? 'app' : 'workspace-ui-bundle';
+assert.ok(manifest.files.includes(`js/${coreScript}.js`), 'the served manifest must name the actual startup script');
 const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || '/usr/bin/google-chrome', args: ['--ignore-certificate-errors'] });
 const captures = process.env.MOBILE_SHOTS;
 const shots = async (page, name) => { if (captures) await page.screenshot({ path: `${captures}/Ultima-${name}.png` }); };
@@ -32,11 +35,12 @@ async function checkDockStartup(script) {
   const url = new URL(`js/${script}.js`, base).href;
   await page.route(url, async r => { reached(); await blocked; await r.continue(); }, { times: 1 });
   try {
+    const requested = page.waitForRequest(url, { timeout:6000 });
     const reload = page.reload({ waitUntil:'commit' });
-    await Promise.all([reload, waiting]);
+    await Promise.all([reload, requested, waiting]);
     await dock.waitFor({state:'attached'});
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    if (script === 'app') assert.equal(await dock.isVisible(), false, 'No routing until the core app has started');
+    if (script === coreScript) assert.equal(await dock.isVisible(), false, 'No routing until the core app has started');
     else {
       assert.equal(await dock.isVisible(), true, 'Basic routing works without the optional network');
       assert.equal(await dock.locator('.geo-network').count(), 0);
@@ -173,7 +177,7 @@ async function checkHomeBar() {
   }
 }
 try {
-  await checkDockStartup('app');
+  await checkDockStartup(coreScript);
   await checkDockStartup('home-network-dock');
   console.log('PASS basic routing survives the optional network delay with no guessed network shape');
   await checkHomeBar();

@@ -12,37 +12,13 @@
 <meta name="theme-color" content="#f3f4f0" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#101713" media="(prefers-color-scheme: dark)">
 <script src="js/theme.js"></script>
-<link rel="stylesheet" href="css/app.css">
-<link rel="stylesheet" href="quiet-focus-network.css">
+<link rel="stylesheet" href="workspace-shell.css">
 <link rel=preload as=script href=js/store.js>
 <link rel=preload as=script href=js/registry.js>
-<link rel=preload as=script href=js/remotes.js>
-<link rel=preload as=script href=js/auth.js>
-<link rel=preload as=script href=js/dropbox.js>
-<link rel=preload as=script href=js/onedrive-auth.js>
-<link rel=preload as=script href=js/onedrive.js>
-<link rel=preload as=script href=js/cloudfiles.js>
-<link rel=preload as=script href=js/format.js>
-<link rel=preload as=script href=js/guard.js>
-<link rel=preload as=script href=js/sync.js>
-<link rel=preload as=script href=js/tree.js>
-<link rel=preload as=script href=js/fields.js>
-<link rel=preload as=script href=js/cloud-ui.js>
-<link rel=preload as=script href=js/audio.js>
-<link rel=preload as=script href=js/record.js>
-<link rel=preload as=script href=js/tags.js>
-<link rel=preload as=script href=js/outline-editor.js>
-<link rel=preload as=script href=js/select.js>
-<link rel=preload as=script href=js/itempage.js>
-<link rel=preload as=script href=js/tagslist.js>
-<link rel=preload as=script href=js/bin.js>
-<link rel=preload as=script href=js/search.js>
-<link rel=preload as=script href=js/tasks.js>
-<link rel=preload as=script href=js/datepick.js>
-<link rel=preload as=script href=js/clock.js>
-<link rel=preload as=script href=js/alerts.js>
-<link rel=preload as=script href=js/pathbar.js>
-<link rel=preload as=script href=js/app.js>
+<link rel=preload as=script href=js/workspace-transport-bundle.js>
+<link rel=preload as=script href=js/generation-bundle.js>
+<link rel=preload as=script href=js/workspace-core-bundle.js>
+<link rel=preload as=script href=js/workspace-ui-bundle.js>
 </head>
 <body>
 <main id="view"></main>
@@ -74,43 +50,12 @@
 <div id="sets" hidden role="dialog" aria-modal="true" aria-label="Settings"></div>
 <script src="js/store.js"></script>
 <script src="js/registry.js" data-cloud-picker-integrity="sha384-4FPLx547LPLyZWpB+t5QZnPXbCHXXpFQsFZI4FEBVNMEoNFTtzrlFsF7s2l6TjDo" data-backup-integrity="sha384-MrQGXqnZtkdbz5BXq4qVX7tEgf8lIQi56sbMFTHekoQe+d5yRwlGy9rZFtgfSYnz" data-zip-integrity="sha384-lchd3oKDzlnXi0UmdQNVyEayE/+CZ9DifqoKrEKwBGZKryKJHNvcc40ADQNh0nPI" data-tagpage-integrity="sha384-D45z+o0osD++urTtw6rvhlsJ2rVDCxr8X2aRufBDNNInUmjDZ5s5508EPEJlgwOx" data-tasks-model-integrity="sha384-I0HLshelVX/nH/QhUjj6kdLZIriPXU6eHKghJoKApBh5Ix7LWGy/+VnVE6UxOimk" data-graph-model-integrity="sha384-k7X0mJMXFtEiFCTNlg2EjGcYPwvosRrSUgdGXCJzmcqY9nxSnzdcjp3BriBm0Tp5" data-graph-integrity="sha384-yB/lE68bLUkC/tyJFCt0IUgQ66dMoZSvaY6fGrFOUn+F2MTLJnQ2xvl75aeZjEI3"></script>
-<script src="js/modal.js"></script>
-<script src="js/remotes.js"></script>
-<script src="js/auth.js"></script>
-<script src="js/dropbox.js"></script>
-<script src="js/onedrive-auth.js"></script>
+<script src="js/workspace-transport-bundle.js"></script>
 <script src="js/file-size-policy.js"></script>
-<script src="js/onedrive.js"></script>
-<script src="js/device-registry.js" data-device-release="5500bc37a98899c76476904013b7491c285c660558b20ad24694dbf9942fc6c9"></script>
-<script src="js/cloudfiles.js"></script>
-<script src="js/format.js"></script>
-<script src="js/guard.js"></script>
-<script src="js/sync-presentation.js"></script>
-<script src="js/sync.js"></script>
-<script src="js/tree.js"></script>
-<script src="js/fields.js"></script>
-<script src="js/task-state.js"></script>
-<script src="js/page-label.js"></script>
-<script src="js/cloud-ui.js"></script>
-<script src="js/audio.js"></script>
-<script src="js/record.js"></script>
-<script src="js/tags.js"></script>
-<script src="js/outline-list-rules.js"></script>
-<script src="js/outline-connectors.js"></script>
-<script src="js/outline-page-picker.js"></script>
-<script src="js/outline-editor.js"></script>
-<script src="js/select.js"></script>
-<script src="js/itempage.js"></script>
-<script src="js/tagslist.js"></script>
-<script src="js/bin.js"></script>
-<script src="js/search.js"></script>
-<script src="js/tasks.js"></script>
-<script src="js/home-tabs-view.js"></script>
-<script src="js/datepick.js"></script>
-<script src="js/clock.js"></script>
-<script src="js/alerts.js"></script>
-<script src="js/pathbar.js"></script>
-<script src="js/app.js"></script>
+<script src="js/generation-bundle.js"></script>
+<script src="js/device-registry.js" data-device-release="e844062fa64d4623a3fabd07ebe2fb7da69ba20a012e4b3f7fc7dd5d7dba6bf0"></script>
+<script src="js/workspace-core-bundle.js"></script>
+<script src="js/workspace-ui-bundle.js"></script>
 <script src="js/home-network-dock.js"></script>
 <script src="js/pwa.js"></script>
 </body>

@@ -342,7 +342,7 @@
       return encodeNode(n);
     }
     if (media) await U.data.changeNewBlock(path, prepare, media, relatedPath);
-    else await U.data.change(path, prepare, false, null, null, null, outlineDraft, relatedPath);
+    else await U.data.change(path,prepare,false,null,null,null,outlineDraft,relatedPath,intent==='create');
     return n;
   }
 
@@ -383,7 +383,12 @@
         order: opts.order != null ? opts.order : sibs.length ? sibs[sibs.length - 1].order + 1 : 0,
         deleted: false, cb: opts.cb || 0, t: opts.t || '', ref: opts.ref || '', url: opts.url || '', img: opts.img || '', fl: opts.fl || [], tab: opts.tab || '', _x: {}
       };
-      await saveNode(n);
+      if(!opts.id&&U.generationRuntime?.selected()) {
+        await U.data.change(nodePath(n.id),function (text,prior) {
+          if(prior)throw Error('The new note ID is already used. Retry creating the note.');
+          return encodeNode(n);
+        },false,null,null,null,null,null,true);
+      } else await saveNode(n);
       return n;
     },
 

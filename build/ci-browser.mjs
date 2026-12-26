@@ -12,10 +12,10 @@ const sharedFixtures = ['fixtures/item13-post-enrollment.mjs'];
 
 const { values } = parseArgs({ options: {
   source: { type: 'string' }, target: { type: 'string' }, frozen: { type: 'string' }, list: { type: 'boolean' },
-  suite: { type: 'string', default: 'protected' }, jobs: { type: 'string', default: '1' }, match: { type: 'string' },
+  suite: { type: 'string', default: 'protected' }, jobs: { type: 'string', default: '1' }, match: { type: 'string' }, range: { type: 'string' },
 } });
 if (!values.source || (!values.list && (!values.target || (values.suite === 'protected' && !values.frozen)))) {
-  throw new Error('Usage: node build/ci-browser.mjs --source build [--list | --target DIR --frozen DIR] [--suite protected|item4] [--jobs N] [--match REGEXP]');
+  throw new Error('Usage: node build/ci-browser.mjs --source build [--list | --target DIR --frozen DIR] [--suite protected|item4] [--jobs N] [--match REGEXP] [--range FIRST:LAST]');
 }
 const source = resolve(values.source);
 const legacy = JSON.parse(readFileSync(new URL('./ci-browser-legacy.json', import.meta.url), 'utf8'));
@@ -55,6 +55,12 @@ if (item4) {
   const filter = values.match && new RegExp(values.match);
   rows = filter ? inventory.rows.filter(row => filter.test(row.file)) : inventory.rows;
   if (!rows.length) throw new Error('No item 4 browser groups selected');
+}
+if(values.range) {
+  if(process.env.GITHUB_ACTIONS==='true'||values.match)throw new Error('Browser row ranges are only for local qualification, without a name filter');
+  const bounds=values.range.match(/^([1-9]\d*):([1-9]\d*)$/);
+  if(!bounds||+bounds[1]>+bounds[2]||+bounds[2]>rows.length)throw new Error('Invalid browser row range');
+  rows=rows.slice(+bounds[1]-1,+bounds[2]);
 }
 if (values.list) console.log(JSON.stringify(rows, null, 2));
 else {

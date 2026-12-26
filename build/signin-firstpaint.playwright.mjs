@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {writeFile} from 'node:fs/promises';
 import {chromium} from 'playwright';
 const base=new URL(process.env.BASE||'http://127.0.0.1:8901/');
+const manifest=await (await fetch(new URL('files.json',base))).json();
+const startup=manifest.files.includes('js/app.js')?'js/app.js':'js/workspace-ui-bundle.js';
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome'});
 try {
  for(const width of [390,1280])for(const signedIn of [true,false]){
@@ -21,7 +23,7 @@ try {
   },signedIn);
   let release, reached;
   const wait=new Promise(r=>{reached=r;});const blocked=new Promise(r=>{release=r;});
-  await c.route(new URL('js/app.js',base).href,async r=>{reached();await blocked;await r.continue();});
+  await c.route(new URL(startup,base).href,async r=>{reached();await blocked;await r.continue();});
   const p=await c.newPage(); p.setDefaultTimeout(4500);
   const errors=[];p.on('pageerror',e=>errors.push(e.message));
   try {

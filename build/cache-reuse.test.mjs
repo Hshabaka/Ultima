@@ -149,6 +149,7 @@ test('C08: failed update keeps the old pointer/cache serving; retry then succeed
 
 test('C08: at real manifest scale, one changed file out of the full list downloads 2 requests', async () => {
   const manifest = JSON.parse(readFileSync(new URL('../files.json', import.meta.url), 'utf8'));
+  const startup = manifest.files.includes('js/app.js') ? 'js/app.js' : 'js/workspace-ui-bundle.js';
   const contents = Object.fromEntries([...manifest.files, ...manifest.pdf].map(f =>
     [f, readFileSync(new URL('../' + (f === './' ? 'index.html' : f), import.meta.url))]));
   const stores = new Map();
@@ -189,7 +190,7 @@ test('C08: at real manifest scale, one changed file out of the full list downloa
         if (path === 'files.json') {
           return new Response(JSON.stringify({ v: state.version, files: manifest.files, pdf: manifest.pdf, sha256: state.sha256 }));
         }
-        return new Response(path === 'js/app.js' && state.changed ? state.changed : contents[path]);
+        return new Response(path === startup && state.changed ? state.changed : contents[path]);
       }
     });
     return {
@@ -208,18 +209,18 @@ test('C08: at real manifest scale, one changed file out of the full list downloa
   const preparedCache = [...stores.entries()].find(([name]) => name.startsWith('ult-release-v2-'))[1];
   for (const f of manifest.pdf) preparedCache.set(base + f, new Response(contents[f]));
 
-  state.changed = Buffer.concat([contents['js/app.js'], Buffer.from('\n/* synthetic one-file change */\n')]);
-  state.sha256 = { ...manifest.sha256, 'js/app.js': sha(state.changed) };
+  state.changed = Buffer.concat([contents[startup], Buffer.from('\n/* synthetic one-file change */\n')]);
+  state.sha256 = { ...manifest.sha256, [startup]: sha(state.changed) };
   state.version = 'ffffffffff';
   state.requests = [];
   await w.check();
-  assert.deepEqual(state.requests, ['files.json', 'js/app.js'],
+  assert.deepEqual(state.requests, ['files.json', startup],
     `one-file release over ${manifest.files.length} entries fetches only files.json + the changed file`);
 
   state.network = false;
   const restarted = emit();
   assert.equal(await (await restarted.request('', 'navigate')).text(), contents['./'].toString());
-  assert.ok((await (await restarted.request('js/app.js')).text()).endsWith('/* synthetic one-file change */\n'));
+  assert.ok((await (await restarted.request(startup)).text()).endsWith('/* synthetic one-file change */\n'));
   for (const file of manifest.pdf) assert.deepEqual(Buffer.from(await (await restarted.request(file)).arrayBuffer()), contents[file],
     'unchanged, previously prepared PDF bytes serve offline after an unrelated release');
 });

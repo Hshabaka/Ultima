@@ -105,7 +105,7 @@
   }
 
   function saveDef(d) {
-    return U.data.change(path(d.id), function (text) { if (text === null) return encodeDef(d); });
+    return U.data.change(path(d.id), function (text) { if (text === null) return encodeDef(d); },false,null,null,null,null,null,'tag');
   }
 
   /* Definition editors change the latest record, not a snapshot from the open panel. */
@@ -271,7 +271,7 @@
       if (check) check();
       var data = tagDataForEdit(target, text), current = liveTagChoice(linked[0], linked[1], nodeId, tagId);
       return chooseTag(data, current.def);
-    }, false, null, null, null, null, [U.tree.path(nodeId), path(tagId)]);
+    }, false, null, null, null, null, [U.tree.path(nodeId), path(tagId)],'tagdata');
   }
 
   async function tagOnLine(id, tagId, checkTitle, checkAccount) {

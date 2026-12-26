@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { legacyRoute } from './fixtures/legacy-runtime.mjs';
 
 const script = name => readFileSync(new URL(`../js/${name}.js`, import.meta.url), 'utf8');
 
@@ -102,6 +103,7 @@ function makeSync({ records = [], meta = {}, identity = { id: 'acct-a', email: '
     }
   };
   const Ultima = {
+    generationRuntime:legacyRoute,
     // These tests isolate the existing merge and guard engine after device enrollment.
     devices: { ensure: async () => {}, success: async () => {}, reset() {}, resetNote() {} },
     store: {
@@ -363,7 +365,7 @@ test('A14: a single failed upload does not strand five healthy files, and remain
 
 test('item 10: an empty OneDrive create is reported without stranding healthy uploads', async () => {
   const requests = [];
-  const provider = { odAuth: { token: async () => 'fixture-token' }, devices: { requireAdmission: async () => {}, permit() {}, dispatchGuard() { return Object.assign(async () => {}, {assertScope() {}}); } } };
+  const provider = { generationRuntime:legacyRoute, odAuth: { token: async () => 'fixture-token' }, devices: { requireAdmission: async () => {}, permit() {}, dispatchGuard() { return Object.assign(async () => {}, {assertScope() {}}); } } };
   const ctx = {
     window: { Ultima: provider }, TextEncoder, URL,
     async fetch(url, { method, headers, body }) {

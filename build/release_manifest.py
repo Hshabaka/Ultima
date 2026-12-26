@@ -5,7 +5,9 @@ The application shell is stored once as './'. The browser manages sw.js
 separately, while its contents still count toward the release version.
 Only explicitly approved paths go into the offline manifest. Keep vendored license notices available
 with the decoders offline."""
-import base64, hashlib, json, os, re, sys
+import base64, hashlib, json, os, posixpath, re, sys
+from html.parser import HTMLParser
+from urllib.parse import urlsplit
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 def configured_paths():
@@ -103,13 +105,169 @@ def pinned_pdf_pack(pdf, write=False):
             if file.read() != text:
                 raise ValueError('PDF pack pins are stale: run python3 build/release_manifest.py')
 
+class BootReferences(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.scripts = []
+        self.references = []
+    def handle_starttag(self, tag, attrs):
+        a = dict(attrs)
+        ref = a.get('src') if tag == 'script' else a.get('href') if tag == 'link' else None
+        if not ref:
+            return
+        url = urlsplit(ref)
+        if url.scheme or url.netloc:
+            return
+        path = posixpath.normpath(url.path)
+        self.references.append(path)
+        if tag == 'script':
+            self.scripts.append(path)
+
+def pinned_generation_bundle(config, write=False):
+    bundle = 'js/generation-bundle.js'
+    sources = config.get('generation_bundle')
+    cached = config['cache']
+    if sources is None and bundle not in cached:
+        return  # Older releases and build fixtures have no generation bundle.
+    if (not isinstance(sources, list) or not sources
+            or sources[0] != 'js/onedrive.js' or len(sources) < 2
+            or any(not isinstance(path, str) or not re.fullmatch(r'js/generation-[a-z-]+\.js', path)
+                   for path in sources[1:])
+            or len(sources) != len(set(sources)) or bundle in sources or bundle not in cached
+            or any(path in cached or path in config.get('pdf', []) or path in config.get('serve', {})
+                   or path in config.get('serve', {}).values() for path in sources)):
+        raise ValueError('Invalid approved generation bundle sources')
+    with open(os.path.join(ROOT, 'index.html'), 'rb') as shell_file:
+        shell = shell_file.read()
+    parser = BootReferences()
+    parser.feed(shell.decode('utf-8'))
+    if parser.scripts.count(bundle) != 1 or shell.count(b'<script src="js/generation-bundle.js"></script>') != 1:
+        raise ValueError('Invalid generation bundle position in the application shell')
+    at = parser.scripts.index(bundle)
+    if at == 0 or parser.scripts[at-1:at+2] != ['js/file-size-policy.js', bundle, 'js/device-registry.js']:
+        raise ValueError('Invalid generation bundle position in the application shell')
+    viewer = os.path.join(ROOT, 'viewer.html')
+    if os.path.isfile(viewer):
+        with open(viewer, encoding='utf-8') as f:
+            parser.feed(f.read())
+    if set(parser.references).intersection(sources) or parser.scripts.count(bundle) != 1:
+        raise ValueError('Invalid or duplicate generation bundle source or served file')
+    check_bundle(bundle, sources, 'Generation', write)
+
+def check_bundle(bundle, sources, label, write):
+    expected = bytearray(b'/* Generated in order by build/release_manifest.py; edit the source modules. */\n')
+    for path in sources:
+        source = os.path.join(ROOT, path)
+        if os.path.islink(source):
+            raise ValueError(label + ' source may not be a symlink')
+        with open(source, 'rb') as module:
+            expected.extend(b';\n/* ' + path.encode() + b' */\n' + module.read())
+            if not expected.endswith(b'\n'):
+                expected.extend(b'\n')
+    output = os.path.join(ROOT, bundle)
+    if os.path.islink(output):
+        raise ValueError(label + ' bundle may not be a symlink')
+    if write:
+        with open(output, 'wb') as f:
+            f.write(expected)
+    else:
+        with open(output, 'rb') as f:
+            if f.read() != expected:
+                raise ValueError(label + ' bundle is stale: run python3 build/release_manifest.py')
+
+def pinned_startup_bundles(config, write=False):
+    groups = config.get('startup_bundles', [])
+    if not groups:
+        if any(re.fullmatch(r'js/workspace-[a-z-]+-bundle\.js', path) for path in config['cache']):
+            raise ValueError('Approved startup bundle configuration is missing')
+        return
+    served = set(config['cache']) | set(config.get('pdf', [])) | set(config.get('serve', {})) | set(config.get('serve', {}).values())
+    with open(os.path.join(ROOT, 'index.html'), encoding='utf-8') as f:
+        shell = f.read()
+    boot = BootReferences()
+    boot.feed(shell)
+    startup = boot.scripts[:]
+    viewer = os.path.join(ROOT, 'viewer.html')
+    if os.path.isfile(viewer):
+        with open(viewer, encoding='utf-8') as f:
+            boot.feed(f.read())
+    duplicate_refs = set(boot.references)
+    sources_seen = set(config.get('generation_bundle', []))
+    bundles_seen = set()
+    for group in groups:
+        path, sources, after, before = (group[k] for k in ('path', 'sources', 'after', 'before'))
+        if (not re.fullmatch(r'js/workspace-[a-z-]+-bundle\.js', path) or path in bundles_seen
+                or path not in config['cache'] or startup.count(path) != 1 or not sources
+                or len(sources) != len(set(sources)) or any(not re.fullmatch(r'js/[a-z0-9-]+\.js', v)
+                    or v in sources_seen or v in served or v in duplicate_refs for v in sources)):
+            raise ValueError('Invalid or duplicate startup bundle source or served file')
+        at = startup.index(path)
+        if at == 0 or startup[at-1:at+2] != [after, path, before] or shell.count('<script src="'+path+'"></script>') != 1:
+            raise ValueError('Invalid startup bundle position in application shell')
+        bundles_seen.add(path)
+        sources_seen.update(sources)
+        check_bundle(path, sources, 'Startup', write)
+
+def pinned_shell_styles(config, write=False):
+    sources = config.get('shell_styles')
+    bundle = 'workspace-shell.css'
+    if sources is None and bundle not in config['cache']:
+        return
+    served = set(config['cache']) | set(config.get('pdf', [])) | set(config.get('serve', {})) | set(config.get('serve', {}).values())
+    if sources != ['css/app.css', 'quiet-focus-network.css'] or bundle not in config['cache'] or set(sources).intersection(served):
+        raise ValueError('Invalid or duplicate shell stylesheet source or served file')
+    class Styles(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.links = []
+        def handle_starttag(self, tag, attrs):
+            a = dict(attrs)
+            if tag == 'link' and a.get('href'):
+                u = urlsplit(a['href'])
+                if not u.scheme and not u.netloc:
+                    self.links.append((a.get('rel'),posixpath.normpath(u.path)))
+    parser = Styles()
+    with open(os.path.join(ROOT, 'index.html'), encoding='utf-8') as f:
+        parser.feed(f.read())
+    if [v for rel,v in parser.links if rel == 'stylesheet'] != [bundle]:
+        raise ValueError('The workspace shell must link its single approved stylesheet')
+    with open(os.path.join(ROOT, 'viewer.html'), encoding='utf-8') as f:
+        parser.feed(f.read())
+    if sum(path == bundle for _,path in parser.links) != 1 or set(sources).intersection(path for _,path in parser.links):
+        raise ValueError('Invalid or duplicate shell stylesheet references')
+    joined = bytearray()
+    for name in sources:
+        path = os.path.join(ROOT,name)
+        if os.path.islink(path):
+            raise ValueError('Shell stylesheet source may not be a symlink')
+        with open(path,'rb') as f:
+            css = f.read()
+        # Linked source files have distinct base URLs and grammar boundaries. Refuse constructs whose meaning could change.
+        if re.search(rb'@(?:import|charset|namespace)\b|url\(\s*[\"\']?[^#]',css,re.I):
+            raise ValueError('Shell stylesheet has a relative URL or standalone directive')
+        joined.extend(css + b'\n')
+    path = os.path.join(ROOT,bundle)
+    if os.path.islink(path):
+        raise ValueError('Shell stylesheet bundle may not be a symlink')
+    if write:
+        with open(path,'wb') as f:
+            f.write(joined)
+    else:
+        with open(path,'rb') as f:
+            if f.read() != joined:
+                raise ValueError('Shell stylesheet bundle is stale')
+
 def build(write=False):
+    config = configured_paths()
     files = collect()
-    pdf = configured_paths().get('pdf', [])
+    pdf = config.get('pdf', [])
     if len(set(files + pdf)) != len(files + pdf):
         raise ValueError('Duplicate release path')
     pinned_pdf_lists(pdf)
     pinned_pdf_pack(pdf)
+    pinned_generation_bundle(config)
+    pinned_startup_bundles(config)
+    pinned_shell_styles(config)
     h = hashlib.sha256()
     digests = {}
     raw_shell = pinned_shell()
@@ -157,7 +315,11 @@ def build(write=False):
 if __name__ == '__main__':
     check = len(sys.argv) > 1 and sys.argv[1] == '--check'
     if not check:
-        pdf = configured_paths().get('pdf', [])
+        config = configured_paths()
+        pdf = config.get('pdf', [])
+        pinned_generation_bundle(config, write=True)
+        pinned_startup_bundles(config, write=True)
+        pinned_shell_styles(config, write=True)
         pinned_pdf_lists(pdf, write=True)
         pinned_shell(write=True)
         pinned_pdf_pack(pdf, write=True)

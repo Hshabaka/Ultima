@@ -103,8 +103,8 @@ test('C07: fresh install fetches each entry once, then root and index.html open 
   assert.equal(await (await restarted.request('', 'navigate')).text(), shell, 'root opens offline');
   assert.equal(await (await restarted.request('index.html', 'navigate')).text(), shell,
     'index.html opens offline from the single ./ entry');
-  assert.equal(await (await restarted.request('js/app.js')).text(),
-    readFileSync(new URL('js/app.js', root), 'utf8'), 'app code opens offline');
+  assert.equal(await (await restarted.request('js/workspace-ui-bundle.js')).text(),
+    readFileSync(new URL('js/workspace-ui-bundle.js', root), 'utf8'), 'app code opens offline');
 });
 
 test('C07: a worker-only edit changes the release version without adding it to the cache', () => {

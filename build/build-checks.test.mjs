@@ -117,14 +117,14 @@ test('C19: the current shipped build passes html, css, manifest and size checks'
   const result = runChecks(repoRoot);
   assert.deepEqual(result.errors, []);
   assert.deepEqual(result.checked.html, ['index.html', 'viewer.html']);
-  assert.deepEqual(result.checked.css, ['quiet-focus-network.css', 'css/app.css', 'css/viewer.css']);
+  assert.deepEqual(result.checked.css, ['workspace-shell.css', 'css/viewer.css']);
   assert.deepEqual(result.checked.manifest, ['manifest.webmanifest']);
 });
 
 test('C19: the size snapshot covers every artifact file with raw and gzip bytes', () => {
   const result = runChecks(repoRoot);
   const byFile = new Map(result.sizes.map(s => [s.file, s]));
-  for (const file of ['index.html', 'viewer.html', 'css/app.css', 'manifest.webmanifest', 'sw.js', 'files.json']) {
+  for (const file of ['index.html', 'viewer.html', 'workspace-shell.css', 'manifest.webmanifest', 'sw.js', 'files.json']) {
     assert.ok(byFile.has(file), `snapshot is missing ${file}`);
     assert.ok(byFile.get(file).bytes > 0 && byFile.get(file).gzip > 0, `${file} has no size`);
   }

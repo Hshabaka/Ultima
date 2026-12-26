@@ -37,11 +37,12 @@ try {
   assert.match(await onlineNotes.text(), /Vendored dependencies/);
   const worker=await p.request.get(new URL('sw.js',base).href);
   assert.equal(worker.status(),200);
-  const repair=await p.evaluate(async()=>{
+  const startup=d.files.includes('js/app.js')?'js/app.js':'js/workspace-ui-bundle.js';
+  const repair=await p.evaluate(async startup=>{
     const meta=await caches.open('ult-release-pointer-v2');
     const key=new URL('__current-release__',location.href);
     const name=await (await meta.match(key)).text();
-    const cache=await caches.open(name), entry=new URL('js/app.js',location.href);
+    const cache=await caches.open(name), entry=new URL(startup,location.href);
     const before=await (await cache.match(entry)).text();
     if(!await cache.delete(entry)) throw Error('could not remove fixture entry');
     navigator.serviceWorker.controller.postMessage('repair');
@@ -51,7 +52,7 @@ try {
       await new Promise(r=>setTimeout(r,75));
     }
     return null;
-  });
+  },startup);
   assert.deepEqual(repair,{restored:true,pointerSame:true});
   await ctx.setOffline(true);
   const q=await ctx.newPage(), want=new URL('index.html?fixture=synthetic',base).href;

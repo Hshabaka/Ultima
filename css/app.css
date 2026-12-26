@@ -659,6 +659,8 @@ body:has(#sets.outline-recovery:not([hidden])) #savemsg{visibility:hidden}
 #ptr.busy .ptrspin{display:block}
 #ptr.busy .ptrc svg{display:none}
 @keyframes ptrrot{to{transform:rotate(360deg)}}
+#sets .bconfirm{padding:8px;border:1px solid var(--line);border-radius:8px}
+#sets .bconfirm button+button{margin-inline-start:8px}
 #sets .brow{display:flex;align-items:center;gap:8px;min-height:44px;border-bottom:1px solid var(--line)}
 #sets .btxt{flex:1;min-width:0;display:flex;flex-direction:column}
 #sets .bt{font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -1116,6 +1118,33 @@ body.selmode .otool{display:none !important}
 .abpick .abp-row.on .abp-dot{background:var(--teal);opacity:1}
 .abpick .abp-lab{flex:1}
 .abpick .abp-tag{color:var(--muted);font-size:12px}
+
+/* Returning device flow, local to the Devices section in Sync settings. */
+#sets .sync-rejoin-steps{display:flex;gap:4px;margin:0 0 10px;white-space:nowrap}
+#sets .sync-rejoin-step{flex:1;text-align:center;font-size:11px;font-weight:650;padding:6px 3px;border:1px solid var(--line);border-radius:6px;color:var(--muted)}
+#sets .sync-rejoin-step.current,#sets .sync-rejoin-primary,#sets .sync-rejoin-choices [aria-pressed=true]{background:var(--qf-active);color:var(--qf-active-ink);border-color:var(--qf-ring);font-weight:700}
+#sets .sync-rejoin-step.done{color:var(--fg)}
+#sets .sync-rejoin-heading{color:var(--fg);margin:0 0 4px;font-weight:700}
+#sets .sync-rejoin-error{color:var(--err)}
+#sets .sync-rejoin-choices{display:flex;gap:4px;flex-wrap:wrap}
+#sets .sync-rejoin-choices .ubtn{font-size:12px}
+#sets .sync-device-actions .sync-review-entry{border-top:1px solid var(--line);padding-top:3px;margin-top:6px}
+#sets .sync-device-actions .sync-review-file{min-height:30px}
+#sets .sync-rejoin-primary:disabled{opacity:.48}
+#sets .sync-rejoin-modes{display:grid;gap:7px;margin-top:8px}
+#sets .sync-rejoin-modes .ubtn{margin:0;text-align:center;white-space:normal}
+#sets .sync-rejoin-modes .sync-rejoin-wipe{color:var(--err);border-color:var(--err);background:var(--paper);font-weight:650}
+.sync-rejoin-dialog{font:inherit;color:var(--fg);background:var(--paper);width:min(344px,calc(100vw - 32px));max-height:82dvh;overflow:auto;border:1px solid var(--line);border-radius:17px;box-shadow:0 14px 42px var(--shadow);padding:16px;box-sizing:border-box}
+.sync-rejoin-dialog::backdrop{background:rgba(14,25,20,.46)}
+.sync-rejoin-dialog-top,.sync-rejoin-dialog .sync-review-file{display:flex;align-items:center;justify-content:space-between;gap:7px}
+.sync-rejoin-dialog-top h2{margin:0;font-size:19px}
+.sync-rejoin-dialog .note{color:var(--muted);font-size:12px;margin:5px 0}
+.sync-rejoin-dialog .sync-review-entry{border-top:1px solid var(--line);margin-top:10px;padding-top:8px}
+.sync-rejoin-dialog .sync-rejoin-choices{display:flex;gap:7px;flex-wrap:wrap}
+.sync-rejoin-dialog .ubtn{font:inherit;font-size:13px;margin:5px 0;padding:7px 12px;min-height:36px;border:1px solid var(--line);border-radius:8px;background:var(--chipbg);color:var(--fg);cursor:pointer}
+.sync-rejoin-dialog .sync-rejoin-dialog-top .ubtn{border-radius:50%;padding:5px 11px;font-size:17px}
+.sync-rejoin-dialog .sync-rejoin-primary,.sync-rejoin-dialog [aria-pressed=true]{background:var(--qf-active);color:var(--qf-active-ink);font-weight:700}
+.sync-rejoin-dialog .ubtn:disabled{opacity:.48;cursor:not-allowed}
 #sets .stsec{margin-top:14px;padding-top:12px;border-top:1px solid var(--line);max-width:100%;overflow:hidden}
 #sets .stsechead{font-weight:600;margin-bottom:8px}
 .sttabrow{display:flex;align-items:center;gap:4px;padding:5px 0;max-width:100%}
@@ -1421,3 +1450,8 @@ body:has(#hbar>.tkbar) .tkhead{display:none}
 }
 
 } /* workspace */
+
+.sync-old-dialog{width:min(560px,calc(100vw - 32px))}
+.sync-old-dialog .sync-review-file,.sync-old-dialog .sync-review-file span{display:block}
+.sync-old-path{overflow-wrap:anywhere}
+.sync-old-copy{white-space:pre-wrap;overflow-wrap:anywhere;max-height:14rem;overflow:auto}

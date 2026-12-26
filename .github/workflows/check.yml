@@ -120,6 +120,11 @@ jobs:
           curl --fail --retry 8 --retry-connrefused --output "$TESTS/shell.html" "$BASE/"
           mkdir -p "$RUNNER_TEMP/ultima-restore-compat-310"
           git archive f028a7d265123b56e81c7805fb4fa2cc05da23bb | tar xf - -C "$RUNNER_TEMP/ultima-restore-compat-310"
+          LEGACY_PARITY_TREE="$RUNNER_TEMP/ultima-449-artifact"
+          mkdir -p "$RUNNER_TEMP/ultima-449-source"
+          git archive c254933a353d06e1c04fa807b731012b0f12230e | tar xf - -C "$RUNNER_TEMP/ultima-449-source"
+          python3 "$RUNNER_TEMP/ultima-449-source/build/pages-artifact.py" --out "$LEGACY_PARITY_TREE"
+          export LEGACY_PARITY_TREE
           node build/ci-browser.mjs --source build --target "$TESTS" \
             --frozen "$RUNNER_TEMP/ultima-restore-compat-310"
       - name: verify the additional classified Playwright groups
@@ -135,7 +140,11 @@ jobs:
           export MANIFEST CHROME_BIN
           python3 -m http.server 8902 --bind 127.0.0.1 --directory "$FIXTURES/candidate" > "$TESTS/item4-http.log" 2>&1 &
           SERVER=$!
-          trap 'kill "$SERVER"' EXIT
+          python3 -m http.server 8903 --bind 127.0.0.1 --directory "$FIXTURES/shell-prior" > "$TESTS/item4-shell-prior-http.log" 2>&1 &
+          SHELL_PRIOR=$!
+          trap 'kill "$SERVER" "$SHELL_PRIOR"' EXIT
           curl --fail --retry 8 --retry-connrefused --output "$TESTS/item4-manifest.json" "$BASE/files.json"
           cmp "$TESTS/item4-manifest.json" "$FIXTURES/candidate/files.json"
+          curl --fail --retry 8 --retry-connrefused --output "$TESTS/item4-shell-prior-manifest.json" http://127.0.0.1:8903/files.json
+          cmp "$TESTS/item4-shell-prior-manifest.json" "$FIXTURES/shell-prior/files.json"
           node build/ci-browser.mjs --source build --target "$TESTS" --suite item4 --jobs 3
