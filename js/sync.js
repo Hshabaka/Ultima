@@ -43,6 +43,8 @@
     S.listeners.forEach(function (f) { try { f(S.status); } catch (e) { /* a listener must not break sync */ } });
   }
 
+  S.weeklyStatus=function (message) {setStatus({weeklyHold:message});};
+
   /* Paused stores (guard.js decisions, persisted per store in meta): [{ id, name, kind, ... }].
      A paused store is not pulled, pushed, or written to by audio until the user decides. */
   async function loadGuards() {
@@ -262,13 +264,22 @@
     return finishRecord(r);
   }
 
-  async function changeFile(path, edit, raw, allow, blockTagsPath, addedMedia, outlineDraft, linkedPath) {
+  function createdInGeneration(row,kind) {
+    if(row&&U.generationRuntime?.selected()) {
+      if(kind==='node')row.generationBirth=crypto.randomUUID().replace(/-/g,'');
+      else if(kind)row.generationNew=kind;
+    }
+    return row;
+  }
+
+  async function changeFile(path, edit, raw, allow, blockTagsPath, addedMedia, outlineDraft, linkedPath, born) {
     if (raw ? !isRestorable(path) : !isSynced(path)) throw new Error('only .json files are synced');
     var result = await store.mutateFile(path, function (r, related, linked) {
       if (allow && !allow(r)) return;
       if (!U.session.signedIn()) throw new Error('Sign in before editing');
       var next = edit(r && !r.deleted ? r.content : null, r, related, linked);
-      return editedFile(path, r, next);
+      var edits=editedFile(path,r,next);
+      return r?edits:createdInGeneration(edits,born===true?'node':born);
     }, blockTagsPath, addedMedia, outlineDraft, linkedPath);
     if (result !== undefined) { S.soon(); scheduleCounts(); }
     return result;
@@ -283,7 +294,7 @@
       U.format.assertWritable(first, r.content, next[0]);
       U.format.assertWritable(second, null, next[1]);
       r.content = next[0]; r.v = (r.v || 0) + 1;
-      return [finishRecord(r), finishRecord({ path: second, content: next[1], revs: {}, sv: {}, pulled: null, v: 1, deleted: false })];
+      return [finishRecord(r), createdInGeneration(finishRecord({ path: second, content: next[1], revs: {}, sv: {}, pulled: null, v: 1, deleted: false }),'node')];
     });
     S.soon(); scheduleCounts();
   }
@@ -295,9 +306,9 @@
       var pair = build(def, siblings);
       var id = pair.length === 2 && /^\/nodes\/([\w-]+)\.json$/.exec(pair[0].path);
       if (!id || pair[1].path !== '/tagdata/' + id[1] + '.json') throw new Error('Invalid new tagged item.');
-      return pair.map(function (f) {
+      return pair.map(function (f,i) {
         U.format.assertWritable(f.path, null, f.text);
-        return finishRecord({ path: f.path, content: f.text, revs: {}, sv: {}, pulled: null, v: 1, deleted: false });
+        return createdInGeneration(finishRecord({ path: f.path, content: f.text, revs: {}, sv: {}, pulled: null, v: 1, deleted: false }),i?'tagdata':'node');
       });
     });
     S.soon(); scheduleCounts();
@@ -309,9 +320,10 @@
     function write(path, rec, text) {
       if (text === undefined) return;
       U.format.assertWritable(path, rec && !rec.deleted ? rec.content : null, text);
+      var created=!rec;
       rec = rec || { path: path, revs: {}, sv: {}, pulled: null, v: 0 };
       rec.content = text; rec.deleted = false; rec.v = (rec.v || 0) + 1;
-      return finishRecord(rec);
+      return created?createdInGeneration(finishRecord(rec),path===dataPath?'tagdata':'tag'):finishRecord(rec);
     }
     await store.addLineTag(nodePath, dataPath, existing ? defPath : null, function (node, tagData, definition) {
       if (!U.session.signedIn() || U.session.changing) throw new Error('Sign in before editing');
@@ -335,7 +347,7 @@
         U.format.assertWritable(path, previous, text);
         record = record || { path: path, revs: {}, sv: {}, pulled: null, v: 0 };
         record.content = text; record.deleted = false; record.v = (record.v || 0) + 1;
-        out.push(finishRecord(record)); writes++;
+        out.push(records[i]?finishRecord(record):createdInGeneration(finishRecord(record),'tagdata')); writes++;
         return out;
       }, []);
     });
@@ -856,22 +868,22 @@
       var local;
       if (media) {
         U.format.assertWritable(media.path, null, media.content);
-        local = finishRecord({ path: media.path, content: media.content, revs: {}, sv: {}, pulled: null, v: 1, deleted: false });
+        local = createdInGeneration(finishRecord({ path: media.path, content: media.content, revs: {}, sv: {}, pulled: null, v: 1, deleted: false }),'field-media');
       }
       return changeFile(path, function (text, record, related, definition) {
         return edit(text, definition);
-      }, false, null, null, local, null, tagPath);
+      }, false, null, null, local, null, tagPath,'tagdata');
     },
     changeNewBlock: function (path, editor, media, homePath) {
       if (!/^\/nodes\/[\w-]+\.json$/.test(path) || !/^\/media\/[\w-]+\.json$/.test(media.path)) throw new Error('Invalid new attachment');
-      var file = finishRecord({ path: media.path, content: media.content, revs: {}, sv: {}, pulled: null, v: 1, deleted: false });
-      return changeFile(path, editor, false, null, null, file, null, homePath);
+      var file = createdInGeneration(finishRecord({ path: media.path, content: media.content, revs: {}, sv: {}, pulled: null, v: 1, deleted: false }),'inline-media');
+      return changeFile(path, editor, false, null, null, file, null, homePath,true);
     },
     changeEmptyBlock: function (id, editor, media) {
       if (!/^[\w-]+$/.test(id) || media && !/^\/media\/[\w-]+\.json$/.test(media.path)) throw new Error('Invalid block');
       if (media) {
         U.format.assertWritable(media.path, null, media.content);
-        media = finishRecord({ path: media.path, content: media.content, revs: {}, sv: {}, pulled: null, v: 1, deleted: false });
+        media = createdInGeneration(finishRecord({ path: media.path, content: media.content, revs: {}, sv: {}, pulled: null, v: 1, deleted: false }),'inline-media');
       }
       return changeFile(U.tree.path(id), editor, false, null, U.tags.tpath(id), media);
     },
@@ -1192,16 +1204,29 @@
       if (U.session.changing || !U.session.signedIn()) return;
       U.devices.resetNote();
       var enrollment;
-      setStatus({ phase: 'syncing', deviceHeld: false, kind: null, error: null, providerErrors: [], fileErrors: [] });
+      setStatus({phase:'syncing',deviceHeld:false,kind:null,error:null,generationCollision:null,providerErrors:[],fileErrors:[]});
       try {
         var od = U.session.get && U.session.get('od');
         // Preserve the existing unidentified-login warning, without listing or writing any provider files.
         if (od && od.auth.signedIn() && od.auth.identityUnverified && od.auth.identityUnverified()) await checkIdentity(od);
+        if (od?.auth.signedIn()&&U.generationRuntime.usesGeneration()) {
+          var workspace = await U.generationRuntime.open();
+          if (workspace.state !== 'legacy' || U.generationRuntime.selected()) {
+            if (workspace.state !== 'ready' || !U.generationRuntime.mounted(workspace))
+              throw U.remoteTransport.fail('device-hold','This is an old untrusted version of the workspace. Uploads are paused.');
+            await U.generationSync.run(workspace);
+            redraw();
+            await recount();
+            setStatus({phase:'idle',deviceHeld:false,lastOk:Date.now(),progress:null,store:null});
+            return;
+          }
+        }
+        if(U.generationRuntime.selected())throw U.remoteTransport.fail('device-hold','Verify the selected OneDrive workspace before syncing.');
         enrollment = await U.devices.ensure() || {};
       }
       catch (e) {
         setStatus({ phase: 'error', deviceHeld: true, kind: e.kind === 'auth' ? 'auth' : 'device-hold', store: e.deviceStore || null,
-          error: e.kind === 'device-hold' ? e.message : 'Device verification is unavailable. Cloud changes were held.', progress: null });
+          error: e.kind === 'device-hold' ? e.message : 'Device verification is unavailable. Cloud changes were held.', generationCollision:e.generationCollision||null,progress:null });
         return;
       }
       if (enrollment.firstDownloaded) {
@@ -1210,6 +1235,12 @@
         redraw();
         await recount();
         setStatus({ phase:'idle', lastOk:enrollment.lastOk || null, progress:null });
+        return;
+      }
+      try { if(enrollment.returningRestores)await U.devices.applyReturningRestores(); }
+      catch (e) {
+        setStatus({phase:'error',deviceHeld:true,kind:'device-hold',store:'OneDrive',
+          error:e.kind==='device-hold'?e.message:'Could not confirm the selected restore. It remains pending.',progress:null});
         return;
       }
       var err = null, failed = {}, problems = [], fileErrors = [];

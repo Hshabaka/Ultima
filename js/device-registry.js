@@ -5,6 +5,7 @@
   var file = /^\/ultima-device-([a-f0-9]{32})\.device$/;
   var loaded = document.currentScript.dataset.deviceRelease;
   var admitted = null, restoring, problem = '', backup = '', audioChanged = false;
+  var returningReview = null, reviewNeeded = false;
   function scope(r) {
     if (!r || !r.auth.signedIn() || U.session.changing || (r.auth.identityUnverified && r.auth.identityUnverified())) return '';
     var who = r.auth.identity();
@@ -38,6 +39,8 @@
     var r = U.session.get('od'), identity = scope(r);
     if (!identity) return null;
     try {
+      if(U.generationRuntime.selected())return await U.generationRuntime.activeCards();
+      if(U.generationRuntime.usesGeneration())await U.generationRuntime.requireLegacy();
       var entries = await r.api.deviceEntries(), cards = [], seen = new Set();
       if (entries.length > 100 || scope(r) !== identity) return null;
       for (var e of entries) {
@@ -112,10 +115,13 @@
   function receipt(c) { return 'device.enrolled.' + c.device; }
   async function enrolled(c) {
     var stored = await U.store.getMeta(receipt(c));
+    c.returningRestores=false;
     if (stored === c.key) return true;
     try {
       var previous = JSON.parse(stored), oldOD = previous?.find(function (r) { return r[0] === 'od'; });
-      return !!oldOD && oldOD[1] === scope(U.session.get('od'));
+      var matches=!!oldOD && oldOD[1] === scope(U.session.get('od'));
+      c.returningRestores=matches&&previous.some(function (entry) {return entry[0]==='returning-restore'&&entry[1]===1;});
+      return matches;
     } catch (e) { return false; }
   }
   async function verifyOneDriveToken() {
@@ -158,6 +164,7 @@
       if (!present) { await strictAbsent(c,c.device); scopePause(c); hold(pausedMessage()); }
       stable(c);
       checkPause();
+      if(prior)prior.returningRestores=c.returningRestores;
       return bind(prior || c, present);
     })().catch(function (e) {
       admitted = null;
@@ -172,6 +179,7 @@
     c.device = localStorage.getItem(key);
     if (!/^[a-f0-9]{32}$/.test(c.device)) hold('This device must be registered before cloud changes can be sent.');
     c.path = pathFor(c.device);
+    if(U.generationRuntime.usesGeneration()) {await U.generationRuntime.requireLegacy();stable(c);}
     if (await U.store.cloudFirstIntent()) hold('Finish the first OneDrive download before sending files.');
     var ready;
     try { ready = await restore(c); }
@@ -199,6 +207,7 @@
       await verifyOneDriveToken();
       hold('Connect and verify OneDrive to register this device before syncing.');
     }
+    if(U.generationRuntime.usesGeneration())await U.generationRuntime.requireLegacy();
     c.device = localStorage.getItem(key);
     if (!navigator.locks || !navigator.locks.request) hold('This browser cannot safely register a device.');
     if (!/^[a-f0-9]{32}$/.test(c.device)) {
@@ -369,12 +378,14 @@
       // unchanged if the cloud inventory or former membership changed during copying.
       await strictAbsent(c,intent.former);
       await validateCloudInventory(c,inventory);
+      if (intent.reviewRoot && await od.api.reviewRoot()!==intent.reviewRoot) hold('The OneDrive folder changed. Nothing was moved. Check again.');
+      if(U.generationRuntime.usesGeneration())await U.generationRuntime.requireLegacy(intent.reviewRoot);
       guard();
       await U.store.installCloudFirst(updated,expected,records,od.auth.identity(),guard);
     });
     return updated;
   }
-  async function downloadFirst(c,intent,reviewed) {
+  async function downloadFirst(c,intent,reviewed,review) {
     var od=U.session.get('od');
     if (intent.owner!==scope(od) || c.device!==intent.former && c.device!==intent.id)
       hold('Return to the OneDrive account used to start this device. Upload is still paused.');
@@ -392,6 +403,12 @@
     await oldIsAbsent();
     var inventory=await cloudFiles(od,c), work=await U.store.cloudStartSnapshot();
     await validateCloudInventory(c,inventory);
+    if (review && (await od.api.reviewRoot()!==review.root ||
+        JSON.stringify(work)!==JSON.stringify(review.original) || JSON.stringify(inventoryKey(cloudRecords(inventory)))!==JSON.stringify(review.revisions)))
+      hold('Cloud or device files changed. Nothing was moved. Check again.');
+    if (intent.reviewRoot && (await od.api.reviewRoot()!==intent.reviewRoot ||
+        JSON.stringify(inventoryKey(cloudRecords(inventory)))!==JSON.stringify(intent.reviewRevisions)))
+      hold('The OneDrive files changed. Nothing was moved. Check again.');
     var localIntent=await U.store.cloudFirstIntent(), known=localIntent?.id===intent.id && U.store.knownInstalled(work,localIntent);
     var installed=JSON.stringify(inventoryKey(cloudRecords(inventory)));
     function sameBytes(snapshot) {
@@ -401,7 +418,9 @@
     var legacy=!localIntent && !known && await knownLegacyInstall(c,intent,inventory,work);
     var keep=!known && !legacy && !!hasPreservedWork(work);
     if (keep && !reviewed) hold('Files changed during setup. In Devices, check and rejoin to keep them in the local Recycle Bin before continuing.');
-    if (!known || localIntent.scope!==c.key || installed!==JSON.stringify(localIntent.inventory)) {
+    var planChanged=review && localIntent && JSON.stringify(returningIntent({root:localIntent.reviewRoot,revisions:localIntent.reviewRevisions,
+      plan:localIntent.reviewDecisions,staged:localIntent.restorePlan}))!==JSON.stringify(returningIntent(review));
+    if (!known || planChanged || localIntent.scope!==c.key || installed!==JSON.stringify(localIntent.inventory)) {
       intent=await prepareInstalled(c,intent,inventory,work,keep);
     } else intent=localIntent;
     stillHere();
@@ -414,6 +433,7 @@
       await latest(c,'finish device setup');
       await oldIsAbsent();
       await validateCloudInventory(c,inventory);
+      if (intent.reviewRoot && await od.api.reviewRoot()!==intent.reviewRoot) hold('The OneDrive folder changed. Upload is still paused.');
       var currentWork=await U.store.cloudStartSnapshot();
       if (!U.store.knownInstalled(currentWork,intent) || !sameBytes(currentWork)) hold('Local files changed during setup. Nothing was uploaded.');
       stillHere();
@@ -425,6 +445,7 @@
     if (!present) present=await update(c,intent.card,null,beforeDispatch);
     var readyBytes=await beforeDispatch();
     var verified=await current(c);
+    if(U.generationRuntime.usesGeneration())await U.generationRuntime.requireLegacy(intent.reviewRoot);
     if (!verified || verified.rev!==present.rev || verified.text!==present.text) hold('The new OneDrive record changed. Upload is still paused.');
     await withWorkspaceCapturePaused(function () {
       U.store.rotateWorkspace();
@@ -446,7 +467,7 @@
     stable(c);
     if (paused()===former) localStorage.removeItem(pauseFor(scope(U.session.get('od'))));
   }
-  async function startCloudFirst(c,reviewed) {
+  async function startCloudFirst(c,reviewed,review) {
     await latest(c,'start as a new device');
     await currentBound(c);
     await strictAbsent(c,c.device);
@@ -457,8 +478,9 @@
     }
     var former=c.device, fresh=crypto.randomUUID().replace(/-/g,''), od=U.session.get('od');
     var intent={former:former,id:fresh,owner:scope(od),at:Date.now(),card:{schema:1,id:fresh,label:label(),lastOk:null}};
+    if (review) Object.assign(intent,returningIntent(review));
     scopePause(c,former);
-    return downloadFirst(c,intent,reviewed);
+    return downloadFirst(c,intent,reviewed,review);
   }
   async function recoveryIntent(c) {
     var installed=await U.store.cloudFirstIntent();
@@ -474,6 +496,7 @@
   }
   async function checkNewDevice() {
     return withSyncLock(async function () {
+      if(U.generationRuntime.usesGeneration())await U.generationRuntime.requireLegacy();
       var c=activeContext(), pending=await recoveryIntent(c), former=pending?.former || paused() || c.device;
       await latest(c,'check this device');
       await currentBound(c);
@@ -485,9 +508,256 @@
       return {files:work.files.length,recordings:work.queue.length,hasOld:changed && !!hasPreservedWork(work),pending:!!pending};
     });
   }
+  // A pull-only preview uses the same strict OneDrive inventory as enrollment.
+  // It does not install a workspace, save a decision, create a card or write to either provider.
+  function returningNotes(work,inventory) {
+    var records = new Map(work.files.map(function (r) { return [r.key, r]; }));
+    var rows = [], options = [];
+    function simple(n,path) {
+      return n && /^[A-Za-z0-9_-]{12}$/.test(n.id) && path===U.tree.path?.(n.id) && n.fmt===U.tree.FMT &&
+        !n.deleted && !n.dt && !n.parent && !n.img && !n.a && !n.ref && !n.url && !n.cloud && !n.t &&
+        !n.fl?.length && !Object.keys(n._x || {}).length;
+    }
+    for (var file of work.files) {
+      if (!/^\/nodes\//i.test(file.key)) continue;
+      var parsed = U.tree.parse(file), note = parsed && parsed.node;
+      var cloudBytes = inventory.data.get(file.key), entry = inventory.entries.get(file.key);
+      var cloud = entry && U.tree.parse({ path:entry.path, content:cloudBytes }).node;
+      var paths = note && [U.tags.tpath(note.id)].concat(Array.from(new Set([note.img,cloud?.img].filter(Boolean))).map(function (id) {return '/media/'+id+'.json';}));
+      var matches = paths && paths.every(function (path) {
+        var p = path.toLowerCase(), local = records.get(p), remote = inventory.data.get(p);
+        return local ? !local.deleted && !local.conflict && !local.uploading && !local.detached?.length && remote === local.content : remote === undefined;
+      });
+      var unknown = !note || entry && !cloud || file.uploading || file.conflict || file.detached?.length || note.a;
+      if (!unknown && matches && !note.deleted && !file.deleted && cloudBytes === file.content) continue;
+      var state=unknown || note?.deleted || file.deleted || cloud?.deleted ? 'held' : entry ? 'different' : 'local';
+      var detail=state==='different' && note.title===cloud.title ? (!matches ? 'Tags or attachments differ.' : 'Other note details differ.') : '';
+      // An existing live OneDrive revision can be replaced conditionally after
+      // explicit selection. A missing counterpart does not establish provenance.
+      var restorable=state==='different' && matches && simple(note,file.path) && simple(cloud,entry.path) &&
+        typeof file.content==='string' && file.content.length<=64000 && cloudBytes.length<=64000 &&
+        JSON.stringify(Object.assign({},note,{title:''}))===JSON.stringify(Object.assign({},cloud,{title:''}));
+      var canCopy=state==='local' && simple(note,file.path) && matches && typeof file.content==='string' && file.content.length<=64000 &&
+        !work.files.some(function (r) {
+          if (r.key===file.key || !/^\/nodes\//i.test(r.key)) return false;
+          var other=U.tree.parse(r).node;
+          return !other || other.parent===note.id || other.ref===note.id;
+        });
+      if (restorable) options.push({kind:'replace',key:file.key,path:file.path,baseRev:entry.rev,baseText:cloudBytes,text:file.content});
+      if (canCopy) options.push({kind:'new',key:file.key,path:file.path,text:file.content});
+      rows.push({key:file.key,title:note?.title || 'Untitled item',cloudTitle:cloud?.title || null,state:state,detail:detail,
+        choices:restorable ? ['delete-local','restore'] : canCopy ? ['delete-local','restore-new'] : ['delete-local']});
+    }
+    return {rows:rows,options:options};
+  }
+  async function compareReturning(c, former) {
+    if(U.generationRuntime.usesGeneration())await U.generationRuntime.requireLegacy();
+    var od = U.session.get('od');
+    await latest(c, 'review this device');
+    await currentBound(c);
+    await strictAbsent(c, former);
+    var root = await od.api.reviewRoot();
+    stable(c);
+    if (!root) hold('Could not verify the OneDrive folder. Sync is still paused.');
+    var inventory = await cloudFiles(od, c), work = await U.store.cloudStartSnapshot();
+    var result=returningNotes(work,inventory);
+    await validateCloudInventory(c, inventory);
+    var stillWork = await U.store.cloudStartSnapshot();
+    await strictAbsent(c, former);
+    if (await od.api.reviewRoot() !== root || JSON.stringify(work) !== JSON.stringify(stillWork))
+      hold('Cloud or device files changed during review. Nothing was moved. Check again.');
+    stable(c);
+    return Object.assign(result,{files:work.files.length,recordings:work.queue.length,scope:c.key,root:root,
+      revisions:inventoryKey(cloudRecords(inventory)),original:work});
+  }
+  async function compareGeneration(recover) {
+    var selected=localStorage.getItem(U.workspaceChoice)!==null;
+    if(selected&&!U.generationActivation?.enabled)hold('The returning workspace is held. No local data was moved.');
+    var pausedSource=selected?await U.generationRuntime.pausedSource(recover):null;
+    var origin=U.legacyStore, od=U.session.get('od'), work=pausedSource?.snapshot||await origin.cloudStartSnapshot();
+    if(!pausedSource) {
+      var binding=await origin.getMeta('account.od');
+      if(binding&&U.guard.compareIdentity(binding,od.auth.identity())!=='ok')hold('Reconnect the original OneDrive account before checking this device.');
+    }
+    var result, cloud=await U.generationCloud.review(function (contents) {
+      result=returningNotes(work,{data:new Map(contents.map(function (r) {return [r.key,r.content];})),entries:new Map(contents.map(function (r) {
+        return [r.key,{path:r.path,rev:r.revs.od}];
+      }))});
+    });
+    if((pausedSource?JSON.stringify(pausedSource)!==JSON.stringify(await U.generationRuntime.pausedSource(false))||pausedSource.coordinator.rev!==cloud.coordinator.rev:
+      JSON.stringify(work)!==JSON.stringify(await origin.cloudStartSnapshot()))||U.session.get('od')!==od||od.auth.identity()?.id!==cloud.source.account)
+      hold('Cloud or device files changed during review. Nothing was moved. Check again.');
+    return Object.assign(result,{generation:cloud,files:work.files.length,recordings:work.queue.length,original:work,
+      revisions:cloud.inventory.map(function (r) {return [r[0].toLowerCase(),r[1]];}),...(pausedSource?{pausedSource:Object.assign({},pausedSource,{snapshot:undefined})}:{})});
+  }
+  async function joinGeneration(review,validated) {
+    var result=validated.result, cloud=result.generation, origin=U.legacyStore, work=result.original, expected=JSON.stringify(work);
+    var restores=allocateNewCopies(result,validated.staged), deviceArchive=hasPreservedWork(work);
+    if(result.pausedSource)return withWorkspaceCapturePaused(function () {
+      return U.generationRuntime.startReturn(Object.assign({},result.pausedSource,{snapshot:work}),cloud,restores,function () {
+        return returningReview?.id===review&&localStorage.getItem(U.workspaceChoice)===result.pausedSource.selection&&!U.record?.isBusy();
+      });
+    });
+    // Stable across a repeated review of the same source and decisions.
+    var intent={id:cloud.source.epoch,owner:cloud.source.account};
+    var archive=deviceArchive?{id:await archiveID(intent,expected),at:Date.now()}:null;
+    function guard() {
+      if(localStorage.getItem(U.workspaceChoice)!==null||origin.archiveOwner()!==intent.owner||!origin.workspaceCurrent()||U.record?.isBusy())
+        hold('Device activity changed. Nothing else moved.');
+    }
+    return withWorkspaceCapturePaused(async function () {
+      async function sameLocal() {
+        guard();if(!returningReview||returningReview.id!==review||JSON.stringify(await origin.cloudStartSnapshot())!==expected)
+          hold('This device changed. The original files were kept. Check again.');
+        guard();return true;
+      }
+      await sameLocal();
+      if(archive)await origin.prepareCloudFirst(intent,work,archive,guard,cloud.source.epoch);
+      await sameLocal();
+      var joined=await U.generationRuntime.rejoin(cloud,{archive:archive?.id||null,restore:restores},sameLocal);
+      localStorage.setItem(U.workspaceChoice,joined.selection);
+      if(localStorage.getItem(U.workspaceChoice)!==joined.selection)hold('The new workspace was not selected. No note was uploaded.');
+      return {reload:true};
+    });
+  }
+  function returningIntent(review) {
+    return {reviewRoot:review.root,reviewRevisions:review.revisions,reviewDecisions:review.plan,restorePlan:review.staged};
+  }
+  function reviewReturning() {
+    return withSyncLock(async function () {
+      returningReview = null;
+      var generation=await U.generationRuntime.hasAuthority(), c=generation?null:activeContext(), former=c&&(paused() || c.device);
+      var result=await (generation?compareGeneration(true):compareReturning(c,former)), id=crypto.randomUUID();
+      returningReview={id:id,device:c?.device,former:former,result:result};
+      return {id:id,rows:result.rows.map(function (r) {return Object.assign({},r,{choices:r.choices.slice()});}),files:result.files,recordings:result.recordings};
+    });
+  }
+  // No selection grants upload authority. Unsupported local restores are kept
+  // in the local archive; an absent OneDrive note does not prove local birth.
+  async function validateReturning(c, id, choices, mode) {
+      mode=mode || 'notes';
+      var review=returningReview;
+      if (!review || review.id!==id || (!review.result.generation&&(review.device!==c?.device||review.former!==(paused()||c?.device))) ||
+          !['notes','cloud'].includes(mode) || !Array.isArray(choices) || (mode==='cloud' ? choices.length!==0 : choices.length!==review.result.rows.length))
+        hold('Review the latest results and choose for each note. Nothing was moved.');
+      var decisions=new Map();
+      if (choices.some(function (r) {
+        if (!Array.isArray(r) || r.length!==2 || decisions.has(r[0])) return true;
+        decisions.set(r[0],r[1]); return false;
+      }) || mode==='notes' && review.result.rows.some(function (r) {return !r.choices.includes(decisions.get(r.key));}))
+        hold('A note choice could not be verified. Nothing was moved.');
+      try {
+        var fresh=await (review.result.generation?compareGeneration():compareReturning(c,review.former));
+        if (JSON.stringify(fresh)!==JSON.stringify(review.result)) hold('Cloud or device files changed. Nothing was moved. Check again.');
+      } catch (e) { returningReview=null; throw e; }
+      var confirmed={id:id,mode:mode,files:review.result.files,recordings:review.result.recordings,
+        choices:mode==='cloud'?[]:review.result.rows.map(function (r) {return {key:r.key,title:r.title,action:decisions.get(r.key)};})};
+      return {result:review.result,plan:confirmed,staged:review.result.options.filter(function (r) {return decisions.get(r.key)===(r.kind==='new'?'restore-new':'restore');})};
+  }
+  function confirmReturning(id, choices, mode) {
+    return withSyncLock(async function () { return (await validateReturning(returningReview?.result.generation?null:activeContext(),id,choices,mode)).plan; });
+  }
+  function allocateNewCopies(review, selections) {
+    var names=new Set(review.revisions.map(function (r) {return r[0];}).concat(review.original.files.map(function (r) {return r.key;})));
+    return selections.map(function (r) {
+      if (r.kind!=='new') return r;
+      var source=U.tree.parse({path:r.path,content:r.text}).node, path, id;
+      if (!source || U.tree.path(source.id)!==r.path) hold('The source note could not be copied. Nothing was moved.');
+      for (var i=0;i<8;i++) {
+        id=U.tree.rid();path=U.tree.path(id);
+        if (/^[A-Za-z0-9_-]{12}$/.test(id) && !names.has(path.toLowerCase())) break;
+        path=null;
+      }
+      if (!path) hold('A fresh note could not be prepared. Nothing was moved.');
+      names.add(path.toLowerCase());
+      var data=U.tree.encode(Object.assign({},source,{id:id}));
+      U.format.assertWritable(path,null,data);
+      return {kind:'new',sourceKey:r.key,key:path.toLowerCase(),path:path,baseRev:null,baseText:null,text:data};
+    });
+  }
+  function rejoinReturning(id, choices, mode) {
+    return withSyncLock(async function () {
+      var c=returningReview?.result.generation?null:activeContext();
+      var validated=await validateReturning(c,id,choices,mode);
+      if(validated.result.generation)return joinGeneration(id,validated);
+      var pending=await recoveryIntent(c);
+      var plan={mode:validated.plan.mode,notes:validated.plan.choices.map(function (r) {return [r.key,r.action];})};
+      var exact=Object.assign({},validated.result,{plan:plan,staged:allocateNewCopies(validated.result,validated.staged)});
+      var ready=pending ? await downloadFirst(c,Object.assign({},pending,returningIntent(exact)),true,exact) : await startCloudFirst(c,true,exact);
+      returningReview=null;
+      return ready;
+    });
+  }
+  // Called only inside regular sync after admission. Rejoin records choices
+  // locally; it never dispatches a restored note. A failed or moved target
+  // remains pending instead of falling through to generic sync.
+  async function applyReturningRestores() {
+    var id=localStorage.getItem(key);
+    if (!/^[a-f0-9]{32}$/.test(id)) return;
+    var jobs=await U.store.listMeta('rejoin.restore.'+id+'.');
+    if (!jobs.length) return;
+    var c=await requireAdmission(), od=U.session.get('od');
+    if (id!==c.device) hold('The restore belongs to another device registration. It was kept pending.');
+    var problem;
+    for (var item of jobs) {
+      try { await applyReturningRestore(c,od,item); }
+      catch (e) { problem=problem || e; }
+    }
+    if (problem) throw problem;
+  }
+  async function applyReturningRestore(c,od,item) {
+    var fresh=item.kind==='new';
+    function stableLocal() { stable(c); permit(); }
+    async function check() {
+      stableLocal();
+      if (item.device!==c.device || item.scope!==c.key || !item.root || await od.api.reviewRoot()!==item.root ||
+          !/^\/nodes\/[A-Za-z0-9_-]{12}\.json$/.test(item.path) || item.key!==item.path.toLowerCase() ||
+          item.pendingKey!=='rejoin.restore.'+c.device+'.'+item.key ||
+          (fresh ? item.baseRev!==null || item.baseText!==null || item.sourceKey===item.key || !/^\/nodes\/[a-z0-9_-]{12}\.json$/.test(item.sourceKey) : typeof item.baseRev!=='string' || !item.baseRev) ||
+          JSON.stringify(await U.store.getMeta(item.pendingKey))!==JSON.stringify(item)) hold('The selected restore could not be verified. It was kept.');
+      var local=await U.store.get(item.path);
+      if (fresh ? !!local : local?.path!==item.path || local.deleted || local.dirty || local.uploading || local.conflict || local.detached?.length ||
+          local.content!==item.baseText || local.revs?.od!==item.baseRev) hold('The device copy changed. The restore was kept pending.');
+      U.format.assertWritable(item.path,item.baseText,item.text);
+      stableLocal();
+    }
+    async function remote() {
+      var meta=await od.api.meta(item.path,item.root);
+      if (!meta && fresh) return null;
+      if (!meta?.rev) hold('The OneDrive note is missing. The restore was kept pending.');
+      return od.api.download(item.path,meta,item.root);
+    }
+    await check();
+    var live=await remote(), accepted;
+    if (fresh && live && !item.attempted) hold('The new OneDrive path is no longer free. The restore was kept pending.');
+    if (live?.text!==item.text) {
+      if (fresh ? live!==null : live?.rev!==item.baseRev || live.text!==item.baseText) hold('The OneDrive note changed. The restore was kept pending.');
+      if (fresh && !item.attempted) {
+        item=await U.store.markReturningRestoreAttempt(item,stableLocal);
+        await check();
+      }
+      accepted=await od.api.upload(item.path,item.text,item.baseRev,async function () {
+        await check();
+        var now=await remote();
+        if (fresh ? now!==null : now?.rev!==item.baseRev || now.text!==item.baseText) hold('The OneDrive note changed. The restore was kept pending.');
+        await check();
+      },item.root);
+      live=await remote();
+    }
+    await check();
+    if (!live?.rev || live.text!==item.text || accepted && accepted.rev!==live.rev) hold('OneDrive did not confirm the restore. It was kept pending.');
+    await U.store.completeReturningRestore(item,live,stableLocal);
+  }
+  function recoverGenerationReturn() {
+    return withSyncLock(function () {return withWorkspaceCapturePaused(U.generationRuntime.finishReturn);});
+  }
+  function deactivateGeneration(review) {
+    return withSyncLock(function () {return withWorkspaceCapturePaused(function () {return U.generationRuntime.deactivate(review);});});
+  }
   function deactivate(id, rev) {
     if (!/^[a-f0-9]{32}$/.test(id) || typeof rev !== 'string' || !rev) hold('The selected device was not verified. Refresh and try again.');
     return withSyncLock(async function () {
+      if(U.generationRuntime.usesGeneration())await U.generationRuntime.requireLegacy();
       var c = activeContext(), own = id === c.device, od = U.session.get('od'), db = U.session.get('dbx');
       if (U.record && U.record.isBusy()) hold('Stop the recording and wait for it to save before changing device registration.');
       if (!await enrolled(c)) hold('Register this device before changing device registration.');
@@ -535,6 +805,7 @@
   }
   function rejoin() {
     return withSyncLock(async function () {
+      if(U.generationRuntime.usesGeneration())await U.generationRuntime.requireLegacy();
       var c = activeContext(), pending = await recoveryIntent(c);
       if (pending) return downloadFirst(c,pending,true);
       await recoverCompletedPause(c);
@@ -545,18 +816,26 @@
   async function inspectMembership() {
     if (paused() || !context()) return;
     try {
-      var c = activeContext();
-      await strictAbsent(c,c.device);
-      scopePause(c);
-    } catch (e) { /* Unavailable is not absent. */ }
+      await withSyncLock(async function () {
+        if (paused() || !context()) return;
+        if(U.generationRuntime.usesGeneration())await U.generationRuntime.requireLegacy();
+        if (!/^[a-f0-9]{32}$/.test(localStorage.getItem(key))) {
+          if (!hasPreservedWork(await U.store.cloudStartSnapshot()) || !context()) return;
+          localStorage.setItem(key,crypto.randomUUID().replace(/-/g,''));
+        }
+        var c=activeContext(), found=await strictCard(c,c.device);
+        reviewNeeded=false;
+        if (!found) scopePause(c);
+      });
+    } catch (e) { reviewNeeded=true; /* Unavailable is not absent. Recheck without writing. */ }
   }
   U.devices = { list: list, ensure: ensure, requireAdmission: requireAdmission, permit: permit, dispatchGuard: dispatchGuard, success: success,
-    deactivate: deactivate, rejoin: rejoin, checkNewDevice: checkNewDevice, inspectMembership: inspectMembership, paused: function () { return !!paused(); },
+    applyReturningRestores: applyReturningRestores, deactivate: deactivate, deactivateGeneration:deactivateGeneration,recoverGenerationReturn:recoverGenerationReturn, rejoin: rejoin, checkNewDevice: checkNewDevice, reviewReturning: reviewReturning, confirmReturning: confirmReturning, rejoinReturning: rejoinReturning, inspectMembership: inspectMembership, needsReview: function () { return reviewNeeded; }, paused: function () { return !!paused(); },
     pauseMatchesCard: function () { return paused() === localStorage.getItem(key); },
     note: function () { return [problem, backup].filter(Boolean).join(' '); },
     markAudio: function () { audioChanged = true; },
     audioChanged: function () { return audioChanged; },
     resetNote: function () { problem = ''; },
-    reset: function () { admitted = null; problem = ''; backup = ''; audioChanged = false; }
+    reset: function () { admitted = null; returningReview = null; reviewNeeded = false; problem = ''; backup = ''; audioChanged = false; }
   };
 })();

@@ -55,7 +55,10 @@
       var secret = await R.auth.token(i > 0);
       if (checkAccount) checkAccount();
       if (!secret) throw err('auth', 'Sign in to this cloud account again.');
-      if (dispatch) await dispatch();
+      if (dispatch) {
+        await dispatch();
+        if(U.generationRuntime.usesGeneration()) {await U.generationRuntime.requireLegacy();dispatch.assertScope();if(checkAccount)checkAccount();}
+      }
       var headers = new Headers(opts.headers); headers.set('Authorization', 'Bearer ' + secret);
       var r = await request(url, Object.assign({ redirect: 'error' }, opts, { headers: headers }));
       if (r.status !== 401 || i) return r;
@@ -186,6 +189,7 @@
         var to = Math.min(off + OD_CHUNK, file.size);
         if (checkAccount) checkAccount();
         await checkAccount.dispatch();
+        if(U.generationRuntime.usesGeneration()) {await U.generationRuntime.requireLegacy();checkAccount();}
         var r = await checked(await request(url, { method: 'PUT', redirect: 'error', credentials: 'omit', signal: signal, headers: { 'Content-Range': 'bytes ' + off + '-' + (to - 1) + '/' + file.size }, body: file.slice(off, to) }));
         var result = await r.json();
         if (to === file.size && (r.status === 200 || r.status === 201)) m = result;

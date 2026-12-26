@@ -184,6 +184,10 @@
   async function readCopy(id) {
     var w = (await waiting()).filter(function (x) { return x.nid === id && x.data; });
     if (w.length) return { data: w[w.length - 1].data };
+    if(U.workspaceChoice&&localStorage.getItem(U.workspaceChoice)!==null) {
+      var local=await store.get(path(id));
+      return local&&!local.deleted?{data:local.content}:{why:'Could not verify the recording in this workspace.'};
+    }
     var rs = liveStores();
     if (!rs.length) return { why: 'Connect Dropbox or OneDrive to play it.' };
     var found = [], offline = false, failed = false;
@@ -214,6 +218,10 @@
   var A = U.audio = {
     /* Keep the audio on the device and return at once; the upload and check run in the background. */
     save: async function (id, data, fresh) {
+      if(U.generationRuntime?.selected()) {
+        await withRecording(id,function () {return store.queueGenerationRecording(id,data,fresh);});
+        pend[id]=1;await recountWaiting();return;
+      }
       await withRecording(id, async function () {
         var entry = { nid: id, data: data }, epoch = offlineEpoch;
         if (fresh && canProveLocal() && navigator.locks && navigator.locks.request &&
@@ -246,6 +254,7 @@
     },
 
     fail: function (id, msg) { errs[id] = msg; },
+    syncApplied:function (ids) {ids.forEach(function (id) {delete pend[id];delete errs[id];});paint();},
 
     /* The recording as a data URL (authoritative copy, typed by its bytes), or null.
        Used by Backup's include-recordings export; never deletes anything.
@@ -260,6 +269,7 @@
 
     /* The one-line message for audio that is not in the cloud yet ('' when there is nothing to say). */
     note: function (id) {
+      if (pend[id] && U.generationRuntime?.selected()) return 'Waiting for OneDrive Sync. Kept on this device.';
       if (pend[id] && navigator.onLine === false) return 'Waiting to upload. Kept on this device.';
       return errs[id] || (pend[id] ? 'Uploading' : '');
     },
@@ -267,7 +277,7 @@
     idle: function () { return busy || Promise.resolve(); },
 
     flush: function () {
-      if (U.session.changing || !U.session.signedIn()) return Promise.resolve();
+      if (U.session.changing || !U.session.signedIn() || U.generationRuntime?.selected()) return Promise.resolve();
       if (busy) { again = true; return busy; }          /* audio added while one round runs is taken by another round */
       busy = (async function () {
         do {

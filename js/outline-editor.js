@@ -434,7 +434,8 @@
   }
   function syncRecovery(force) {
     if (addbar && addbar.binding && !itemRecoveryCurrent(addbar.binding)) addbar.reset();
-    var owner = outlineOwner(), snapshot = JSON.stringify(owner);
+    var workspaceReady=U.store.workspaceCurrent();
+    var owner = outlineOwner(), snapshot = JSON.stringify([workspaceReady,owner]);
     if (!force && recoveryScope === snapshot) return;
     if (recoveryScope !== snapshot) { durableCount = 0; saveMsg(); }
     recoveryScope = snapshot;
@@ -452,13 +453,13 @@
     if (recoveryDialog && !recoveryDialog.canShow()) clearRecoveryDialog();
     if (quotaTitleReview && !quotaTitleReview() && document.querySelector('#sets.outline-quota-title:not([hidden])')) U.modal.close();
     if (activeFieldReview && !activeFieldReview() && document.querySelector('#sets.outline-field-review:not([hidden])')) U.modal.close();
-    if (!owner || U.session.changing) {
+    if (!workspaceReady || !owner || U.session.changing) {
       durableCount = 0;
       saveMsg();
       return;
     }
     return U.store.readOutlineDrafts().then(function (rows) {
-      if (scan !== recoveryScan || !sameOwner(owner, outlineOwner()) || U.session.changing) return;
+      if (!U.store.workspaceCurrent() || scan !== recoveryScan || !sameOwner(owner, outlineOwner()) || U.session.changing) return;
       var count = rows.filter(function (row) { return sameOwner(row.owner, owner); }).length;
       if (count !== durableCount) { durableCount = count; saveMsg(); }
       if (recoveryDialog && recoveryDialog.recoveryKey && !memoryDrafts.has(recoveryDialog.recoveryKey) &&

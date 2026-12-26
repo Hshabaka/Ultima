@@ -19,9 +19,9 @@
 
    Records written by the first version (one "rev", one "conflict") are converted when they are read.
    All functions return promises. Nothing here talks to a store. */
-(function () {
+(function (root,makeStore) {
   'use strict';
-  var U = window.Ultima = window.Ultima || {};
+  var U = root.Ultima = root.Ultima || {};
 
   /* Tiny DOM helper shared by all files: el('div', 'text', 'class'). Text is always set as text, never as HTML. */
   U.el = function (tag, text, cls) {
@@ -31,12 +31,57 @@
     return e;
   };
 
+  /* Binary payloads (voice records) travel as data URLs inside the same file records, so sync treats them like any file. */
+  U.blob = {
+    /* 'data:...;base64,xxxx' -> Uint8Array */
+    toBytes: function (dataUrl) {
+      var bin = atob(String(dataUrl).slice(String(dataUrl).indexOf(',') + 1));
+      var b = new Uint8Array(bin.length);
+      for (var k = 0; k < bin.length; k++) b[k] = bin.charCodeAt(k);
+      return b;
+    },
+    /* Blob -> Promise of a data URL */
+    fromBlob: function (blob) {
+      return new Promise(function (resolve, reject) {
+        var r = new FileReader();
+        r.onload = function () { resolve(r.result); };
+        r.onerror = function () { reject(r.error); };
+        r.readAsDataURL(blob);
+      });
+    }
+  };
+  var legacy=makeStore(U,{store:'ultima',archive:'ultima-device-recycle-bin',workspace:'ultima.workspace-generation'});
+  var choice='ultima.open-generation', selected=localStorage.getItem(choice), active=selected===null?legacy:null;
+  function current() {return !!active&&localStorage.getItem(choice)===selected&&active.workspaceCurrent();}
+  // A tab can select only at boot, never in the middle of a save or a recording.
+  U.legacyStore=legacy;
+  U.workspaceChoice=choice;
+  U.attachGenerationWorkspace=function (store,selection) {
+    if(active||selected===null||selection!==selected||localStorage.getItem(choice)!==selected||!store.workspaceCurrent())throw Error('This tab is not ready to open that workspace. Reload Ultima.');
+    active=store;
+  };
+  U.store=new Proxy(legacy,{get:function (target,field) {
+    if(field==='workspaceCurrent')return current;
+    if(field==='workspaceKey')return (active||target).workspaceKey;
+    var chosen=active;
+    return current()?chosen[field]:typeof target[field]!=='function'?undefined:function () {
+      throw Error(chosen===legacy&&localStorage.getItem(choice)===selected?'This tab is from the previous workspace. Reopen Ultima before making changes.':'Reload Ultima to verify this workspace. No local data was moved.');
+    };
+  }});
+  U.openGenerationWorkspace = async function (scope) {
+    if(!U.generationCodec || typeof scope?.current!=='function' || scope.current()!==true) throw Error('The data generation is not verified.');
+    var names = await U.generationCodec.workspaceNames(scope);
+    if(scope.current()!==true) throw Error('The data generation changed.');
+    return Object.freeze({store:makeStore(U,names,scope.current,Object.freeze([scope.account,scope.root,scope.epoch])),names:names});
+  };
+})(window,function (U,names,scopeCurrent,generationScope) {
+  'use strict';
   var dbPromise = null;
-  var workspaceKey = 'ultima.workspace-generation', workspace = readWorkspace();
+  var workspaceKey = names.workspace, workspace = readWorkspace();
   function readWorkspace() {
     try { return localStorage.getItem(workspaceKey); } catch (e) { return undefined; }
   }
-  function workspaceCurrent() { return readWorkspace() === workspace; }
+  function workspaceCurrent() { return (!scopeCurrent || scopeCurrent()===true) && readWorkspace() === workspace; }
   function rotateWorkspace() {
     if (!workspaceCurrent()) throw Error('This tab is from the previous workspace. Reopen Ultima before making changes.');
     var next = crypto.randomUUID();
@@ -44,17 +89,24 @@
     workspace = next;
   }
   function transaction(db, stores, mode, options) {
+    if (scopeCurrent && scopeCurrent()!==true) throw Error('The data generation changed. Reopen Ultima.');
     if (mode === 'readwrite' && !workspaceCurrent()) throw Error('This tab is from the previous workspace. Reopen Ultima before making changes.');
-    return options ? db.transaction(stores,mode,options) : db.transaction(stores,mode);
+    var tx=options ? db.transaction(stores,mode,options) : db.transaction(stores,mode);
+    if(scopeCurrent&&mode==='readwrite')tx.addEventListener('success',function (event) {
+      // A queued transaction can start after a different tab replaces the logical note ID.
+      if(!workspaceCurrent()) {event.stopImmediatePropagation();tx.abort();}
+    },true);
+    return tx;
   }
   var draftPrefix = 'outline.recovery.';
   function draftKeys() { return IDBKeyRange.bound(draftPrefix, draftPrefix + '\uffff'); }
 
   function open() {
+    if (scopeCurrent && scopeCurrent()!==true) return Promise.reject(Error('The data generation changed. Reopen Ultima.'));
     if (dbPromise) return dbPromise;
     dbPromise = new Promise(function (resolve, reject) {
       if (!window.indexedDB) { reject(new Error('IndexedDB unavailable')); return; }
-      var req = indexedDB.open('ultima', 1);
+      var req = indexedDB.open(names.store, 1);
       req.onupgradeneeded = function () {
         var db = req.result;
         db.createObjectStore('files', { keyPath: 'key' });
@@ -692,7 +744,7 @@
   var archiveOpen, archivePrefix = 'archive.';
   function workspaceMeta(name) {
     return typeof name === 'string' && (/^(?:cursor\.|sig\.|account\.|guard\.|device\.enrolled\.|purge\.|cloudDelete\.|deviceDelete\.|outline\.recovery\.|backup\.)/.test(name) ||
-      ['active','cursor','imported.audio','backups','replace.recovery'].includes(name));
+      ['active','cursor','imported.audio','backups','replace.recovery'].includes(name)||scopeCurrent&&['generation.cloud-first','generation.sync.restore'].includes(name));
   }
   function readWorkspaceMeta(ms, done) {
     var keys = ms.getAllKeys();
@@ -720,8 +772,9 @@
     });
   }
   function archiveDB() {
+    if (scopeCurrent && scopeCurrent()!==true) return Promise.reject(Error('The data generation changed. Reopen Ultima.'));
     if (!archiveOpen) archiveOpen = new Promise(function (resolve, reject) {
-      var req = indexedDB.open('ultima-device-recycle-bin',1);
+      var req = indexedDB.open(names.archive,1);
       req.onupgradeneeded = function () { req.result.createObjectStore('private',{keyPath:'k'}); };
       req.onsuccess = function () { resolve(req.result); };
       req.onerror = function () { archiveOpen = null; reject(req.error); };
@@ -748,10 +801,10 @@
   function journalKey(owner) { return 'journal.' + encodeURIComponent(owner); }
   function ownerArchives(owner) { return archivePrefix + encodeURIComponent(owner) + '|' ; }
   function archiveRange(prefix) { return IDBKeyRange.bound(prefix,prefix+'\uffff'); }
-  async function prepareCloudFirst(intent, snapshot, box, guard) {
+  async function prepareCloudFirst(intent, snapshot, box, guard, generation) {
     var owner = archiveOwner();
     if (!owner || owner !== intent.owner) throw Error('The OneDrive account changed. Nothing was moved.');
-    var prefix = box && ownerArchives(owner) + box.id + '.', pending = journalKey(owner);
+    var prefix = box && ownerArchives(owner) + box.id + '.', pending = journalKey(owner) + (generation?'.g2.'+generation:'');
     var summary = box && {id:box.id,created:box.at,counts:{files:snapshot.files.length,queue:snapshot.queue.length}};
     var rows = [];
     if (summary) {
@@ -848,8 +901,16 @@
             throw Error('Files changed during setup. They are still on this device. Upload is paused.');
           }
           guard();
-          ms.put({k:'device.enrolled.'+intent.id,v:intent.scope});
+          var receipt=intent.restorePlan?.length?JSON.stringify(JSON.parse(intent.scope).concat([['returning-restore',1]])):intent.scope;
+          ms.put({k:'device.enrolled.'+intent.id,v:receipt});
           ms.put({k:'device.cloudFirstComplete.'+intent.id,v:{scope:intent.scope,former:intent.former}});
+          for (var item of intent.restorePlan || []) {
+            var base=snapshot.files.find(function (r) {return r.key===item.key;});
+            if (item.kind==='new' ? !!base : !base || base.path!==item.path || base.content!==item.baseText || base.revs?.od!==item.baseRev)
+              throw Error('A OneDrive note changed. Upload is still paused.');
+            var pendingKey='rejoin.restore.'+intent.id+'.'+item.key;
+            ms.add({k:pendingKey,v:Object.assign({},item,{pendingKey:pendingKey,scope:intent.scope,root:intent.reviewRoot,device:intent.id})});
+          }
           ms.delete(firstSyncKey);
           fs.delete(enrollmentFence);
           guard();
@@ -859,6 +920,48 @@
       readWorkspaceMeta(ms,function (rows) { meta=rows; ready(); });
       tx.oncomplete=resolve;
       tx.onabort=function () { reject(problem || tx.error || Error('Could not finish device setup. Upload is still paused.')); };
+    });
+  }
+  async function markReturningRestoreAttempt(item, guard) {
+    var db=await open();
+    return new Promise(function (resolve,reject) {
+      var tx=transaction(db,['meta'],'readwrite',{durability:'strict'}), meta=tx.objectStore('meta'), row=meta.get(item.pendingKey), saved, why;
+      row.onsuccess=function () {
+        try {
+          if (tx.durability!=='strict' || JSON.stringify(row.result?.v)!==JSON.stringify(item)) throw Error('The restore plan changed. Nothing was sent.');
+          guard();
+          saved=Object.assign({},item,{attempted:true});meta.put({k:item.pendingKey,v:saved});
+        } catch (e) {why=e;tx.abort();}
+      };
+      tx.oncomplete=function () {resolve(saved);};
+      tx.onabort=function () {reject(why || tx.error || Error('Could not pin the selected restore. Nothing was sent.'));};
+    });
+  }
+  async function completeReturningRestore(item, next, guard) {
+    var db=await open();
+    return new Promise(function (resolve,reject) {
+      var tx=transaction(db,['files','meta'],'readwrite',{durability:'strict'}), files=tx.objectStore('files'), meta=tx.objectStore('meta'), why;
+      var row=files.get(item.key), pending=meta.get(item.pendingKey), waiting=2;
+      function ready() {
+        if (--waiting) return;
+        try {
+          var old=row.result;
+          guard();
+          var fresh=item.kind==='new';
+          if (tx.durability!=='strict' || JSON.stringify(pending.result?.v)!==JSON.stringify(item) ||
+              (fresh ? !!old : !old || old.path!==item.path || old.deleted || old.dirty || old.uploading || old.conflict ||
+               old.detached?.length || old.content!==item.baseText || old.revs?.od!==item.baseRev))
+            throw Error('The device copy changed. The restore remains pending.');
+          var v=old ? old.v+1 : 1;
+          var saved=Object.assign({},old,{key:item.key,path:item.path,content:item.text,v:v,revs:{od:next.rev},sv:{od:v},pulled:next.modified,dirty:false,deleted:false});
+          if (fresh) files.add(saved); else files.put(saved);
+          meta.delete(item.pendingKey);
+          guard();
+        } catch (e) { why=e; tx.abort(); }
+      }
+      row.onsuccess=pending.onsuccess=ready;
+      tx.oncomplete=resolve;
+      tx.onabort=function () { reject(why || tx.error || Error('Could not confirm the local restore.')); };
     });
   }
   async function localArchives() {
@@ -880,19 +983,179 @@
     return rows.map(function (r) { return {kind:r.k.slice(prefix.length).split('.')[0],value:r.v}; });
   }
 
-  U.store = {
+  var catalogPending='generation.catalog.pending', restoreDone='generation.sync.restore';
+  function watchedGenerationMeta(k) {
+    return k==='generation.cloud-first'||k===restoreDone||k==='generation.retirement.pending'||
+      /^(?:purge\.|deviceDelete\.|cloudDelete\.|outline\.recovery\.|rejoin\.restore\.|guard\.|imported\.|backup\.|replace\.)/.test(k);
+  }
+  async function generationSyncState(commit,guard) {
+    if(!scopeCurrent||commit&&typeof guard!=='function') throw Error('The selected workspace is not verified.');
+    var db=await open();
+    return new Promise(function (resolve,reject) {
+      var tx=transaction(db,['files','queue','meta'],commit?'readwrite':'readonly',commit?{durability:'strict'}:undefined), problem,result;
+      var files=tx.objectStore('files'), meta=tx.objectStore('meta');
+      var queue=tx.objectStore('queue'), rows=files.getAll(), jobs=queue.getAll(), info=meta.getAll(), n=3;
+      function same(a,b) {return JSON.stringify(a)===JSON.stringify(b);}
+      function ready() {
+        if(--n) return;
+        try {
+          var state={files:rows.result,queue:jobs.result,meta:info.result.filter(function (r) {return watchedGenerationMeta(r.k);})};
+          var pending=info.result.find(function (r) {return r.k===catalogPending;})?.v??null;
+          if(!commit) {result={state:state,pending:pending};return;}
+          if(tx.durability!=='strict'||!workspaceCurrent()||guard()!==true||!same(commit.before,state)||!same(commit.pending,pending)||
+            !Array.isArray(commit.rows)||commit.rows.some(function (r) {return !r?.path||r.key!==keyOf(r.path)||!r.revs?.od||r.dirty!==false||r.deleted!==false;}))
+            throw Error('The local device changed. No generation sync results were installed.');
+          var remove=commit.queue||[];
+          if(!Array.isArray(remove)||new Set(remove).size!==remove.length||!remove.every(function (id) {return jobs.result.some(function (r) {return r.id===id;});}))throw Error('The exact recording queue changed.');
+          if(commit.collision) {
+            var copy=commit.collision, kept=commit.rows[0];
+            if(pending||commit.rows.length!==1||remove.length||commit.restored||typeof copy.content!=='string'||copy.key===kept.key||
+              !/^\/nodes\/[A-Za-z0-9_-]{12}\.json$/.test(copy.path)||keyOf(copy.path)!==copy.key||copy.dirty!==true||copy.deleted!==false||
+              !/^[a-f0-9]{32}$/.test(copy.generationBirth)||state.files.some(function (r) {return r.key===copy.key;}))throw Error('Could not safely save both notes.');
+            rotateWorkspace(); // Fence old editors while the exact files transaction owns the write lock.
+            files.add(copy);
+          }
+          commit.rows.forEach(function (r) {files.put(r);});
+          remove.forEach(function (id) {queue.delete(id);});
+          if(commit.restored) meta.put({k:restoreDone,v:commit.restored});
+          if(pending)meta.delete(catalogPending);
+          if(!workspaceCurrent()||guard()!==true)throw Error('The selected workspace changed.');
+        } catch(e) {problem=e;tx.abort();}
+      }
+      rows.onsuccess=jobs.onsuccess=info.onsuccess=ready;
+      tx.oncomplete=function () {resolve(result);};
+      tx.onabort=function () {reject(problem||tx.error||Error('Generation sync did not finish on this device.'));};
+    });
+  }
+
+  async function queueGenerationRecording(id,data,fresh) {
+    if(!scopeCurrent||typeof id!=='string'||!/^[A-Za-z0-9_-]{12}$/.test(id)||typeof data!=='string'||!data.startsWith('data:'))throw Error('The recording workspace was not verified.');
+    var db=await open();
+    return new Promise(function (resolve,reject) {
+      var tx=transaction(db,['files','queue'],'readwrite',{durability:'strict'}), files=tx.objectStore('files'), problem;
+      var base=files.get(keyOf('/records/'+id+'.webm')), owner=files.get(keyOf('/nodes/'+id+'.json')), left=2;
+      function ready() {
+        if(--left)return;
+        try {
+          if(tx.durability!=='strict'||!workspaceCurrent())throw Error('The exact recording could not be saved on this device.');
+          tx.objectStore('queue').add({nid:id,data:data,generation:generationScope,base:base.result?.revs?.od||null,owner:owner.result?.revs?.od||null,fresh:fresh===true&&!owner.result});
+        } catch(e) {problem=e;tx.abort();}
+      }
+      base.onsuccess=owner.onsuccess=ready;
+      tx.oncomplete=resolve;tx.onabort=function () {reject(problem||tx.error||Error('The recording queue did not commit.'));};
+    });
+  }
+
+  var store = {
+    generationSyncState: generationSyncState,
+    queueGenerationRecording: queueGenerationRecording,
     workspaceKey: workspaceKey,
     workspaceCurrent: workspaceCurrent,
     rotateWorkspace: rotateWorkspace,
     cloudStartSnapshot: cloudStartSnapshot,
     prepareCloudFirst: prepareCloudFirst,
     installCloudFirst: installCloudFirst,
+    /* Strict transactional application of exact, independently verified current generation proof. */
+    applyGenerationPurge: async function (expected,guard) {
+      if(!scopeCurrent||typeof guard!=='function'||!expected||JSON.stringify([expected.account,expected.root,expected.epoch])!==JSON.stringify(generationScope)||typeof expected.device!=='string'||!/^[a-f0-9]{32}$/.test(expected.device)||
+        typeof expected.epoch!=='string'||!/^[a-f0-9]{32}$/.test(expected.epoch)||typeof expected.root!=='string'||!expected.root||
+        typeof expected.account!=='string'||!expected.account||!['applied','verified-absent'].includes(expected.outcome)||
+        ![expected.origin,expected.subject].every(function (x) {return typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);})||
+        !Array.isArray(expected.components)||!expected.components.length||expected.components.length>10000||!Array.isArray(expected.ownerIds)||!expected.ownerIds.length)
+        throw Error('The exact deletion proof was not prepared.');
+      function pathCheck(p) {return typeof p==='string'&&p===keyOf(p)&&p.startsWith('/')&&!/\/\.\.?(?:\/|$)|\/\//.test(p)&&(/\.json$/.test(p)||/^\/records\/[\w-]+\.webm$/.test(p));}
+      var pinned=JSON.parse(JSON.stringify(expected)), paths=pinned.components.map(function (v) {return v?.path;});
+      if(!paths.every(pathCheck)||new Set(paths).size!==paths.length||!pinned.ownerIds.every(function (x) {return typeof x==='string'&&!!x;})||
+        pinned.components.some(function (row) {return !Object.prototype.hasOwnProperty.call(row,'before')||row.before!==null&&row.before.path?.toLowerCase()!==row.path;})||
+        (pinned.repeat===true?!pinned.components.every(function (r) {return r.before===null;}):
+        (pinned.outcome==='verified-absent')!==pinned.components.every(function (r) {return r.before===null;})))
+        throw Error('The exact deletion component set is not verified.');
+      var receipt={v:2,scope:[pinned.account,pinned.root,pinned.epoch],device:pinned.device,subject:pinned.subject,origin:pinned.origin,outcome:pinned.outcome,
+        components:paths.slice().sort()}, bytes=new TextEncoder().encode(JSON.stringify(receipt));
+      var digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),function (n) {return ('0'+n.toString(16)).slice(-2);}).join('');
+      var k='generation.applied.'+pinned.device+'.'+pinned.subject, db=await open(), ownerIds=new Set(pinned.ownerIds);
+      return new Promise(function (resolve,reject) {
+        var tx=transaction(db,['files','queue','meta'],'readwrite',{durability:'strict'}), fail;
+        var files=tx.objectStore('files'), meta=tx.objectStore('meta'), queue=tx.objectStore('queue');
+        var rows=paths.map(function (path) {return files.get(path);}), jobs=queue.openCursor(), proof=meta.get(k), intents=meta.getAll(), count=rows.length+3;
+        function ready() {
+          if(--count) return;
+          try {
+            if(tx.durability!=='strict'||!workspaceCurrent()||guard(pinned)!==true||intents.result.some(function (row) {
+              return /^(?:rejoin\.restore\.|purge\.|deviceDelete\.|cloudDelete\.|outline\.recovery\.)/.test(row.k) ||
+                row.k==='generation.catalog.pending'||row.k==='generation.coordinator.pending'||row.k==='generation.retirement.pending'||row.k==='generation.purge.pending'&&(row.v?.phase!=='closing'||
+                  row.v.selection?.subject!==pinned.subject||row.v.selection?.origin?.digest!==pinned.origin||
+                  row.v.basis?.scope?.[4]!==pinned.device||!pinned.binding||row.v.terminal?.digest!==pinned.binding)||
+                row.k==='generation.cloud-first'&&row.v?.rejoin?.restore?.length&&
+                !intents.result.some(function (it) {return it.k==='generation.sync.restore'&&it.v?.device===pinned.device;});
+            })) throw Error('There is pending device work. The deletion proof was not written.');
+            if(proof.result) {
+              if(rows.some(function (row) {return !!row.result;})||proof.result.v?.digest!==digest||JSON.stringify(proof.result.v?.receipt)!==JSON.stringify(receipt))
+                throw Error('The exact existing purge proof or local data changed.');
+              return;
+            }
+            if(pinned.repeat===true)throw Error('The original local purge receipt is missing.');
+            for(var i=0;i<rows.length;i++) if(JSON.stringify(norm(rows[i].result)??null)!==JSON.stringify(pinned.components[i].before))
+              throw Error('A local deletion component changed. Nothing was removed.');
+            paths.forEach(function (p) {files.delete(p);});
+            meta.add({k:k,v:{receipt:receipt,digest:digest}});
+            if(!workspaceCurrent()||guard(pinned)!==true) throw Error('The generation changed. Nothing was removed.');
+          } catch(e) {fail=e;tx.abort();}
+        }
+        rows.forEach(function (r) {r.onsuccess=ready;});proof.onsuccess=intents.onsuccess=ready;
+        jobs.onsuccess=function () {
+          var row=jobs.result;
+          if(!row) ready();
+          else if(ownerIds.has(row.value.nid)||ownerIds.has(row.value.id)) {fail=Error('A pending recording was kept.');tx.abort();}
+          else row.continue();
+        };
+        tx.oncomplete=function () {resolve({receipt:receipt,digest:digest});};
+        tx.onabort=function () {reject(fail||tx.error||Error('The exact local deletion was not applied.'));};
+      });
+    },
+    installGenerationCloudFirst: async function (marker,records,guard) {
+      if(!scopeCurrent||typeof guard!=='function'||marker?.v!==1||marker.uploads!==false||JSON.stringify([marker.account,marker.root,marker.epoch])!==JSON.stringify(generationScope)||!Array.isArray(records)||!records.length ||
+        !Array.isArray(marker.inventory)||JSON.stringify(marker.inventory)!==JSON.stringify(records.map(function (r) {return [r?.path,r?.revs?.od];})) ||
+        new Set(records.map(function (r) {return r?.key;})).size!==records.length || records.some(function (r) {
+          return typeof r?.path!=='string'||r.key!==keyOf(r.path)||typeof r.content!=='string'||r.dirty!==false||r.deleted!==false||r.v!==1||r.sv?.od!==1||!r.revs?.od;
+        })) throw Error('An exact separate OneDrive workspace is required.');
+      var db=await open();
+      return new Promise(function (resolve,reject) {
+        var tx=transaction(db,['files','queue','meta'],'readwrite',{durability:'strict'}), problem;
+        var files=tx.objectStore('files'), meta=tx.objectStore('meta'), queue=tx.objectStore('queue');
+        var old=files.getAll(), jobs=queue.count(), hints=meta.getAll(), count=3, k='generation.cloud-first';
+        function ready() {
+          if(--count) return;
+          try {
+            if(tx.durability!=='strict'||guard()!==true||!workspaceCurrent()) throw Error('The separate OneDrive workspace changed.');
+            var other=hints.result.filter(function (entry) {
+              return entry.k!=='generation.activation.pending'||entry.v?.phase!=='confirmed'||
+                JSON.stringify(entry.v.pointer)!==JSON.stringify([marker.pointerId,marker.pointer])||
+                JSON.stringify([entry.v.intent?.[0]?.account,entry.v.intent?.[0]?.root,entry.v.intent?.[0]?.epoch])!==JSON.stringify(generationScope);
+            });
+            if(jobs.result||old.result.length||other.length) {
+              if(!jobs.result&&other.length===1&&other[0].k===k&&JSON.stringify(other[0].v)===JSON.stringify(marker)&&
+                 JSON.stringify(old.result)===JSON.stringify(records)) return;
+              throw Error('The separate device workspace already has data. Nothing was replaced.');
+            }
+            records.forEach(function (record) {files.add(record);});
+            meta.add({k:k,v:marker});
+            if(guard()!==true||!workspaceCurrent()) throw Error('The separate OneDrive workspace changed.');
+          } catch(e) {problem=e;tx.abort();}
+        }
+        old.onsuccess=jobs.onsuccess=hints.onsuccess=ready;
+        tx.oncomplete=resolve;
+        tx.onabort=function () {reject(problem||tx.error||Error('The separate OneDrive workspace was not installed.'));};
+      });
+    },
     knownInstalled: knownInstalled,
     archiveOwner: archiveOwner,
     cloudFirstJournal: journal,
     finishCloudFirstJournal: finishJournal,
+    completeReturningRestore: completeReturningRestore,
+    markReturningRestoreAttempt: markReturningRestoreAttempt,
     completeCloudFirst: completeCloudFirst,
-    cloudFirstIntent: function () { return U.store.getMeta(firstSyncKey); },
+    cloudFirstIntent: function () { return store.getMeta(firstSyncKey); },
     localArchives: localArchives,
     localArchive: localArchive,
     enrollmentSnapshot: enrollmentSnapshot,
@@ -978,6 +1241,24 @@
       });
     },
     dirtyCount: function () { return pendingFiles().then(function (files) { return files.length; }); },
+    // Generation provider dispatch journals must survive browser/process loss.
+    changeGenerationDispatch: async function (k,before,after,guard) {
+      if(!scopeCurrent || !['generation.coordinator.pending','generation.retirement.pending','generation.catalog.pending','generation.weekly.pending','generation.activation.pending','generation.purge.pending','generation.rejoin.pending'].includes(k) || typeof guard!=='function')
+        throw Error('Generation dispatch storage is not available.');
+      var db=await open();
+      return new Promise(function (resolve,reject) {
+        var tx=transaction(db,['meta'],'readwrite',{durability:'strict'}), m=tx.objectStore('meta'), r=m.get(k), problem;
+        r.onsuccess=function () {
+          try {
+            if(tx.durability!=='strict'||JSON.stringify(r.result?.v??null)!==JSON.stringify(before??null)||guard()!==true||!workspaceCurrent())
+              throw Error('The exact generation dispatch journal could not be saved.');
+            if(after===null) m.delete(k); else m.put({k:k,v:after});
+          } catch(e) {problem=e;tx.abort();}
+        };
+        tx.oncomplete=function () {resolve(after);};
+        tx.onabort=function () {reject(problem||tx.error||Error('The generation dispatch journal is unsettled.'));};
+      });
+    },
     getMeta: function (k) {
       return run('meta', 'readonly', function (s) { return s.get(k); }).then(function (r) { return r ? r.v : undefined; });
     },
@@ -1033,23 +1314,5 @@
     }
   };
 
-    /* Binary payloads (voice records) travel as data URLs inside the same file records, so sync treats them like any file. */
-  U.blob = {
-    /* 'data:...;base64,xxxx' -> Uint8Array */
-    toBytes: function (dataUrl) {
-      var bin = atob(String(dataUrl).slice(String(dataUrl).indexOf(',') + 1));
-      var b = new Uint8Array(bin.length);
-      for (var k = 0; k < bin.length; k++) b[k] = bin.charCodeAt(k);
-      return b;
-    },
-    /* Blob -> Promise of a data URL */
-    fromBlob: function (blob) {
-      return new Promise(function (resolve, reject) {
-        var r = new FileReader();
-        r.onload = function () { resolve(r.result); };
-        r.onerror = function () { reject(r.error); };
-        r.readAsDataURL(blob);
-      });
-    }
-  };
-})();
+  return store;
+});
