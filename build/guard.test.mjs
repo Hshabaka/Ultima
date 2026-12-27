@@ -97,9 +97,11 @@ function makeSync({ records = [], meta = {}, identity = { id: 'acct-a', email: '
     api: {
       list: async cursor => { calls.list++; return api.list ? api.list(cursor) : { entries: [], cursor: 'c1', full: false }; },
       download: async path => { calls.download++; return api.download(path); },
-      upload: async (path, text, rev) => { calls.upload.push(path); return api.upload ? api.upload(path, text, rev) : { rev: 'up-' + path }; },
+      upload: async (...args) => { calls.upload.push(args[0]); return api.upload ? api.upload(...args) : { rev: 'up-' + args[0] }; },
       remove: async (path, rev) => { calls.remove.push(path); calls.removeRevs.push([path, rev]); },
-      meta: async () => null
+      meta: async () => null,
+      /* Every OneDrive upload states the app folder this run verified. */
+      reviewRoot: async () => 'fixture-approot'
     }
   };
   const Ultima = {
@@ -522,4 +524,56 @@ test('A17: a new unidentified session pauses before listing or sending, even wit
   assert.equal(U.sync.status.guards[0].kind,'unknown');
   assert.match(U.sync.guardText(U.sync.status.guards[0]),/could not be verified/);
   assert.ok(files.get(item.path).dirty);
+});
+
+/* The app folder every upload states is the one this run verified, and Graph-shaped replies are
+   checked against it: a matching reply is accepted, a foreign one is still refused. */
+function uploadProvider(replyFor) {
+  const provider = { generationRuntime:legacyRoute, odAuth: { token: async () => 'fixture-token' },
+    devices: { requireAdmission: async () => {}, permit() {}, dispatchGuard() { return Object.assign(async () => {}, {assertScope() {}}); } } };
+  const requests = [];
+  const ctx = { window: { Ultima: provider }, TextEncoder, URL,
+    async fetch(url, { method, headers, body }) {
+      requests.push({ url, method, rev: headers['If-Match'] });
+      if (method === 'PUT') return new Response(JSON.stringify(replyFor()), { status: 200 });
+      return new Response(JSON.stringify({ id: 'fixture-approot', folder: {} }), { status: 200 });
+    } };
+  for (const name of ['remotes', 'file-size-policy', 'onedrive']) runInNewContext(script(name), ctx);
+  return { provider, requests };
+}
+
+test('item 10: a brand-new note push states the verified app folder and accepts Graph\'s own reply', async () => {
+  const seen = [];
+  const items = [rec('new-note', { v: 1, dirty: true, revs: {}, sv: {}, content: 'fresh content' })];
+  const { U, files } = makeSync({ records: items, provider: 'od', api: { upload: async (path, text, rev, guard, root) => {
+    seen.push({ path, rev, root });
+    return { rev: 'new-1', name: 'nodes~new-note.json', parentReference: { id: root }, scope: 'exact' };
+  } } });
+  await U.sync.run();
+  assert.deepEqual(seen.map(x => [x.path, x.rev, x.root]), [['/nodes/new-note.json', null, 'fixture-approot']]);
+  assert.equal(files.get('/nodes/new-note.json').dirty, false);
+  assert.equal(U.sync.status.phase, 'idle');
+});
+
+test('item 10: an edit with no review link states the verified app folder and accepts Graph\'s own reply', async () => {
+  const { provider } = uploadProvider(() => ({ eTag: 'edit-1', name: 'nodes~note.json', parentReference: { id: 'fixture-approot' } }));
+  const result = await provider.od.upload('/nodes/note.json', 'edited content', 'old-1', async () => true, 'fixture-approot');
+  assert.equal(result.rev, 'edit-1');
+  assert.equal(result.scope, 'exact');
+});
+
+test('item 10: a genuinely foreign reply is still refused', async () => {
+  const { provider } = uploadProvider(() => ({ eTag: 'foreign-1', name: 'nodes~note.json', parentReference: { id: 'another-root' } }));
+  await assert.rejects(provider.od.upload('/nodes/note.json', 'edited content', 'old-1', async () => true, 'fixture-approot'), /different file or app folder/);
+  const wrongName = uploadProvider(() => ({ eTag: 'foreign-2', name: 'other~note.json', parentReference: { id: 'fixture-approot' } }));
+  await assert.rejects(wrongName.provider.od.upload('/nodes/note.json', 'edited content', 'old-1', async () => true, 'fixture-approot'), /different file or app folder/);
+});
+
+test('item 10: a plain push with no review link sends the verified app folder, never an empty one', async () => {
+  const roots = [];
+  const items = [rec('plain', { v: 2, dirty: true, revs: { od: 'od-1' }, sv: { od: 1 } })];
+  const { U } = makeSync({ records: items, provider: 'od', api: { upload: async (path, text, rev, guard, root) => { roots.push(root); return { rev: 'ok-1', name: 'nodes~plain.json', parentReference: { id: root } }; } } });
+  await U.sync.run();
+  assert.deepEqual(roots, ['fixture-approot']);
+  assert.equal(U.sync.status.phase, 'idle');
 });

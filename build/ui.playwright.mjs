@@ -38,7 +38,7 @@ const json = (o, status = 200) => ({ status, contentType: 'application/json', bo
 function graphRoute(route) {
   const u = new URL(route.request().url()), m = route.request().method(), p = u.pathname;
   calls.push(m + ' ' + p + (u.search ? u.search.replace(/%20/g, ' ').slice(0, 60) : ''));
-  if (p.endsWith('/special/approot')) return route.fulfill(json({ id: 'od-root' }));
+  if (p.endsWith('/special/approot')) return route.fulfill(json({ id: 'od-folder', folder: {} }));
   if (p.includes('/delta')) return route.fulfill(json({ value: [], '@odata.deltaLink': 'https://graph.microsoft.com/v1.0/me/drive/special/approot/delta?token=t1' }));
   if (p.endsWith(':/Cloud%20files:') || p.endsWith(':/Cloud files:')) return route.fulfill(json({ id: 'od-folder', folder: {} }));
   const im = p.match(/\/items\/(od-file-\d)$/);

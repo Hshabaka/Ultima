@@ -1,12 +1,12 @@
 import test from 'node:test';import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';import {webcrypto} from 'node:crypto';import {runInNewContext} from 'node:vm';
 const codes=['generation-codec','onedrive','generation-frontier','generation-coordinator'].map(n=>readFileSync(new URL(`../js/${n}.js`,import.meta.url),'utf8'));
-const claim='5'.repeat(32), inventory='6'.repeat(64), journal='7'.repeat(64), week=7*24*60*60*1000;
+const claim='5'.repeat(32), inventory='6'.repeat(64), journal='7'.repeat(64), week=24*60*60*1000;
 const account='fixture',root='fixture-root',epoch='1'.repeat(32),phone='2'.repeat(32),desktop='3'.repeat(32),pathKey='writer-coordinator';
 const initial={version:'1'.repeat(32),id:'old-frontier-id',rev:'f-rev',digest:'4'.repeat(64)},
   published={version:'2'.repeat(32),id:'next-frontier-id',rev:'g-rev',digest:'5'.repeat(64)}, frontierDigest='8'.repeat(64);
 const scope={account,root,epoch}, p={id:'4'.repeat(32),dispatch:'a'.repeat(64),device:phone};
-async function setup({wrongWriteReply=false}={}){
+async function setup({wrongWriteReply=false,serverTime=true}={}){
  let identity=account, allowed=true, current=null, rev=0, remoteOps=[], providerNow=Date.UTC(2026,11,26);
  const body=()=>({v:1,scope:[account,root,epoch],seq:0,active:[phone,desktop],tickets:[],retirement:null,liveDigest:'d'.repeat(64),frontier:initial});
  const U={fileSizePolicy:{},remoteTransport:{fail:(kind,msg)=>Object.assign(Error(msg),{kind}),sleep:async()=>{},retryAfter:()=>0},
@@ -30,10 +30,15 @@ async function setup({wrongWriteReply=false}={}){
  const transport={time:async()=>providerNow,operation:()=>webcrypto.randomUUID().replace(/-/g,''),read:(_s,path)=>U.od.readGenerationObject(root,path),transition:async(_s,path,expected,newBytes,_operation,guard)=>{
    await guard();remoteOps.push(['transition',expected]);if(expected!=='r'+rev)throw Error('stale transition');
    current=await U.generationCodec.pack(epoch,'control',pathKey,newBytes);rev++;
-   if(wrongWriteReply)throw Error('not confirmed');return U.od.readGenerationObject(root,path);
+   if(wrongWriteReply)throw Error('not confirmed');
+   /* Graph's write reply is the only current time the browser can read. */
+   return Object.assign({},await U.od.readGenerationObject(root,path),{modified:serverTime?new Date(providerNow).toISOString():null,serverTime:serverTime?providerNow:null});
  }};
  const coordinator=await U.generationCoordinator.open(scope,async()=>allowed,transport);
- return {coordinator,remoteOps,advance:ms=>{providerNow+=ms;},switchAccount:()=>{identity='other';},cancelReview:()=>{allowed=false;}};
+ return {coordinator,remoteOps,advance:ms=>{providerNow+=ms;},switchAccount:()=>{identity='other';},cancelReview:()=>{allowed=false;},
+   setServerTime:v=>{serverTime=v;},
+   /* Seed the provider's coordinator object directly, for states a pass can leave behind. */
+   seed:async weekly=>{const b=body();b.weekly=weekly;current=await U.generationCodec.pack(epoch,'control',pathKey,new TextEncoder().encode(JSON.stringify(b)));rev++;current={...current,rev:'r'+rev};}};
 }
 const card={id:'card',rev:'card-rev',digest:'1'.repeat(64)};
 const deactivation=rev=>({rev,actor:card,target:card,cloudFirstOnReturn:true});
@@ -63,7 +68,7 @@ test('weekly retirement freezes the exact current cohort only when no writer is 
  const locked=await retirement(c);
  assert.deepEqual(Array.from(locked.state.retirement.cohort),[desktop]);
  await assert.rejects(c.reserve({...p,device:desktop}),/already pending/);
- assert.deepEqual(f.remoteOps.map(a=>a[1]),['r0','r1','r2','r3']);
+ assert.deepEqual(f.remoteOps.map(a=>a[1]),['r0','r1','r2','r3','r4']);
 });
 test('a crossed provider confirmation, revoked review or unverified rejoin does not grant dispatch',async()=>{
  let f=await setup({wrongWriteReply:true});await assert.rejects(f.coordinator.reserve(p),/not confirmed/);await assert.rejects(f.coordinator.canDispatch(p),/not admitted/);
@@ -161,4 +166,29 @@ test('a stale preflight revision never acquires the shared weekly write fence',a
  await c.deactivate(desktop,phone,deactivation(preflight.revision));
  await assert.rejects(c.beginWeekly(desktop,claim,preflight.revision),/cannot be started/);
  assert.equal((await c.read()).state.weekly,undefined);
+});
+
+test('the weekly claim takes its time only from its own write reply, releases a not-due claim in the same pass, abandons a claim left without a time, and admits one claimant',async()=>{
+ const f=await setup({serverTime:false}),c=f.coordinator;
+ await c.deactivate(desktop,phone,deactivation((await c.read()).rev));
+ /* No readable time in the write reply: no pass may start, nothing may be recorded as one, and the
+    claim that carried no time is released before the hold so it cannot block a later pass. */
+ await assert.rejects(c.beginWeekly(desktop,claim),/time could not be verified/);
+ let weekly=(await c.read()).state.weekly;
+ assert.equal(weekly.pending,null);assert.equal(weekly.cancelled,claim);assert.equal(weekly.last,null);
+ /* The reply now carries the server time: the leftover claim is abandoned and a fresh one proceeds. */
+ f.setServerTime(true);
+ await c.beginWeekly(desktop,'8'.repeat(32));
+ weekly=(await c.read()).state.weekly;
+ assert.equal(weekly.pending.id,'8'.repeat(32));assert.equal(weekly.pending.at,Date.UTC(2026,11,26));assert.equal(weekly.cancelled,claim);
+ /* One winner: another admitted device cannot claim while this claim stands. */
+ await assert.rejects(c.beginWeekly(desktop,'9'.repeat(32)),/cannot be started/);
+ /* The configured cadence has not passed since the last completed pass: the claim is released in
+    that same pass and nothing is recorded as a pass. */
+ const last=Date.UTC(2026,11,26)-60*60*1000;
+ await f.seed({last:last,pending:null});
+ const outcome=await c.beginWeekly(desktop,'7'.repeat(32));
+ assert.equal(outcome.due,false);
+ weekly=(await c.read()).state.weekly;
+ assert.equal(weekly.pending,null);assert.equal(weekly.cancelled,'7'.repeat(32));assert.equal(weekly.last,last);
 });

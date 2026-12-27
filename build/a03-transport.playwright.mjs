@@ -28,6 +28,10 @@ try{
      localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');
      localStorage.setItem('ultima.'+id+'.token',JSON.stringify({access:'synthetic-fixture-token',exp:Date.now()+3_600_000}));
      localStorage.setItem('ultima.'+id+'.account',JSON.stringify({id:'mock-id',email:'sample@example.test'}));
+     /* A device with a Dropbox backup is signed in to OneDrive too: the write fence binds every cloud
+        write to that verified account, and the trash marker is written to every bound provider. */
+     localStorage.setItem('ultima.od.token',JSON.stringify({access:'synthetic-fixture-token',exp:Date.now()+3_600_000}));
+     localStorage.setItem('ultima.od.account',JSON.stringify({id:'mock-id',email:'sample@example.test'}));
    },target);
    await ctx.route('**/*', async route=>{
     const r=route.request(),u=new URL(r.url()),method=r.method();
@@ -67,8 +71,11 @@ try{
       authoritativeAudioReads++;
       return json({error:{code:'itemNotFound'}},404);
     }
-    if(target==='od'&&u.hostname==='graph.microsoft.com'){
-      assert.equal(r.headers().authorization,'Bearer synthetic-fixture-token');
+    if(u.hostname==='graph.microsoft.com'){
+      /* Only this fixture's synthetic tokens may reach it, in either phase of the row. */
+      assert.ok(['Bearer synthetic-fixture-token','Bearer synthetic-od-audio-fixture'].includes(r.headers().authorization),'synthetic token only');
+      /* The app folder itself, as Graph returns it: the fence reads it before any cloud write. */
+      if(method==='GET'&&u.pathname.endsWith('/special/approot'))return json({id:'od-folder',folder:{}});
       const m=/\/special\/approot:\/([^:]+):(?:\/(content|createUploadSession))?$/.exec(u.pathname);
       if(m){
         const path='/'+decodeURIComponent(m[1]).replace('~','/');
@@ -84,7 +91,7 @@ try{
         if(method==='GET')return markers.has(path)?(m[2]==='content'?route.fulfill({status:200,body:markers.get(path)}):json({eTag:'r1'})):sharedAbsent(path,()=>json({error:{code:'itemNotFound'}},404));
       }
     }
-    if(target==='od'&&u.hostname==='upload.1drv.com'&&method==='PUT'){
+    if(u.hostname==='upload.1drv.com'&&method==='PUT'){
       assert.equal(r.headers().authorization,undefined);
       assert.match(r.headers()['content-range'],/^bytes 0-\d+\/\d+$/);
       return stage(sessions.get(u.pathname.split('/').at(-1)),r.postData());
@@ -94,6 +101,7 @@ try{
    const p=await ctx.newPage();await p.goto(base.href);await p.locator('#signin.on').waitFor();
    await p.evaluate(async id=>{
     const U=Ultima;await U.store.setMeta('account.'+id,{id:'mock-id',email:'sample@example.test'});
+    await U.store.setMeta('account.od',{id:'mock-id',email:'sample@example.test'});
     await U.tree.createFromDraft('root',{title:'Disposable audio page',deleted:true,dt:123,a:{dur:1}});
     await U.tree.createFromDraft('child',{title:'Disposable child',parent:'root',deleted:true,dt:123});
     for(const id0 of ['root','child'])await U.store.mutateFile('/nodes/'+id0+'.json',r=>{r.revs[id]='base';r.sv[id]=r.v;return r;});
@@ -105,9 +113,13 @@ try{
   }
   const [origin,first]=await open('origin'),[ind,second]=await open('second');
   try {await assert.rejects(first.evaluate(()=>Ultima.bin.purge('root')),/recording deletion is still waiting/);} catch(e) {console.error({requests,attempts,markers:markers.size});throw e;}
-  assert.equal(markers.size,2);assert.equal(attempts.length,2);
+  /* The Dropbox pass now runs on a device that is signed in to OneDrive too, so each marker is
+     written once per bound provider; the OneDrive pass still has a single bound provider. */
+  const boundProviders=target==='dbx'?2:1;
+  assert.equal(markers.size,2,'the same two markers on each bound provider');
+  assert.equal(attempts.length,2*boundProviders);
   await assert.rejects(second.evaluate(()=>Ultima.bin.restore('root')),/This group was marked for permanent deletion/);
-  assert.equal(attempts.length,2,'independent restore does not overwrite the purge reservations');
+  assert.equal(attempts.length,2*boundProviders,'independent restore does not overwrite the purge reservations');
   assert.equal(await second.evaluate(async()=>JSON.parse(await Ultima.data.read('/nodes/child.json')).deleted),true);
   assert.ok(requests.some(x=>x[0]==='second'));assert.ok(!requests.some(x=>x[2]==='DELETE'));
   if(target==='od')assert.equal(sessions.size,2);
@@ -146,11 +158,19 @@ try{
   assert.equal(await first.evaluate(async()=>(await Ultima.store.queueAll()).filter(x=>x.nid==='voice').length),0);
   assert.equal(await first.evaluate(async()=>(await Ultima.data.importedAudio()).filter(x=>x.nid==='voice').length),1);
   console.log(`${target}: transport refused an audio version changed at commit, retained the waiting copy, then a fresh reviewed synthetic action removed only its exact revision. Separate backup copy kept.`);
-  if(target==='dbx') await first.evaluate(()=>localStorage.removeItem('ultima.od.token'));
-  for(const p of [first,second])await p.evaluate(async()=>{
-    await Ultima.tree.createFromDraft('race',{title:'Create-only battle fixture',deleted:true,dt:456,a:{dur:1}});
-    await Ultima.store.mutateFile('/nodes/race.json',r=>{const provider=Ultima.session.active()[0].id;r.revs[provider]='base';return r;});
+  /* The audio phase used its own OneDrive token; the device is still signed in, so the fence keeps
+     working for the race that follows. The absent OneDrive copy is the fixture's 404, not a signed-out
+     session. */
+  if(target==='dbx') await first.evaluate(()=>{
+    localStorage.setItem('ultima.od.token',JSON.stringify({access:'synthetic-fixture-token',exp:Date.now()+3_600_000}));
+    localStorage.setItem('ultima.od.account',JSON.stringify({id:'mock-id',email:'sample@example.test'}));
   });
+  /* Both devices hold the page on the provider this pass serves, so the race is decided on one
+     marker path regardless of how many providers are signed in. */
+  for(const p of [first,second])await p.evaluate(async provider=>{
+    await Ultima.tree.createFromDraft('race',{title:'Create-only battle fixture',deleted:true,dt:456,a:{dur:1}});
+    await Ultima.store.mutateFile('/nodes/race.json',r=>{r.revs[provider]='base';return r;});
+  },target);
   barrierOn=true;
   const [purgeResult,restoreResult]=await Promise.allSettled([
     first.evaluate(()=>Ultima.bin.purge('race')),

@@ -1,7 +1,7 @@
 /* Independent A10 atomic Merge check. Two tabs, real IndexedDB/Web Locks, synthetic data only. */
 import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
-import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
+import { installPostEnrollmentFixture, installLegacyGenerationStub } from './fixtures/item13-post-enrollment.mjs';
 const base=new URL(process.env.BASE);
 assert.equal(base.hostname,'127.0.0.1');
 const name=process.env.ENGINE||'chromium';
@@ -11,7 +11,15 @@ const paths=['/nodes/a10-first.json','/nodes/a10-second.json'];
 try{
  const ctx=await browser.newContext({serviceWorkers:'block'});
  await installPostEnrollmentFixture(ctx);
+ await installLegacyGenerationStub(ctx);
  await ctx.route('**/*',r=>new URL(r.request().url()).origin===base.origin&&r.request().method()==='GET'?r.continue():r.abort());
+ /* The enabled build verifies the OneDrive app folder before it lists or writes. Answer that one
+    read the way Graph does and keep every other provider request refused, as before. */
+ await ctx.route('https://graph.microsoft.com/**',r=>{
+  const u=new URL(r.request().url());
+  if(u.pathname.endsWith('/special/approot'))return r.fulfill({json:{id:'fixture-approot',folder:{}},headers:{'Access-Control-Allow-Origin':'*'}});
+  return r.abort();
+ });
  await ctx.addInitScript(()=>{
   localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');
   localStorage.setItem('ultima.od.token',JSON.stringify({access:'a10-synthetic',exp:Date.now()+3600000}));
@@ -47,9 +55,9 @@ try{
  await a.evaluate(()=>{
   const U=Ultima, priorActive=U.session.active, R=U.session.get('od'), priorIdentity=R.auth.identity;
   U.session.active=()=>[R];
-  R.auth.identity=()=>({email:'first-disposable@example.invalid'});
+  R.auth.identity=()=>({id:'first-disposable-account',email:'first-disposable@example.invalid'});
   window.reviewed.reviewed.session=U.data.replaceSession();
-  R.auth.identity=()=>({email:'second-disposable@example.invalid'});
+  R.auth.identity=()=>({id:'second-disposable-account',email:'second-disposable@example.invalid'});
   window.restoreFixtureSession=()=>{U.session.active=priorActive;R.auth.identity=priorIdentity;delete window.reviewed.reviewed.session;};
  });
  await assert.rejects(a.evaluate(()=>Ultima.backup.applyImport(window.imported,'merge',Ultima.data,window.reviewed)),/account changed after your import preview/i);
@@ -70,10 +78,10 @@ try{
  if(proveLock){
   waiting=b.evaluate(async ()=>{
    const U=Ultima;
-   const R=U.session.get('od');R.auth.signedIn=()=>true;R.auth.identity=()=>({email:'a10-fixture@example.invalid'});
+   const R=U.session.get('od');R.auth.signedIn=()=>true;R.auth.identity=()=>({id:'a10-fixture-account',email:'a10-fixture@example.invalid'});
    U.session.active=()=>[R];
    R.api.list=async()=>{window.syncSaw=(await U.store.list('/nodes/a10-')).map(r=>r.path).sort();return {entries:[],cursor:'fixture-cursor',full:false};};
-   R.api.upload=async(path)=>({rev:'fake-'+path});
+   R.api.upload=async(path,text,rev,guard,root)=>({rev:'fake-'+path,name:String(path).replace(/\//g,'~').replace(/^~/,''),parentReference:root?{id:root}:undefined});
    R.api.remove=async()=>{throw Error('Synthetic unrelated waiting deletion');};
    window.kicked=true;await U.sync.run();return window.syncSaw;
   });

@@ -1,6 +1,6 @@
 /* Browser exercises the actual Dropbox/OneDrive adapters. All provider requests are intercepted. */
 import { chromium } from 'playwright';
-import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
+import { installPostEnrollmentFixture, installLegacyGenerationStub } from './fixtures/item13-post-enrollment.mjs';
 import assert from 'node:assert/strict';
 const base=new URL(process.env.BASE);
 const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome'});
@@ -24,6 +24,7 @@ try{
   async function open(label){
    const ctx=await browser.newContext({serviceWorkers:'block'});
    await installPostEnrollmentFixture(ctx);
+   await installLegacyGenerationStub(ctx);
    await ctx.addInitScript(id=>{
      localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');
      localStorage.setItem('ultima.'+id+'.token',JSON.stringify({access:'synthetic-fixture-token',exp:Date.now()+3_600_000}));

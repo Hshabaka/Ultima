@@ -51,3 +51,16 @@ test('A17: a refused sign-in leaves the prior verified identity and token unchan
   assert.equal(await auth.token(),t0.access);
   assert.deepEqual(calls,['authorization_code']);
 });
+
+test('A17: signing in again records an id from oid, and from sub when oid is absent',async()=>{
+  const idt=claims=>({access_token:'local-fixture-access-c',refresh_token:'local-fixture-refresh-c',id_token:'x.'+Buffer.from(JSON.stringify(claims)).toString('base64url')+'.y'});
+  const withOid=fixture({answer:idt({oid:'fixture-oid',tid:'fixture-tid',name:'Fixture',preferred_username:'fixture@example.test'})});
+  assert.equal(await withOid.auth.finishLogin(),'ok');
+  assert.equal(withOid.auth.identity().id,'fixture-tid:fixture-oid');
+  assert.equal(withOid.auth.identity().email,'fixture@example.test');
+  const withSub=fixture({answer:idt({sub:'fixture-sub',name:'Fixture',preferred_username:'fixture@example.test'})});
+  assert.equal(await withSub.auth.finishLogin(),'ok');
+  assert.equal(withSub.auth.identity().id,'sub:fixture-sub','sub is the fallback when oid is absent');
+  assert.equal(withSub.auth.identityUnverified(),false);
+  assert.equal(await withSub.auth.token(),'local-fixture-access-c','provider writes can start after the id is recorded');
+});

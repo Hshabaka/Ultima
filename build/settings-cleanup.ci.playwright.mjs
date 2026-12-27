@@ -1,6 +1,7 @@
 /* Settings: verify the timer, Sync layout, clean View controls and Backup actions. */
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { installLegacyGenerationStub } from './fixtures/item13-post-enrollment.mjs';
 const base = new URL(process.env.BASE);
 assert.ok(base.hostname === '127.0.0.1' || base.href === 'https://hshabaka.github.io/Ultima/');
 const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || '/usr/bin/google-chrome' });
@@ -8,14 +9,16 @@ try {
   for (const [width, saved] of [[320, null], [540, '90'], [1280, null]]) {
     const context = await browser.newContext({ serviceWorkers: 'block', viewport: { width, height: 900 },
       isMobile: width < 600, hasTouch: width < 600, reducedMotion: 'reduce' });
+    await installLegacyGenerationStub(context);
     await context.route('**/*', route => {
       const request = route.request();
       return new URL(request.url()).origin === base.origin && request.method() === 'GET' ? route.continue() : route.abort();
     });
     await context.addInitScript(seconds => {
       localStorage.setItem('ultima.autobackup', 'off');
-      localStorage.setItem('ultima.od.token', JSON.stringify({ access: 'fixture', exp: Date.now() + 3600000 }));
-      localStorage.setItem('ultima.dbx.token', JSON.stringify({ access: 'fixture', exp: Date.now() + 3600000 }));
+      /* A signed-in device carries a verified account on each provider. */
+      localStorage.setItem('ultima.od.token', JSON.stringify({ access: 'fixture', exp: Date.now() + 3600000, account: { id: 'fixture-od', email: 'od@fixture.invalid' } }));
+      localStorage.setItem('ultima.dbx.token', JSON.stringify({ access: 'fixture', exp: Date.now() + 3600000, account: { id: 'fixture-dbx', email: 'dbx@fixture.invalid' } }));
       if (seconds) {
         localStorage.setItem('ultima.sync.s', seconds);
         localStorage.setItem('ultima.sync', '0');

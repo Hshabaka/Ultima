@@ -1,19 +1,24 @@
 /* E10 account labels and paused-store copy on a disposable browser profile. Provider calls cannot leave the browser. */
 import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
-import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
+import { installPostEnrollmentFixture, installLegacyGenerationStub } from './fixtures/item13-post-enrollment.mjs';
 const base=new URL(process.env.BASE||'http://127.0.0.1:9002/');
 assert.ok(base.hostname==='127.0.0.1'||base.href==='https://hshabaka.github.io/Ultima/');
 const engine=process.env.ENGINE||'chromium',width=Number(process.env.WIDTH||320), provider=process.env.PROVIDER||'od';
 const browser=await ({chromium,firefox,webkit})[engine].launch(engine==='chromium'?{executablePath:'/usr/bin/google-chrome'}:{});
 const context=await browser.newContext({serviceWorkers:'block',locale:'ar-SA',reducedMotion:'reduce',viewport:{width,height:820}});
 await installPostEnrollmentFixture(context);
+await installLegacyGenerationStub(context);
 const latin=process.env.LATIN_FIRST==='1', current={id:'fixture-current',name:'New account',email:latin?'Beta.42-المشروع@fictional-account-fixture.example':'مشروع-الاختبار-القديم-للقراءة-فقط.42-Beta@fictional-account-fixture.example'};
 const unknown=process.env.UNKNOWN==='1';
 const bound={id:'fixture-bound',name:'حساب المشروع 27 (Archive 19)',email:null};
 const p=await context.newPage();p.setDefaultTimeout(8500); const errors=[];p.on('pageerror',e=>errors.push(e.message));
 const outbound=[];
-await context.route('**/*',r=>{const url=new URL(r.request().url());if(url.origin===base.origin&&r.request().method()==='GET')return r.continue();if(provider==='dbx'&&url.hostname==='api.dropboxapi.com'&&url.pathname==='/2/users/get_current_account'&&r.request().method()==='POST')return r.fulfill({json:{account_id:current.id,name:{display_name:current.name},email:current.email}});outbound.push([url.hostname,r.request().method()]);return r.abort();});
+await context.route('**/*',r=>{const url=new URL(r.request().url());
+ /* The enabled build verifies the OneDrive app folder before it lists or writes: answer that one
+    read the way Graph does, and keep every other provider request refused and recorded. */
+ if(url.origin==='https://graph.microsoft.com'&&url.pathname.endsWith('/special/approot'))return r.fulfill({json:{id:'fixture-approot',folder:{}},headers:{'Access-Control-Allow-Origin':'*'}});
+ if(url.origin===base.origin&&r.request().method()==='GET')return r.continue();if(provider==='dbx'&&url.hostname==='api.dropboxapi.com'&&url.pathname==='/2/users/get_current_account'&&r.request().method()==='POST')return r.fulfill({json:{account_id:current.id,name:{display_name:current.name},email:current.email}});outbound.push([url.hostname,r.request().method()]);return r.abort();});
 await context.addInitScript(({provider,current})=>{localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');localStorage.setItem('ultima.'+provider+'.token',JSON.stringify({access:'disposable-fixture',account:current,exp:Date.now()+3600000}));localStorage.setItem('ultima.'+provider+'.account',JSON.stringify(current));},{provider,current});
 const stats=loc=>loc.evaluate(e=>({dir:getComputedStyle(e).direction,wrap:getComputedStyle(e).overflowWrap,client:e.clientWidth,scroll:e.scrollWidth,text:e.textContent,isolated:[...e.querySelectorAll('bdi')].map(a=>[a.textContent,getComputedStyle(a).direction])}));
 const shot=async key=>process.env.SHOTS&&p.screenshot({path:`${process.env.SHOTS}/${provider}-${engine}-${width}-${key}.png`,animations:'disabled'});

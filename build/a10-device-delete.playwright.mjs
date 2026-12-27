@@ -1,7 +1,7 @@
 /* One local batch for the selected lines and their Saved links. Every provider is synthetic. */
 import assert from 'node:assert/strict';
 import {chromium,firefox,webkit} from 'playwright';
-import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
+import { installPostEnrollmentFixture, installLegacyGenerationStub } from './fixtures/item13-post-enrollment.mjs';
 const base=new URL(process.env.BASE),mode=process.env.MODE||'success',provider=process.env.PROVIDER||'od',engine=process.env.ENGINE||'chromium';
 const width=Number(process.env.WIDTH||390), ids=['plain-root','plain-child','fixture-cloud-a','fixture-cloud-b','fixture-cloud-dup','keep'];
 assert.equal(base.hostname,'127.0.0.1');
@@ -10,12 +10,17 @@ const browser=await ({chromium,firefox,webkit}[engine]).launch(engine==='chromiu
 try {
  const ctx=await browser.newContext({serviceWorkers:'block',viewport:{width,height:830}}), outside=[];
  await installPostEnrollmentFixture(ctx);
+ await installLegacyGenerationStub(ctx);
  await ctx.route('**/*',r=>{
   const req=r.request(),u=new URL(req.url());
   if(u.origin===base.origin&&u.pathname.startsWith(base.pathname)&&req.method()==='GET')return r.continue();
   if(provider==='dbx'&&u.origin==='https://api.dropboxapi.com'&&u.pathname==='/2/users/get_current_account'&&req.method()==='POST'){
    return r.fulfill({json:{account_id:'a10-line-only-fixture',email:'fixture@example.test',name:{display_name:'Fixture'}},headers:{'Access-Control-Allow-Origin':'*'}});
   }
+  /* The enabled build reads the OneDrive app folder before it lists or writes: answer that read
+     the way Graph does, and keep every other unapproved provider request refused. */
+  if(provider==='od'&&u.origin==='https://graph.microsoft.com'&&u.pathname.endsWith('/special/approot'))
+   return r.fulfill({json:{id:'fixture-approot',folder:{}},headers:{'Access-Control-Allow-Origin':'*'}});
   outside.push([req.method(),u.origin,u.pathname]);return r.abort();
  });
  await ctx.addInitScript(provider=>{

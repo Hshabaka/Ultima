@@ -1,7 +1,7 @@
 /* Real IndexedDB and Web Locks, disposable contexts, in-memory provider accounts. */
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
-import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
+import { installPostEnrollmentFixture, installLegacyGenerationStub } from './fixtures/item13-post-enrollment.mjs';
 const base=new URL(process.env.BASE);assert.equal(base.hostname,'127.0.0.1');
 const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||'/usr/bin/google-chrome'});
 const sample='data:audio/webm;base64,GkXfo3N5bnRoZXRpYw==';
@@ -29,6 +29,7 @@ function fixture(){
 async function pages(f){
  const c=await browser.newContext({viewport:{width:390,height:844},serviceWorkers:'block'});
  await installPostEnrollmentFixture(c);
+ await installLegacyGenerationStub(c);
  const network=[];
  await c.route('**/*',r=>{
   const req=r.request(),url=new URL(req.url());
@@ -45,7 +46,8 @@ async function pages(f){
   await p.evaluate(ids=>{
    const U=Ultima, provider=name=>{
     const identity=()=>({id:localStorage.getItem(`fixture.identity.${name}`)||ids[name],email:`${ids[name]}@example.invalid`});
-    const api={};
+    /* The provider holds no generation objects: the typed control read answers like Graph does. */
+    const api={reviewRoot:async()=>'fixture-approot',readGenerationObject:async()=>null};
     for(const op of ['list','meta','upload','download','remove'])api[op]=async(...args)=>{
      const result=await fixtureIO(name,[op,...args]);
      if(result.error){
