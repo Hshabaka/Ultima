@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var U=window.Ultima=window.Ultima||{}, enc=new TextEncoder(), dec=new TextDecoder('utf-8',{fatal:true});
-  var key='writer-coordinator', week=7*24*60*60*1000;
+  var key='writer-coordinator', week=24*60*60*1000;
   function id(s) {return typeof s==='string'&&/^[a-f0-9]{32}$/.test(s);}
   function digest(s) {return typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);}
   function tick(n) {return Number.isSafeInteger(n)&&n>0&&n<=8640000000000000;}
@@ -35,8 +35,8 @@
           !Number.isSafeInteger(row.weekly.refused?.index)||row.weekly.refused.index<0||row.weekly.refused.index>255||row.weekly.refused.status!==412||row.weekly.pending!==null)||row.weekly.recovered!==undefined&&(!id(row.weekly.recovered?.id)||!id(row.weekly.recovered?.device)||!digest(row.weekly.recovered?.subject))||row.weekly.completed!==undefined&&(!id(row.weekly.completed?.id)||!digest(row.weekly.completed?.inventory)||row.weekly.completed.at!==row.weekly.last)||row.weekly.recent!==undefined&&(!row.weekly.pending||!validProgress(row.weekly.recent,row)||row.weekly.recent.claim!==row.weekly.pending.id||
           !row.weekly.recent.shared||row.weekly.recent.inFlight!==null||row.weekly.recent.done!==row.weekly.recent.copies||
           !sameWork(row.weekly.recent,row.lastRetired))||row.weekly.pending!==null&&
-        (!id(row.weekly.pending?.id)||!id(row.weekly.pending?.device)||!row.active.includes(row.weekly.pending.device)||!tick(row.weekly.pending.at)||
-         row.weekly.last!==null&&row.weekly.pending.at-row.weekly.last<week||row.weekly.pending.inventory!==null&&!digest(row.weekly.pending.inventory)))||
+        (!id(row.weekly.pending?.id)||!id(row.weekly.pending?.device)||!row.active.includes(row.weekly.pending.device)||row.weekly.pending.at!==null&&!tick(row.weekly.pending.at)||
+         row.weekly.last!==null&&row.weekly.pending.at!==null&&row.weekly.pending.at-row.weekly.last<week||row.weekly.pending.inventory!==null&&!digest(row.weekly.pending.inventory)))||
        row.purge!=null&&!terminal(row.purge,row)||row.lastPurge!==undefined&&(!id(row.lastPurge?.id)||!digest(row.lastPurge?.intent)||!digest(row.lastPurge?.subject)||!ref(row.lastPurge?.proof))||
        row.frontier!==undefined&&!U.generationFrontier?.validAnchor(row.frontier)||
        row.lastRetired!==undefined&&(!id(row.lastRetired?.claim)||!digest(row.lastRetired?.subject)||!digest(row.lastRetired?.journal)))
@@ -63,10 +63,12 @@
       var operation=fixed===undefined?transport.operation():fixed;
       if(!id(operation)) hold('The generation coordinator operation is missing.');
       var state=verified(Object.assign({},row.state,changes,{seq:row.state.seq+1,operation:operation}),scope);
-      var result=await decode(await transport.transition(scope,path,row.rev,enc.encode(JSON.stringify(state)),operation,bound,
-        Object.hasOwn(changes,'weekly')||Object.hasOwn(changes,'retirement')));
+      var outcome=await transport.transition(scope,path,row.rev,enc.encode(JSON.stringify(state)),operation,bound,
+        Object.hasOwn(changes,'weekly')||Object.hasOwn(changes,'retirement'));
+      var result=await decode(outcome);
       if(!equal(result.state,state)) hold('The generation write coordinator changed.');
-      return result;
+      /* The provider's own write reply is the only current time available to the browser. */
+      return Object.assign({},result,{serverTime:Number.isSafeInteger(outcome?.serverTime)&&outcome.serverTime>0?outcome.serverTime:null});
     }
     function member(s,device) {if(!s.active.includes(device)) hold('This device is not active in the verified generation.');}
     function ticket(s,p) {
@@ -148,25 +150,42 @@
           !ref(proof.terminal)||proof.verifiedAbsence!==true||proof.durable!==true)hold('The exact prior-holder cleanup is not settled.');
         return write(row,{purge:null,lastPurge:{id:p.id,intent:p.intent,subject:p.seal.subject,proof:proof.terminal}});
       },
+      /* A cheap pre-check. It cannot read a clock, so it only reports that a claim may start; the
+         exact due decision belongs to beginWeekly, which takes its time from its own write. */
       weeklyDue:async function (device) {
         var row=await read(), s=row.state, weekly=s.weekly||{last:null,pending:null};member(s,device);
         if(weekly.refused)hold('OneDrive refused an exact removal. The marker was kept and weekly retirement needs review.');
-        if(weekly.pending||s.retirement||s.purge||s.tickets.length||typeof transport.time!=='function')
+        if(weekly.pending||s.retirement||s.purge||s.tickets.length)
           hold('A weekly retirement claim cannot be started.');
-        var now=await transport.time(scope,bound);
-        if(!tick(now)||weekly.last!==null&&now<weekly.last) hold('OneDrive time could not be verified. Weekly retirement was held.');
-        return {due:weekly.last===null||now-weekly.last>=week,revision:row.rev};
+        return {due:true,revision:row.rev};
       },
       beginWeekly:async function (device,claim,preflightRevision) {
         var row=await read(), s=row.state, weekly=s.weekly||{last:null,pending:null};member(s,device);
-        if(!id(claim)||weekly.pending||weekly.refused||s.retirement||s.purge||s.tickets.length||typeof transport.time!=='function'||
-          preflightRevision!==undefined&&preflightRevision!==row.rev)
+        if(weekly.refused||s.retirement||s.purge||s.tickets.length||preflightRevision!==undefined&&preflightRevision!==row.rev)
           hold('A weekly retirement claim cannot be started.');
-        var now=await transport.time(scope,bound);
-        if(!tick(now)||weekly.last!==null&&now<weekly.last) hold('OneDrive time could not be verified. Weekly retirement was held.');
-        if(weekly.last!==null&&now-weekly.last<week) return Object.freeze({due:false});
-        var saved=await write(row,{weekly:Object.assign({},weekly,{pending:{id:claim,device:device,at:now,inventory:null}})});
-        return Object.freeze({due:true,state:saved.state.weekly.pending});
+        /* A claim written without a time is one a crash or a lost conditional write left behind. It
+           never carried a pass: it is abandoned here so it can neither block later passes nor count
+           as a pass. A concurrent device's fresh claim loses its own conditional write instead. */
+        if(weekly.pending&&weekly.pending.at===null) {
+          row=await write(row,{weekly:Object.assign({},weekly,{pending:null,cancelled:weekly.pending.id})});
+          s=row.state;weekly=s.weekly;
+        }
+        if(!id(claim)||weekly.pending) hold('A weekly retirement claim cannot be started.');
+        var saved=await write(row,{weekly:Object.assign({},weekly,{pending:{id:claim,device:device,at:null,inventory:null}})});
+        var now=saved.serverTime;
+        if(!tick(now)||weekly.last!==null&&now<weekly.last) {
+          /* The claim carries no usable time, so it never carried a pass. Release it before holding:
+             a claim left behind would block every later pass, and no retirement was ever decided. */
+          try { await write(saved,{weekly:Object.assign({},saved.state.weekly,{pending:null,cancelled:claim})}); } catch (e) {}
+          hold('OneDrive time could not be verified. Weekly retirement was held.');
+        }
+        if(weekly.last!==null&&now-weekly.last<week) {
+          /* Not due: the claim is released in this same pass. */
+          await write(saved,{weekly:Object.assign({},saved.state.weekly,{pending:null,cancelled:claim})});
+          return Object.freeze({due:false});
+        }
+        var started=await write(saved,{weekly:Object.assign({},saved.state.weekly,{pending:Object.assign({},saved.state.weekly.pending,{at:now})})});
+        return Object.freeze({due:true,state:started.state.weekly.pending});
       },
       pinWeeklyInventory:async function (device,claim,proof) {
         var row=await read(), s=row.state, w=s.weekly?.pending;

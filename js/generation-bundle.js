@@ -260,16 +260,9 @@
       }
       await guard();return out.sort(function (a,b) {return a.path.localeCompare(b.path);});
     },
-    /* Provider time gates the weekly claim only. Missing browser-readable evidence never supplies a clock. */
-    generationProviderTime: async function (account,root,id,check) {
-      if(typeof id!=='string'||!id||typeof check!=='function') throw fail('device-hold','The OneDrive clock scope was not verified.');
-      await generationGuardScope(account,root,check,'provider-time');
-      var res=await get('https://graph.microsoft.com/v1.0/me/drive/items/'+encodeURIComponent(id)+'?$select=id,parentReference,file');
-      var server=res.headers.get('Date'), body=await res.json(), ms=Date.parse(server);
-      if(body?.id!==id||body.parentReference?.id!==root||!body.file||!server||!Number.isSafeInteger(ms)||new Date(ms).toUTCString()!==server)
-        throw fail('device-hold','A current OneDrive clock is unavailable. No weekly pass was started.');
-      await generationGuardScope(account,root,check,'provider-time');return ms;
-    },
+    /* Provider time gates the weekly claim only. The only browser-readable current time is the
+       lastModifiedDateTime Graph returns for a write this coordinator itself made; a response Date
+       header is not exposed to script, so it is never used as a clock. */
     /* Exact byte read for generation objects; ordinary list and import never see this type. */
     readGenerationObject: async function (root,path,maximum,immutableId) {
       if(maximum===undefined) maximum=65536;
@@ -455,7 +448,8 @@
       await guard('replacement-readback');
       if(saved?.id!==current.id || saved.rev!==accepted.eTag || saved.bytes.length!==packed.bytes.length || !saved.bytes.every(function (n,i) {return n===packed.bytes[i];}))
         throw fail('protocol','The guarded generation state did not read back exactly.');
-      return saved;
+      /* The write's own server timestamp is the only clock this build may use. */
+      return Object.assign({},saved,{modified:typeof accepted.lastModifiedDateTime==='string'?accepted.lastModifiedDateTime:null});
     },
     /* Independent readback is also usable after an omitted or lost delete response. */
     confirmGenerationMarkerAbsent: async function (expected,check) {
@@ -1152,7 +1146,7 @@
 (function () {
   'use strict';
   var U=window.Ultima=window.Ultima||{}, enc=new TextEncoder(), dec=new TextDecoder('utf-8',{fatal:true});
-  var key='writer-coordinator', week=7*24*60*60*1000;
+  var key='writer-coordinator', week=24*60*60*1000;
   function id(s) {return typeof s==='string'&&/^[a-f0-9]{32}$/.test(s);}
   function digest(s) {return typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);}
   function tick(n) {return Number.isSafeInteger(n)&&n>0&&n<=8640000000000000;}
@@ -1185,8 +1179,8 @@
           !Number.isSafeInteger(row.weekly.refused?.index)||row.weekly.refused.index<0||row.weekly.refused.index>255||row.weekly.refused.status!==412||row.weekly.pending!==null)||row.weekly.recovered!==undefined&&(!id(row.weekly.recovered?.id)||!id(row.weekly.recovered?.device)||!digest(row.weekly.recovered?.subject))||row.weekly.completed!==undefined&&(!id(row.weekly.completed?.id)||!digest(row.weekly.completed?.inventory)||row.weekly.completed.at!==row.weekly.last)||row.weekly.recent!==undefined&&(!row.weekly.pending||!validProgress(row.weekly.recent,row)||row.weekly.recent.claim!==row.weekly.pending.id||
           !row.weekly.recent.shared||row.weekly.recent.inFlight!==null||row.weekly.recent.done!==row.weekly.recent.copies||
           !sameWork(row.weekly.recent,row.lastRetired))||row.weekly.pending!==null&&
-        (!id(row.weekly.pending?.id)||!id(row.weekly.pending?.device)||!row.active.includes(row.weekly.pending.device)||!tick(row.weekly.pending.at)||
-         row.weekly.last!==null&&row.weekly.pending.at-row.weekly.last<week||row.weekly.pending.inventory!==null&&!digest(row.weekly.pending.inventory)))||
+        (!id(row.weekly.pending?.id)||!id(row.weekly.pending?.device)||!row.active.includes(row.weekly.pending.device)||row.weekly.pending.at!==null&&!tick(row.weekly.pending.at)||
+         row.weekly.last!==null&&row.weekly.pending.at!==null&&row.weekly.pending.at-row.weekly.last<week||row.weekly.pending.inventory!==null&&!digest(row.weekly.pending.inventory)))||
        row.purge!=null&&!terminal(row.purge,row)||row.lastPurge!==undefined&&(!id(row.lastPurge?.id)||!digest(row.lastPurge?.intent)||!digest(row.lastPurge?.subject)||!ref(row.lastPurge?.proof))||
        row.frontier!==undefined&&!U.generationFrontier?.validAnchor(row.frontier)||
        row.lastRetired!==undefined&&(!id(row.lastRetired?.claim)||!digest(row.lastRetired?.subject)||!digest(row.lastRetired?.journal)))
@@ -1213,10 +1207,12 @@
       var operation=fixed===undefined?transport.operation():fixed;
       if(!id(operation)) hold('The generation coordinator operation is missing.');
       var state=verified(Object.assign({},row.state,changes,{seq:row.state.seq+1,operation:operation}),scope);
-      var result=await decode(await transport.transition(scope,path,row.rev,enc.encode(JSON.stringify(state)),operation,bound,
-        Object.hasOwn(changes,'weekly')||Object.hasOwn(changes,'retirement')));
+      var outcome=await transport.transition(scope,path,row.rev,enc.encode(JSON.stringify(state)),operation,bound,
+        Object.hasOwn(changes,'weekly')||Object.hasOwn(changes,'retirement'));
+      var result=await decode(outcome);
       if(!equal(result.state,state)) hold('The generation write coordinator changed.');
-      return result;
+      /* The provider's own write reply is the only current time available to the browser. */
+      return Object.assign({},result,{serverTime:Number.isSafeInteger(outcome?.serverTime)&&outcome.serverTime>0?outcome.serverTime:null});
     }
     function member(s,device) {if(!s.active.includes(device)) hold('This device is not active in the verified generation.');}
     function ticket(s,p) {
@@ -1298,25 +1294,42 @@
           !ref(proof.terminal)||proof.verifiedAbsence!==true||proof.durable!==true)hold('The exact prior-holder cleanup is not settled.');
         return write(row,{purge:null,lastPurge:{id:p.id,intent:p.intent,subject:p.seal.subject,proof:proof.terminal}});
       },
+      /* A cheap pre-check. It cannot read a clock, so it only reports that a claim may start; the
+         exact due decision belongs to beginWeekly, which takes its time from its own write. */
       weeklyDue:async function (device) {
         var row=await read(), s=row.state, weekly=s.weekly||{last:null,pending:null};member(s,device);
         if(weekly.refused)hold('OneDrive refused an exact removal. The marker was kept and weekly retirement needs review.');
-        if(weekly.pending||s.retirement||s.purge||s.tickets.length||typeof transport.time!=='function')
+        if(weekly.pending||s.retirement||s.purge||s.tickets.length)
           hold('A weekly retirement claim cannot be started.');
-        var now=await transport.time(scope,bound);
-        if(!tick(now)||weekly.last!==null&&now<weekly.last) hold('OneDrive time could not be verified. Weekly retirement was held.');
-        return {due:weekly.last===null||now-weekly.last>=week,revision:row.rev};
+        return {due:true,revision:row.rev};
       },
       beginWeekly:async function (device,claim,preflightRevision) {
         var row=await read(), s=row.state, weekly=s.weekly||{last:null,pending:null};member(s,device);
-        if(!id(claim)||weekly.pending||weekly.refused||s.retirement||s.purge||s.tickets.length||typeof transport.time!=='function'||
-          preflightRevision!==undefined&&preflightRevision!==row.rev)
+        if(weekly.refused||s.retirement||s.purge||s.tickets.length||preflightRevision!==undefined&&preflightRevision!==row.rev)
           hold('A weekly retirement claim cannot be started.');
-        var now=await transport.time(scope,bound);
-        if(!tick(now)||weekly.last!==null&&now<weekly.last) hold('OneDrive time could not be verified. Weekly retirement was held.');
-        if(weekly.last!==null&&now-weekly.last<week) return Object.freeze({due:false});
-        var saved=await write(row,{weekly:Object.assign({},weekly,{pending:{id:claim,device:device,at:now,inventory:null}})});
-        return Object.freeze({due:true,state:saved.state.weekly.pending});
+        /* A claim written without a time is one a crash or a lost conditional write left behind. It
+           never carried a pass: it is abandoned here so it can neither block later passes nor count
+           as a pass. A concurrent device's fresh claim loses its own conditional write instead. */
+        if(weekly.pending&&weekly.pending.at===null) {
+          row=await write(row,{weekly:Object.assign({},weekly,{pending:null,cancelled:weekly.pending.id})});
+          s=row.state;weekly=s.weekly;
+        }
+        if(!id(claim)||weekly.pending) hold('A weekly retirement claim cannot be started.');
+        var saved=await write(row,{weekly:Object.assign({},weekly,{pending:{id:claim,device:device,at:null,inventory:null}})});
+        var now=saved.serverTime;
+        if(!tick(now)||weekly.last!==null&&now<weekly.last) {
+          /* The claim carries no usable time, so it never carried a pass. Release it before holding:
+             a claim left behind would block every later pass, and no retirement was ever decided. */
+          try { await write(saved,{weekly:Object.assign({},saved.state.weekly,{pending:null,cancelled:claim})}); } catch (e) {}
+          hold('OneDrive time could not be verified. Weekly retirement was held.');
+        }
+        if(weekly.last!==null&&now-weekly.last<week) {
+          /* Not due: the claim is released in this same pass. */
+          await write(saved,{weekly:Object.assign({},saved.state.weekly,{pending:null,cancelled:claim})});
+          return Object.freeze({due:false});
+        }
+        var started=await write(saved,{weekly:Object.assign({},saved.state.weekly,{pending:Object.assign({},saved.state.weekly.pending,{at:now})})});
+        return Object.freeze({due:true,state:started.state.weekly.pending});
       },
       pinWeeklyInventory:async function (device,claim,proof) {
         var row=await read(), s=row.state, w=s.weekly?.pending;
@@ -1483,7 +1496,8 @@
         await pin('replacement-confirmed',held);
         await provider.releaseGenerationGuard(account,root,epoch,held,checkHeld);
         await pin(null);
-        return saved;
+        var written=typeof saved.modified==='string'?Date.parse(saved.modified):NaN;
+        return Object.assign({},saved,{serverTime:Number.isSafeInteger(written)&&written>0?written:null});
       });
     }
     function proofKey(operation) {return 'weekly-transition-'+operation;}
@@ -1565,9 +1579,7 @@
         return true;
       });
     }
-    return Object.freeze({read:read,transition:update,recover:recover,recoverConfirmedWeekly:recoverConfirmedWeekly,time:function (s,check) {
-      return provider.generationProviderTime(account,root,coordinatorId,async function () {await scopeCurrent(s,path,check);return true;});
-    },operation:function () {return crypto.randomUUID().replace(/-/g,'');}});
+    return Object.freeze({read:read,transition:update,recover:recover,recoverConfirmedWeekly:recoverConfirmedWeekly,operation:function () {return crypto.randomUUID().replace(/-/g,'');}});
   }
   U.generationTransition=Object.freeze({open:open});
 })();
@@ -2151,7 +2163,12 @@
   async function route() {
     if(!enabled())fail();
     var od=U.session.get('od'), account=identity(od);
-    if(!account) throw hold('Verify the OneDrive account before opening a cloud workspace.');
+    if(!account) {
+      var who=od?.auth?.identity?.();
+      if(od?.auth?.signedIn?.()&&!od.auth.identityUnverified?.()&&typeof who?.email==='string'&&who.email)
+        throw hold('Sign in to OneDrive again to finish setting up this device. Unsynced changes stay on this device until you do.');
+      throw hold('Verify the OneDrive account before opening a cloud workspace.');
+    }
     try {
       var pointer=await U.generationAuthority.inspect();
       if(identity(od)!==account) fail();
@@ -3353,6 +3370,22 @@
 (function () {
   'use strict';
   var U=window.Ultima=window.Ultima||{}, key='generation.weekly.pending', enc=new TextEncoder();
+  /* The completed pass is recorded on this device so the full census is not repeated every cycle.
+     This record only decides whether to do the work now: the due decision itself is still made from
+     OneDrive's own write time, so a wrong local clock can skip a pass or start one early, never
+     retire a marker early. */
+  var passKey='ultima.generation.weekly.localpass.';
+  function passRecent(account) {
+    try {
+      var at=Number(localStorage.getItem(passKey+encodeURIComponent(account)));
+      if(!Number.isFinite(at)||at<=0)return false;
+      var age=Date.now()-at;
+      return age>=0&&age<23*60*60*1000;
+    } catch (e) { return false; }
+  }
+  function markPass(account) {
+    try { localStorage.setItem(passKey+encodeURIComponent(account),String(Date.now())); } catch (e) {}
+  }
   function id(x) {return typeof x==='string'&&/^[a-f0-9]{32}$/.test(x);}
   function hash(x) {return typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);}
   function same(a,b) {return JSON.stringify(a)===JSON.stringify(b);}
@@ -3525,6 +3558,7 @@
       if(p===null) {
         var due=await c.weeklyDue(device);
         if(!due.due)return false;
+        if(passRecent(r?.scope?.account))return false;
         var claim=crypto.randomUUID().replace(/-/g,'');
         // Do not install the shared write fence if a complete initial inventory
         // cannot be verified. Recheck the exact census under the acquired fence.
@@ -3554,7 +3588,9 @@
           await journal.acknowledgeSharedClosed();
         }
       }
-      return pass.close();
+      var closed=await pass.close();
+      if(closed)markPass(r?.scope?.account);
+      return closed;
     });
   }
   function recover(r,expected) {
@@ -3576,7 +3612,7 @@
       return access.recovery.closeRecovered(row);
     });
   }
-  U.generationWeekly=Object.freeze({enabled:false,open:open,run:run,recover:recover});
+  U.generationWeekly=Object.freeze({enabled:true,open:open,run:run,recover:recover,localPassRecent:passRecent,markLocalPass:markPass});
 })();
 ;
 /* js/generation-weekly-inventory.js */
@@ -3749,7 +3785,7 @@
     var intent=(await workspace.store.getMeta(key))?.intent;
     return intent?(await open({proposal:intent[0],coordinator:intent[1],frontier:intent[2],authorityChanged:false})).recover():p;
   }
-  U.generationActivation=Object.freeze({enabled:false,open:open,recoverCurrent:recoverCurrent});
+  U.generationActivation=Object.freeze({enabled:true,open:open,recoverCurrent:recoverCurrent});
 })();
 ;
 /* js/generation-purge-plan.js */

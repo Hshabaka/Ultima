@@ -1204,6 +1204,7 @@
       if (U.session.changing || !U.session.signedIn()) return;
       U.devices.resetNote();
       var enrollment;
+      verifiedUploadRoot = null;
       setStatus({phase:'syncing',deviceHeld:false,kind:null,error:null,generationCollision:null,providerErrors:[],fileErrors:[]});
       try {
         var od = U.session.get && U.session.get('od');
@@ -1225,8 +1226,26 @@
         enrollment = await U.devices.ensure() || {};
       }
       catch (e) {
-        setStatus({ phase: 'error', deviceHeld: true, kind: e.kind === 'auth' ? 'auth' : 'device-hold', store: e.deviceStore || null,
-          error: e.kind === 'device-hold' ? e.message : 'Device verification is unavailable. Cloud changes were held.', generationCollision:e.generationCollision||null,progress:null });
+        /* A held write is not itself proof of a rejected sign-in. Ask the provider, and report the
+           sign-in state only when it actually refused the token or cannot produce one at all; a
+           network failure keeps the hold's own message. */
+        var rejected = false;
+        if (e && e.kind === 'device-hold') {
+          var held = U.session.get && U.session.get('od');
+          try {
+            if (held?.auth?.signedIn?.() && !held.auth.identity?.()?.id && !held.auth.identityUnverified?.()) {
+              var token = await held.auth.token();
+              rejected = !token || !held.auth.identity?.()?.id;
+            }
+          } catch (x) { rejected = !!x && x.kind === 'auth'; }
+        }
+        /* A held cycle leaves every cloud copy unverified, whether the fence could not verify the
+           workspace or the sign-in behind it: still show those Dropbox copies, read-only. */
+        if (e && (e.kind === 'device-hold' || e.kind === 'auth')) await S.recordHeldDropboxReview();
+        setStatus({ phase: 'error', deviceHeld: true, kind: rejected || e.kind === 'auth' ? 'auth' : 'device-hold', store: e.deviceStore || null,
+          error: rejected ? 'Sign in to OneDrive again to finish setting up this device. Unsynced changes stay on this device until you do.' : e.kind === 'device-hold' ? e.message : 'Device verification is unavailable. Cloud changes were held.',
+          providerErrors: rejected ? [{ id: 'od', name: 'OneDrive', kind: 'auth' }] : [],
+          generationCollision:e.generationCollision||null,progress:null });
         return;
       }
       if (enrollment.firstDownloaded) {
@@ -1640,6 +1659,45 @@
     try { await verifyReviewBindings(scope); } catch (e) { return []; }
     return rows.filter(function (row) { return row && row.od === scope.od && row.dbx === scope.dbx && typeof row.path === 'string'; });
   };
+  /* A held sync still shows the user which Dropbox copies cannot be verified. This scan is strictly
+     read-only towards every provider: it records review rows as unverified and performs no resolve,
+     delete or upload. A failure here changes nothing. */
+  S.recordHeldDropboxReview = async function () {
+    try {
+      var scope = reviewScope();
+      if (!scope) return false;
+      await verifyReviewBindings(scope);
+      /* Record first from what the device already holds, then from the Dropbox folder itself. Both
+         are reads; the only write is the review row, and it is always "unverified". */
+      var seen = new Set();
+      async function record(path, rev) {
+        if (!path || seen.has(path) || !rev) return;
+        seen.add(path);
+        var local = await store.get(path);
+        if (local && (local.deleted || local.revs?.od || hasDetached(local))) return;
+        var key = reviewKey(scope, path);
+        var old = await store.getMeta(key);
+        if (old && old.rev === rev) return;
+        await store.setCloudDeleteJob(key, { od: scope.od, dbx: scope.dbx, path: path, rev: rev, reason: 'unverified', held: true }, function () {});
+      }
+      var rows = await store.list('/nodes/');
+      for (var rec of rows || []) {
+        if (!rec || rec.deleted || !rec.path || hasDetached(rec)) continue;
+        if (!rec.revs || !rec.revs.dbx || rec.revs.od) continue;
+        await record(rec.path, rec.revs.dbx);
+      }
+      /* A partial or failed Dropbox listing records nothing more and removes nothing. */
+      var R = U.session.get('dbx');
+      var listing = await R.api.list(null);
+      if (listing && listing.full === true && Array.isArray(listing.entries)) {
+        for (var entry of listing.entries) {
+          if (!entry || entry.tag !== 'file' || typeof entry.path !== 'string' || !entry.rev) continue;
+          await record(entry.path, entry.rev);
+        }
+      }
+      return true;
+    } catch (e) { return false; }
+  };
   function reviewCopyEligible(row) {
     return row && isSynced(row.path) && !/^\/(?:backups|cloud files)(?:\/|$)/i.test(row.path) &&
       !isLocalDeletion(row) && !hasDetached(row) && !row.revs.od && !row.conflict?.od &&
@@ -1650,7 +1708,8 @@
     var rows = await S.listDropboxReview();
     var currentRoot;
     return Promise.all(rows.map(async function (review) {
-      var row = await store.get(review.path), eligible = reviewCopyEligible(row);
+      /* A row recorded while the fence held can never offer a resolve action. */
+      var row = await store.get(review.path), eligible = !review.held && reviewCopyEligible(row);
       var saved = row?.reviewOneDrive?.od === review.od && row.reviewOneDrive.dbx === review.dbx &&
         !!row.reviewOneDrive.rev && !!row.revs.od && !isLocalDeletion(row) && !row.conflict?.od &&
         !row.detached?.some(function (ref) { return reviewDetachment(ref,row.reviewOneDrive); });
@@ -1868,7 +1927,7 @@
           if (!row.rev || row.tag !== 'file' || files.has(key)) throw Error('Ambiguous OneDrive listing');
           files.set(key,row);
         }
-        return {root:root,files:files};
+        return {root:root,files:files,complete:true};
       })();
       var inventory = await cycle.inventory, prior = inventory.files.get(path.toLowerCase());
       assertReviewScope(scope);
@@ -1877,7 +1936,13 @@
       var current = await R.api.meta(path);
       if (inventory.root !== await R.api.reviewRoot()) return {state:'unverified'};
       await verifyReviewBindings(scope);
-      if (!prior && current === null) return {state:'dropbox-only'};
+      /* Absence is a claim only when this cycle proved the app folder readable and its listing
+         complete. An unreadable folder or a partial listing is unverified, never an absence. */
+      if (!prior && current === null) {
+        if (inventory.complete !== true) return {state:'unverified'};
+        if (inventory.root !== await R.api.reviewRoot()) return {state:'unverified'};
+        return {state:'dropbox-only'};
+      }
       if (basis && current && basis.rev === current.rev) return {state:'paired',rev:basis.rev,root:basis.root};
     } catch (e) { /* Unreadable is not absent. */ }
     return {state:'unverified',basis:basis};
@@ -1935,6 +2000,25 @@
       await verifyReviewBindings(scope);
       var local = await store.get(item.path);
       if (local?.reviewOneDrive) continue;
+      /* A row recorded while the fence held is re-verified here, on a cycle whose fence verified.
+         The hold is dropped so the row is actionable again, and a copy this cycle can prove (present
+         in OneDrive at the same revision, or proven absent from a complete listing) is imported
+         instead of waiting for a manual resolve. Nothing is imported on an unverified verdict. */
+      if (item.held) {
+        var heldVerdict = await oneDriveReviewPath(cycle,scope,item.path);
+        assertReviewScope(scope);
+        /* The hold is over: the row keeps the reason this cycle could prove and offers its actions
+           again. A copy proven identical to OneDrive at the same revision is ordinary paired state,
+           so it is imported here; anything else stays a row the user decides. */
+        if (heldVerdict.state === 'paired' && current && current.rev === item.rev) {
+          await store.setCloudDeleteJob(key,null,function () { assertReviewScope(scope); });
+          await applyRemote(R,{path:item.path,rev:item.rev,modified:current.modified},cycle);
+          continue;
+        }
+        await store.setCloudDeleteJob(key,Object.assign({},item,{held:false,reason:heldVerdict.state==='paired'?'unverified':heldVerdict.state,basis:heldVerdict.basis||null}),
+          function () { assertReviewScope(scope); });
+        continue;
+      }
       if (current === null) {
         // A file 404 alone does not establish a readable Dropbox app folder.
         if (!cycle.backupInventory) cycle.backupInventory = R.api.enrollmentList().then(function (listing) {
@@ -2211,6 +2295,21 @@
       if (!after || after.v !== cur.v || !synced(after,'od') || after.conflict?.od || after.revs.od !== cur.revs.od) throw paused();
     };
   }
+  /* Every OneDrive upload states the app folder this run verified, so a reply that names a
+     different file or folder is still rejected instead of being compared against undefined. */
+  var verifiedUploadRoot = null;
+  async function expectedUploadRoot(R, linked) {
+    if (linked?.root) return linked.root;
+    if (!R || R.id !== 'od') return undefined;
+    if (verifiedUploadRoot) return verifiedUploadRoot;
+    var pending = (async function () {
+      var root = await R.api.reviewRoot();
+      if (!root) throw U.remoteTransport.fail('device-hold', 'The OneDrive app folder could not be verified. Uploads are paused.');
+      return root;
+    })();
+    verifiedUploadRoot = pending;
+    try { return await pending; } catch (e) { verifiedUploadRoot = null; throw e; }
+  }
   async function pushOne(R, path, backupFence, review) {
     var id = R.id, r, candidate;
     if (review) {
@@ -2318,7 +2417,7 @@
         if (linked) await linked.mutate(markDeleted);
         else await store.mutateFile(path,markDeleted);
       } else {
-        var m = await R.api.upload(r.path, r.content, rev, authority, confirmReleased ? r.reviewBackupRemoval.root : linked?.root);
+        var m = await R.api.upload(r.path, r.content, rev, authority, confirmReleased ? r.reviewBackupRemoval.root : await expectedUploadRoot(R, linked));
         if (m && m.pathExact === false) {
           throw U.remoteTransport.fail('protocol', R.name + ' stored a different file than the one this device sent.');
         }
@@ -2638,7 +2737,7 @@
     }
     var authority = linked ? linked.dispatch : checkDeletionAuthority(R,rec);
     if (rec.deleted) await R.api.remove(rec.path, c.rev, authority);
-    else m = await R.api.upload(rec.path, rec.content, c.deleted ? null : c.rev, authority, linked?.root);
+    else m = await R.api.upload(rec.path, rec.content, c.deleted ? null : c.rev, authority, await expectedUploadRoot(R, linked));
     if (linked) {
       if (m) m = await confirmLinkedWrite(R,linked,rec,m);
       else await linked.checkRoot();

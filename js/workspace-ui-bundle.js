@@ -5270,7 +5270,7 @@ window.Ultima.makeOutlinePagePicker = function (isRealPage, icon, drawThreads) {
             current = await readMarker(R, key);
             if (!current) throw unverifiedError();
           }
-        } catch (e) { throw unverifiedError(); }
+        } catch (e) { if (e && e.kind === 'device-hold') throw e; throw unverifiedError(); }
         await assertAccounts(bound);
         if (current.action !== action || current.owner !== owner) {
           if (current.action === 'purge') throw foreignPurgeError();

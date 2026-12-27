@@ -257,16 +257,9 @@
       }
       await guard();return out.sort(function (a,b) {return a.path.localeCompare(b.path);});
     },
-    /* Provider time gates the weekly claim only. Missing browser-readable evidence never supplies a clock. */
-    generationProviderTime: async function (account,root,id,check) {
-      if(typeof id!=='string'||!id||typeof check!=='function') throw fail('device-hold','The OneDrive clock scope was not verified.');
-      await generationGuardScope(account,root,check,'provider-time');
-      var res=await get('https://graph.microsoft.com/v1.0/me/drive/items/'+encodeURIComponent(id)+'?$select=id,parentReference,file');
-      var server=res.headers.get('Date'), body=await res.json(), ms=Date.parse(server);
-      if(body?.id!==id||body.parentReference?.id!==root||!body.file||!server||!Number.isSafeInteger(ms)||new Date(ms).toUTCString()!==server)
-        throw fail('device-hold','A current OneDrive clock is unavailable. No weekly pass was started.');
-      await generationGuardScope(account,root,check,'provider-time');return ms;
-    },
+    /* Provider time gates the weekly claim only. The only browser-readable current time is the
+       lastModifiedDateTime Graph returns for a write this coordinator itself made; a response Date
+       header is not exposed to script, so it is never used as a clock. */
     /* Exact byte read for generation objects; ordinary list and import never see this type. */
     readGenerationObject: async function (root,path,maximum,immutableId) {
       if(maximum===undefined) maximum=65536;
@@ -452,7 +445,8 @@
       await guard('replacement-readback');
       if(saved?.id!==current.id || saved.rev!==accepted.eTag || saved.bytes.length!==packed.bytes.length || !saved.bytes.every(function (n,i) {return n===packed.bytes[i];}))
         throw fail('protocol','The guarded generation state did not read back exactly.');
-      return saved;
+      /* The write's own server timestamp is the only clock this build may use. */
+      return Object.assign({},saved,{modified:typeof accepted.lastModifiedDateTime==='string'?accepted.lastModifiedDateTime:null});
     },
     /* Independent readback is also usable after an omitted or lost delete response. */
     confirmGenerationMarkerAbsent: async function (expected,check) {

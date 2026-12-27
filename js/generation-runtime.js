@@ -32,7 +32,12 @@
   async function route() {
     if(!enabled())fail();
     var od=U.session.get('od'), account=identity(od);
-    if(!account) throw hold('Verify the OneDrive account before opening a cloud workspace.');
+    if(!account) {
+      var who=od?.auth?.identity?.();
+      if(od?.auth?.signedIn?.()&&!od.auth.identityUnverified?.()&&typeof who?.email==='string'&&who.email)
+        throw hold('Sign in to OneDrive again to finish setting up this device. Unsynced changes stay on this device until you do.');
+      throw hold('Verify the OneDrive account before opening a cloud workspace.');
+    }
     try {
       var pointer=await U.generationAuthority.inspect();
       if(identity(od)!==account) fail();

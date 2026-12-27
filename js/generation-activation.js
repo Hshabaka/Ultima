@@ -69,5 +69,5 @@
     var intent=(await workspace.store.getMeta(key))?.intent;
     return intent?(await open({proposal:intent[0],coordinator:intent[1],frontier:intent[2],authorityChanged:false})).recover():p;
   }
-  U.generationActivation=Object.freeze({enabled:false,open:open,recoverCurrent:recoverCurrent});
+  U.generationActivation=Object.freeze({enabled:true,open:open,recoverCurrent:recoverCurrent});
 })();

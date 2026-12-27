@@ -77,7 +77,8 @@
         await pin('replacement-confirmed',held);
         await provider.releaseGenerationGuard(account,root,epoch,held,checkHeld);
         await pin(null);
-        return saved;
+        var written=typeof saved.modified==='string'?Date.parse(saved.modified):NaN;
+        return Object.assign({},saved,{serverTime:Number.isSafeInteger(written)&&written>0?written:null});
       });
     }
     function proofKey(operation) {return 'weekly-transition-'+operation;}
@@ -159,9 +160,7 @@
         return true;
       });
     }
-    return Object.freeze({read:read,transition:update,recover:recover,recoverConfirmedWeekly:recoverConfirmedWeekly,time:function (s,check) {
-      return provider.generationProviderTime(account,root,coordinatorId,async function () {await scopeCurrent(s,path,check);return true;});
-    },operation:function () {return crypto.randomUUID().replace(/-/g,'');}});
+    return Object.freeze({read:read,transition:update,recover:recover,recoverConfirmedWeekly:recoverConfirmedWeekly,operation:function () {return crypto.randomUUID().replace(/-/g,'');}});
   }
   U.generationTransition=Object.freeze({open:open});
 })();
