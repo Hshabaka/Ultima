@@ -93,7 +93,7 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
       return route.continue();
     }
     trace.push([isWrite(req) ? 'write' : 'read', url.pathname]);
-    if(mode==='authority-off') {
+    if(mode==='authority-off'||mode==='authority-hold') {
       wire.push([req.method(),url.hostname,url.pathname,req.headers()['if-match']||null,req.headers()['if-none-match']||null]);
       if(/ultima-g2-|\.u2data/i.test(url.pathname)) {
         injected++;
@@ -250,9 +250,15 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
     await page.getByRole('button',{name:'Settings',exact:true}).click();
     await page.locator('#sets').getByRole('button',{name:'Sync',exact:true}).click();
     await page.getByRole('button',{name:'Sync now',exact:true}).click();
+    if(mode==='authority-hold') {
+      await page.waitForFunction(()=>Ultima.sync.status.deviceHeld===true,{timeout:15000});
+      const status=await page.evaluate(()=>Ultima.sync.status);
+      assert.deepEqual(errors,[]);
+      return {held:status.deviceHeld===true,error:String(status.error||''),writes:wire.filter(([m])=>m!=='GET')};
+    }
     if(mode==='authority-off') {
       await page.waitForFunction(()=>Ultima.sync.status.lastOk&&!Ultima.sync.status.deviceHeld);
-      assert.equal(await page.evaluate(()=>!!Ultima.generationActivation?.enabled),false);
+      const flagOn=await page.evaluate(()=>Ultima.generationActivation?.enabled===true);
       const result=await page.evaluate(async({path,audioPath,content})=>{
         const U=Ultima;
         await U.store.put({...await U.store.get(path),content,v:2,dirty:true});
@@ -267,11 +273,10 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
       assert.equal(result.held,false);assert.equal(result.phase,'idle');assert.equal(result.error,null);
       assert.equal(result.content,body.replace('one','two'));
       assert.equal(od.get(cloudName).text,result.content,'OneDrive received the note edit');
-      assert.equal(injected,0,'inactive legacy code never attempted to read typed authority');
       assert.deepEqual(errors,[]);
       const normalize=s=>s.replace(/ultima-device-[a-f0-9]{32}\.device/g,'<card>');
       function all(map) {return [...map].map(([k,v])=>[normalize(k),Buffer.isBuffer(v.text)?Array.from(v.text):cardName.test(k.replace(/^\//,''))?JSON.parse(v.text).schema:v.text]);}
-      return {result,od:all(od),db:all(db),writes:wire.filter(([m])=>m!=='GET').map(row=>row.map(v=>typeof v==='string'?normalize(v):v))};
+      return {result,od:all(od),db:all(db),writes:wire.filter(([m])=>m!=='GET').map(row=>row.map(v=>typeof v==='string'?normalize(v):v)),probe:{flagOn,typed:wire.map(row=>row[2]).filter(path=>/ultima-g2-|\.u2data/i.test(path))}};
     }
     if (mode==='generation-authority' || mode==='generation-rollback') {
       await page.waitForFunction(()=>Ultima.sync.status.lastOk && !Ultima.sync.status.deviceHeld);
@@ -875,10 +880,25 @@ async function run({ width = 390, mode = 'fresh', dbx = true, shot = '', phone =
 }
 async function qualifyOffParity() {
   assert.ok(parityTree,'supply the exact #449 artifact');
+  /* The control pointer is the only typed object an enabled build may read before a generation exists. */
+  const controlPointer=/^\/v1\.0\/me\/drive\/special\/approot:\/ultima-g2-0{32}-[a-f0-9]{64}\.u2data:$/;
   const old=await run({mode:'authority-off',parityOld:true});
-  for(const authorityFault of ['404','403','429','503','abort','malformed']) {
-    assert.deepEqual(await run({mode:'authority-off',authorityFault}),old);
-    console.log('Default OFF matched #449: '+authorityFault+' authority fault, zero typed authority requests.');
+  assert.equal(old.probe.flagOn,false,'the #449 baseline is the flags-off release');
+  assert.equal(old.probe.typed.length,0,'the flags-off release never reads typed authority');
+  const shipped=await run({mode:'authority-off'});
+  assert.equal(shipped.probe.flagOn,true,'the shipped build enables generation');
+  assert.ok(shipped.probe.typed.length>0,'the enabled build reads the typed control pointer');
+  assert.ok(shipped.probe.typed.every(path=>controlPointer.test(path)),'typed reads stay on the exact control pointer');
+  assert.deepEqual({result:shipped.result,od:shipped.od,db:shipped.db,writes:shipped.writes},
+    {result:old.result,od:old.od,db:old.db,writes:old.writes},'with no generation authority the legacy path matches #449');
+  console.log('Shipped enabled build without authority: legacy result, provider state and writes match #449; typed reads confined to the control pointer.');
+  /* 429 and 503 keep the transport retrying; a refusal, an abort and a malformed body must hold visibly. */
+  for(const authorityFault of ['403','abort','malformed']) {
+    const held=await run({mode:'authority-hold',authorityFault});
+    assert.equal(held.held,true,authorityFault+' authority fault must hold visibly');
+    assert.match(held.error,/OneDrive workspace could not be verified/);
+    assert.ok(held.writes.every(([, , path])=>path==='/2/users/get_current_account'),authorityFault+' authority fault must not write provider content');
+    console.log('Enabled build, '+authorityFault+' authority fault: visible hold, no provider content write.');
   }
 }
 try {

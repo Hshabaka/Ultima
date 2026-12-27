@@ -1,7 +1,7 @@
 /* Same-origin tabs and intercepted provider replies; no real account or service is used. */
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
-import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
+import { installPostEnrollmentFixture, installLegacyGenerationStub } from './fixtures/item13-post-enrollment.mjs';
 const base=new URL(process.env.BASE), provider=process.env.PROVIDER||'od', mode=process.env.MODE||'stale';
 assert.equal(base.hostname,'127.0.0.1');
 assert.ok(['od','dbx'].includes(provider));
@@ -9,6 +9,7 @@ const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome'});
 try{
  const c=await browser.newContext({serviceWorkers:'block',locale:'ar-SA',viewport:{width:390,height:840}});
  await installPostEnrollmentFixture(c);
+ await installLegacyGenerationStub(c);
  const profile={id:'rename-collision-fixture',email:'fixture@example.test'}, point='rename-not-real';
  const old='مستند (Before).txt', first='تسمية أولى (First).txt', second='تسمية ثانية (Second).txt', ownTitle='عنوان مستقل (Own title)';
  const id=provider==='dbx'?'id:'+point:point;
@@ -20,7 +21,7 @@ try{
   const req=r.request(), u=new URL(req.url()), m=req.method();
   if(u.origin===base.origin&&m==='GET')return r.continue();
   if(provider==='od'&&u.origin==='https://graph.microsoft.com'){
-   if(m==='GET'&&u.pathname.endsWith('/special/approot'))return reply(r,{id:'fixture-root'});
+   if(m==='GET'&&u.pathname.endsWith('/special/approot'))return reply(r,{id:'fixture-root',folder:{}});
    if(m==='GET'&&u.pathname.includes('/items/fixture-root:/'))return reply(r,{id:'fixture-folder',folder:{}});
    if(u.pathname.endsWith('/items/'+point)){
     if(m==='GET')return reply(r,metadata());

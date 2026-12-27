@@ -25,7 +25,7 @@ try{
   const req=r.request(),u=new URL(req.url()),m=req.method();
   if(u.origin===base.origin&&m==='GET')return r.continue();
   if(provider==='od'&&u.origin==='https://graph.microsoft.com'){
-   if(m==='GET'&&u.pathname.endsWith('/special/approot'))return reply(r,{id:'fixture-root'});
+   if(m==='GET'&&u.pathname.endsWith('/special/approot'))return reply(r,{id:'fixture-root',folder:{}});
    if(m==='GET'&&u.pathname.includes('/items/fixture-root:/'))return reply(r,{id:'fixture-folder',folder:{}});
    if(m==='POST'&&u.pathname.endsWith('/createUploadSession')){
     if(mode!=='completed-account'){markGate();await resume;}

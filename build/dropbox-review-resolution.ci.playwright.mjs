@@ -1,7 +1,7 @@
 /* Built app + real IndexedDB, with synthetic provider traffic only. */
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
-import {installPostEnrollmentFixture} from './fixtures/item13-post-enrollment.mjs';
+import {installPostEnrollmentFixture, installLegacyGenerationStub} from './fixtures/item13-post-enrollment.mjs';
 const base = new URL(process.env.BASE);
 assert.equal(base.hostname,'127.0.0.1');
 const SHOTS=process.env.SHOTS;
@@ -60,6 +60,7 @@ async function open(reload=false) {
     if(context) await context.close();
     context=await browser.newContext({serviceWorkers:'block',viewport:{width:390,height:820}});
     await installPostEnrollmentFixture(context);
+    await installLegacyGenerationStub(context);
     await context.addInitScript(()=>{localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');});
     wire=[]; between=null; collision=false; lose=false; remoteDoc=null; ackMode='exact'; metaMissing=false;
     await context.route('**/*',async r=>{
@@ -124,7 +125,8 @@ async function open(reload=false) {
       const account=id==='od'?a:b;
       const auth={signedIn:()=>true,identity:()=>({id:localStorage.getItem('account-switch-'+id)||account}),fresh:()=>true};
       localStorage.setItem('ultima.'+id+'.token','test-session');
-      const api={reviewRoot:async()=> 'synthetic-root',meta:async p=>p===historical?{rev:'legacy-remote'}:(id==='dbx' && fi.drop==='present' && p===path?{rev:'remote-ambiguous'}:null),
+      /* The provider holds no generation objects: the typed control read answers like Graph does. */
+      const api={reviewRoot:async()=> 'synthetic-root',readGenerationObject:async()=>null,meta:async p=>p===historical?{rev:'legacy-remote'}:(id==='dbx' && fi.drop==='present' && p===path?{rev:'remote-ambiguous'}:null),
         enrollmentList:async()=>({entries:[],full:true,cursor:'inventory'}),
         list:async cursor=>{calls.push(['LIST',id,cursor]);return {entries:id!=='dbx' ? [] : fi.drop==='actual' ? [{path,tag:'deleted'}] : fi.drop==='present' ? [{path,tag:'file',rev:'remote-ambiguous'}] : [],full:false,cursor:id+'-next'};},
         download:async p=>{calls.push(['GET',id,p]);throw Object.assign(Error('unexpected payload download'),{kind:'notfound'});},
@@ -136,7 +138,8 @@ async function open(reload=false) {
           if(id!=='od') throw Error('Unexpected Dropbox write');
           if(fi.od==='exists') throw Object.assign(Error('Already present'),{kind:'conflict'});
           if(fi.od==='error') throw Object.assign(Error('No connection'),{kind:'network'});
-          return {rev:'one-confirmed'};
+          /* Graph's own reply shape: the exact file name and its app folder parent. */
+          return {rev:'one-confirmed',name:p.split('/').pop(),parentReference:{id:'synthetic-root'}};
         }};
       return {id,name:id,auth,api};
     }

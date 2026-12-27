@@ -176,6 +176,27 @@ try {
  wr=await wk.evaluate(()=>weeklyRemote);await wk.close();wk=await page(weeklyAccount);await installWeekly(wk,wr);
  assert.equal(await wk.evaluate(()=>weeklyPass.close()),true);
  assert.equal(await wk.evaluate(()=>weeklyCalls.finish),0);assert.equal(await wk.evaluate(()=>weeklyPass.pending()),null);
+ /* The local last-pass record only decides whether to repeat the census. A record that is missing,
+    in the future (a wrong local clock) or older than about a day never shortens the work, and the
+    record is kept per account. */
+ const shortcut=await wk.evaluate(account=>{
+   localStorage.clear();
+   const W=Ultima.generationWeekly, now=Date.now();
+   const fresh=W.localPassRecent(account);
+   W.markLocalPass(account);
+   const marked=W.localPassRecent(account);
+   localStorage.setItem('ultima.generation.weekly.localpass.'+encodeURIComponent(account),String(now+3600000));
+   const future=W.localPassRecent(account);
+   localStorage.setItem('ultima.generation.weekly.localpass.'+encodeURIComponent(account),String(now-30*3600000));
+   const stale=W.localPassRecent(account);
+   localStorage.setItem('ultima.generation.weekly.localpass.'+encodeURIComponent(account),String(now-2*3600000));
+   const twoHours=W.localPassRecent(account);
+   const other=W.localPassRecent('someone-else');
+   localStorage.clear();
+   return {fresh,marked,future,stale,twoHours,other};
+ },weeklyAccount);
+ assert.deepEqual(shortcut,{fresh:false,marked:true,future:false,stale:false,twoHours:true,other:false});
+ console.log('Chromium: the local last-pass record skips only a census taken within about a day, and a wrong local clock never shortens the work.');
  console.log('Chromium: a frozen weekly pass recovers lost claim, inventory pin, in-flight subject and closure without a second exposure or a rescan.');
 
 } finally {await browser.close();await new Promise(resolve=>server.close(resolve));}

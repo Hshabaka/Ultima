@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { stat } from 'node:fs/promises';
 import { resolve, relative } from 'node:path';
 import { chromium } from 'playwright';
+import { installLegacyGenerationStub } from './fixtures/item13-post-enrollment.mjs';
 const root=process.env.ARTIFACT;
 const source=new URL(process.env.BASE || 'http://127.0.0.1:8992');
 assert.equal(source.hostname,'127.0.0.1');
@@ -15,6 +16,7 @@ const graphReads=[]; let raceLost=false, graphMode='ordinary', phase='baseline';
 
 try {
   const ctx=await browser.newContext({serviceWorkers:'block'});
+  await installLegacyGenerationStub(ctx, 'fixture-approot', { keepReviewRoot: true });
   await ctx.addInitScript(()=>{localStorage.setItem('ultima.sync','0');});
   await ctx.route('**/*',async route=>{
     const req=route.request(),u=new URL(req.url());

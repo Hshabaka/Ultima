@@ -2,7 +2,7 @@
    intercepted. The held-copy viewer runs with the browser explicitly offline. */
 import assert from 'node:assert/strict';
 import {chromium} from 'playwright';
-import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
+import { installPostEnrollmentFixture, installLegacyGenerationStub } from './fixtures/item13-post-enrollment.mjs';
 const base=new URL(process.env.BASE||'http://127.0.0.1:8987/');
 const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome'});
 const results=[];
@@ -10,6 +10,7 @@ try {
  for(const conflict of [false,true]){
   const c=await browser.newContext({serviceWorkers:'allow',acceptDownloads:true});
   await installPostEnrollmentFixture(c);
+  await installLegacyGenerationStub(c);
   const calls=[],graphHits=[];let ran=false;
   const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'Authorization, If-Match, Content-Type','Access-Control-Allow-Methods':'GET, PATCH, OPTIONS','Content-Type':'application/json'};
   await c.route('**/*',async r=>{
@@ -20,7 +21,7 @@ try {
    if(q.method()==='OPTIONS')return r.fulfill({status:204,headers});
    const send=(body,status=200)=>r.fulfill({status,headers,json:body});
    const root='/v1.0/me/drive';
-   if(u.pathname===root+'/special/approot')return send({id:'fixture-root'});
+   if(u.pathname===root+'/special/approot')return send({id:'fixture-root',folder:{}});
    if(decodeURIComponent(u.pathname)===root+'/items/fixture-root:/Cloud files:')return send({id:'fixture-folder',folder:{}});
    if(u.pathname===root+'/items/fixture-cloud/content'&&ran&&q.method()==='GET')return r.fulfill({status:200,headers:{...headers,'Content-Type':'text/plain'},body:'CLOUD3'});
    if(u.pathname!==root+'/items/fixture-cloud')return send({error:{code:'notFound'}},404);

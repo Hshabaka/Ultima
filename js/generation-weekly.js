@@ -2,6 +2,22 @@
 (function () {
   'use strict';
   var U=window.Ultima=window.Ultima||{}, key='generation.weekly.pending', enc=new TextEncoder();
+  /* The completed pass is recorded on this device so the full census is not repeated every cycle.
+     This record only decides whether to do the work now: the due decision itself is still made from
+     OneDrive's own write time, so a wrong local clock can skip a pass or start one early, never
+     retire a marker early. */
+  var passKey='ultima.generation.weekly.localpass.';
+  function passRecent(account) {
+    try {
+      var at=Number(localStorage.getItem(passKey+encodeURIComponent(account)));
+      if(!Number.isFinite(at)||at<=0)return false;
+      var age=Date.now()-at;
+      return age>=0&&age<23*60*60*1000;
+    } catch (e) { return false; }
+  }
+  function markPass(account) {
+    try { localStorage.setItem(passKey+encodeURIComponent(account),String(Date.now())); } catch (e) {}
+  }
   function id(x) {return typeof x==='string'&&/^[a-f0-9]{32}$/.test(x);}
   function hash(x) {return typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);}
   function same(a,b) {return JSON.stringify(a)===JSON.stringify(b);}
@@ -174,6 +190,7 @@
       if(p===null) {
         var due=await c.weeklyDue(device);
         if(!due.due)return false;
+        if(passRecent(r?.scope?.account))return false;
         var claim=crypto.randomUUID().replace(/-/g,'');
         // Do not install the shared write fence if a complete initial inventory
         // cannot be verified. Recheck the exact census under the acquired fence.
@@ -203,7 +220,9 @@
           await journal.acknowledgeSharedClosed();
         }
       }
-      return pass.close();
+      var closed=await pass.close();
+      if(closed)markPass(r?.scope?.account);
+      return closed;
     });
   }
   function recover(r,expected) {
@@ -225,5 +244,5 @@
       return access.recovery.closeRecovered(row);
     });
   }
-  U.generationWeekly=Object.freeze({enabled:false,open:open,run:run,recover:recover});
+  U.generationWeekly=Object.freeze({enabled:true,open:open,run:run,recover:recover,localPassRecent:passRecent,markLocalPass:markPass});
 })();

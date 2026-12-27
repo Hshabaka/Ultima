@@ -1,14 +1,17 @@
 /* Synthetic only: interrupted one-provider upload of an already-reviewed tag deletion. */
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { installLegacyGenerationStub } from './fixtures/item13-post-enrollment.mjs';
 const base=new URL(process.env.BASE||'http://127.0.0.1:8974/');
 const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome'});
 try {
  const ctx=await browser.newContext({serviceWorkers:'block'});
+ await installLegacyGenerationStub(ctx);
  await ctx.route('**/*',r=>new URL(r.request().url()).origin===base.origin&&r.request().method()==='GET'?r.continue():r.abort());
  await ctx.addInitScript(()=>{
   localStorage.setItem('ultima.sync','0');localStorage.setItem('ultima.autobackup','off');
-  for(const id of ['dbx','od'])localStorage.setItem('ultima.'+id+'.token',JSON.stringify({access:'synthetic',exp:Date.now()+3600000}));
+  /* A signed-in device has a verified account on each provider. */
+  for(const id of ['dbx','od'])localStorage.setItem('ultima.'+id+'.token',JSON.stringify({access:'synthetic',exp:Date.now()+3600000,account:{id:'synthetic-'+id,email:id+'@fixture.invalid'}}));
   localStorage.setItem('ultima.dbx.account',JSON.stringify({id:'synthetic-dropbox'}));
  });
  const p=await ctx.newPage();await p.goto(base.href);await p.locator('#signin.on').waitFor();

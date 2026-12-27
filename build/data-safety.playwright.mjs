@@ -3,17 +3,18 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 
-import { installPostEnrollmentFixture } from './fixtures/item13-post-enrollment.mjs';
+import { installPostEnrollmentFixture, installLegacyGenerationStub } from './fixtures/item13-post-enrollment.mjs';
 const base = process.env.BASE || 'http://localhost:8901';
 const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN || '/usr/bin/google-chrome' });
 try {
   const ctx = await browser.newContext({ serviceWorkers: 'block' });
   await installPostEnrollmentFixture(ctx);
+  await installLegacyGenerationStub(ctx);
   await ctx.route('**/*', r => new URL(r.request().url()).origin === new URL(base).origin ? r.continue() : r.abort());
   await ctx.addInitScript(() => {
     if (sessionStorage.getItem('test-initialized')) return;
     sessionStorage.setItem('test-initialized', '1');
-    localStorage.setItem('ultima.od.token', JSON.stringify({ access: 'synthetic', exp: Date.now() + 3600000 }));
+    localStorage.setItem('ultima.od.token', JSON.stringify({ access: 'synthetic', exp: Date.now() + 3600000, account: { id: 'fixture-account', email: 'fixture@fixture.invalid' } }));
     localStorage.setItem('ultima.sync', '0');
   });
   const a = await ctx.newPage(), b = await ctx.newPage();

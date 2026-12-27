@@ -1,5 +1,5 @@
 {
- "v": "11023c05b7",
+ "v": "b560ce5e31",
  "files": [
   "./",
   "manifest.webmanifest",
@@ -54,18 +54,18 @@
   "js/workspace-transport-bundle.js": "825883c55c7f6573dd507c4063ddca2679f7d30dfbff5da929ccadf768b26684",
   "js/backup.js": "a3dcd796f8c8d0ca53d692d99015f145fb3e3edfed64068496eeb9e1c7696413",
   "js/cloud-picker.js": "5892c9a9ced9f956ef04551e5d86d0ede6eebd91ccd4528dc9c8a369552f6551",
-  "js/workspace-core-bundle.js": "dae50044e7e3b0118969a962d5b50074989ca2c70805705b09591a9a81987d98",
+  "js/workspace-core-bundle.js": "c9a3939e26151d0bc511e7e1d1e413704ab3688d3571ea072d41da584fbb11e0",
   "js/device-registry.js": "430801a62bbf7e1dc2f026046bb6ca97d30d8a409fd36585fb537e2e5305211f",
   "js/graph.js": "607e798b3c490a5e29931a889f493a5c02d45465b5a00dfb79778cef65afdf02",
   "js/graph-model.js": "71658f26022d200f1266c6c17245322af15949df522f7383ae7b2bd1becf303d",
   "js/home-network-dock.js": "d7aced7b61cc54aa6753c2ab95277db66dbdeef69747f924dbaf901729da2b8b",
-  "js/workspace-ui-bundle.js": "a4db896c36c1c05e7965526526ab33140a9c7ddedc99d94de50207ed1aa9fcf0",
+  "js/workspace-ui-bundle.js": "e7d74a60e9f76850f0e0a28fc7219b759ee0724ebd200a8d0eb43d05a1265854",
   "js/pdf-offline.js": "e9c3fb6677d363917e8e63f864badbb49e9fa52a1ed1f1e28ac2c815c36f8786",
   "js/pdf-pack.json": "a98e041ab56899ed46b6518aade556fd09b247715a7e8dff22a2893c8aec6c1c",
   "js/pwa.js": "6407e8ac71b55dceedcb8382b3d0cfb3dfce37307097537fe5954005e02ce3d4",
   "js/registry.js": "46f12ec347dae9ba7bf27ecb55c026bb676dcd422fc39f0be50a7adba48e9982",
   "js/store.js": "bf81af7efef0dc79195036e89ad04340292098e7b291a584e5c4d307d0d39a44",
-  "js/generation-bundle.js": "91897e3ea0b5a111811fe588c6f055ee66f470d305d8c1099cfc528fa8edac20",
+  "js/generation-bundle.js": "215b72df5f88534c791424b7b3d838a49bd2346876460133d8913ab2756f84fc",
   "js/tagpage.js": "55e55d55869a7dce6d7c1512907ea62171988f22253c1d8a115c915d59166c72",
   "js/tasks-model.js": "7f4b9312264e6996dd61b462dd5a1d130b9ea0f5732a93e025a709fb6416de74",
   "js/theme.js": "a60f5bc2c525b4c0392655547154a620a411b232a8b2ddf35ca57b5e668bbf97",
@@ -82,7 +82,7 @@
   "js/vendor/pdf.worker.part3.txt": "84f4a365a699b69a4508172b30306a131a406b78c23f83fc0c139ac08a1db48a",
   "js/vendor/wasm/jbig2_nowasm_fallback.js": "70150223396487e1ccfef7eac61fc780074ad7fcc9e843b702a8a3bc23107494",
   "js/vendor/wasm/openjpeg_nowasm_fallback.js": "2855f1590e7fd7abbbf204cd13a5c09d30c92fe2c9313fb72b64aa763fe8b4f3",
-  "./": "00faadb2b28cf965880f472d8de448ad139c83f732b9bf60b59ec6091718144c"
+  "./": "a6ae92dcd1f7759c9c9ae5166dcc520543e54cb0525b10526d7b72a90cd16b08"
  },
- "deviceRelease": "e844062fa64d4623a3fabd07ebe2fb7da69ba20a012e4b3f7fc7dd5d7dba6bf0"
+ "deviceRelease": "72d346af32e0700a81e314d6878d285ef0c0aebb309b35f228ff29362d45f5bc"
 }
