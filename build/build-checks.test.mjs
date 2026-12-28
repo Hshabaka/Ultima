@@ -323,6 +323,18 @@ test('C19 size policy accepts exact limits and rejects a one-byte overrun', () =
 });
 
 
+test('C19 startup JavaScript ceiling is enforced only when configured', () => {
+  const files = [{ file: 'index.html', gzip: 20 }, { file: 'js/a.js', gzip: 30 }, { file: 'js/b.js', gzip: 40 }];
+  const base = { artifactGzip: 1000, shellGzip: 50, shellFiles: ['index.html'] };
+  assert.deepEqual(checkSizeBudget(files, base), []);
+  const limits = { ...base, startupJsFiles: ['js/a.js', 'js/b.js'], startupJsGzip: 70 };
+  assert.deepEqual(checkSizeBudget(files, limits), []);
+  assert.match(checkSizeBudget(files, { ...limits, startupJsGzip: 69 })[0], /startup JavaScript subset.*70 gzip bytes.*69 byte limit/);
+  assert.match(checkSizeBudget(files, { ...limits, startupJsFiles: ['missing.js'] })[0], /missing artifact files: missing.js/);
+  assert.match(checkSizeBudget(files, { ...limits, startupJsGzip: 0 })[0], /expected a positive startupJsGzip/);
+  assert.match(checkSizeBudget(files, { ...limits, startupJsFiles: ['js/a.js', 'js/a.js'] })[0], /distinct startupJsFiles/);
+});
+
 test('C19 size budget CLI fails a synthetic healthy artifact solely for being over budget', () => {
   const root = mkdtempSync(join(tmpdir(), 'ultima-c19-budget-'));
   try {
