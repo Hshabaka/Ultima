@@ -1,5 +1,19 @@
 {
   "artifactGzip": 1850000,
   "shellGzip": 39000,
-  "shellFiles": ["index.html", "workspace-shell.css"]
+  "shellFiles": ["index.html", "workspace-shell.css"],
+  "startupJsGzip": 388000,
+  "startupJsFiles": [
+    "js/theme.js",
+    "js/store.js",
+    "js/registry.js",
+    "js/workspace-transport-bundle.js",
+    "js/file-size-policy.js",
+    "js/generation-bundle.js",
+    "js/device-registry.js",
+    "js/workspace-core-bundle.js",
+    "js/workspace-ui-bundle.js",
+    "js/home-network-dock.js",
+    "js/pwa.js"
+  ]
 }
