@@ -530,6 +530,12 @@ export function checkSizeBudget(snapshot, limits) {
       new Set(limits.shellFiles).size !== limits.shellFiles.length || !Number.isSafeInteger(limits.shellGzip) || limits.shellGzip <= 0)
     return ['[budget] expected positive artifactGzip and shellGzip byte limits and a nonempty list of distinct shellFiles'];
   const errors = [];
+  const startup = limits.startupJsFiles === undefined && limits.startupJsGzip === undefined ? null
+    : (Array.isArray(limits.startupJsFiles) && limits.startupJsFiles.length && limits.startupJsFiles.every(f => typeof f === 'string' && f) &&
+       new Set(limits.startupJsFiles).size === limits.startupJsFiles.length && Number.isSafeInteger(limits.startupJsGzip) && limits.startupJsGzip > 0)
+      ? limits.startupJsFiles : false;
+  if (startup === false)
+    return ['[budget] expected a positive startupJsGzip limit and a nonempty list of distinct startupJsFiles'];
   const files = new Map(snapshot.map(f => [f.file, f.gzip]));
   const check = (name, size, limit) => {
     if (size > limit) errors.push(`[budget] ${name}: ${size} gzip bytes exceed the ${limit} byte limit`);
@@ -538,6 +544,11 @@ export function checkSizeBudget(snapshot, limits) {
   const missing = limits.shellFiles.filter(f => !files.has(f));
   if (missing.length) errors.push(`[budget] shell budget references missing artifact files: ${missing.join(', ')}`);
   else check('startup HTML and stylesheet subset', limits.shellFiles.reduce((sum, f) => sum + files.get(f), 0), limits.shellGzip);
+  if (startup) {
+    const missingJs = startup.filter(f => !files.has(f));
+    if (missingJs.length) errors.push(`[budget] startup JS budget references missing artifact files: ${missingJs.join(', ')}`);
+    else check('startup JavaScript subset', startup.reduce((sum, f) => sum + files.get(f), 0), limits.startupJsGzip);
+  }
   return errors;
 }
 
