@@ -57,6 +57,8 @@ jobs:
           cp build/ci-package.json "$RUNNER_TEMP/ultima-static/package.json"
           cp build/ci-package-lock.json "$RUNNER_TEMP/ultima-static/package-lock.json"
           npm --prefix "$RUNNER_TEMP/ultima-static" ci --ignore-scripts --no-audit --no-fund
+      - name: app registry is current
+        run: node docs/app-registry/tools/generate.mjs "$RUNNER_TEMP/ultima-static" --self-test --check
       - name: no unused variables, no unreachable code
         run: |
           cat > "$RUNNER_TEMP/eslint.config.mjs" <<'CFG'
